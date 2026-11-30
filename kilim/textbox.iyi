@@ -188,6 +188,12 @@ pub class Textbox < Widget
       when Key::A
         return false unless e.mods.primary
         @edit.select_all
+      when Key::Z
+        return false unless e.mods.primary
+        e.mods.shift ? @edit.redo : @edit.undo
+      when Key::Y
+        return false unless e.mods.primary
+        @edit.redo
       when Key::V
         return false unless e.mods.primary
         @edit.insert(one_line(ui.clipboard.get))

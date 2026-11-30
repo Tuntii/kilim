@@ -320,6 +320,12 @@ pub class TextArea < Widget
         return false unless e.mods.primary
         select_all
         return true
+      when Key::Z
+        return false unless e.mods.primary
+        e.mods.shift ? @edit.redo : @edit.undo
+      when Key::Y
+        return false unless e.mods.primary
+        @edit.redo
       when Key::V
         return false unless e.mods.primary
         @edit.insert(lf(ui.clipboard.get))

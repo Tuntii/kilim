@@ -5,12 +5,39 @@ module kilim/text_edit
 import std/indexable
 import kilim/canvas::{Canvas}
 
+# One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
+# are the caret and selection before it, so an undo restores them.
+class EditStep
+  property at : Int32
+  property removed : Array(Char)
+  property added : Array(Char)
+  getter cursor : Int32
+  getter anchor : Int32?
+  getter kind : Int32
+
+  def initialize(@at : Int32, @removed : Array(Char), @added : Array(Char), @cursor : Int32, @anchor : Int32?, @kind : Int32)
+  end
+end
+
 pub class TextEdit
   getter cursor : Int32 = 0
   getter anchor : Int32? = nil
 
+  # Steps kept for undo; the oldest goes first.
+  pub UNDO_LIMIT = 200
+
+  # Step kinds: only steps of the same kind that touch each other merge into one.
+  KIND_OTHER = 0
+  KIND_TYPE  = 1
+  KIND_BACK  = 2
+  KIND_FWD   = 3
+
   def initialize
     @chars = [] of Char
+    @undo = [] of EditStep
+    @redo = [] of EditStep
+    # false after anything but an edit (a caret move, set, undo): the next edit starts a new step.
+    @merge = false
   end
 
   pub def text : String
@@ -31,28 +58,99 @@ pub class TextEdit
     s.each_char { |ch| @chars << ch }
     @cursor = @chars.size
     @anchor = nil
+    # The steps refer to the old text.
+    @undo.clear
+    @redo.clear
+    @merge = false
   end
 
   pub def insert(s : String) : Nil
-    delete_selection
     # One splice: inserting character by character is O(n²) for a large paste.
     add = [] of Char
     s.each_char { |ch| add << ch }
-    @chars[@cursor, 0] = add
-    @cursor += add.size
+    if sel = selection
+      replace(sel[0], sel[1], add, KIND_OTHER)
+    else
+      replace(@cursor, @cursor, add, add.size == 1 ? KIND_TYPE : KIND_OTHER)
+    end
   end
 
   pub def backspace : Nil
     return if delete_selection
     return if @cursor == 0
-    @cursor -= 1
-    @chars.delete_at(@cursor)
+    replace(@cursor - 1, @cursor, Array(Char).new, KIND_BACK)
   end
 
   pub def delete : Nil
     return if delete_selection
     return if @cursor >= @chars.size
-    @chars.delete_at(@cursor)
+    replace(@cursor, @cursor + 1, Array(Char).new, KIND_FWD)
+  end
+
+  # Takes back the last edit and restores the caret and selection from before it.
+  # false when there is nothing to undo.
+  pub def undo : Bool
+    st = @undo.pop?
+    return false unless st
+    @chars[st.at, st.added.size] = st.removed
+    @cursor = st.cursor
+    @anchor = st.anchor
+    @redo << st
+    @merge = false
+    true
+  end
+
+  # Does the last undone edit again. false when there is nothing to redo.
+  pub def redo : Bool
+    st = @redo.pop?
+    return false unless st
+    @chars[st.at, st.removed.size] = st.added
+    @cursor = st.at + st.added.size
+    @anchor = nil
+    @undo << st
+    @merge = false
+    true
+  end
+
+  # Every change to the text goes through here: characters [from, upto) become add and
+  # the step is recorded, merged into the last one when it continues it (a typed word,
+  # a run of Backspace or Delete).
+  def replace(from : Int32, upto : Int32, add : Array(Char), kind : Int32) : Nil
+    removed = @chars[from, upto - from]
+    last = @undo.last?
+    if last && @merge && kind != KIND_OTHER && kind == last.kind && continues?(last, from, upto, add)
+      case kind
+      when KIND_TYPE
+        last.added.concat(add)
+      when KIND_BACK
+        last.removed = removed + last.removed
+        last.at = from
+      else
+        last.removed.concat(removed)
+      end
+    else
+      @undo << EditStep.new(from, removed, add, @cursor, @anchor, kind)
+      @undo.shift if @undo.size > UNDO_LIMIT
+    end
+    @redo.clear
+    @chars[from, upto - from] = add
+    @cursor = from + add.size
+    @anchor = nil
+    @merge = true
+  end
+
+  # Whether an edit of the same kind at [from, upto) carries on step `last`.
+  def continues?(last : EditStep, from : Int32, upto : Int32, add : Array(Char)) : Bool
+    case last.kind
+    when KIND_TYPE
+      # A word ends at the first character typed after a space.
+      return false if last.added.last.whitespace? && !add[0].whitespace?
+      from == last.at + last.added.size
+    when KIND_BACK
+      upto == last.at
+    else
+      from == last.at
+    end
   end
 
   # (start, end) with start < end; nil when nothing is selected.
@@ -78,6 +176,7 @@ pub class TextEdit
 
   # Moves the cursor; with `grow` the selection grows from where it started.
   pub def move_to(i : Int32, grow : Bool) : Nil
+    @merge = false
     i = 0 if i < 0
     i = @chars.size if i > @chars.size
     if grow
@@ -89,16 +188,16 @@ pub class TextEdit
   end
 
   pub def select_all : Nil
+    @merge = false
     @anchor = 0
     @cursor = @chars.size
   end
 
   pub def delete_selection : Bool
     s = selection
-    @anchor = nil
+    @anchor = nil unless s
     return false unless s
-    @chars[s[0], s[1] - s[0]] = [] of Char
-    @cursor = s[0]
+    replace(s[0], s[1], Array(Char).new, KIND_OTHER)
     true
   end
 
@@ -173,6 +272,7 @@ pub class TextEdit
     end
     @anchor = a
     @cursor = b
+    @merge = false
   end
 
   # 0 word, 1 space, 2 line break, 3 other.
@@ -227,4 +327,7 @@ pub class TextEdit
   end
 
   @chars : Array(Char)
+  @undo : Array(EditStep)
+  @redo : Array(EditStep)
+  @merge : Bool
 end

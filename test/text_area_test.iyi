@@ -50,10 +50,19 @@ def main : Int32
   ui.dispatch TextInput.new("ç")
   expect_eq ta.text, "ab\nç", "Enter inserts a newline"
   expect_eq lg.changes, 3, "on_change per edit"
+  # Undo goes back one word or line break at a time and is a user edit.
+  key(ui, Key::Z, primary: true)
+  expect_eq ta.text, "ab\n", "Ctrl+Z takes back the letter after the line break"
+  key(ui, Key::Z, primary: true)
+  expect_eq ta.text, "ab", "then the line break"
+  key(ui, Key::Y, primary: true)
+  key(ui, Key::Y, primary: true)
+  expect_eq ta.text, "ab\nç", "Ctrl+Y redoes both"
+  expect_eq lg.changes, 7, "on_change per undo and redo"
 
   # Up/Down keep the caret's x across lines of different lengths.
   ta.text = "abcdef\nab\nabcdef"
-  expect_eq lg.changes, 3, "text= does not call on_change"
+  expect_eq lg.changes, 7, "text= does not call on_change"
   to_end(ui)
   key(ui, Key::Up)
   key(ui, Key::Up)
