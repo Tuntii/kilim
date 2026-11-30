@@ -12,6 +12,7 @@ import kilim/ui::{Ui}
 import kilim/widget::{Widget, Sizing}
 import kilim/box::{Box, Axis}
 import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
 import kilim/event::*
 import kilim/testing::{MemoryClipboard}
 
@@ -120,6 +121,37 @@ def main : Int32
         ui.dispatch MouseMove.new(40_f32, 70_f32)
         ui.dispatch MouseMove.new(40_f32, 110_f32)
       end
+      nil
+    })
+  end
+
+  # TextArea: a long note of n paragraphs, each wrapping to two lines.
+  [1000, 10000].each do |n|
+    note = String.build do |b|
+      n.times { |i| b << "Paragraph #{i}: a line of a long note that wraps to a second line here.\n" }
+    end
+    ta = TextArea.new("", note)
+    ui = Ui.new(ta, NullCanvas.new, MemoryClipboard.new)
+    ui.resize(480_f32, 420_f32)
+    ui.focus(ta)
+    ui.frame
+    measure("TextArea 10 keystrokes, frame after each", n, 1500.0, -> {
+      10.times do
+        ui.dispatch TextInput.new("a")
+        ui.frame
+      end
+      nil
+    })
+    measure("TextArea Page Down + frame", n, 1500.0, -> {
+      ui.dispatch KeyDown.new(Key::PageDown, Mods.new(false, false))
+      ui.frame
+      nil
+    })
+    narrow = false
+    measure("TextArea relayout after resize", n, 1500.0, -> {
+      narrow = !narrow
+      ui.resize(narrow ? 470_f32 : 480_f32, 420_f32)
+      ui.frame
       nil
     })
   end
