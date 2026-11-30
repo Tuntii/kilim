@@ -133,7 +133,9 @@ arrows, Home and End, to select. Ctrl+Left/Right (Option on macOS) moves by word
 and with Shift selects by word; a double-click selects the word under the pointer.
 Ctrl/Cmd+A selects all, Ctrl/Cmd+C copies the
 selection (nothing is copied when it is empty), Ctrl/Cmd+X cuts it and
-Ctrl/Cmd+V pastes over it. `window.shortcut(Key::N) { ... }`
+Ctrl/Cmd+V pastes over it. Ctrl/Cmd+Z undoes (typing goes back a word at a
+time), Ctrl+Y or Ctrl/Cmd+Shift+Z redoes; setting `text=` clears the history.
+`window.shortcut(Key::N) { ... }`
 runs a block on Ctrl/Cmd+N before the focused widget sees the key; with
 `primary: false` (a plain key such as Delete) it applies only while no text field
 is focused. `Key` is `Kilim::Event::Key`; for the short name, import

@@ -171,6 +171,18 @@ def main : Int32
   ui.dispatch TextInput.new("y")
   expect_eq lg.changes, before + 1, "typing after text= still calls on_change"
 
+  # Ctrl+Z / Ctrl+Y: an undo is a user edit, so on_change runs.
+  key(ui, Key::Z, true)
+  expect_eq tb.text, "x", "Ctrl+Z undoes the typing"
+  expect_eq lg.changes, before + 2, "undo calls on_change"
+  key(ui, Key::Y, true)
+  expect_eq tb.text, "xy", "Ctrl+Y redoes it"
+  key(ui, Key::Z, true)
+  key(ui, Key::Z, true)
+  expect_eq tb.text, "x", "text= cleared the history"
+  ui.dispatch KeyDown.new(Key::Z, Mods.new(true, true))
+  expect_eq tb.text, "xy", "Ctrl+Shift+Z redoes"
+
   puts "textbox ok"
   0
 end
