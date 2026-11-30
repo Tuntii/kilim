@@ -22,6 +22,10 @@ end
 pub class TextEdit
   getter cursor : Int32 = 0
   getter anchor : Int32? = nil
+  # Counts changes to the text, so a widget can tell whether an event changed it.
+  getter version : Int32 = 0
+  # The last change as {from, old length, new length}; nil after set (all of it changed).
+  getter last_change : Tuple(Int32, Int32, Int32)? = nil
 
   # Steps kept for undo; the oldest goes first.
   pub UNDO_LIMIT = 200
@@ -58,6 +62,8 @@ pub class TextEdit
     s.each_char { |ch| @chars << ch }
     @cursor = @chars.size
     @anchor = nil
+    @version += 1
+    @last_change = nil
     # The steps refer to the old text.
     @undo.clear
     @redo.clear
@@ -93,6 +99,7 @@ pub class TextEdit
     st = @undo.pop?
     return false unless st
     @chars[st.at, st.added.size] = st.removed
+    changed(st.at, st.added.size, st.removed.size)
     @cursor = st.cursor
     @anchor = st.anchor
     @redo << st
@@ -105,6 +112,7 @@ pub class TextEdit
     st = @redo.pop?
     return false unless st
     @chars[st.at, st.removed.size] = st.added
+    changed(st.at, st.removed.size, st.added.size)
     @cursor = st.at + st.added.size
     @anchor = nil
     @undo << st
@@ -116,6 +124,7 @@ pub class TextEdit
   # the step is recorded, merged into the last one when it continues it (a typed word,
   # a run of Backspace or Delete).
   def replace(from : Int32, upto : Int32, add : Array(Char), kind : Int32) : Nil
+    return if from == upto && add.empty?
     removed = @chars[from, upto - from]
     last = @undo.last?
     if last && @merge && kind != KIND_OTHER && kind == last.kind && continues?(last, from, upto, add)
@@ -134,9 +143,15 @@ pub class TextEdit
     end
     @redo.clear
     @chars[from, upto - from] = add
+    changed(from, upto - from, add.size)
     @cursor = from + add.size
     @anchor = nil
     @merge = true
+  end
+
+  def changed(from : Int32, old_len : Int32, new_len : Int32) : Nil
+    @version += 1
+    @last_change = {from, old_len, new_len}
   end
 
   # Whether an edit of the same kind at [from, upto) carries on step `last`.
