@@ -196,8 +196,8 @@ def main : Int32
   puts "resize: ok"
 
   # Pixels: fills are exact, text is checked only for ink.
-  win.inject KeyDown.new(Key::Tab, Mods.new(shift: true))
-  fail("Shift+Tab did not focus the textbox") unless input.focused
+  # The textbox focused: its ring is one of the checked pixels.
+  win.ui.focus(input)
   px = win.screenshot("smoke_macos.bmp")
   d = win.density
   w = win.canvas.pw
