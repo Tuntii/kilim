@@ -62,6 +62,19 @@ pub class Scroll < Widget
     true
   end
 
+  # shortcut: one step per pointer move, so a resting pointer does not scroll; a timer-driven scroll needs a clock in Ui.
+  pub def drag_scroll(x : Float32, y : Float32) : Bool
+    top = y - @bounds.y
+    bottom = @bounds.y + @bounds.h - y
+    if top < DRAG_SCROLL_EDGE
+      scroll_by(-DRAG_SCROLL_STEP * (1 - top / DRAG_SCROLL_EDGE))
+    elsif bottom < DRAG_SCROLL_EDGE
+      scroll_by(DRAG_SCROLL_STEP * (1 - bottom / DRAG_SCROLL_EDGE))
+    else
+      false
+    end
+  end
+
   pub def handle(e : Event, ui : Context) : Bool
     return false unless e.is_a?(Wheel)
     # At a limit the step is not ours: bubble lets an outer Scroll take it.

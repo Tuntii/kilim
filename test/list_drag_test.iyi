@@ -8,6 +8,7 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/list_view::*
+import kilim/scroll::{Scroll}
 import kilim/testing::*
 
 class Drops
@@ -113,6 +114,38 @@ def main : Int32
   ui.frame
   drag(ui, ax, 70_f32, bx, 100_f32)
   expect_eq drops.got, ["b a2 0"], "into an empty column"
+
+  # Auto-scroll: 20 rows of 24 in a 100 high Scroll. Near the bottom edge each move
+  # scrolls; the middle does not; near the top it scrolls back. The drop index counts
+  # the scrolled rows.
+  got = [] of Int32
+  long = ListView.new
+  long.rows = (0...20).map { |i| ListRow.new("Row #{i}", key: "k#{i}") }
+  long.drag_kind = "task"
+  long.drop_kind = "task"
+  long.on_drop = ->(d : DragData, at : Int32) { got << at; nil }
+  sc = Scroll.new(long)
+  sc.sizing = Sizing.fixed(100_f32)
+  ui = Ui.new(Box.new(Axis::Column, [sc] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 300_f32)
+  ui.frame
+  ui.dispatch MouseMove.new(10_f32, 30_f32)
+  ui.dispatch MouseDown.new(10_f32, 30_f32, MouseButton::Left)
+  ui.dispatch MouseMove.new(10_f32, 50_f32)
+  expect_eq sc.offset, 0_f32, "the middle does not scroll"
+  10.times { ui.dispatch MouseMove.new(10_f32, 98_f32) }
+  expect sc.offset > 0, "near the bottom edge it scrolls (#{sc.offset})"
+  off = sc.offset
+  ui.dispatch MouseMove.new(10_f32, 2_f32)
+  expect sc.offset < off, "near the top edge it scrolls back"
+  off = sc.offset
+  ui.dispatch MouseMove.new(10_f32, 50_f32)
+  ui.dispatch MouseUp.new(10_f32, 50_f32, MouseButton::Left)
+  expect_eq sc.offset, off, "no scroll away from the edges"
+  # Content y = 50 + offset; the row it is in, plus one if in its bottom half.
+  cy = 50 + off
+  want = (cy / 24).to_i + (cy - (cy / 24).to_i * 24 >= 12 ? 1 : 0)
+  expect_eq got, [want], "drop index in the scrolled list"
 
   puts "list_drag ok"
   0

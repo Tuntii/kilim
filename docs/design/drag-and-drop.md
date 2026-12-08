@@ -1,7 +1,7 @@
 # Drag and drop: design proposal
 
 Status: **decided: option B, string payload, reordering in the first version.**
-Steps 1 (the `Ui` drag session) and 2 (ListView) are built; two details differ from the sketch below:
+All three steps are built; two details differ from the sketch below:
 `DRAG_THRESHOLD` lives in `kilim/theme`, and `drag_leave` also runs after `drop`,
 so a target clears its mark in one place. ROADMAP, December 2026, item 5: "drag and drop
 between widgets (for pano's board view)". This page lists the options, says which

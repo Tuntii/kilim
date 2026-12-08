@@ -14,6 +14,10 @@ pub TEXTBOX_MIN_W = 120_f32
 pub BLINK_MS = 530
 # How far the pointer moves with the button held before a press becomes a drag.
 pub DRAG_THRESHOLD = 4_f32
+# During a drag, a Scroll scrolls when the pointer is this close to its top or bottom edge,
+# by up to DRAG_SCROLL_STEP per pointer move (more the closer it is).
+pub DRAG_SCROLL_EDGE = 24_f32
+pub DRAG_SCROLL_STEP = 12_f32
 
 pub BG = Color.new(250_u8, 250_u8, 252_u8)
 pub FG = Color.new(28_u8, 30_u8, 36_u8)
