@@ -146,6 +146,12 @@ pub abstract class Widget
   pub def drag_leave : Nil
   end
 
+  # During a drag the pointer is at x, y over this widget: a scroll container near its
+  # edge scrolls one step. true if it moved; Ui asks the hit widget, then its ancestors.
+  pub def drag_scroll(x : Float32, y : Float32) : Bool
+    false
+  end
+
   # Drag target: the button was released over it. true if it took the data.
   pub def drop(d : DragData, x : Float32, y : Float32) : Bool
     false

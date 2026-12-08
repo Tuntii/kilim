@@ -265,6 +265,13 @@ pub class Ui < Context
 
   def drag_move(x : Float32, y : Float32) : Nil
     return unless d = @dragging
+    # Near the edge of a scrolled list: it scrolls first, and the target is found in the new layout.
+    w = hit_at(x, y)
+    while w
+      break if w.drag_scroll(x, y)
+      w = w.parent
+    end
+    layout_pending
     t = drop_target_at(d, x, y)
     if t != @drop_target
       if o = @drop_target
