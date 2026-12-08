@@ -51,6 +51,11 @@ jobs:
       - name: Test
         run: iyi test
 
+      # --- native macOS feasibility spike (issue #9): AppKit + CoreGraphics + CoreText, no SDL ---
+      - name: Native macOS spike
+        if: runner.os == 'macOS'
+        run: iyi run examples/spike_macos.iyi
+
       # --- native Windows backend (Win32 + Direct2D + DirectWrite): needs no SDL ---
       # iyi finds MSVC and the Windows SDK through the registry: no developer shell step.
       - name: Native smoke (Windows)
