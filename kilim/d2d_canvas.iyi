@@ -10,6 +10,7 @@ import std/float
 import std/int
 import std/static_array
 import kilim/win32::*
+import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/theme::*

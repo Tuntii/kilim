@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # sdl: on Windows the SDL backend must be asked for; elsewhere it is the only one.
+          # sdl: on Windows and macOS the SDL backend must be asked for; on Linux it is the only one.
           - os: windows-latest
             wrap: ""
             sdl: -Dsdl
@@ -29,7 +29,7 @@ jobs:
             sdl: ""
           - os: macos-15
             wrap: ""
-            sdl: ""
+            sdl: -Dsdl
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -51,10 +51,22 @@ jobs:
       - name: Test
         run: iyi test
 
-      # --- native macOS feasibility spike (issue #9): AppKit + CoreGraphics + CoreText, no SDL ---
-      - name: Native macOS spike
+      # --- native macOS backend (AppKit + CoreGraphics + CoreText): needs no SDL ---
+      - name: Native smoke (macOS)
         if: runner.os == 'macOS'
-        run: iyi run examples/spike_macos.iyi
+        run: iyi run examples/smoke_macos.iyi
+      - name: Native todo self-test (macOS)
+        if: runner.os == 'macOS'
+        env:
+          KILIM_SELFTEST: todo_macos.bmp
+        run: iyi run examples/todo.iyi
+      - name: Native benchmarks (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          echo "## Benchmarks: ${{ matrix.os }} (native)" > bench_macos.md
+          iyi run bench/render.iyi | tee -a bench_macos.md
+          cat bench_macos.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- native Windows backend (Win32 + Direct2D + DirectWrite): needs no SDL ---
       # iyi finds MSVC and the Windows SDK through the registry: no developer shell step.
@@ -153,6 +165,7 @@ jobs:
           path: |
             bench.md
             bench_win32.md
+            bench_macos.md
           if-no-files-found: warn
 
       - name: Upload screenshots
@@ -165,6 +178,8 @@ jobs:
             todo.bmp
             smoke_win32.bmp
             todo_win32.bmp
+            smoke_macos.bmp
+            todo_macos.bmp
           if-no-files-found: warn
 
   # Releases from master on demand (Run workflow) once every platform passed: semantic-release reads the

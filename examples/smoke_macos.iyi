@@ -1,0 +1,272 @@
+# End-to-end check of the native macOS backend (the SDL one is smoke.iyi, built
+# with -Dsdl): opens a window, posts real NSEvents (click, Enter, typed text with a
+# surrogate pair, two lines into a text area, a double-click, a dropdown pick),
+# checks the embedded font, round-trips the pasteboard (and puts back the text it
+# held), resizes, saves smoke_macos.bmp and checks its pixels, and hands values sent
+# from other threads to the UI thread (Inbox), ending the run loop with a close sent
+# that way. Prints `smoke ok` and exits 0, or the reason and 1.
+
+@[Unsafe("posts AppKit events through the Objective-C runtime")]
+module examples/smoke_macos
+
+import std/float
+import std/int
+import kilim/cocoa::*
+import kilim/event::*
+import kilim/widget::{Widget}
+import kilim/box::*
+import kilim/label::{Label}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/dropdown::{Dropdown}
+import kilim/window::{Window}
+import kilim/canvas::{Color}
+import kilim/theme::*
+
+PAD = 12_f32
+
+# NSEventType and the virtual key codes the smoke test types.
+LEFT_DOWN = 1_u64
+LEFT_UP   = 2_u64
+KEY_DOWN  = 10_u64
+VK_RETURN = 36_u16
+VK_TAB    = 48_u16
+MOD_CONTROL = 1_u64 << 18
+
+class Counter
+  property n = 0
+end
+
+def fail(why : String) : NoReturn
+  puts "smoke FAIL: #{why}"
+  exit 1
+end
+
+def app : Void*
+  send(cls("NSApplication"), "sharedApplication")
+end
+
+def post(e : Void*) : Nil
+  fail("NSEvent was nil") if e.address == 0
+  msg(Proc(Void*, Void*, Void*, Bool, Nil)).call(app, sel("postEvent:atStart:"), e, false)
+end
+
+# A mouse event at logical (x, y), origin top left (AppKit's window origin is bottom left).
+def post_mouse(win : Window, type : UInt64, x : Float32, y : Float32, clicks : Int64 = 1_i64) : Nil
+  h = win.canvas.ph / win.density
+  post msg(Proc(Void*, Void*, UInt64, Float64, Float64, UInt64, Float64, Int64, Void*, Int64, Int64, Float32, Void*)).call(
+    cls("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+    type, x.to_f64, (h - y).to_f64, 0_u64, 0.0, send_i64(win.handle, "windowNumber"), null, 0_i64, clicks, 1_f32)
+end
+
+def post_key(win : Window, code : UInt16, chars : String, flags : UInt64 = 0_u64, repeat : Bool = false) : Nil
+  s = nsstring(chars)
+  post msg(Proc(Void*, Void*, UInt64, Float64, Float64, UInt64, Float64, Int64, Void*, Void*, Void*, Bool, UInt16, Void*)).call(
+    cls("NSEvent"), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+    KEY_DOWN, 0.0, 0.0, flags, 0.0, send_i64(win.handle, "windowNumber"), null, s, s, repeat, code)
+end
+
+def click(win : Window, x : Float32, y : Float32) : Nil
+  post_mouse(win, LEFT_DOWN, x, y)
+  post_mouse(win, LEFT_UP, x, y)
+end
+
+# The screenshot pixel at logical (x, y); `w` is the width in pixels.
+def pixel(px : Array(UInt32), w : Int32, d : Float32, x : Float32, y : Float32) : UInt32
+  px[(y * d).to_i * w + (x * d).to_i]
+end
+
+# Same colour, within 2 per channel (colour conversion may round).
+def near?(p : UInt32, c : Color) : Bool
+  ch = ->(shift : Int32, v : UInt8) { (((p >> shift) & 0xFF_u32).to_i - v.to_i).abs <= 2 }
+  ch.call(16, c.r) && ch.call(8, c.g) && ch.call(0, c.b)
+end
+
+def hex(p : UInt32) : String
+  "#" + (p & 0xFFFFFF_u32).to_s(16).rjust(6, '0')
+end
+
+def main : Int32
+  n = Counter.new
+  button = Button.new("OK", -> { n.n += 1; nil })
+  input = Textbox.new
+  notes = TextArea.new
+  title = Label.new("Merhaba şöğüt")
+  hint = Label.new("Bu uzun açıklama dar pencerede satırlara bölünür; şöğüt.", nil, true)
+  status = Dropdown.new(["To do", "Doing", "Done"])
+  root = Box.new(Axis::Column, [title, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
+  win = Window.new("smoke", 320, 260, root)
+  win.step
+  puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
+  fail("text is drawn in #{win.canvas.font_family}, expected the embedded Noto Sans") unless win.canvas.font_family == "Noto Sans"
+  fail("the hint is #{hint.bounds.h} high, expected two lines (#{2 * title.bounds.h})") unless hint.bounds.h >= 2 * title.bounds.h
+  fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
+
+  win.inject KeyDown.new(Key::Tab, Mods.new)
+  fail("Tab did not focus the button") unless button.focused
+  win.inject KeyDown.new(Key::Space, Mods.new)
+  fail("counter after Space is #{n.n}, expected 1") unless n.n == 1
+  win.step
+
+  # Event translation: real NSEvents posted to the queue must reach the button too.
+  click(win, button.bounds.x + button.bounds.w / 2, button.bounds.y + button.bounds.h / 2)
+  win.step
+  fail("counter after a posted click is #{n.n}, expected 2") unless n.n == 2
+  post_key(win, VK_RETURN, "\r")
+  win.step
+  fail("counter after a posted Enter is #{n.n}, expected 3 (is the window key? #{msg(Proc(Void*, Void*, Bool)).call(win.handle, sel("isKeyWindow"))})") unless n.n == 3
+  post_key(win, VK_RETURN, "\r", repeat: true)
+  win.step
+  fail("a repeated Enter clicked (counter #{n.n}, expected 3)") unless n.n == 3
+  puts "click and keys: ok"
+
+  # Shortcuts: Cmd+N injected; a posted plain q (kVK_ANSI_Q = 12) proves the letter mapping.
+  hits = Counter.new
+  win.shortcut(Key::N) { hits.n += 1; nil }
+  win.shortcut(Key::Q, primary: false) { hits.n += 10; nil }
+  win.inject KeyDown.new(Key::N, Mods.new(primary: true))
+  post_key(win, 12_u16, "q")
+  win.step
+  fail("shortcut hits are #{hits.n}, expected 11") unless hits.n == 11
+
+  # Typed text: a BMP letter, a surrogate pair, a control character (Ctrl+C) that must
+  # not be typed, and ASCII.
+  win.inject KeyDown.new(Key::Tab, Mods.new)
+  fail("second Tab did not focus the textbox") unless input.focused
+  post_key(win, 1_u16, "ş")
+  post_key(win, 0_u16, "😀")
+  post_key(win, 8_u16, "\u0003", MOD_CONTROL)
+  post_key(win, 0_u16, "A")
+  win.step
+  fail("typed text is #{input.text.inspect}, expected \"ş😀A\"") unless input.text == "ş😀A"
+
+  post_key(win, VK_TAB, "\t")
+  win.step
+  fail("a posted Tab did not focus the text area") unless notes.focused
+  post_key(win, 0_u16, "Çalış")
+  post_key(win, VK_RETURN, "\r")
+  post_key(win, 0_u16, "şöğüt")
+  win.step
+  fail("text area holds #{notes.text.inspect}, expected \"Çalış\\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
+  puts "typing: ok"
+
+  # A real double-click (AppKit counts the clicks) past the end of the text selects its
+  # last word; typed text replaces it.
+  input.text = "çift tıklama"
+  win.step
+  dx = input.bounds.x + input.bounds.w - 10
+  dy = input.bounds.y + input.bounds.h / 2
+  click(win, dx, dy)
+  post_mouse(win, LEFT_DOWN, dx, dy, 2_i64)
+  post_mouse(win, LEFT_UP, dx, dy, 2_i64)
+  post_key(win, 0_u16, "x")
+  win.step
+  fail("after a double-click and x the text is #{input.text.inspect}, expected \"çift x\"") unless input.text == "çift x"
+  puts "double-click: ok"
+
+  # Dropdown: a posted click opens the list, a click on the third option picks it.
+  click(win, status.bounds.x + 10, status.bounds.y + 10)
+  win.step
+  pop = win.ui.overlay
+  fail("a click did not open the dropdown") unless pop
+  row = pop.children[2].bounds
+  click(win, row.x + 10, row.y + 10)
+  win.step
+  fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
+  puts "dropdown: ok"
+
+  saved = win.ui.clipboard.get
+  clip = "Merhaba şöğüt 😀"
+  win.ui.clipboard.set(clip)
+  got = win.ui.clipboard.get
+  win.ui.clipboard.set(saved) unless saved.empty?
+  fail("pasteboard round trip gave #{got.inspect}") unless got == clip
+  puts "pasteboard: ok"
+
+  # Resize: setContentSize: lays out from windowDidResize:; the button fills the width.
+  msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(win.handle, sel("setContentSize:"), 420.0, 300.0)
+  win.step
+  fail("button width after resize is #{button.bounds.w}, expected #{420 - 2 * PAD}") unless button.bounds.w == 420 - 2 * PAD
+  puts "resize: ok"
+
+  # Pixels: fills are exact, text is checked only for ink.
+  win.inject KeyDown.new(Key::Tab, Mods.new(shift: true))
+  fail("Shift+Tab did not focus the textbox") unless input.focused
+  px = win.screenshot("smoke_macos.bmp")
+  d = win.density
+  w = win.canvas.pw
+  fail("screenshot has #{px.size} pixels, expected #{w * win.canvas.ph}") unless px.size == w * win.canvas.ph
+  bg = pixel(px, w, d, 2_f32, 2_f32)
+  fail("background is #{hex(bg)}") unless near?(bg, BG)
+  bb = button.bounds
+  fill = button.hovered ? BUTTON_HOVER : BUTTON_BG
+  got_fill = pixel(px, w, d, bb.x + 3, bb.y + 3)
+  fail("button fill is #{hex(got_fill)}") unless near?(got_fill, fill)
+  ib = input.bounds
+  ring = pixel(px, w, d, ib.x, ib.y + ib.h / 2)
+  fail("textbox focus ring is #{hex(ring)}") unless near?(ring, FOCUS_RING)
+  lb = title.bounds
+  ink = 0
+  y = lb.y
+  while y < lb.y + lb.h
+    x = lb.x
+    while x < lb.x + lb.w
+      p = pixel(px, w, d, x, y)
+      ink += 1 if (p & 0xFF_u32) < 100_u32 && ((p >> 8) & 0xFF_u32) < 100_u32
+      x += 1_f32 / d
+    end
+    y += 1_f32 / d
+  end
+  fail("label has #{ink} dark pixels, expected text") unless ink > 50
+  puts "pixels: ok (label ink #{ink})"
+
+  # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
+  ticks = 0
+  id = win.every(10) { ticks += 1; nil }
+  t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
+  while ticks < 2 && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 200_u64
+    win.step
+  end
+  fail("timer ran #{ticks} times in 200 ms, expected at least 2") if ticks < 2
+  win.cancel_timer(id)
+  puts "timers: ok"
+
+  # Inbox: a value sent from another thread reaches its handler on the UI thread.
+  results = win.inbox(String) { |s| title.text = s; nil }
+  group do |g|
+    g.spawn(unit: :new) { sleep(20); results.send("done"); nil }
+    t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
+    while title.text != "done" && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 2000_u64
+      win.step
+    end
+  end
+  fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
+  puts "inbox: ok"
+
+  # run's loop must end when the window closes. Only a send from another thread can wake
+  # it (focus is off the text fields, so no caret blink), and that handler closes the
+  # window. The 2 s timer only keeps a broken wake from hanging the test.
+  win.inject KeyDown.new(Key::Tab, Mods.new)
+  win.inject KeyDown.new(Key::Tab, Mods.new)
+  fail("focus is still on a text field") if win.ui.wants_text_input?
+  took = -1_i64
+  handle = win.handle
+  win.after(2000) { send(handle, "performClose:", null); nil }
+  t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
+  closer = win.inbox(String) { |_s| took = (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0).to_i64; send(handle, "performClose:", null); nil }
+  group do |g|
+    g.spawn(unit: :new) { sleep(60); closer.send("close"); nil }
+    win.run
+  end
+  fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 500
+  puts "inbox wake: #{took} ms"
+
+  closer.send("late")
+  results.send("late")
+  fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
+  puts "smoke ok"
+  0
+end
+
+exit main

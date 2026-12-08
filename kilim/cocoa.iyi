@@ -1,0 +1,214 @@
+# macOS bindings: the Objective-C runtime, CoreFoundation, CoreGraphics and CoreText.
+# Only what kilim calls is here.
+#
+# AppKit is reached through the Objective-C runtime. objc_msgSend is not variadic on
+# arm64: each call needs its exact signature. iyi refuses a second `fun` bound to the
+# same C symbol, so `msg(Proc(...))` casts the function's address to a Proc of that
+# signature. On arm64 a CGRect/NSPoint (an HFA) travels in d0-d3 either way, so a Proc
+# takes it as separate Float64 arguments and returns it as the struct.
+
+@[Unsafe("binds the Objective-C runtime, CoreFoundation, CoreGraphics and CoreText C APIs")]
+module kilim/cocoa
+
+# shortcut: iyi 0.22.0 still does not accept `pub` on a `lib`; `::` puts it at the top level.
+@[Link(framework: "AppKit")]
+@[Link(framework: "CoreGraphics")]
+@[Link(framework: "CoreText")]
+@[Link(framework: "CoreFoundation")]
+@[Link("objc")]
+lib ::LibMac
+  struct CGPoint
+    x : Float64
+    y : Float64
+  end
+
+  struct CGSize
+    w : Float64
+    h : Float64
+  end
+
+  struct CGRect
+    origin : CGPoint
+    size : CGSize
+  end
+
+  struct CFRange
+    location : Int64
+    length : Int64
+  end
+
+  struct CGAffineTransform
+    a : Float64
+    b : Float64
+    c : Float64
+    d : Float64
+    tx : Float64
+    ty : Float64
+  end
+
+  fun dlsym(handle : Void*, name : UInt8*) : Void*
+  fun clock_gettime_nsec_np(clock_id : Int32) : UInt64
+
+  fun objc_getClass(name : UInt8*) : Void*
+  fun sel_registerName(name : UInt8*) : Void*
+  fun objc_allocateClassPair(superclass : Void*, name : UInt8*, extra : UInt64) : Void*
+  fun objc_registerClassPair(cls : Void*) : Void
+  fun class_addMethod(cls : Void*, sel : Void*, imp : Void*, types : UInt8*) : Bool
+  fun class_addIvar(cls : Void*, name : UInt8*, size : UInt64, align : UInt8, types : UInt8*) : Bool
+  fun class_getInstanceVariable(cls : Void*, name : UInt8*) : Void*
+  fun ivar_getOffset(ivar : Void*) : Int64
+  fun objc_autoreleasePoolPush : Void*
+  fun objc_autoreleasePoolPop(pool : Void*) : Void
+
+  fun CFRelease(obj : Void*) : Void
+  fun CFRetain(obj : Void*) : Void*
+  fun CFStringCreateWithBytes(alloc : Void*, bytes : UInt8*, n : Int64, encoding : UInt32, bom : Bool) : Void*
+  fun CFStringGetLength(s : Void*) : Int64
+  fun CFDataCreate(alloc : Void*, bytes : UInt8*, n : Int64) : Void*
+  fun CFAttributedStringCreateMutable(alloc : Void*, max : Int64) : Void*
+  fun CFAttributedStringReplaceString(s : Void*, range : CFRange, with : Void*) : Void
+  fun CFAttributedStringSetAttribute(s : Void*, range : CFRange, name : Void*, value : Void*) : Void
+
+  fun CGColorSpaceCreateWithName(name : Void*) : Void*
+  fun CGColorSpaceRelease(cs : Void*) : Void
+  fun CGColorCreateSRGB(r : Float64, g : Float64, b : Float64, a : Float64) : Void*
+  fun CGColorRelease(c : Void*) : Void
+  fun CGBitmapContextCreate(data : Void*, w : UInt64, h : UInt64, bits : UInt64, row : UInt64, cs : Void*, info : UInt32) : Void*
+  fun CGBitmapContextGetData(ctx : Void*) : Void*
+  fun CGBitmapContextCreateImage(ctx : Void*) : Void*
+  fun CGContextRelease(ctx : Void*) : Void
+  fun CGImageRelease(img : Void*) : Void
+  fun CGContextSaveGState(ctx : Void*) : Void
+  fun CGContextRestoreGState(ctx : Void*) : Void
+  fun CGContextTranslateCTM(ctx : Void*, x : Float64, y : Float64) : Void
+  fun CGContextScaleCTM(ctx : Void*, x : Float64, y : Float64) : Void
+  fun CGContextSetRGBFillColor(ctx : Void*, r : Float64, g : Float64, b : Float64, a : Float64) : Void
+  fun CGContextSetRGBStrokeColor(ctx : Void*, r : Float64, g : Float64, b : Float64, a : Float64) : Void
+  fun CGContextSetLineWidth(ctx : Void*, w : Float64) : Void
+  fun CGContextFillRect(ctx : Void*, r : CGRect) : Void
+  fun CGContextStrokeRect(ctx : Void*, r : CGRect) : Void
+  fun CGContextClipToRect(ctx : Void*, r : CGRect) : Void
+  fun CGContextMoveToPoint(ctx : Void*, x : Float64, y : Float64) : Void
+  fun CGContextAddLineToPoint(ctx : Void*, x : Float64, y : Float64) : Void
+  fun CGContextStrokePath(ctx : Void*) : Void
+  fun CGContextDrawImage(ctx : Void*, r : CGRect, img : Void*) : Void
+  fun CGContextSetTextMatrix(ctx : Void*, t : CGAffineTransform) : Void
+  fun CGContextSetTextPosition(ctx : Void*, x : Float64, y : Float64) : Void
+  fun CGContextSetShouldSmoothFonts(ctx : Void*, b : Bool) : Void
+
+  fun CTFontManagerCreateFontDescriptorFromData(data : Void*) : Void*
+  fun CTFontCreateWithFontDescriptor(desc : Void*, size : Float64, matrix : Void*) : Void*
+  fun CTFontCreateWithName(name : Void*, size : Float64, matrix : Void*) : Void*
+  fun CTFontCopyFamilyName(font : Void*) : Void*
+  fun CTFontGetAscent(font : Void*) : Float64
+  fun CTFontGetDescent(font : Void*) : Float64
+  fun CTFontGetLeading(font : Void*) : Float64
+  fun CTLineCreateWithAttributedString(s : Void*) : Void*
+  fun CTLineGetTypographicBounds(line : Void*, ascent : Float64*, descent : Float64*, leading : Float64*) : Float64
+  fun CTLineDraw(line : Void*, ctx : Void*) : Void
+
+  $ct_font_attribute_name = kCTFontAttributeName : Void*
+  $ct_foreground_color_attribute_name = kCTForegroundColorAttributeName : Void*
+  $cg_color_space_srgb = kCGColorSpaceSRGB : Void*
+  $ns_default_run_loop_mode = NSDefaultRunLoopMode : Void*
+  $ns_pasteboard_type_string = NSPasteboardTypeString : Void*
+end
+
+pub UTF8 = 0x08000100_u32
+pub ALL_EVENTS = 0xFFFFFFFFFFFFFFFF_u64
+# kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little: BGRA in memory, as on Windows.
+pub BGRA = 0x2002_u32
+
+pub def null : Void*
+  Pointer(Void).new(0_u64)
+end
+
+# objc_msgSend as a Proc of signature P (self, _cmd, arguments...).
+MSG = LibMac.dlsym(Pointer(Void).new(0xFFFFFFFFFFFFFFFE_u64), "objc_msgSend")
+
+pub def msg(type : P.class) : P forall P
+  msg_at(MSG, type)
+end
+
+# objc_msgSend found afresh, for code that runs on other threads: MSG is module state,
+# which a parallel task may not reach.
+pub def msg_any_thread(type : P.class) : P forall P
+  msg_at(LibMac.dlsym(Pointer(Void).new(0xFFFFFFFFFFFFFFFE_u64), "objc_msgSend"), type)
+end
+
+def msg_at(fn : Void*, type : P.class) : P forall P
+  pair = {fn, Pointer(Void).new(0_u64)}
+  pointerof(pair).as(P*).value
+end
+
+pub def sel(name : String) : Void*
+  LibMac.sel_registerName(name)
+end
+
+pub def cls(name : String) : Void*
+  LibMac.objc_getClass(name)
+end
+
+# [obj name] for methods returning an object (or nothing).
+pub def send(obj : Void*, name : String) : Void*
+  msg(Proc(Void*, Void*, Void*)).call(obj, sel(name))
+end
+
+pub def send(obj : Void*, name : String, a : Void*) : Void*
+  msg(Proc(Void*, Void*, Void*, Void*)).call(obj, sel(name), a)
+end
+
+pub def send_bool(obj : Void*, name : String, a : Bool) : Nil
+  msg(Proc(Void*, Void*, Bool, Nil)).call(obj, sel(name), a)
+end
+
+pub def send_i64(obj : Void*, name : String) : Int64
+  msg(Proc(Void*, Void*, Int64)).call(obj, sel(name))
+end
+
+pub def send_f64(obj : Void*, name : String) : Float64
+  msg(Proc(Void*, Void*, Float64)).call(obj, sel(name))
+end
+
+# A C function pointer for an IMP: a Proc is {function, closure data}, and a proc literal
+# that captures nothing is a plain C-ABI function (the macOS spike checked it on arm64).
+# shortcut: nothing checks that p captures nothing; every caller passes such a literal.
+pub def imp(p : P) : Void* forall P
+  pointerof(p).as(Void**).value
+end
+
+# An autoreleased NSString.
+pub def nsstring(s : String) : Void*
+  msg(Proc(Void*, Void*, UInt8*, Void*)).call(cls("NSString"), sel("stringWithUTF8String:"), s.to_unsafe)
+end
+
+# An NSString's (or CFString's) text; "" for nil.
+pub def from_nsstring(ns : Void*) : String
+  return "" if ns.address == 0
+  p = msg(Proc(Void*, Void*, UInt8*)).call(ns, sel("UTF8String"))
+  return "" if p.address == 0
+  len = 0
+  while p[len] != 0_u8
+    len += 1
+  end
+  String.new(len) { |t| t.copy_from(p, len) }
+end
+
+# A CFString the caller releases.
+pub def cfstring(s : String) : Void*
+  LibMac.CFStringCreateWithBytes(null, s.to_unsafe, s.bytesize.to_i64, UTF8, false)
+end
+
+pub def cgrect(x : Float64, y : Float64, w : Float64, h : Float64) : LibMac::CGRect
+  r = LibMac::CGRect.new
+  r.origin.x = x
+  r.origin.y = y
+  r.size.w = w
+  r.size.h = h
+  r
+end
+
+pub def mac_fatal(why : String) : NoReturn
+  STDERR.puts "kilim: #{why}"
+  exit 1
+end
