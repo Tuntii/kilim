@@ -5,7 +5,7 @@
 <h1 align="center">kilim</h1>
 
 <p align="center">
-  A retained-mode GUI library for <a href="https://iyi.dev">iyi</a>, woven from scratch on Win32 + Direct2D on Windows and SDL3 elsewhere.
+  A retained-mode GUI library for <a href="https://iyi.dev">iyi</a>, woven from scratch on Win32 + Direct2D on Windows, AppKit + CoreGraphics on macOS and SDL3 on Linux.
 </p>
 
 <p align="center">
@@ -35,9 +35,9 @@
   them directly (`label.text = "..."`, `list.add(row)`), in the spirit of V's
   `ui`.
 - **Plain iyi.** No `--crystal` and no Crystal standard library. On Windows
-  kilim uses only the system's Win32, Direct2D and DirectWrite, so there are
-  no DLLs to ship; on Linux and macOS the native dependencies are SDL3 and
-  SDL3_ttf.
+  kilim uses only the system's Win32, Direct2D and DirectWrite, and on macOS
+  only AppKit, CoreGraphics and CoreText, so there are no libraries to ship;
+  on Linux the native dependencies are SDL3 and SDL3_ttf.
 - **Unicode text that works.** Turkish and other non-ASCII text displays and
   edits correctly, with an embedded Noto Sans font. On Windows, characters it
   lacks (emoji, CJK) come from the system's font fallback.
@@ -162,9 +162,9 @@ curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.sh | IY
 
 ### SDL3 and SDL3_ttf
 
-The versions are pinned in `scripts/sdl-versions.txt`. On Windows SDL is only
-needed for the SDL backend, which a program selects with `-Dsdl`
-(`iyi run -Dsdl main.iyi`); the default Windows build uses the native backend.
+The versions are pinned in `scripts/sdl-versions.txt`. On Windows and macOS SDL
+is only needed for the SDL backend, which a program selects with `-Dsdl`
+(`iyi run -Dsdl main.iyi`); the default build there uses the native backend.
 
 | Platform | Setup |
 |---|---|
@@ -182,7 +182,8 @@ iyi test                                            # core tests, no SDL needed
 iyi run examples/todo.iyi                           # the to-do example
 KILIM_SELFTEST=todo.bmp iyi run examples/todo.iyi   # hands-off acceptance test, writes todo.bmp
 iyi run examples/smoke_win32.iyi                    # Windows: native backend end to end
-iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end (-Dsdl only on Windows)
+iyi run examples/smoke_macos.iyi                    # macOS: native backend end to end
+iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end (-Dsdl not needed on Linux)
 ```
 
 Benchmarks print Markdown tables (median and 95th percentile per case, for
@@ -269,7 +270,11 @@ CI runs without a visible display, so check these by hand on a real screen:
   a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put
   the scale in `SDL_GetWindowDisplayScale`.)
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
-  candidate windows open next to the caret and do not cover the text.
+  candidate windows open next to the caret and do not cover the text. (The
+  native macOS backend has no input method support yet: dead keys work, IMEs
+  and the emoji picker do not; `-Dsdl` has them.)
+- On macOS: a Retina display (text sharp at 2x), moving the window between a
+  Retina and a non-Retina display, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
 
