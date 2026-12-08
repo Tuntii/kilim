@@ -55,6 +55,13 @@ pub class ListView < Widget
   getter rows : Array(ListRow) = [] of ListRow
   getter selected : Int32? = nil
   property on_select : (Int32 -> Nil)?
+  # Rows can be dragged when set: the payload is DragData.new(drag_kind, [row.key], row.title).
+  property drag_kind : String? = nil
+  # Takes drags of this kind. on_drop gets the data and the insertion index, 0..rows.size,
+  # counted in the rows as they are now (before the app moves anything). The app moves
+  # its data and sets rows again; dropping a row back where it was is the app's no-op.
+  property drop_kind : String? = nil
+  property on_drop : (DragData, Int32 -> Nil)? = nil
 
   def initialize(@on_select : (Int32 -> Nil)? = nil)
     self.sizing = Sizing.fill
@@ -155,6 +162,7 @@ pub class ListView < Widget
   pub def draw(c : Canvas) : Nil
     # With no selected row to carry the ring, the visible part of the list shows the focus.
     c.stroke_rect(@bounds.intersect(viewport), FOCUS_RING) if focused && @selected.nil?
+    draw_drop_mark(c)
     return if @rows.empty?
     measure_rows(c)
     vp = viewport
@@ -166,6 +174,56 @@ pub class ListView < Widget
       draw_row(c, i, rr) if c.visible?(rr)
       i += 1
     end
+  end
+
+  # A 2 px line where a drop would land, kept inside the list.
+  def draw_drop_mark(c : Canvas) : Nil
+    return unless at = @drop_at
+    return if @dirty
+    y = @bounds.y + @tops[at] - 1
+    y = @bounds.y if y < @bounds.y
+    y = @bounds.y + @bounds.h - 2 if y + 2 > @bounds.y + @bounds.h && @bounds.h >= 2
+    c.fill_rect(Rect.new(@bounds.x, y, @bounds.w, 2_f32), ACCENT)
+  end
+
+  # Where a drop at screen-y y goes: before the row whose top half it is in.
+  def drop_index(y : Float32) : Int32
+    return @rows.size if @dirty
+    cy = y - @bounds.y
+    i = row_at(cy)
+    return (cy < 0 ? 0 : @rows.size) unless i
+    at = cy < (@tops[i] + @tops[i + 1]) / 2 ? i : i + 1
+    # Above a leading group header there is no group to land in.
+    at = 1 if at == 0 && @rows[0].header
+    at
+  end
+
+  pub def drag_start(x : Float32, y : Float32) : DragData?
+    return nil unless k = @drag_kind
+    return nil if @dirty
+    return nil unless i = row_at(y - @bounds.y)
+    r = @rows[i]
+    return nil if r.header
+    DragData.new(k, [r.key], r.title)
+  end
+
+  pub def accepts_drop?(d : DragData) : Bool
+    !@on_drop.nil? && @drop_kind == d.kind
+  end
+
+  # Ui repaints on every drag move, so the mark needs no invalidate.
+  pub def drag_over(d : DragData, x : Float32, y : Float32) : Nil
+    @drop_at = drop_index(y)
+  end
+
+  pub def drag_leave : Nil
+    @drop_at = nil
+  end
+
+  pub def drop(d : DragData, x : Float32, y : Float32) : Bool
+    return false unless f = @on_drop
+    f.call(d, drop_index(y))
+    true
   end
 
   def draw_row(c : Canvas, i : Int32, rr : Rect) : Nil
@@ -249,5 +307,7 @@ pub class ListView < Widget
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
   @dirty : Bool = true
+  # The insertion index the drag over this list points at.
+  @drop_at : Int32? = nil
   @canvas : Canvas? = nil
 end

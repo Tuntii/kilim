@@ -34,6 +34,18 @@ pub struct Sizing
   end
 end
 
+# What is being dragged. `kind` is the app's own name for it ("task"); a target
+# accepts by kind. `items` are keys the app understands (ids). `label` is what the
+# ghost under the pointer shows.
+pub class DragData
+  getter kind : String
+  getter items : Array(String)
+  getter label : String
+
+  def initialize(@kind : String, @items : Array(String), @label : String)
+  end
+end
+
 pub abstract class Widget
   property bounds : Rect = Rect.new(0, 0, 0, 0)
   property parent : Widget? = nil
@@ -107,6 +119,42 @@ pub abstract class Widget
   end
 
   pub def blink : Nil
+  end
+
+  # Drag source. Asked once per press, when the pointer has moved DRAG_THRESHOLD
+  # with the button held, if this widget handled the MouseDown. x, y is where the
+  # press was. nil keeps the ordinary capture drag (text selection, scrollbars).
+  pub def drag_start(x : Float32, y : Float32) : DragData?
+    nil
+  end
+
+  # Drag source: the drag ended; dropped is true if a target took it.
+  pub def drag_end(dropped : Bool) : Nil
+  end
+
+  # Drag target. Ui offers the drag to the widget under the pointer, then to its
+  # ancestors; the first that accepts it is the target.
+  pub def accepts_drop?(d : DragData) : Bool
+    false
+  end
+
+  # Drag target: the pointer moved over it (draw an insertion mark).
+  pub def drag_over(d : DragData, x : Float32, y : Float32) : Nil
+  end
+
+  # Drag target: the pointer left it, or the drag ended (after `drop` too). Remove the mark.
+  pub def drag_leave : Nil
+  end
+
+  # During a drag the pointer is at x, y over this widget: a scroll container near its
+  # edge scrolls one step. true if it moved; Ui asks the hit widget, then its ancestors.
+  pub def drag_scroll(x : Float32, y : Float32) : Bool
+    false
+  end
+
+  # Drag target: the button was released over it. true if it took the data.
+  pub def drop(d : DragData, x : Float32, y : Float32) : Bool
+    false
   end
 
   pub def root : Widget

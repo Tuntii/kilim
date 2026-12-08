@@ -127,6 +127,24 @@ cannot touch the window or its widgets (the compiler refuses it), only the inbox
 Sent values must be `Share`: strings, numbers, `Share` structs. After the window
 closes, sends are dropped.
 
+**Drag and drop.** List rows can be dragged between lists and reordered inside one,
+for a board with one column per status:
+
+```iyi
+col = Kilim.list_view
+col.drag_kind = "task"   # rows can be dragged; the payload carries the row's key
+col.drop_kind = "task"   # takes drags of this kind
+col.on_drop = ->(d : Kilim::Widget::DragData, at : Int32) { move_task(d.items[0], status, at); nil }
+```
+
+`at` is the insertion index in the rows as they are (0 to `rows.size`); the app
+moves its data and sets `rows` again. A press becomes a drag once the pointer moves
+4 px with the button held, so a click still selects. Escape cancels, and near the
+top or bottom edge of a `scroll` the list scrolls. Any widget can be a source or a
+target through the `Widget` hooks (`drag_start`, `accepts_drop?`, `drag_over`,
+`drop`, ...); see `kilim/widget.iyi`. Dragging has no keyboard equivalent, so give
+the same action a shortcut too. Only drags inside one window are supported.
+
 **Keyboard.** Tab and Shift+Tab move focus. In a textbox, use the arrow keys,
 Home/End, Backspace/Delete and Enter. Click and drag, or hold Shift with the
 arrows, Home and End, to select. Ctrl+Left/Right (Option on macOS) moves by word,

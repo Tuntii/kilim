@@ -17,6 +17,8 @@ import kilim/label::{Label}
 import kilim/button::{Button}
 import kilim/text_area::{TextArea}
 import kilim/window::{Window}
+import kilim/list_view::*
+import kilim/widget::{DragData, Sizing}
 
 PAD = 12_f32
 
@@ -43,6 +45,16 @@ def push_button(type : UInt32, x : Float32, y : Float32, clicks : UInt8 = 1_u8) 
   b.x = x
   b.y = y
   pointerof(e).as(LibSDL3::MouseButtonEvent*).value = b
+  push(e)
+end
+
+def push_motion(x : Float32, y : Float32) : Nil
+  e = LibSDL3::Event.new
+  m = LibSDL3::MouseMotionEvent.new
+  m.type = LibSDL3::EVENT_MOUSE_MOTION
+  m.x = x
+  m.y = y
+  pointerof(e).as(LibSDL3::MouseMotionEvent*).value = m
   push(e)
 end
 
@@ -133,6 +145,30 @@ def main : Int32
 
   win.step
   win.screenshot("smoke.bmp")
+
+  # Drag and drop with real SDL events: the first row of a list dragged below the second.
+  drops = [] of String
+  list = ListView.new
+  list.rows = [ListRow.new("One", key: "r0"), ListRow.new("Two", key: "r1")]
+  list.drag_kind = "row"
+  list.drop_kind = "row"
+  list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
+  # Two rows are about 56 high; grabbed at its top, row 0 dropped at the list's bottom goes to index 2.
+  list.sizing = Sizing.fixed(60_f32)
+  # The text area is done with; the list takes its place in the 240 px window.
+  root.remove(notes)
+  root.add(list)
+  win.step
+  lx = list.bounds.x + 10
+  ly = list.bounds.y
+  push_motion(lx, ly + 5)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_DOWN, lx, ly + 5)
+  push_motion(lx, ly + 13)
+  push_motion(lx, ly + 57)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_UP, lx, ly + 57)
+  win.step
+  fail("drops after a real drag are #{drops}, expected [\"r0 2\"]") unless drops == ["r0 2"]
+  puts "drag and drop: ok"
 
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0

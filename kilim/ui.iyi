@@ -30,6 +30,8 @@ pub class Ui < Context
   # Text an input method is still composing (macOS marked text), drawn at the caret
   # until it is committed as TextInput. The window sets it; a focus change clears it.
   getter preedit : String = ""
+  # The drag in progress, if any.
+  getter dragging : DragData? = nil
 
   def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
     @shortcuts = [] of Shortcut
@@ -43,7 +45,10 @@ pub class Ui < Context
 
   pub def resize(w : Float32, h : Float32) : Nil
     # The popup is anchored to a rect that a new size moves; repaints at the same size keep it.
-    hide_overlay if w != @w || h != @h
+    if w != @w || h != @h
+      hide_overlay
+      cancel_drag
+    end
     @w = w
     @h = h
     @root.needs_frame = true
@@ -81,6 +86,7 @@ pub class Ui < Context
   pub def show_modal(w : Widget) : Nil
     close_modal if @modal
     hide_overlay
+    cancel_drag
     @modal_prev = @focused
     @modal = w
     # Nothing behind the modal keeps input: a drag in progress ends, hover and focus move into the modal.
@@ -205,6 +211,99 @@ pub class Ui < Context
       o.draw(@canvas)
     end
     draw_preedit
+    draw_ghost
+    true
+  end
+
+  # The dragged label, below and right of the pointer, kept inside the window.
+  def draw_ghost : Nil
+    return unless d = @dragging
+    s = @canvas.measure(d.label)
+    w = s.w + 2 * PADDING
+    h = @canvas.line_height + PADDING
+    x = @mx + 12
+    y = @my + 12
+    x = @w - w if x + w > @w
+    y = @my - 4 - h if y + h > @h
+    x = 0_f32 if x < 0
+    y = 0_f32 if y < 0
+    r = Rect.new(x, y, w, h)
+    @canvas.fill_rect(r, POPUP_BG)
+    @canvas.stroke_rect(r, BORDER)
+    @canvas.text(x + PADDING, y + PADDING / 2, d.label, FG)
+  end
+
+  # Ends the drag without a drop: Escape, a modal, a resize, a lost mouse capture,
+  # or the source leaving the tree.
+  pub def cancel_drag : Nil
+    return unless @dragging
+    finish_drag(false)
+  end
+
+  # Clears the session before the hooks run, so a hook that changes the tree or
+  # starts another drag sees a clean Ui.
+  def finish_drag(dropped : Bool) : Nil
+    src = @drag_source
+    tgt = @drop_target
+    @dragging = nil
+    @drag_source = nil
+    @drop_target = nil
+    @paint_pending = true
+    if t = tgt
+      t.drag_leave
+    end
+    if s = src
+      s.drag_end(dropped)
+    end
+  end
+
+  # The widget under the pointer or its nearest ancestor that takes d.
+  def drop_target_at(d : DragData, x : Float32, y : Float32) : Widget?
+    w = hit_at(x, y)
+    while w
+      return w if w.accepts_drop?(d)
+      w = w.parent
+    end
+    nil
+  end
+
+  def drag_move(x : Float32, y : Float32) : Nil
+    return unless d = @dragging
+    # Near the edge of a scrolled list: it scrolls first, and the target is found in the new layout.
+    w = hit_at(x, y)
+    while w
+      break if w.drag_scroll(x, y)
+      w = w.parent
+    end
+    layout_pending
+    t = drop_target_at(d, x, y)
+    if t != @drop_target
+      if o = @drop_target
+        o.drag_leave
+      end
+      @drop_target = t
+    end
+    if n = t
+      n.drag_over(d, x, y)
+    end
+    # The ghost follows the pointer.
+    @paint_pending = true
+  end
+
+  # Past the threshold, once per press: the captured widget may turn the press into a drag.
+  def maybe_start_drag(c : Widget, x : Float32, y : Float32) : Bool
+    return false if @drag_asked
+    dx = x - @press_x
+    dy = y - @press_y
+    return false if dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD
+    @drag_asked = true
+    return false unless d = c.drag_start(@press_x, @press_y)
+    # The source stops getting moves and the release; the session has them now.
+    c.pressed = false
+    @captured = nil
+    @dragging = d
+    @drag_source = c
+    drag_move(x, y)
     true
   end
 
@@ -292,11 +391,15 @@ pub class Ui < Context
       layout_pending
       remember(e.x, e.y)
       set_hover(hit_at(e.x, e.y))
-      # A held button means a drag: the capturing widget follows the pointer.
-      if c = @captured
-        c.handle(e, self)
+      if @dragging
+        drag_move(e.x, e.y)
+      elsif c = @captured
+        # A held button: the capturing widget follows the pointer, unless it starts a drag.
+        c.handle(e, self) unless maybe_start_drag(c, e.x, e.y)
       end
     when MouseDown
+      # Another button while dragging: the drag owns the mouse.
+      return if @dragging
       layout_pending
       remember(e.x, e.y)
       set_hover(hit_at(e.x, e.y))
@@ -312,12 +415,21 @@ pub class Ui < Context
         if @modal == m
           # The first widget that handles the event gets capture; MouseUp goes to it.
           @captured = handler
+          @press_x = e.x
+          @press_y = e.y
+          @drag_asked = false
           # Popup rows are not focus targets: the owner keeps focus.
           focus(focus_target(@hovered)) unless in_overlay?(@hovered)
         end
       end
     when MouseUp
-      if c = @captured
+      if d = @dragging
+        taken = false
+        if t = @drop_target
+          taken = t.drop(d, e.x, e.y)
+        end
+        finish_drag(taken)
+      elsif c = @captured
         c.handle(e, self)
         @captured = nil
       end
@@ -329,9 +441,16 @@ pub class Ui < Context
         hide_overlay
       else
         bubble(@modal ? hit_at(e.x, e.y) : @root.hit(e.x, e.y), e)
+        # The content moved under the pointer: the insertion mark follows it.
+        if @dragging
+          layout_pending
+          drag_move(e.x, e.y)
+        end
       end
     when KeyDown, TextInput
-      if e.is_a?(KeyDown) && e.key.escape? && @overlay
+      if e.is_a?(KeyDown) && e.key.escape? && @dragging
+        cancel_drag
+      elsif e.is_a?(KeyDown) && e.key.escape? && @overlay
         hide_overlay
       elsif e.is_a?(KeyDown) && run_shortcut(e)
       elsif e.is_a?(KeyDown) && e.key.tab?
@@ -443,8 +562,17 @@ pub class Ui < Context
     @paint_pending = true
   end
 
-  # Widgets detached from the tree must not stay in hover/capture/focus.
+  # Widgets detached from the tree must not stay in hover/capture/focus/drag.
   def sanitize : Nil
+    if s = @drag_source
+      cancel_drag unless live?(s)
+    end
+    if t = @drop_target
+      unless live?(t)
+        t.drag_leave
+        @drop_target = nil
+      end
+    end
     if h = @hovered
       unless live?(h)
         h.hovered = false
@@ -478,6 +606,12 @@ pub class Ui < Context
 
   @root : Widget
   @modal_prev : Widget? = nil
+  @drag_source : Widget? = nil
+  @drop_target : Widget? = nil
+  # Where the captured press started, and whether its source was asked for a drag.
+  @press_x : Float32 = 0_f32
+  @press_y : Float32 = 0_f32
+  @drag_asked : Bool = true
   @anchor : Rect = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
   @mx : Float32
   @my : Float32
