@@ -134,6 +134,14 @@ def main : Int32
   # not be typed, and ASCII.
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("second Tab did not focus the textbox") unless input.focused
+  # Diagnostic: what a synthetic key event with these characters types.
+  [{0_u16, "😀"}, {50_u16, "😀"}, {0_u16, "é"}, {0_u16, "ab"}, {0xFFFF_u16, "😀"}].each do |v|
+    input.text = ""
+    post_key(win, v[0], v[1])
+    win.step
+    puts "diag: keyCode #{v[0]} #{v[1].inspect} -> #{input.text.inspect}"
+  end
+  input.text = ""
   post_key(win, 1_u16, "ş")
   post_key(win, 0_u16, "😀")
   post_key(win, 8_u16, "\u0003", MOD_CONTROL)
