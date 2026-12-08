@@ -1,6 +1,6 @@
 # End-to-end check of the native macOS backend (the SDL one is smoke.iyi, built
-# with -Dsdl): opens a window, posts real NSEvents (click, Enter, typed text with a
-# surrogate pair, two lines into a text area, a double-click, a dropdown pick),
+# with -Dsdl): opens a window, posts real NSEvents (click, Enter, typed Turkish text,
+# two lines into a text area, a double-click, a dropdown pick),
 # checks the embedded font, round-trips the pasteboard (and puts back the text it
 # held), resizes, saves smoke_macos.bmp and checks its pixels, and hands values sent
 # from other threads to the UI thread (Inbox), ending the run loop with a close sent
@@ -67,6 +67,10 @@ def post_key(win : Window, code : UInt16, chars : String, flags : UInt64 = 0_u64
     KEY_DOWN, 0.0, 0.0, flags, 0.0, send_i64(win.handle, "windowNumber"), null, s, s, repeat, code)
 end
 
+def type_text(win : Window, s : String) : Nil
+  s.each_char { |c| post_key(win, 0_u16, c.to_s) }
+end
+
 def click(win : Window, x : Float32, y : Float32) : Nil
   post_mouse(win, LEFT_DOWN, x, y)
   post_mouse(win, LEFT_UP, x, y)
@@ -130,31 +134,24 @@ def main : Int32
   win.step
   fail("shortcut hits are #{hits.n}, expected 11") unless hits.n == 11
 
-  # Typed text: a BMP letter, a surrogate pair, a control character (Ctrl+C) that must
-  # not be typed, and ASCII.
+  # Typed text, one character per key as a keyboard sends it (AppKit rebuilds the
+  # characters of a synthetic key event from its key code unless they are one UTF-16
+  # unit): Turkish letters, a control character (Ctrl+C) that must not be typed, ASCII.
+  # Emoji come through the character viewer (NSTextInputClient), which is not there yet.
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("second Tab did not focus the textbox") unless input.focused
-  # Diagnostic: what a synthetic key event with these characters types.
-  [{0_u16, "😀"}, {50_u16, "😀"}, {0_u16, "é"}, {0_u16, "ab"}, {0xFFFF_u16, "😀"}].each do |v|
-    input.text = ""
-    post_key(win, v[0], v[1])
-    win.step
-    puts "diag: keyCode #{v[0]} #{v[1].inspect} -> #{input.text.inspect}"
-  end
-  input.text = ""
-  post_key(win, 1_u16, "ş")
-  post_key(win, 0_u16, "😀")
+  type_text(win, "şğ")
   post_key(win, 8_u16, "\u0003", MOD_CONTROL)
-  post_key(win, 0_u16, "A")
+  type_text(win, "Aö")
   win.step
-  fail("typed text is #{input.text.inspect}, expected \"ş😀A\"") unless input.text == "ş😀A"
+  fail("typed text is #{input.text.inspect}, expected \"şğAö\"") unless input.text == "şğAö"
 
   post_key(win, VK_TAB, "\t")
   win.step
   fail("a posted Tab did not focus the text area") unless notes.focused
-  post_key(win, 0_u16, "Çalış")
+  type_text(win, "Çalış")
   post_key(win, VK_RETURN, "\r")
-  post_key(win, 0_u16, "şöğüt")
+  type_text(win, "şöğüt")
   win.step
   fail("text area holds #{notes.text.inspect}, expected \"Çalış\\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
   puts "typing: ok"
