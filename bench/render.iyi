@@ -15,6 +15,8 @@ import kilim/window::{BACKEND}
 def main : Int32
   if BACKEND == "sdl"
     header("Render (SDL, renderer: #{ENV["SDL_RENDER_DRIVER"]? || "default"})")
+  elsif BACKEND == "cocoa"
+    header("Render (AppKit + CoreGraphics + CoreText)")
   else
     header("Render (Win32 + Direct2D)")
   end

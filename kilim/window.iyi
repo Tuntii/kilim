@@ -1,5 +1,6 @@
 # The platform window. On Windows it is the native backend (Win32 + Direct2D +
-# DirectWrite) unless the program is built with `-Dsdl`; elsewhere it is SDL3.
+# DirectWrite) and on macOS the native AppKit + CoreGraphics + CoreText one, unless
+# the program is built with `-Dsdl`; elsewhere it is SDL3.
 # shortcut: iyi cannot re-export a class under a short name, so Window subclasses
 # the chosen backend; once `pub alias` works across modules, alias it instead.
 
@@ -11,6 +12,13 @@ module kilim/window
   pub BACKEND = "win32"
 
   pub class Window < WinWindow
+  end
+{% elsif flag?(:darwin) && !flag?(:sdl) %}
+  import kilim/mac_window::{MacWindow}
+
+  pub BACKEND = "cocoa"
+
+  pub class Window < MacWindow
   end
 {% else %}
   import kilim/sdl_window::{SdlWindow}

@@ -152,7 +152,7 @@ def selftest(win : Window, app : App, bmp : String) : Nil
   win.step
   px = win.screenshot(bmp)
   # Only the native backend returns pixels: the selection colour must show inside the box.
-  {% if flag?(:win32) && !flag?(:sdl) %}
+  {% if (flag?(:win32) || flag?(:darwin)) && !flag?(:sdl) %}
     d = win.density
     w = (480 * d).round.to_i # the window is 480 logical units wide
     hits = 0
