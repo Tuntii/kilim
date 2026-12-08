@@ -176,6 +176,8 @@ def main : Int32
     SEEN.click_y = p.y
     nil
   end), "v@:@")
+  # A method called straight through objc_msgSend: tells a bad IMP from a view AppKit does not draw.
+  ok &&= LibMac.class_addMethod(vc, sel("kilimPing:"), imp(->(v : Void*, s : Void*, n : Int64) { n * 2 }), "q@:q")
   ok &&= LibMac.class_addMethod(vc, sel("acceptsFirstResponder"), imp(->(v : Void*, s : Void*) { true }), "B@:")
   fail("class_addMethod") unless ok
   LibMac.objc_registerClassPair(vc)
@@ -193,12 +195,17 @@ def main : Int32
   fail("view bounds #{b.origin.x},#{b.origin.y} #{b.size.w}x#{b.size.h}, expected 0,0 #{W}x#{H}") unless b.size.w == W && b.size.h == H && b.origin.x == 0
   puts "2/5 structs: bounds #{b.size.w}x#{b.size.h}"
 
-  # Risk 3: drawRect: runs our proc; the pixels it drew are read back.
+  # Risk 3: our procs run as methods; drawRect: draws, and the pixels are read back.
+  pong = msg(Proc(Void*, Void*, Int64, Int64)).call(view, sel("kilimPing:"), 21_i64)
+  fail("kilimPing: returned #{pong}, expected 42") unless pong == 42
+  visible = msg(Proc(Void*, Void*, Bool)).call(win, sel("isVisible"))
+  layer = msg(Proc(Void*, Void*, Bool)).call(view, sel("wantsLayer"))
   send(view, "display")
-  fail("drawRect: did not run") unless SEEN.draws > 0
+  puts "imp: ok; window visible #{visible}, layer-backed #{layer}, drawRect: after display x#{SEEN.draws}"
   rep = msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*)).call(view, sel("bitmapImageRepForCachingDisplayInRect:"), 0.0, 0.0, W, H)
   fail("no bitmap rep") if rep.address == 0
   msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*, Nil)).call(view, sel("cacheDisplayInRect:toBitmapImageRep:"), 0.0, 0.0, W, H, rep)
+  fail("drawRect: did not run, not even for cacheDisplayInRect:") unless SEEN.draws > 0
   pw = msg(Proc(Void*, Void*, Int64)).call(rep, sel("pixelsWide"))
   ph = msg(Proc(Void*, Void*, Int64)).call(rep, sel("pixelsHigh"))
   scale = pw / W
