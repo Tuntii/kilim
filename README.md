@@ -270,11 +270,11 @@ CI runs without a visible display, so check these by hand on a real screen:
   a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put
   the scale in `SDL_GetWindowDisplayScale`.)
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
-  candidate windows open next to the caret and do not cover the text. (The
-  native macOS backend has no input method support yet: dead keys work, IMEs
-  and the emoji picker do not; `-Dsdl` has them.)
-- On macOS: a Retina display (text sharp at 2x), moving the window between a
-  Retina and a non-Retina display, and Cmd+Q closing the app.
+  candidate windows open next to the caret and do not cover the text. On
+  macOS the composition is drawn at the caret, underlined, and the candidate
+  window and the emoji picker (Ctrl+Cmd+Space) open there.
+- On macOS: text sharp on a Retina display, moving the window between a
+  Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
 

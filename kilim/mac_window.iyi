@@ -13,6 +13,7 @@ import kilim/cg_canvas::{CgCanvas, MacClipboard}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
 import kilim/widget::{Widget}
+import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
@@ -83,6 +84,38 @@ def on_key(v : Void*, e : Void*) : Nil
   end
 end
 
+def on_insert(v : Void*, text : Void*) : Nil
+  if w = window_of(v)
+    w.ime_insert(text)
+  end
+end
+
+def on_set_marked(v : Void*, text : Void*) : Nil
+  if w = window_of(v)
+    w.ime_mark(text)
+  end
+end
+
+def on_unmark(v : Void*) : Nil
+  if w = window_of(v)
+    w.ime_unmark
+  end
+end
+
+def on_marked_range(v : Void*) : LibMac::NSRange
+  if w = window_of(v)
+    return w.ime_marked_range
+  end
+  nsrange(NS_NOT_FOUND, 0_u64)
+end
+
+def on_first_rect(v : Void*) : LibMac::CGRect
+  if w = window_of(v)
+    return w.ime_rect
+  end
+  cgrect(0.0, 0.0, 0.0, 0.0)
+end
+
 def on_will_close(v : Void*) : Nil
   if w = window_of(v)
     w.closing
@@ -134,6 +167,33 @@ def setup_app : Nil
   end
   ok &&= LibMac.class_addMethod(vc, sel("scrollWheel:"), imp(->(v : Void*, s : Void*, e : Void*) { on_wheel(v, e); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("keyDown:"), imp(->(v : Void*, s : Void*, e : Void*) { on_key(v, e); nil }), "v@:@")
+  # NSTextInputClient: keyboard layouts, dead keys, input methods and the emoji picker
+  # type through it. An NSRange argument is two UInt64s (the arm64 ABI passes it in two
+  # registers); one returned travels back in x0-x1.
+  if proto = LibMac.objc_getProtocol("NSTextInputClient")
+    LibMac.class_addProtocol(vc, proto) if proto.address != 0
+  end
+  ok &&= LibMac.class_addMethod(vc, sel("insertText:replacementRange:"),
+    imp(->(v : Void*, s : Void*, t : Void*, at : UInt64, n : UInt64) { on_insert(v, t); nil }), "v@:@{_NSRange=QQ}")
+  ok &&= LibMac.class_addMethod(vc, sel("setMarkedText:selectedRange:replacementRange:"),
+    imp(->(v : Void*, s : Void*, t : Void*, sa : UInt64, sn : UInt64, ra : UInt64, rn : UInt64) { on_set_marked(v, t); nil }), "v@:@{_NSRange=QQ}{_NSRange=QQ}")
+  ok &&= LibMac.class_addMethod(vc, sel("unmarkText"), imp(->(v : Void*, s : Void*) { on_unmark(v); nil }), "v@:")
+  ok &&= LibMac.class_addMethod(vc, sel("hasMarkedText"), imp(->(v : Void*, s : Void*) { on_marked_range(v).length > 0 }), "B@:")
+  ok &&= LibMac.class_addMethod(vc, sel("markedRange"), imp(->(v : Void*, s : Void*) { on_marked_range(v) }), "{_NSRange=QQ}@:")
+  # kilim does not hand its text to input methods: no selection, no substrings, no index.
+  ok &&= LibMac.class_addMethod(vc, sel("selectedRange"), imp(->(v : Void*, s : Void*) { nsrange(NS_NOT_FOUND, 0_u64) }), "{_NSRange=QQ}@:")
+  ok &&= LibMac.class_addMethod(vc, sel("attributedSubstringForProposedRange:actualRange:"),
+    imp(->(v : Void*, s : Void*, a : UInt64, n : UInt64, actual : Void*) { Pointer(Void).new(0_u64) }), "@@:{_NSRange=QQ}^{_NSRange=QQ}")
+  ok &&= LibMac.class_addMethod(vc, sel("characterIndexForPoint:"), imp(->(v : Void*, s : Void*, x : Float64, y : Float64) { NS_NOT_FOUND }), "Q@:{CGPoint=dd}")
+  # msg_any_thread: post_wake calls a Proc of this same type, so the compiler counts this
+  # block as reachable from other threads.
+  ok &&= LibMac.class_addMethod(vc, sel("validAttributesForMarkedText"),
+    imp(->(v : Void*, s : Void*) { msg_any_thread(Proc(Void*, Void*, Void*)).call(cls("NSArray"), sel("array")) }), "@@:")
+  # Where the candidate window and the emoji picker open: at the caret.
+  ok &&= LibMac.class_addMethod(vc, sel("firstRectForCharacterRange:actualRange:"),
+    imp(->(v : Void*, s : Void*, a : UInt64, n : UInt64, actual : Void*) { on_first_rect(v) }), "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
+  # Commands (insertNewline:, deleteBackward:, moveLeft: ...): KeyDown has handled the key.
+  ok &&= LibMac.class_addMethod(vc, sel("doCommandBySelector:"), imp(->(v : Void*, s : Void*, c : Void*) { nil }), "v@::")
   # The view is also the window's delegate.
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
@@ -184,6 +244,7 @@ pub class MacWindow
     @view = null
     @handle = null
     @number = 0_i64
+    @marked = ""
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the view's copy is invisible to the GC.
     @box = null
@@ -353,6 +414,7 @@ pub class MacWindow
   end
 
   def present : Nil
+    sync_ime
     return unless @ui.needs_frame?
     draw_frame
     send_bool(@view, "setNeedsDisplay:", true)
@@ -435,9 +497,8 @@ pub class MacWindow
     @ui.dispatch Wheel.new(x, y, dy.to_f32)
   end
 
-  # A key, then the text it types. shortcut: text comes from [event characters], which
-  # covers dead keys and every layout but not input methods (CJK); those need the view to
-  # implement NSTextInputClient and call interpretKeyEvents:.
+  # A key, then the text it types: the view's input context (keyboard layout, dead
+  # keys, input methods) turns it into insertText:, setMarkedText: or a command.
   def key_down(e : Void*) : Nil
     flags = msg(Proc(Void*, Void*, UInt64)).call(e, sel("modifierFlags"))
     code = msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode"))
@@ -445,11 +506,67 @@ pub class MacWindow
     primary = flags & MOD_COMMAND != 0
     mods = Mods.new(shift: flags & MOD_SHIFT != 0, primary: primary, word: flags & MOD_OPTION != 0)
     @pacer.restart_blink(clock_ms)
-    @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
-    return if primary || flags & MOD_CONTROL != 0
+    # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
+    if @marked.empty?
+      @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
+      return if primary || flags & MOD_CONTROL != 0
+    end
     return unless @ui.wants_text_input?
-    text = typed(from_nsstring(send(e, "characters")))
+    send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))
+  end
+
+  # insertText:replacementRange: a key's text, an input method's commit, the emoji picker.
+  def ime_insert(t : Void*) : Nil
+    text = typed(plain(t))
+    @marked = ""
+    @ui.preedit = ""
     @ui.dispatch TextInput.new(text) unless text.empty?
+  end
+
+  # setMarkedText: what the input method is composing; "" cancels it.
+  def ime_mark(t : Void*) : Nil
+    @marked = typed(plain(t))
+    @ui.preedit = @marked
+  end
+
+  # unmarkText: the marked text is accepted as typed.
+  def ime_unmark : Nil
+    text = @marked
+    @marked = ""
+    @ui.preedit = ""
+    @ui.dispatch TextInput.new(text) unless text.empty?
+  end
+
+  # In UTF-16 units, as NSString counts.
+  def ime_marked_range : LibMac::NSRange
+    return nsrange(NS_NOT_FOUND, 0_u64) if @marked.empty?
+    n = 0_u64
+    @marked.each_char { |c| n += c.ord > 0xFFFF ? 2_u64 : 1_u64 }
+    nsrange(0_u64, n)
+  end
+
+  # The caret in screen coordinates (origin bottom left).
+  def ime_rect : LibMac::CGRect
+    r = @ui.caret_rect || Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
+    y = bounds.size.h - (r.y + r.h).to_f64
+    w = msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*, LibMac::CGRect)).call(@view, sel("convertRect:toView:"),
+      r.x.to_f64, y, r.w.to_f64, r.h.to_f64, null)
+    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, LibMac::CGRect)).call(@handle, sel("convertRectToScreen:"),
+      w.origin.x, w.origin.y, w.size.w, w.size.h)
+  end
+
+  # Ui dropped the preedit (focus moved): the input method drops its composition too.
+  def sync_ime : Nil
+    return if @marked.empty? || @ui.preedit == @marked
+    @marked = ""
+    ctx = send(@view, "inputContext")
+    send(ctx, "discardMarkedText") if ctx.address != 0
+  end
+
+  # The text of an NSString or an NSAttributedString (input methods send either).
+  def plain(t : Void*) : String
+    attributed = msg(Proc(Void*, Void*, Void*, Bool)).call(t, sel("isKindOfClass:"), cls("NSAttributedString"))
+    from_nsstring(attributed ? send(t, "string") : t)
   end
 
   # Control characters (Enter, Tab, Backspace, Esc) are keys, and AppKit sends the
@@ -500,4 +617,6 @@ pub class MacWindow
   @gone : Mutex(Bool)
   @inboxes : Array(-> Nil)
   @box : Void*
+  # The input method's marked text, as last set (NSTextInputClient).
+  @marked : String
 end

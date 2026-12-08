@@ -1,10 +1,12 @@
 # End-to-end check of the native macOS backend (the SDL one is smoke.iyi, built
 # with -Dsdl): opens a window, posts real NSEvents (click, Enter, typed Turkish text,
-# two lines into a text area, a double-click, a dropdown pick),
-# checks the embedded font, round-trips the pasteboard (and puts back the text it
-# held), resizes, saves smoke_macos.bmp and checks its pixels, and hands values sent
-# from other threads to the UI thread (Inbox), ending the run loop with a close sent
-# that way. Prints `smoke ok` and exits 0, or the reason and 1.
+# two lines into a text area, a double-click, a dropdown pick), drives the input
+# method protocol (composition, commit, emoji, candidate window position), checks the
+# embedded font, round-trips the pasteboard (and puts back the text it held), resizes,
+# switches to a Retina scale, saves smoke_macos.bmp at 2x and checks its pixels, and
+# hands values sent from other threads to the UI thread (Inbox), ending the run loop
+# with a close sent that way, with the CPU it used while idle. Prints `smoke ok` and
+# exits 0, or the reason and 1.
 
 @[Unsafe("posts AppKit events through the Objective-C runtime")]
 module examples/smoke_macos
@@ -156,6 +158,43 @@ def main : Int32
   fail("text area holds #{notes.text.inspect}, expected \"Çalış\\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
   puts "typing: ok"
 
+  # Input methods (NSTextInputClient), called the way AppKit calls them: a composition is
+  # drawn at the caret without entering the text, a commit types it, the emoji picker
+  # inserts a surrogate pair, and a focus change drops a composition.
+  view = send(win.handle, "contentView")
+  conforms = msg(Proc(Void*, Void*, Void*, Bool)).call(view, sel("conformsToProtocol:"), LibMac.objc_getProtocol("NSTextInputClient"))
+  fail("the view does not conform to NSTextInputClient") unless conforms
+  fail("the view has no input context") if send(view, "inputContext").address == 0
+  win.ui.focus(input)
+  input.text = "a"
+  win.step
+  set_marked = msg(Proc(Void*, Void*, Void*, UInt64, UInt64, UInt64, UInt64, Nil))
+  set_marked.call(view, sel("setMarkedText:selectedRange:replacementRange:"), nsstring("にほ"), 2_u64, 0_u64, NS_NOT_FOUND, 0_u64)
+  win.step
+  fail("composing shows #{win.ui.preedit.inspect} with text #{input.text.inspect}") unless win.ui.preedit == "にほ" && input.text == "a"
+  marked = msg(Proc(Void*, Void*, LibMac::NSRange)).call(view, sel("markedRange"))
+  fail("markedRange is #{marked.location},#{marked.length}, expected 0,2") unless marked.location == 0 && marked.length == 2
+  # The candidate window opens at the caret: on screen, inside the window.
+  r = msg(Proc(Void*, Void*, UInt64, UInt64, Void*, LibMac::CGRect)).call(view, sel("firstRectForCharacterRange:actualRange:"), 0_u64, 2_u64, null)
+  f = msg(Proc(Void*, Void*, LibMac::CGRect)).call(win.handle, sel("frame"))
+  inside = r.origin.x > f.origin.x && r.origin.x < f.origin.x + f.size.w && r.origin.y > f.origin.y && r.origin.y < f.origin.y + f.size.h
+  fail("candidate rect #{r.origin.x},#{r.origin.y} is outside the window #{f.origin.x},#{f.origin.y} #{f.size.w}x#{f.size.h}") unless inside
+  insert = msg(Proc(Void*, Void*, Void*, UInt64, UInt64, Nil))
+  insert.call(view, sel("insertText:replacementRange:"), nsstring("日本"), NS_NOT_FOUND, 0_u64)
+  insert.call(view, sel("insertText:replacementRange:"), nsstring("😀"), NS_NOT_FOUND, 0_u64)
+  win.step
+  fail("after a commit and an emoji the text is #{input.text.inspect}, preedit #{win.ui.preedit.inspect}") unless input.text == "a日本😀" && win.ui.preedit.empty?
+  has_marked = msg(Proc(Void*, Void*, Bool))
+  fail("hasMarkedText after a commit") if has_marked.call(view, sel("hasMarkedText"))
+  set_marked.call(view, sel("setMarkedText:selectedRange:replacementRange:"), nsstring("か"), 1_u64, 0_u64, NS_NOT_FOUND, 0_u64)
+  win.step
+  fail("hasMarkedText is false while composing") unless has_marked.call(view, sel("hasMarkedText"))
+  win.inject KeyDown.new(Key::Tab, Mods.new)
+  win.step
+  fail("a focus change kept the composition") if has_marked.call(view, sel("hasMarkedText")) || !win.ui.preedit.empty?
+  fail("a dropped composition was typed: #{input.text.inspect}") unless input.text == "a日本😀"
+  puts "input method: ok"
+
   # A real double-click (AppKit counts the clicks) past the end of the text selects its
   # last word; typed text replaces it.
   input.text = "çift tıklama"
@@ -195,6 +234,18 @@ def main : Int32
   fail("button width after resize is #{button.bounds.w}, expected #{420 - 2 * PAD}") unless button.bounds.w == 420 - 2 * PAD
   puts "resize: ok"
 
+  # Retina: AppKit reports a backing scale of 2 (swapped in for the test) and tells the
+  # view; the bitmap doubles, the layout stays in points, and the pixel checks run at 2x.
+  d0 = win.density
+  old_scale = LibMac.class_replaceMethod(cls("NSWindow"), sel("backingScaleFactor"), imp(->(v : Void*, s : Void*) { 2.0 }), "d@:")
+  fail("NSWindow has no backingScaleFactor of its own to swap") if old_scale.address == 0
+  send(view, "windowDidChangeBackingProperties:", null)
+  win.step
+  fail("density after a backing change is #{win.density}, expected 2") unless win.density == 2_f32
+  fail("bitmap at 2x is #{win.canvas.pw}x#{win.canvas.ph}, expected 840x600") unless win.canvas.pw == 840 && win.canvas.ph == 600
+  fail("button width at 2x is #{button.bounds.w}, expected #{420 - 2 * PAD}") unless button.bounds.w == 420 - 2 * PAD
+  puts "retina: ok"
+
   # Pixels: fills are exact, text is checked only for ink.
   # The textbox focused: its ring is one of the checked pixels.
   win.ui.focus(input)
@@ -224,7 +275,11 @@ def main : Int32
     y += 1_f32 / d
   end
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
-  puts "pixels: ok (label ink #{ink})"
+  puts "pixels: ok at #{d}x (label ink #{ink})"
+  LibMac.class_replaceMethod(cls("NSWindow"), sel("backingScaleFactor"), old_scale, "d@:")
+  send(view, "windowDidChangeBackingProperties:", null)
+  win.step
+  fail("density after going back is #{win.density}, expected #{d0}") unless win.density == d0
 
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0
@@ -259,13 +314,17 @@ def main : Int32
   handle = win.handle
   win.after(2000) { send(handle, "performClose:", null); nil }
   t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
+  # CLOCK_PROCESS_CPUTIME_ID: what the loop costs while it waits.
+  cpu0 = LibMac.clock_gettime_nsec_np(12)
   closer = win.inbox(String) { |_s| took = (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0).to_i64; send(handle, "performClose:", null); nil }
   group do |g|
-    g.spawn(unit: :new) { sleep(60); closer.send("close"); nil }
+    g.spawn(unit: :new) { sleep(300); closer.send("close"); nil }
     win.run
   end
-  fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 500
-  puts "inbox wake: #{took} ms"
+  cpu = (LibMac.clock_gettime_nsec_np(12) - cpu0) // 1_000_000_u64
+  fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 1000
+  fail("the loop used #{cpu} ms of CPU in #{took} ms, mostly idle") if cpu > 50_u64
+  puts "inbox wake: #{took} ms, CPU while idle #{cpu} ms"
 
   closer.send("late")
   results.send("late")

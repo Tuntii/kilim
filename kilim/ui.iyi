@@ -27,6 +27,9 @@ pub class Ui < Context
   getter clipboard : Clipboard
   getter overlay : Widget? = nil
   getter modal : Widget? = nil
+  # Text an input method is still composing (macOS marked text), drawn at the caret
+  # until it is committed as TextInput. The window sets it; a focus change clears it.
+  getter preedit : String = ""
 
   def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
     @shortcuts = [] of Shortcut
@@ -201,7 +204,29 @@ pub class Ui < Context
     if o = @overlay
       o.draw(@canvas)
     end
+    draw_preedit
     true
+  end
+
+  pub def preedit=(s : String) : Nil
+    return if s == @preedit
+    @preedit = s
+    @paint_pending = true
+  end
+
+  # Over the text after the caret, underlined, as the composition window Windows draws there.
+  def draw_preedit : Nil
+    return if @preedit.empty?
+    r = caret_rect
+    return unless r
+    w = @canvas.measure(@preedit).w
+    h = @canvas.line_height
+    x = r.x
+    x = @w - w if x + w > @w
+    x = 0_f32 if x < 0
+    @canvas.fill_rect(Rect.new(x, r.y, w, h), POPUP_BG)
+    @canvas.text(x, r.y, @preedit, FG)
+    @canvas.line(x, r.y + h - 1, x + w, r.y + h - 1, FG)
   end
 
   pub def focus(w : Widget?) : Nil
@@ -209,6 +234,7 @@ pub class Ui < Context
     # The modal owns input: app code (a timer, the inbox) cannot focus a widget behind it.
     return if w && @modal && !in_modal?(w)
     return if w == @focused
+    self.preedit = ""
     if o = @focused
       o.focused = false
       o.focus_changed

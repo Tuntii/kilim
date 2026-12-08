@@ -32,6 +32,11 @@ lib ::LibMac
     size : CGSize
   end
 
+  struct NSRange
+    location : UInt64
+    length : UInt64
+  end
+
   struct CFRange
     location : Int64
     length : Int64
@@ -54,6 +59,9 @@ lib ::LibMac
   fun objc_allocateClassPair(superclass : Void*, name : UInt8*, extra : UInt64) : Void*
   fun objc_registerClassPair(cls : Void*) : Void
   fun class_addMethod(cls : Void*, sel : Void*, imp : Void*, types : UInt8*) : Bool
+  fun class_replaceMethod(cls : Void*, sel : Void*, imp : Void*, types : UInt8*) : Void*
+  fun objc_getProtocol(name : UInt8*) : Void*
+  fun class_addProtocol(cls : Void*, protocol : Void*) : Bool
   fun class_addIvar(cls : Void*, name : UInt8*, size : UInt64, align : UInt8, types : UInt8*) : Bool
   fun class_getInstanceVariable(cls : Void*, name : UInt8*) : Void*
   fun ivar_getOffset(ivar : Void*) : Int64
@@ -115,6 +123,7 @@ lib ::LibMac
 end
 
 pub UTF8 = 0x08000100_u32
+pub NS_NOT_FOUND = 0x7FFFFFFFFFFFFFFF_u64
 pub ALL_EVENTS = 0xFFFFFFFFFFFFFFFF_u64
 # kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little: BGRA in memory, as on Windows.
 pub BGRA = 0x2002_u32
@@ -205,6 +214,13 @@ pub def cgrect(x : Float64, y : Float64, w : Float64, h : Float64) : LibMac::CGR
   r.origin.y = y
   r.size.w = w
   r.size.h = h
+  r
+end
+
+pub def nsrange(location : UInt64, length : UInt64) : LibMac::NSRange
+  r = LibMac::NSRange.new
+  r.location = location
+  r.length = length
   r
 end
 
