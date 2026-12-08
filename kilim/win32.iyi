@@ -235,6 +235,7 @@ pub WM_MBUTTONDBLCLK = 0x0209_u32
 # Window class style: the second click of a double-click arrives as WM_*BUTTONDBLCLK.
 pub CS_DBLCLKS = 0x0008_u32
 pub WM_MOUSEWHEEL    = 0x020A_u32
+pub WM_CAPTURECHANGED = 0x0215_u32
 pub WM_DPICHANGED    = 0x02E0_u32
 pub WM_APP           = 0x8000_u32
 

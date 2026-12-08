@@ -22,6 +22,8 @@ import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/list_view::*
+import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Color}
 import kilim/theme::*
@@ -259,6 +261,31 @@ def main : Int32
   fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
   fail("the list stayed open after a pick") unless win.ui.overlay.nil?
   puts "dropdown: ok"
+
+  # Drag and drop with real mouse messages: the first row of a list dragged below the
+  # second. The button-up is dispatched before ReleaseCapture, whose WM_CAPTURECHANGED
+  # would otherwise cancel the drag before the drop.
+  drops = [] of String
+  list = ListView.new
+  list.rows = [ListRow.new("One", key: "r0"), ListRow.new("Two", key: "r1")]
+  list.drag_kind = "row"
+  list.drop_kind = "row"
+  list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
+  # Two rows are about 56 high; grabbed at its top, row 0 dropped at the list's bottom goes to index 2.
+  list.sizing = Sizing.fixed(60_f32)
+  root.add(list)
+  win.step
+  lx = list.bounds.x + 10
+  ly = list.bounds.y
+  post(win, WM_MOUSEMOVE, 0_u64, at(win, lx, ly + 5))
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, lx, ly + 5))
+  post(win, WM_MOUSEMOVE, 1_u64, at(win, lx, ly + 13))
+  post(win, WM_MOUSEMOVE, 1_u64, at(win, lx, ly + 57))
+  post(win, WM_LBUTTONUP, 0_u64, at(win, lx, ly + 57))
+  win.step
+  fail("drops after a real drag are #{drops}, expected [\"r0 2\"]") unless drops == ["r0 2"]
+  fail("the drag did not end") unless win.ui.dragging.nil?
+  puts "drag and drop: ok"
 
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0

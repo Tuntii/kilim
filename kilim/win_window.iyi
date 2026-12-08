@@ -223,8 +223,13 @@ pub class WinWindow
       @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg), 2)
       return 0_i64
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
-      LibWin.ReleaseCapture
+      # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
       @ui.dispatch MouseUp.new(lx(lp), ly(lp), button(msg))
+      LibWin.ReleaseCapture
+      return 0_i64
+    when WM_CAPTURECHANGED
+      # Another window or the system took the mouse: no MouseUp will come.
+      @ui.cancel_drag unless lp.unsafe_to_u64 == hwnd.address
       return 0_i64
     when WM_MOUSEWHEEL
       # Screen coordinates here; WHEEL_DELTA (120) is one notch, positive away from the user (up).
