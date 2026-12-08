@@ -12,6 +12,8 @@ pub SCROLLBAR_W = 6_f32
 pub WHEEL_STEP = 40_f32
 pub TEXTBOX_MIN_W = 120_f32
 pub BLINK_MS = 530
+# How far the pointer moves with the button held before a press becomes a drag.
+pub DRAG_THRESHOLD = 4_f32
 
 pub BG = Color.new(250_u8, 250_u8, 252_u8)
 pub FG = Color.new(28_u8, 30_u8, 36_u8)
