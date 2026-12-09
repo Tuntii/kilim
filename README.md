@@ -234,10 +234,13 @@ kilim is at **v0.1**: small, tested, and young. Not there yet:
 - accessibility (screen readers);
 - mobile and web.
 
-Every change still redraws the whole window, but only the widgets that changed
+A change repaints only what looks different: each frame is recorded and
+compared with the one before, and on Windows and macOS only the area where they
+differ is drawn again (SDL draws a changed frame whole). A frame in which nothing
+visible changed is not drawn or presented at all. Only the widgets that changed
 (and the ones they move) are laid out again, rows scrolled out of view are
 skipped, widget sizes are cached and rendered text is reused. Ship with
-`iyi build --release`: the optimiser makes kilim's own work five to seven
+`iyi build --release`: the optimiser makes kilim's own work three to five
 times faster. Median milliseconds for a frame of the to-do list in which
 everything is laid out and drawn again (after a resize), on a Windows desktop,
 iyi 0.22.0 (`bench/core.iyi` is layout and drawing without a window;
@@ -245,16 +248,17 @@ iyi 0.22.0 (`bench/core.iyi` is layout and drawing without a window;
 
 | rows | core, debug | core, `--release` | native window, debug | native window, `--release` |
 |---:|---:|---:|---:|---:|
-| 100 | 0.036 | 0.008 | 0.41 | 0.36 |
-| 1,000 | 0.34 | 0.068 | 0.92 | 0.62 |
-| 10,000 | 3.4 | 0.75 | 4.5 | 1.7 |
+| 100 | 0.055 | 0.013 | 0.42 | 0.35 |
+| 1,000 | 0.39 | 0.13 | 0.78 | 0.47 |
+| 10,000 | 4.0 | 0.95 | 4.7 | 1.9 |
 
 Typing 50 characters into a 10,000-row window, with a frame after each, takes
 31 ms in a debug build and 21 ms with `--release` (206 and 64 ms in v0.4.0,
-1.8 s for one frame in v0.1.1): only the text field is laid out again, and
-most of what is left is drawing the whole window. A release build of `examples/todo.iyi` takes about 9 s instead of 1.5 s
+1.8 s for one frame in v0.1.1): only the text field is laid out and repainted
+again. Most of what is left is presenting: Direct2D's window target puts the
+whole window on screen every frame (about 0.2 ms). A release build of `examples/todo.iyi` takes about 9 s instead of 1.5 s
 and is 935 KB instead of 1.1 MB, so keep debug builds for day-to-day work.
-Partial redraws come next in the [roadmap](ROADMAP.md). Progress is tracked on the
+See the [roadmap](ROADMAP.md) for what comes next. Progress is tracked on the
 [project board](https://github.com/users/Tuntii/projects/4).
 
 ## Contributing

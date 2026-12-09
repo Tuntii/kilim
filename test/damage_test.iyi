@@ -1,0 +1,215 @@
+# Partial repaint: after every change, painting only the area Ui#prepare returns
+# leaves the same pixels as repainting the whole window.
+
+module test/damage_test
+
+import std/text
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/label::{Label}
+import kilim/textbox::{Textbox}
+import kilim/dropdown::{Dropdown}
+import kilim/scroll::{Scroll}
+import kilim/testing::*
+
+W = 320
+H = 240
+
+# One cell per logical unit; a cell belongs to a shape if its centre is inside it.
+# Text and translucent fills mix with what is under them (as antialiasing does),
+# so drawing them twice over the same pixels shows.
+class PixelCanvas < Canvas
+  getter cells : Array(Int64) = Array(Int64).new(W * H, 0_i64)
+
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    each_cell(r) { |i| @cells[i] = c.a == 255_u8 ? code(c) : mix(@cells[i], code(c)) }
+  end
+
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    inner = r.inset(1_f32)
+    each_cell(r) do |i|
+      x = (i % W).to_f32 + 0.5_f32
+      y = (i // W).to_f32 + 0.5_f32
+      @cells[i] = code(c) unless inner.contains?(x, y)
+    end
+  end
+
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    dx = x2 - x1
+    dy = y2 - y1
+    steps = (dx.abs > dy.abs ? dx.abs : dy.abs).ceil.to_i
+    steps = 1 if steps < 1
+    (0..steps).each do |k|
+      x = x1 + dx * k / steps.to_f32
+      y = y1 + dy * k / steps.to_f32
+      each_cell(Rect.new(x.floor, y.floor, 1_f32, 1_f32)) { |i| @cells[i] = code(c) }
+    end
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    h = code(c)
+    s.each_byte { |b| h = (h * 31 + b) % 1_000_003 }
+    each_cell(Rect.new(x, y, s.size * 8_f32, 16_f32)) { |i| @cells[i] = mix(@cells[i], h) }
+  end
+
+  pub def measure(s : String) : Size
+    Size.new(s.size * 8_f32, 16_f32)
+  end
+
+  pub def line_height : Float32
+    16_f32
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    @clips << @clips.last.intersect(r)
+  end
+
+  pub def pop_clip : Nil
+    @clips.pop if @clips.size > 1
+  end
+
+  pub def visible?(r : Rect) : Bool
+    r.overlaps?(@clips.last)
+  end
+
+  def each_cell(r : Rect, & : Int32 -> Nil) : Nil
+    clip = @clips.last
+    y = 0
+    while y < H
+      x = 0
+      while x < W
+        cx = x.to_f32 + 0.5_f32
+        cy = y.to_f32 + 0.5_f32
+        yield y * W + x if r.contains?(cx, cy) && clip.contains?(cx, cy)
+        x += 1
+      end
+      y += 1
+    end
+  end
+
+  def code(c : Color) : Int64
+    ((c.r.to_i64 * 256 + c.g) * 256 + c.b) * 256 + c.a
+  end
+
+  def mix(under : Int64, over : Int64) : Int64
+    (under * 7 + over) % 1_000_000_007
+  end
+
+  @clips : Array(Rect) = [Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32)]
+end
+
+# Paints what prepare returns, then checks it against a repaint of the whole window.
+def check(ui : Ui, pc : PixelCanvas, what : String) : Rect?
+  r = ui.prepare
+  if d = r
+    ui.paint(d)
+  end
+  partial = pc.cells.dup
+  ui.repaint_all
+  if f = ui.prepare
+    ui.paint(f)
+  end
+  expect pc.cells == partial, "#{what}: the partial repaint matches a full one"
+  r
+end
+
+def press(ui : Ui, x : Float32, y : Float32) : Nil
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+end
+
+def centre(w : Widget) : Tuple(Float32, Float32)
+  {w.bounds.x + w.bounds.w / 2, w.bounds.y + w.bounds.h / 2}
+end
+
+def main : Int32
+  tb = Textbox.new("name")
+  one = Button.new("One")
+  two = Button.new("Two")
+  chk = Checkbox.new("Check")
+  dd = Dropdown.new(["a", "b", "c"])
+  status = Label.new("status")
+  list = Box.new(Axis::Column)
+  30.times { |i| list.add(Label.new("row #{i}")) }
+  scroll = Scroll.new(list)
+  scroll.sizing = Sizing.fill
+  root = Box.new(Axis::Column, [tb, Box.new(Axis::Row, [one, two, chk] of Widget), dd, status, scroll] of Widget)
+  pc = PixelCanvas.new
+  ui = Ui.new(root, pc, MemoryClipboard.new)
+  ui.resize(W.to_f32, H.to_f32)
+
+  first = check(ui, pc, "first frame")
+  expect_eq first, Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32), "the first frame covers the window"
+
+  root.invalidate
+  expect check(ui, pc, "relayout, nothing moved").nil?, "nothing to paint when nothing changed"
+
+  x, y = centre(one)
+  ui.dispatch MouseMove.new(x, y)
+  if r = check(ui, pc, "hover")
+    expect r.w * r.h < W * H / 4, "hovering a button repaints about the button (#{r.inspect})"
+  else
+    expect false, "hovering a button repaints it"
+  end
+  x, y = centre(two)
+  ui.dispatch MouseMove.new(x, y)
+  check(ui, pc, "hover moves to the next button")
+  ui.dispatch MouseMove.new(300_f32, 230_f32)
+  check(ui, pc, "hover leaves")
+
+  x, y = centre(chk)
+  press(ui, x, y)
+  check(ui, pc, "checkbox toggled")
+
+  x, y = centre(tb)
+  press(ui, x, y)
+  check(ui, pc, "textbox focused")
+  ui.dispatch TextInput.new("hello")
+  check(ui, pc, "typed")
+  ui.dispatch KeyDown.new(Key::Backspace, Mods.new)
+  check(ui, pc, "backspace")
+
+  status.text = "a much longer status line"
+  check(ui, pc, "label grows")
+  status.text = "s"
+  check(ui, pc, "label shrinks: the old text is erased")
+
+  x, y = centre(scroll)
+  ui.dispatch Wheel.new(x, y, -3_f32)
+  check(ui, pc, "scrolled down")
+  ui.dispatch Wheel.new(x, y, 1_f32)
+  check(ui, pc, "scrolled up")
+
+  x, y = centre(dd)
+  press(ui, x, y)
+  check(ui, pc, "dropdown opened")
+  if o = ui.overlay
+    x, y = centre(o.children[2])
+    ui.dispatch MouseMove.new(x, y)
+    check(ui, pc, "hover in the popup")
+    press(ui, x, y)
+  end
+  check(ui, pc, "dropdown closed")
+
+  ui.show_modal(Box.new(Axis::Column, [Label.new("Sure?"), Button.new("OK")] of Widget))
+  check(ui, pc, "modal shown")
+  ui.close_modal
+  check(ui, pc, "modal closed")
+
+  list.remove(list.children[0])
+  check(ui, pc, "row removed")
+
+  ui.resize(300_f32, 220_f32)
+  expect_eq check(ui, pc, "resized"), Rect.new(0_f32, 0_f32, 300_f32, 220_f32), "a resize repaints everything"
+  0
+end
+
+exit main

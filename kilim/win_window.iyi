@@ -283,6 +283,7 @@ pub class WinWindow
     # Messages sent from inside CreateWindowExW arrive before @handle is set.
     return if @closed || @handle.address == 0
     relayout
+    @ui.repaint_all
     present
   end
 
@@ -297,9 +298,12 @@ pub class WinWindow
     unless @canvas.attached?
       pw, ph = client_size
       @canvas.attach(@handle, pw, ph)
+      @ui.repaint_all
     end
+    # Only what changed is drawn; the target keeps the rest (D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS).
+    return unless r = @ui.prepare
     @canvas.begin_frame
-    @ui.frame
+    @ui.paint(r)
     place_ime
     # Device lost: the target is gone; the WM_PAINT this asks for recreates it.
     unless @canvas.end_frame

@@ -131,8 +131,9 @@ pub class D2dCanvas < Canvas
     hp.hwnd = hwnd
     hp.width = pw.to_u32
     hp.height = ph.to_u32
-    # D2D1_PRESENT_OPTIONS_IMMEDIATELY: no vsync wait, like SDL_Renderer's default.
-    hp.present = 2_u32
+    # IMMEDIATELY: no vsync wait, like SDL_Renderer's default. RETAIN_CONTENTS: a
+    # frame draws only what changed over the last one.
+    hp.present = 3_u32
     # ID2D1Factory::CreateHwndRenderTarget
     create = com(Proc(Void*, LibD2D::RenderTargetProps*, LibD2D::HwndProps*, Void**, Int32), slot(@factory, 14))
     hr_fatal(create.call(@factory, pointerof(props), pointerof(hp), pointerof(@hwnd_target)), "CreateHwndRenderTarget")

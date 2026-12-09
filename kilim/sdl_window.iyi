@@ -190,12 +190,19 @@ pub class SdlWindow
   def redraw : Nil
     return if @closed
     relayout
+    @ui.repaint_all
     present
   end
 
   def present : Nil
     sync_text_input
-    LibSDL3.SDL_RenderPresent(@renderer) if @ui.frame
+    # Nothing on screen changed: no present. The back buffer is undefined after one,
+    # so a frame that changed anything repaints the whole window.
+    # shortcut: draw into a target texture and repaint only the damage when SDL's
+    # software renderer matters (it pays ~2.7 ms per 480x420 frame on CI).
+    return unless @ui.prepare
+    @ui.paint(@ui.surface)
+    LibSDL3.SDL_RenderPresent(@renderer)
   end
 
   # Hands the window's logical size to Ui (always requests a redraw).
@@ -240,6 +247,7 @@ pub class SdlWindow
       # The GPU device was recreated and its textures with it.
       @canvas.drop_textures
       relayout
+      @ui.repaint_all
     when LibSDL3::EVENT_MOUSE_MOTION
       m = ev.as(LibSDL3::MouseMotionEvent*).value
       @ui.dispatch MouseMove.new(m.x, m.y)
