@@ -9,7 +9,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
-import kilim/wrap::{Line, wrap}
+import kilim/wrap::{Line, Words, wrap}
 
 pub class TextArea < Widget
   property caret_visible : Bool = true
@@ -100,6 +100,7 @@ pub class TextArea < Widget
   pub def drop_caches : Nil
     super
     @wrap_w = -1_f32
+    @memo = {} of String => Words
   end
 
   def text_w : Float32
@@ -112,21 +113,20 @@ pub class TextArea < Widget
     h > 0 ? h : 0_f32
   end
 
-  # Paragraphs are wrapped one by one and their line lengths kept until the next rewrap,
-  # so an edit measures only the paragraphs it changed (300 paragraphs: 100 ms -> 1 ms).
+  # Paragraphs are measured once (Words) and kept while the note holds them, so text=
+  # measures only new paragraphs and a resize rewraps without measuring at all.
   def rewrap(t : String) : Nil
     c = @canvas
     return unless c
     w = text_w
-    memo = w == @wrap_w ? @memo : {} of String => Array(Int32)
     @wrap_w = w
-    fresh = {} of String => Array(Int32)
+    fresh = {} of String => Words
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      lens = fresh[p]? || memo[p]? || wrap(c, p, w).map { |l| l.stop - l.start }
-      fresh[p] = lens
-      lens.each do |n|
+      words = fresh[p]? || @memo[p]? || Words.new(c, p)
+      fresh[p] = words
+      words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
         base += n
       end
@@ -505,7 +505,7 @@ pub class TextArea < Widget
   @seen : Int32 = 0
   @lines : Array(Line) = [Line.new(0, 0)]
   @wrap_w : Float32 = -1_f32
-  @memo : Hash(String, Array(Int32)) = {} of String => Array(Int32)
+  @memo : Hash(String, Words) = {} of String => Words
   @lh : Float32 = 16_f32
   @upstream : Bool = false
   @want_x : Float32? = nil

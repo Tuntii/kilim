@@ -17,56 +17,131 @@ end
 # Breaks after spaces; a word wider than width breaks between characters; "\n" always
 # breaks. Indices are characters, never bytes. An empty text has one empty line.
 pub def wrap(c : Canvas, text : String, width : Float32) : Array(Line)
-  chars = [] of Char
-  text.each_char { |ch| chars << ch }
   lines = [] of Line
-  s = 0
-  while true
-    e = s
-    while e < chars.size && chars[e] != '\n'
-      e += 1
+  base = 0
+  text.split('\n').each do |p|
+    Words.new(c, p).fill(c, width).each do |n|
+      lines << Line.new(base, base + n)
+      base += n
     end
-    wrap_paragraph(c, chars, s, e, width, lines)
-    break if e >= chars.size
-    s = e + 1
+    base += 1
   end
   lines
 end
 
-def wrap_paragraph(c : Canvas, chars : Array(Char), s : Int32, e : Int32, width : Float32, lines : Array(Line)) : Nil
-  if s == e
-    lines << Line.new(s, s)
-    return
+# A paragraph (no "\n") cut into words, each a run of non-spaces with the spaces after
+# it, measured once (the canvas caches repeated words). Wrapping it to a width is then
+# arithmetic: a TextArea keeps these and rewraps on a resize without measuring.
+# shortcut: a line is as wide as the sum of its words, so kerning across a space is
+# ignored (browsers do the same); exact per-line measuring would cost a measure per line.
+# A struct holding one array of structs: a TextArea keeps one Words per paragraph, and
+# every object it holds is more for the garbage collector to walk on each collection.
+pub struct Words
+  def initialize(c : Canvas, @text : String)
+    @words = [] of Word
+    @size = 0
+    chars = [] of Char
+    @text.each_char { |ch| chars << ch }
+    @size = chars.size
+    space = c.measure(" ").w
+    s = 0
+    while s < chars.size
+      e = s
+      while e < chars.size && chars[e] != ' '
+        e += 1
+      end
+      n = e
+      while n < chars.size && chars[n] == ' '
+        n += 1
+      end
+      ink = e > s ? c.measure(chars_between(chars, s, e)).w : 0_f32
+      @words << Word.new(s, e, ink, ink + (n - e) * space)
+      s = n
+    end
   end
-  while s < e
-    # The longest run from s that fits; at least one character, so a line always advances.
+
+  # Line lengths in characters for a width. A word that fits stays whole and the spaces
+  # after it stay on its line, even past the edge; a word wider than the width breaks
+  # between characters. An empty paragraph is one empty line.
+  pub def fill(c : Canvas, width : Float32) : Array(Int32)
+    lens = [] of Int32
+    n = @words.size
+    # Built once, and only if a word is wider than the line.
+    cs = [] of Char
+    j = 0
+    # The line's first character: the start of word j, or inside it after a break.
+    pos = 0
+    while j < n
+      acc = 0_f32
+      k = j
+      w = @words[j]
+      if pos > w.start || w.ink > width
+        cs = chars if cs.empty?
+        stop = longest_fit(c, cs, pos, w.stop, width)
+        if stop < w.stop
+          lens << stop - pos
+          pos = stop
+          next
+        end
+        # The rest of a cut word fits: the line goes on after it.
+        acc = c.measure(chars_between(cs, pos, w.stop)).w + w.full - w.ink
+        k = j + 1
+      end
+      while k < n
+        w = @words[k]
+        break if acc + w.ink > width
+        acc += w.full
+        k += 1
+      end
+      if k == n
+        lens << @size - pos
+        break
+      end
+      lens << @words[k].start - pos
+      pos = @words[k].start
+      j = k
+    end
+    lens << 0 if lens.empty?
+    lens
+  end
+
+  # The end of the longest run from s, short of e, that fits; at least one character, so
+  # a line always advances.
+  def longest_fit(c : Canvas, cs : Array(Char), s : Int32, e : Int32, width : Float32) : Int32
     lo = s + 1
     hi = e
     while lo < hi
       mid = (lo + hi + 1) // 2
-      if c.measure(chars_between(chars, s, mid)).w <= width
+      if c.measure(chars_between(cs, s, mid)).w <= width
         lo = mid
       else
         hi = mid - 1
       end
     end
-    stop = lo
-    if stop < e
-      # Break after the last space in reach (the first character after the run counts);
-      # spaces beyond the edge stay on this line rather than start the next one.
-      j = stop
-      while j > s && chars[j] != ' '
-        j -= 1
-      end
-      if j > s
-        stop = j + 1
-        while stop < e && chars[stop] == ' '
-          stop += 1
-        end
-      end
-    end
-    lines << Line.new(s, stop)
-    s = stop
+    lo
+  end
+
+  # Only a word wider than the line needs the characters again.
+  def chars : Array(Char)
+    cs = [] of Char
+    @text.each_char { |ch| cs << ch }
+    cs
+  end
+
+  @text : String
+  @words : Array(Word)
+  @size : Int32
+end
+
+# A run of non-spaces [start, stop) and the spaces after it: its width without them
+# (ink) and with them (full).
+struct Word
+  getter start : Int32
+  getter stop : Int32
+  getter ink : Float32
+  getter full : Float32
+
+  def initialize(@start : Int32, @stop : Int32, @ink : Float32, @full : Float32)
   end
 end
 

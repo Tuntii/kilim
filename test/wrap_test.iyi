@@ -18,6 +18,10 @@ def main : Int32
   expect_eq spans(wrap(rc, "", 40_f32)), "0-0", "an empty text has one empty line"
   expect_eq spans(wrap(rc, "ab\n", 40_f32)), "0-2 3-3", "a trailing newline starts an empty line"
   expect_eq spans(wrap(rc, "şöğüt ılık", 48_f32)), "0-6 6-10", "indices are characters, not bytes"
+  expect_eq spans(wrap(rc, "abcdefghij kl", 32_f32)), "0-4 4-8 8-11 11-13", "the rest of a cut word shares its line with what follows"
+  expect_eq spans(wrap(rc, "  ab cd", 32_f32)), "0-5 5-7", "leading spaces stay at the start of the line"
+  expect_eq spans(wrap(rc, "ab   cd", 24_f32)), "0-5 5-7", "spaces past the edge stay on their line"
+
   puts "wrap ok"
   0
 end

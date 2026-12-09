@@ -95,6 +95,21 @@ def main : Int32
   ui.frame
   expect_eq texts(rc), texts(rrc), "edit after a resize"
 
+  # A resize rewraps from the measured words it kept, without measuring: every width
+  # must give what a text area built at that width gives, wider and narrower again.
+  [20, 3, 9].each do |chars|
+    ui.resize(chars * 8 + 2 * PADDING, 4000_f32)
+    ref = TextArea.new("", ta.text)
+    rrc = RecordCanvas.new
+    rui = Ui.new(ref, rrc, MemoryClipboard.new)
+    rui.resize(chars * 8 + 2 * PADDING, 4000_f32)
+    rui.frame
+    rc.calls.clear
+    ta.invalidate
+    ui.frame
+    expect_eq texts(rc), texts(rrc), "resize to #{chars} characters"
+  end
+
   puts "text_area_rewrap ok"
   0
 end
