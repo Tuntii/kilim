@@ -300,13 +300,13 @@ pub class WinWindow
       @canvas.attach(@handle, pw, ph)
       @ui.repaint_all
     end
-    # Only what changed is drawn; the target keeps the rest (D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS).
+    # Only what changed is drawn and presented; the swap chain keeps the rest.
     return unless r = @ui.prepare
     @canvas.begin_frame
     @ui.paint(r)
     place_ime
     # Device lost: the target is gone; the WM_PAINT this asks for recreates it.
-    unless @canvas.end_frame
+    unless @canvas.end_frame(r)
       LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
     end
   end

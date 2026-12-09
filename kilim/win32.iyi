@@ -186,6 +186,40 @@ lib ::LibD2D
     present : UInt32
   end
 
+  # D2D1_BITMAP_PROPERTIES1
+  struct BitmapProps1
+    format : UInt32
+    alpha_mode : UInt32
+    dpi_x : Float32
+    dpi_y : Float32
+    options : UInt32
+    color_context : Void*
+  end
+
+  # DXGI_SWAP_CHAIN_DESC1
+  struct SwapChainDesc1
+    width : UInt32
+    height : UInt32
+    format : UInt32
+    stereo : Int32
+    sample_count : UInt32
+    sample_quality : UInt32
+    usage : UInt32
+    buffer_count : UInt32
+    scaling : UInt32
+    swap_effect : UInt32
+    alpha_mode : UInt32
+    flags : UInt32
+  end
+
+  # DXGI_PRESENT_PARAMETERS
+  struct PresentParams
+    dirty_count : UInt32
+    dirty : Void*
+    scroll : Void*
+    offset : Void*
+  end
+
   struct Guid
     d1 : UInt32
     d2 : UInt16
@@ -194,6 +228,11 @@ lib ::LibD2D
   end
 
   fun D2D1CreateFactory(type : UInt32, riid : Guid*, opts : Void*, out : Void**) : Int32
+end
+
+@[Link("d3d11")]
+lib ::LibD3D11
+  fun D3D11CreateDevice(adapter : Void*, driver : UInt32, software : Void*, flags : UInt32, levels : UInt32*, n : UInt32, sdk : UInt32, device : Void**, level : UInt32*, context : Void**) : Int32
 end
 
 @[Link("dwrite")]
@@ -282,6 +321,8 @@ pub CFS_POINT           = 0x0002_u32
 pub CFS_EXCLUDE         = 0x0080_u32
 
 pub D2DERR_RECREATE_TARGET = -2003238900 # 0x8899000C
+pub DXGI_ERROR_DEVICE_REMOVED = -2005270523 # 0x887A0005
+pub DXGI_ERROR_DEVICE_RESET   = -2005270521 # 0x887A0007
 
 # Crystal's Proc.new(pointer, closure) is library code iyi lacks: a Proc is
 # {function, closure}, and with a nil closure proc_call is a plain C call.
