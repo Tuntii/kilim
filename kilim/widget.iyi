@@ -89,11 +89,22 @@ pub abstract class Widget
   # Forgets the cached sizes of the whole subtree, e.g. when the font size or pixel density changes.
   pub def drop_caches : Nil
     @preferred_cache = nil
+    @layout_dirty = true
     children.each { |k| k.drop_caches }
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
+  end
+
+  # How a container lays out a child: a subtree that keeps its rect and has not been
+  # invalidated since its last layout is skipped. A widget overrides `layout`, not this.
+  pub def place(r : Rect, c : Canvas) : Nil
+    return if !@layout_dirty && r == @bounds
+    # Cleared first: a widget that invalidates itself during layout (a wrapping label)
+    # stays dirty for the next pass.
+    @layout_dirty = false
+    layout(r, c)
   end
 
   pub def focusable? : Bool
@@ -178,6 +189,7 @@ pub abstract class Widget
 
   def forget_preferred : Nil
     @preferred_cache = nil
+    @layout_dirty = true
   end
 
   # The deepest widget hit; children are checked from last to first (topmost first).
@@ -210,6 +222,8 @@ pub abstract class Widget
   end
 
   @preferred_cache : Size? = nil
+  # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
+  @layout_dirty : Bool = true
 end
 
 # The surface widgets need from Ui. Ui implements it (avoids a widget -> ui cycle).

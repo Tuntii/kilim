@@ -63,7 +63,7 @@ def main : Int32
     ui.resize(480_f32, 420_f32)
     ui.frame
 
-    measure("full frame (layout + draw)", n, 1500.0, -> { root.invalidate; ui.frame; nil })
+    measure("redraw, nothing changed (layout + draw)", n, 1500.0, -> { root.invalidate; ui.frame; nil })
 
     k = 0
     measure("change one row's text, then frame", n, 1500.0, -> {
@@ -115,7 +115,7 @@ def main : Int32
     ui = Ui.new(root, NullCanvas.new, MemoryClipboard.new)
     ui.resize(480_f32, 420_f32)
     ui.frame
-    measure("ListView full frame (layout + draw)", n, 1500.0, -> { root.invalidate; ui.frame; nil })
+    measure("ListView redraw (layout + draw)", n, 1500.0, -> { root.invalidate; ui.frame; nil })
     measure("ListView 100 mouse moves", n, 1500.0, -> {
       50.times do
         ui.dispatch MouseMove.new(40_f32, 70_f32)

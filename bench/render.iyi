@@ -1,4 +1,4 @@
-# Rendering benchmarks: one full frame in a real window, text included.
+# Rendering benchmarks: frames in a real window, text included.
 # Run: iyi run bench/render.iyi (Windows: native backend; add -Dsdl for SDL, which
 # needs SDL on PATH / IYI_LIBRARY_PATH, see README).
 
@@ -24,7 +24,7 @@ def main : Int32
     root = todo_tree(n)
     win = Kilim.window("kilim bench", 480, 420, root)
     win.step
-    measure("full frame (layout + draw + present)", n, 3000.0, -> { root.invalidate; win.step; nil })
+    measure("redraw, nothing changed (layout + draw + present)", n, 3000.0, -> { root.invalidate; win.step; nil })
 
     k = 0
     measure("change one row's text, then frame", n, 3000.0, -> {
@@ -65,7 +65,7 @@ def main : Int32
     root = list_tree(n)
     win = Kilim.window("kilim bench", 480, 420, root)
     win.step
-    measure("ListView full frame (layout + draw + present)", n, 3000.0, -> { root.invalidate; win.step; nil })
+    measure("ListView redraw (layout + draw + present)", n, 3000.0, -> { root.invalidate; win.step; nil })
     measure("ListView 100 mouse moves", n, 3000.0, -> {
       50.times do
         win.inject MouseMove.new(40_f32, 70_f32)
