@@ -1,4 +1,6 @@
-# Direct2D + DirectWrite implementation of Canvas. The render target's DPI is
+# Direct2D + DirectWrite implementation of Canvas. It draws into a flip-model DXGI
+# swap chain that keeps the last frame, and presents only the area that changed
+# (Present1 with a dirty rect), so the compositor copies only that. The target's DPI is
 # 96 * density, so Direct2D takes kilim's logical units (DIPs) directly and
 # scales to pixels itself; DirectWrite lays text out in DIPs too, so sizes do not
 # change with the display scale and need no re-measure.
@@ -51,8 +53,14 @@ pub class D2dCanvas < Canvas
     @fonts = null
     @font_family = SYSTEM_FAMILY
     @format = null
-    @hwnd_target = null
-    @hwnd_brush = null
+    @d3d = null
+    @d3d_context = null
+    @swap = null
+    @bitmap = null
+    @ctx = null
+    @ctx_brush = null
+    @pw = 0
+    @ph = 0
     @target = null
     @brush = null
     @w = 0_f32
@@ -61,7 +69,8 @@ pub class D2dCanvas < Canvas
     @clips = [] of Rect
     @layouts = {} of String => TextLayout
     @lose_device = false
-    iid = guid(0x06152247_u32, 0x6f50_u16, 0x465a_u16, StaticArray[0x92_u8, 0x45_u8, 0x11_u8, 0x8b_u8, 0xfd_u8, 0x3b_u8, 0x60_u8, 0x07_u8])
+    # ID2D1Factory1: CreateDevice, for a device context on the swap chain.
+    iid = guid(0xbb12d362_u32, 0xdaee_u16, 0x4b9a_u16, StaticArray[0xaa_u8, 0x1d_u8, 0x14_u8, 0xba_u8, 0x40_u8, 0x1c_u8, 0xfa_u8, 0x1f_u8])
     hr_fatal(LibD2D.D2D1CreateFactory(0_u32, pointerof(iid), null, pointerof(@factory)), "D2D1CreateFactory")
     # IDWriteFactory5 if there is one (its vtable starts with IDWriteFactory's), else IDWriteFactory.
     iid = guid(0x958db99a_u32, 0xbe2a_u16, 0x4f09_u16, StaticArray[0xaf_u8, 0x7d_u8, 0x65_u8, 0x18_u8, 0x98_u8, 0x03_u8, 0xd1_u8, 0xd3_u8])
@@ -121,37 +130,90 @@ pub class D2dCanvas < Canvas
   end
 
   pub def attached? : Bool
-    @hwnd_target.address != 0
+    @ctx.address != 0
   end
 
-  # Creates the window's render target; again after the device was lost.
+  # Creates the device, the window's swap chain and the context drawing into it;
+  # again after the device was lost.
   pub def attach(hwnd : Void*, pw : Int32, ph : Int32) : Nil
-    props = target_props(0_u32, 0_u32)
-    hp = LibD2D::HwndProps.new
-    hp.hwnd = hwnd
-    hp.width = pw.to_u32
-    hp.height = ph.to_u32
-    # IMMEDIATELY: no vsync wait, like SDL_Renderer's default. RETAIN_CONTENTS: a
-    # frame draws only what changed over the last one.
-    hp.present = 3_u32
-    # ID2D1Factory::CreateHwndRenderTarget
-    create = com(Proc(Void*, LibD2D::RenderTargetProps*, LibD2D::HwndProps*, Void**, Int32), slot(@factory, 14))
-    hr_fatal(create.call(@factory, pointerof(props), pointerof(hp), pointerof(@hwnd_target)), "CreateHwndRenderTarget")
-    @hwnd_brush = new_brush(@hwnd_target)
-    @target = @hwnd_target
-    @brush = @hwnd_brush
+    @pw = pw < 1 ? 1 : pw
+    @ph = ph < 1 ? 1 : ph
+    # D3D11_CREATE_DEVICE_BGRA_SUPPORT, which Direct2D needs. Without a usable GPU
+    # (CI, some virtual machines) WARP, the software rasterizer, takes over.
+    levels = Pointer(UInt32).new(0_u64)
+    hr = LibD3D11.D3D11CreateDevice(null, 1_u32, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context))
+    hr = LibD3D11.D3D11CreateDevice(null, 5_u32, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context)) if hr < 0
+    hr_fatal(hr, "D3D11CreateDevice")
+    dxgi = query(@d3d, guid(0x54ec77fa_u32, 0x1377_u16, 0x44e6_u16, StaticArray[0x8c_u8, 0x32_u8, 0x88_u8, 0xfd_u8, 0x5f_u8, 0x44_u8, 0xc8_u8, 0x4c_u8]), "IDXGIDevice")
+    device = null
+    # ID2D1Factory1::CreateDevice, ID2D1Device::CreateDeviceContext
+    hr_fatal(com(Proc(Void*, Void*, Void**, Int32), slot(@factory, 17)).call(@factory, dxgi, pointerof(device)), "ID2D1Factory1::CreateDevice")
+    hr_fatal(com(Proc(Void*, UInt32, Void**, Int32), slot(device, 4)).call(device, 0_u32, pointerof(@ctx)), "CreateDeviceContext")
+    release(device)
+    # The DXGI factory that made the device's adapter: IDXGIDevice::GetAdapter, IDXGIObject::GetParent.
+    adapter = factory = null
+    hr_fatal(com(Proc(Void*, Void**, Int32), slot(dxgi, 7)).call(dxgi, pointerof(adapter)), "GetAdapter")
+    iid = guid(0x50c83a1c_u32, 0xe072_u16, 0x4c48_u16, StaticArray[0x87_u8, 0xb0_u8, 0x36_u8, 0x30_u8, 0xfa_u8, 0x36_u8, 0xa6_u8, 0xd0_u8])
+    hr_fatal(com(Proc(Void*, LibD2D::Guid*, Void**, Int32), slot(adapter, 6)).call(adapter, pointerof(iid), pointerof(factory)), "IDXGIFactory2")
+    release(adapter)
+    release(dxgi)
+    desc = LibD2D::SwapChainDesc1.new
+    desc.width = @pw.to_u32
+    desc.height = @ph.to_u32
+    desc.format = 87_u32          # DXGI_FORMAT_B8G8R8A8_UNORM
+    desc.sample_count = 1_u32
+    desc.usage = 0x20_u32         # DXGI_USAGE_RENDER_TARGET_OUTPUT
+    desc.buffer_count = 2_u32
+    desc.scaling = 1_u32          # DXGI_SCALING_NONE: a live resize does not stretch the old frame
+    desc.swap_effect = 3_u32      # DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+    desc.alpha_mode = 3_u32       # DXGI_ALPHA_MODE_IGNORE
+    # IDXGIFactory2::CreateSwapChainForHwnd, IDXGIFactory::MakeWindowAssociation(DXGI_MWA_NO_ALT_ENTER)
+    create = com(Proc(Void*, Void*, Void*, LibD2D::SwapChainDesc1*, Void*, Void*, Void**, Int32), slot(factory, 15))
+    hr_fatal(create.call(factory, @d3d, hwnd, pointerof(desc), null, null, pointerof(@swap)), "CreateSwapChainForHwnd")
+    com(Proc(Void*, Void*, UInt32, Int32), slot(factory, 8)).call(factory, hwnd, 2_u32)
+    release(factory)
+    bind_buffer
+    @ctx_brush = new_brush(@ctx)
+    @target = @ctx
+    @brush = @ctx_brush
+  end
+
+  # The swap chain's back buffer as the context's target, at the window's DPI.
+  def bind_buffer : Nil
+    surface = null
+    # IDXGISwapChain::GetBuffer(0, IDXGISurface)
+    iid = guid(0xcafcb56c_u32, 0x6ac3_u16, 0x4889_u16, StaticArray[0xbf_u8, 0x47_u8, 0x9e_u8, 0x23_u8, 0xbb_u8, 0xd2_u8, 0x60_u8, 0xec_u8])
+    hr_fatal(com(Proc(Void*, UInt32, LibD2D::Guid*, Void**, Int32), slot(@swap, 9)).call(@swap, 0_u32, pointerof(iid), pointerof(surface)), "GetBuffer")
+    props = LibD2D::BitmapProps1.new
+    props.format = 87_u32
+    props.alpha_mode = 3_u32      # D2D1_ALPHA_MODE_IGNORE
+    props.dpi_x = 96_f32 * @density
+    props.dpi_y = 96_f32 * @density
+    props.options = 3_u32         # D2D1_BITMAP_OPTIONS_TARGET | CANNOT_DRAW
+    # ID2D1DeviceContext::CreateBitmapFromDxgiSurface, ::SetTarget
+    create = com(Proc(Void*, Void*, LibD2D::BitmapProps1*, Void**, Int32), slot(@ctx, 62))
+    hr_fatal(create.call(@ctx, surface, pointerof(props), pointerof(@bitmap)), "CreateBitmapFromDxgiSurface")
+    release(surface)
+    com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, @bitmap)
   end
 
   # Physical pixel size of the window's client area.
   pub def resize(pw : Int32, ph : Int32) : Nil
     @w = pw / @density
     @h = ph / @density
+    pw = 1 if pw < 1
+    ph = 1 if ph < 1
     return unless attached?
-    s = LibD2D::SizeU.new
-    s.width = pw.to_u32
-    s.height = ph.to_u32
-    # ID2D1HwndRenderTarget::Resize
-    com(Proc(Void*, LibD2D::SizeU*, Int32), slot(@hwnd_target, 58)).call(@hwnd_target, pointerof(s))
+    return if pw == @pw && ph == @ph
+    @pw = pw
+    @ph = ph
+    # The buffers can be resized only once nothing refers to them.
+    com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, null)
+    release(@bitmap)
+    @bitmap = null
+    # IDXGISwapChain::ResizeBuffers(keep count, w, h, keep format, flags)
+    hr_fatal(com(Proc(Void*, UInt32, UInt32, UInt32, UInt32, UInt32, Int32), slot(@swap, 13)).call(@swap, 0_u32, pw.to_u32, ph.to_u32, 0_u32, 0_u32), "ResizeBuffers")
+    bind_buffer
   end
 
   # When the window moves to a display with a different scale.
@@ -160,7 +222,7 @@ pub class D2dCanvas < Canvas
     @density = d
     return unless attached?
     # ID2D1RenderTarget::SetDpi
-    com(Proc(Void*, Float32, Float32, Nil), slot(@hwnd_target, 51)).call(@hwnd_target, 96_f32 * d, 96_f32 * d)
+    com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * d, 96_f32 * d)
   end
 
   pub def begin_frame : Nil
@@ -169,8 +231,9 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, Nil), slot(@target, 48)).call(@target)
   end
 
-  # False when the device was lost: the window target must be recreated (`attach`).
-  pub def end_frame : Bool
+  # Ends the frame and, on the window, presents `dirty` (logical units; nil: all of
+  # it). False when the device was lost: everything must be recreated (`attach`).
+  pub def end_frame(dirty : Rect? = nil) : Bool
     until @clips.empty?
       pop_clip
     end
@@ -178,7 +241,7 @@ pub class D2dCanvas < Canvas
     # ID2D1RenderTarget::EndDraw
     hr = com(Proc(Void*, UInt64*, UInt64*, Int32), slot(@target, 49)).call(@target, pointerof(t1), pointerof(t2))
     # Compare addresses: `==` on two Void* is not pointer equality in iyi.
-    on_window = @target.address == @hwnd_target.address
+    on_window = @target.address == @ctx.address
     if @lose_device && on_window
       @lose_device = false
       hr = D2DERR_RECREATE_TARGET
@@ -188,7 +251,35 @@ pub class D2dCanvas < Canvas
       return false
     end
     hr_fatal(hr, "EndDraw")
+    return true unless on_window
+    hr = present(dirty)
+    if hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET
+      drop_target
+      return false
+    end
+    hr_fatal(hr, "Present1")
     true
+  end
+
+  # The back buffer outside the dirty rect is the last frame (flip model copies it),
+  # so only the rect is drawn and handed to the compositor.
+  def present(dirty : Rect?) : Int32
+    params = LibD2D::PresentParams.new
+    px = LibWin::RectI.new
+    if r = dirty
+      d = @density
+      px.left = (r.x * d).floor.to_i.clamp(0, @pw)
+      px.top = (r.y * d).floor.to_i.clamp(0, @ph)
+      px.right = ((r.x + r.w) * d).ceil.to_i.clamp(0, @pw)
+      px.bottom = ((r.y + r.h) * d).ceil.to_i.clamp(0, @ph)
+      whole = px.left == 0 && px.top == 0 && px.right == @pw && px.bottom == @ph
+      if !whole && px.right > px.left && px.bottom > px.top
+        params.dirty_count = 1_u32
+        params.dirty = pointerof(px).as(Void*)
+      end
+    end
+    # IDXGISwapChain1::Present1(sync interval 0: no vsync wait, like SDL_Renderer's default)
+    com(Proc(Void*, UInt32, UInt32, LibD2D::PresentParams*, Int32), slot(@swap, 22)).call(@swap, 0_u32, 0_u32, pointerof(params))
   end
 
   # Test hook: the next frame on the window ends as if the GPU device had been lost
@@ -240,8 +331,8 @@ pub class D2dCanvas < Canvas
     pixels = Array(UInt32).new(pw * ph) { |i| px[i] }
     release(@brush)
     release(dc_target)
-    @target = @hwnd_target
-    @brush = @hwnd_brush
+    @target = @ctx
+    @brush = @ctx_brush
     LibWin.SelectObject(mem, old)
     LibWin.DeleteObject(dib)
     LibWin.DeleteDC(mem)
@@ -332,10 +423,27 @@ pub class D2dCanvas < Canvas
   end
 
   def drop_target : Nil
-    release(@hwnd_brush)
-    release(@hwnd_target)
-    @hwnd_brush = @hwnd_target = null
+    release(@ctx_brush)
+    release(@bitmap)
+    release(@ctx)
+    release(@swap)
+    # A window can have one flip-model swap chain; D3D frees the old one only after
+    # its pending work, which ClearState + Flush end now (a new one follows at once).
+    unless @d3d_context.address == 0
+      com(Proc(Void*, Nil), slot(@d3d_context, 110)).call(@d3d_context)
+      com(Proc(Void*, Nil), slot(@d3d_context, 111)).call(@d3d_context)
+    end
+    release(@d3d_context)
+    release(@d3d)
+    @ctx_brush = @bitmap = @ctx = @swap = @d3d_context = @d3d = null
     @brush = @target = null
+  end
+
+  # IUnknown::QueryInterface; the platform is unusable without it.
+  def query(obj : Void*, iid : LibD2D::Guid, what : String) : Void*
+    out = null
+    hr_fatal(com(Proc(Void*, LibD2D::Guid*, Void**, Int32), slot(obj, 0)).call(obj, pointerof(iid), pointerof(out)), what)
+    out
   end
 
   def layout(s : String) : TextLayout
@@ -405,8 +513,17 @@ pub class D2dCanvas < Canvas
   @font_loader : Void*
   @fonts : Void*
   @format : Void*
-  @hwnd_target : Void*
-  @hwnd_brush : Void*
+  @d3d : Void*
+  @d3d_context : Void*
+  @swap : Void*
+  # The swap chain's back buffer, the context's target.
+  @bitmap : Void*
+  # The device context drawing into the window.
+  @ctx : Void*
+  @ctx_brush : Void*
+  # Swap chain size in device pixels.
+  @pw : Int32
+  @ph : Int32
   @target : Void*
   @brush : Void*
   @w : Float32

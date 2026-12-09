@@ -40,6 +40,11 @@ lib LibPrint
   fun PrintWindow(hwnd : Void*, dc : Void*, flags : UInt32) : Int32
 end
 
+@[Link("dwmapi")]
+lib LibDwm
+  fun DwmFlush : Int32
+end
+
 # The client area as it is on screen (PW_CLIENTONLY | PW_RENDERFULLCONTENT), 0xRRGGBB.
 # The window's D2D target cannot be read back.
 def window_pixels(win : Window) : Array(UInt32)
@@ -58,6 +63,8 @@ def window_pixels(win : Window) : Array(UInt32)
   dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
   fail("CreateDIBSection") if dib.address == 0
   old = LibWin.SelectObject(mem, dib)
+  # A flip-model present shows at the compositor's next frame.
+  LibDwm.DwmFlush
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
@@ -271,14 +278,18 @@ def main : Int32
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
   puts "pixels: ok (label ink #{ink})"
 
-  # Partial repaint: a frame draws only what changed and the target keeps the rest,
-  # so after a change the window looks as it does once everything is repainted. The
-  # title gets shorter: its old ink must go. No caret blinks meanwhile.
+  # Partial repaint: a frame draws and presents only what changed, and the swap
+  # chain carries the rest over from the frame before, so after changes the window
+  # looks as it does once everything is repainted. Two frames change two places in
+  # a row (each buffer must get the other's change); the title gets shorter, so its
+  # old ink must go. No caret blinks meanwhile.
   had = win.ui.focused
   win.ui.focus(nil)
   win.step
   before = window_pixels(win)
   title.text = "Merhaba"
+  win.step
+  input.text = "kısmi"
   win.step
   partial = window_pixels(win)
   win.ui.repaint_all

@@ -236,7 +236,8 @@ kilim is at **v0.1**: small, tested, and young. Not there yet:
 
 A change repaints only what looks different: each frame is recorded and
 compared with the one before, and on Windows and macOS only the area where they
-differ is drawn again (SDL draws a changed frame whole). A frame in which nothing
+differ is drawn again and handed to the compositor (SDL draws a changed frame
+whole). A frame in which nothing
 visible changed is not drawn or presented at all. Only the widgets that changed
 (and the ones they move) are laid out again, rows scrolled out of view are
 skipped, widget sizes are cached and rendered text is reused. Ship with
@@ -248,15 +249,16 @@ iyi 0.22.0 (`bench/core.iyi` is layout and drawing without a window;
 
 | rows | core, debug | core, `--release` | native window, debug | native window, `--release` |
 |---:|---:|---:|---:|---:|
-| 100 | 0.055 | 0.013 | 0.42 | 0.35 |
-| 1,000 | 0.39 | 0.13 | 0.78 | 0.47 |
-| 10,000 | 4.0 | 0.95 | 4.7 | 1.9 |
+| 100 | 0.055 | 0.013 | 0.36 | 0.29 |
+| 1,000 | 0.39 | 0.13 | 0.78 | 0.33 |
+| 10,000 | 4.0 | 0.95 | 5.0 | 1.4 |
 
 Typing 50 characters into a 10,000-row window, with a frame after each, takes
-31 ms in a debug build and 21 ms with `--release` (206 and 64 ms in v0.4.0,
+about 28 ms in a debug build and 14 ms with `--release` (206 and 64 ms in v0.4.0,
 1.8 s for one frame in v0.1.1): only the text field is laid out and repainted
-again. Most of what is left is presenting: Direct2D's window target puts the
-whole window on screen every frame (about 0.2 ms). A release build of `examples/todo.iyi` takes about 9 s instead of 1.5 s
+again. Most of what is left is Direct2D handing the frame to the GPU and DXGI
+presenting it, about 0.17 ms a frame.
+A release build of `examples/todo.iyi` takes about 9 s instead of 1.5 s
 and is 935 KB instead of 1.1 MB, so keep debug builds for day-to-day work.
 See the [roadmap](ROADMAP.md) for what comes next. Progress is tracked on the
 [project board](https://github.com/users/Tuntii/projects/4).
