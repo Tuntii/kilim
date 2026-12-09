@@ -400,6 +400,7 @@ pub class MacWindow
   def redraw : Nil
     return if @closed
     relayout
+    @ui.repaint_all
     present
     send(@view, "displayIfNeeded")
   end
@@ -413,11 +414,17 @@ pub class MacWindow
     redraw
   end
 
+  # Only what changed is drawn into the bitmap, which keeps the rest, and copied to the screen.
   def present : Nil
     sync_ime
-    return unless @ui.needs_frame?
-    draw_frame
-    send_bool(@view, "setNeedsDisplay:", true)
+    return unless r = @ui.prepare
+    @canvas.begin_frame
+    @ui.paint(r)
+    @canvas.end_frame
+    # The view is not flipped: its origin is at the bottom left.
+    h = bounds.size.h
+    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Nil)).call(@view, sel("setNeedsDisplayInRect:"),
+      r.x.to_f64, h - (r.y + r.h).to_f64, r.w.to_f64, r.h.to_f64)
   end
 
   def draw_frame : Nil

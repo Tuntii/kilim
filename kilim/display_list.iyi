@@ -1,0 +1,170 @@
+# Ui draws each frame into a DisplayList, compares it with the frame before and
+# repaints from it only the area where the two differ.
+
+module kilim/display_list
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+
+FILL   = 0_u8
+STROKE = 1_u8
+LINE   = 2_u8
+TEXT   = 3_u8
+CLIP   = 4_u8
+UNCLIP = 5_u8
+
+NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
+
+struct Cmd
+  getter kind : UInt8
+  # A rect's x, y, w, h; a line's x1, y1, x2, y2; text's x, y.
+  getter a : Float32
+  getter b : Float32
+  getter c : Float32
+  getter d : Float32
+  getter color : Color
+  getter text : String
+  # Where it can put pixels, inside the clip it was drawn in (empty for clips).
+  getter ink : Rect
+
+  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect)
+  end
+end
+
+pub class DisplayList < Canvas
+  # The real canvas measures text; nothing is drawn on it until `replay`.
+  def initialize(@real : Canvas)
+    @cmds = [] of Cmd
+    @was = [] of Cmd
+    @clips = [] of Rect
+  end
+
+  # Starts a new frame on a surface of that size; the last one is kept for `damage`.
+  pub def begin(surface : Rect) : Nil
+    @was, @cmds = @cmds, @was
+    @cmds.clear
+    @clips.clear
+    @clips << surface
+  end
+
+  # Where this frame differs from the last: the ink of every command between their
+  # common start and their common end, in both frames. nil if they are the same.
+  # shortcut: one rect around all changes; two far apart repaint everything between.
+  # Keep a list of rects if that shows up in profiles.
+  pub def damage : Rect?
+    n = @was.size < @cmds.size ? @was.size : @cmds.size
+    i = 0
+    while i < n && @was[i] == @cmds[i]
+      i += 1
+    end
+    return nil if i == @was.size && i == @cmds.size
+    j = 0
+    while j < n - i && @was[@was.size - 1 - j] == @cmds[@cmds.size - 1 - j]
+      j += 1
+    end
+    d = join(nil, @was, i, @was.size - j)
+    join(d, @cmds, i, @cmds.size - j)
+  end
+
+  # Draws on c, inside r, the commands of this frame whose ink reaches r.
+  pub def replay(c : Canvas, r : Rect, clip : Bool) : Nil
+    c.push_clip(r) if clip
+    @cmds.each do |m|
+      case m.kind
+      when CLIP
+        c.push_clip(Rect.new(m.a, m.b, m.c, m.d))
+      when UNCLIP
+        c.pop_clip
+      else
+        next unless m.ink.overlaps?(r)
+        case m.kind
+        when FILL
+          c.fill_rect(Rect.new(m.a, m.b, m.c, m.d), m.color)
+        when STROKE
+          c.stroke_rect(Rect.new(m.a, m.b, m.c, m.d), m.color)
+        when LINE
+          c.line(m.a, m.b, m.c, m.d, m.color)
+        else
+          c.text(m.a, m.b, m.text, m.color)
+        end
+      end
+    end
+    c.pop_clip if clip
+  end
+
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    add(FILL, r.x, r.y, r.w, r.h, c, "", r)
+  end
+
+  # Strokes and lines are one device pixel wide, at most one unit.
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    add(STROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32))
+  end
+
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    x = x1 < x2 ? x1 : x2
+    y = y1 < y2 ? y1 : y2
+    add(LINE, x1, y1, x2, y2, c, "", Rect.new(x, y, (x2 - x1).abs + 1, (y2 - y1).abs + 1).inset(-1_f32))
+  end
+
+  # Glyphs may reach a little past their advance and line height.
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    return if s.empty?
+    add(TEXT, x, y, 0_f32, 0_f32, c, s, Rect.new(x, y, measure(s).w, line_height).inset(-2_f32))
+  end
+
+  pub def measure(s : String) : Size
+    @real.measure(s)
+  end
+
+  pub def line_height : Float32
+    @real.line_height
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    @clips << @clips.last.intersect(r)
+    @cmds << Cmd.new(CLIP, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
+  end
+
+  pub def pop_clip : Nil
+    @clips.pop if @clips.size > 1
+    @cmds << Cmd.new(UNCLIP, 0_f32, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
+  end
+
+  pub def visible?(r : Rect) : Bool
+    r.overlaps?(@clips.last)
+  end
+
+  # Commands that cannot show (clipped away, or empty) are not kept.
+  def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect) : Nil
+    ink = extent.intersect(@clips.last)
+    return if ink.w <= 0 || ink.h <= 0
+    @cmds << Cmd.new(kind, a, b, c, d, color, s, ink)
+  end
+
+  def join(acc : Rect?, cmds : Array(Cmd), from : Int32, to : Int32) : Rect?
+    k = from
+    while k < to
+      r = cmds[k].ink
+      if r.w > 0 && r.h > 0
+        if a = acc
+          x = a.x < r.x ? a.x : r.x
+          y = a.y < r.y ? a.y : r.y
+          rr = a.x + a.w > r.x + r.w ? a.x + a.w : r.x + r.w
+          bb = a.y + a.h > r.y + r.h ? a.y + a.h : r.y + r.h
+          acc = Rect.new(x, y, rr - x, bb - y)
+        else
+          acc = r
+        end
+      end
+      k += 1
+    end
+    acc
+  end
+
+  @real : Canvas
+  @cmds : Array(Cmd)
+  @was : Array(Cmd)
+  @clips : Array(Rect)
+end

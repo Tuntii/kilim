@@ -30,6 +30,15 @@ def texts(rc : RecordCanvas) : Array(String)
   rc.calls.select { |c| c.starts_with?("text ") }
 end
 
+# A frame, and how many measurements its layout made: recording the frame measures
+# each text it draws once more (real canvases cache that).
+def layout_measures(rc : CountingCanvas, ui : Ui) : Int32
+  rc.calls.clear
+  n = rc.measures
+  ui.frame
+  rc.measures - n - texts(rc).size
+end
+
 def main : Int32
   rc = CountingCanvas.new
   list = Box.new(Axis::Column)
@@ -51,18 +60,15 @@ def main : Int32
   rc.pop_clip
 
   # Cache: a frame of an unchanged tree measures nothing.
-  n = rc.measures
   root.invalidate
-  ui.frame
-  expect_eq rc.measures, n, "unchanged subtree is not measured again"
+  expect_eq layout_measures(rc, ui), 0, "unchanged subtree is not measured again"
 
   # Changing one label's text: only that label is measured again, and layout follows.
   lbl = list.children[0].as(Label)
   wide = list.children[1].as(Label)
   expect_eq lbl.bounds.w, 194_f32, "row stretched across the list (200 - scrollbar)"
   lbl.text = "a much longer row text"
-  ui.frame
-  expect_eq rc.measures, n + 1, "one label measured again"
+  expect_eq layout_measures(rc, ui), 1, "one label measured again"
   expect_eq lbl.cached_preferred(rc).w, 22 * 8_f32, "preferred follows the text"
   expect_eq list.cached_preferred(rc).w, 22 * 8_f32, "the parent's preferred follows too"
   expect_eq wide.bounds.y, 16_f32, "next row unchanged"

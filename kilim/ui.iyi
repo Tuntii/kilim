@@ -5,6 +5,7 @@ module kilim/ui
 import std/float
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas}
+import kilim/display_list::{DisplayList}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::*
@@ -40,6 +41,7 @@ pub class Ui < Context
     @mx = 0_f32
     @my = 0_f32
     @mouse = false
+    @list = DisplayList.new(@canvas)
     @root.needs_frame = true
   end
 
@@ -48,6 +50,7 @@ pub class Ui < Context
     if w != @w || h != @h
       hide_overlay
       cancel_drag
+      @fresh = true
     end
     @w = w
     @h = h
@@ -64,6 +67,7 @@ pub class Ui < Context
       o.drop_caches
     end
     @root.needs_frame = true
+    @fresh = true
   end
 
   pub def needs_frame? : Bool
@@ -192,35 +196,80 @@ pub class Ui < Context
     @paint_pending = true
   end
 
-  # Does layout + drawing if needed; true if it drew.
-  pub def frame : Bool
+  # Lays out what changed and records the frame. Returns the area of the window that
+  # differs from the last frame painted (all of it after repaint_all), or nil when
+  # nothing does: then there is nothing to paint or present.
+  pub def prepare : Rect?
     # Timer and inbox handlers change the tree outside dispatch: no ghost popup, modal or focus.
     sanitize
-    return false unless needs_frame?
+    return nil unless needs_frame?
     layout_pending
     # Content moved under a resting pointer; draw already shows the right hover.
     set_hover(hit_at(@mx, @my)) if @mouse
     @paint_pending = false
-    @canvas.fill_rect(Rect.new(0_f32, 0_f32, @w, @h), BG)
-    @root.draw(@canvas)
-    if m = @modal
-      @canvas.fill_rect(Rect.new(0_f32, 0_f32, @w, @h), SCRIM)
-      m.draw(@canvas)
+    whole = surface
+    @list.begin(whole)
+    draw(@list)
+    if @fresh
+      @fresh = false
+      return whole
     end
-    if o = @overlay
-      o.draw(@canvas)
-    end
-    draw_preedit
-    draw_ghost
+    return nil unless d = @list.damage
+    # Whole units and two more on each side, so pixels cut by the clip edge hold no change.
+    x = (d.x - 2).floor
+    y = (d.y - 2).floor
+    r = Rect.new(x, y, (d.x + d.w + 2).ceil - x, (d.y + d.h + 2).ceil - y).intersect(whole)
+    r.w > 0 && r.h > 0 ? r : nil
+  end
+
+  # Paints r, from prepare, from the recorded frame; the canvas keeps its other pixels.
+  pub def paint(r : Rect) : Nil
+    @list.replay(@canvas, r, r != surface)
+  end
+
+  # Lays out and draws the whole window if anything changed; true if it drew. For a
+  # canvas that does not keep its pixels between frames, screenshots and tests.
+  pub def frame : Bool
+    sanitize
+    return false unless needs_frame?
+    @fresh = true
+    return false unless r = prepare
+    paint(r)
+    # It may have drawn somewhere other than the window (a screenshot).
+    @fresh = true
     true
   end
 
+  # The window lost its pixels (a new surface, an expose): the next prepare covers it all.
+  pub def repaint_all : Nil
+    @fresh = true
+    @paint_pending = true
+  end
+
+  pub def surface : Rect
+    Rect.new(0_f32, 0_f32, @w, @h)
+  end
+
+  def draw(c : Canvas) : Nil
+    c.fill_rect(surface, BG)
+    @root.draw(c)
+    if m = @modal
+      c.fill_rect(surface, SCRIM)
+      m.draw(c)
+    end
+    if o = @overlay
+      o.draw(c)
+    end
+    draw_preedit(c)
+    draw_ghost(c)
+  end
+
   # The dragged label, below and right of the pointer, kept inside the window.
-  def draw_ghost : Nil
+  def draw_ghost(c : Canvas) : Nil
     return unless d = @dragging
-    s = @canvas.measure(d.label)
+    s = c.measure(d.label)
     w = s.w + 2 * PADDING
-    h = @canvas.line_height + PADDING
+    h = c.line_height + PADDING
     x = @mx + 12
     y = @my + 12
     x = @w - w if x + w > @w
@@ -228,9 +277,9 @@ pub class Ui < Context
     x = 0_f32 if x < 0
     y = 0_f32 if y < 0
     r = Rect.new(x, y, w, h)
-    @canvas.fill_rect(r, POPUP_BG)
-    @canvas.stroke_rect(r, BORDER)
-    @canvas.text(x + PADDING, y + PADDING / 2, d.label, FG)
+    c.fill_rect(r, POPUP_BG)
+    c.stroke_rect(r, BORDER)
+    c.text(x + PADDING, y + PADDING / 2, d.label, FG)
   end
 
   # Ends the drag without a drop: Escape, a modal, a resize, a lost mouse capture,
@@ -314,18 +363,18 @@ pub class Ui < Context
   end
 
   # Over the text after the caret, underlined, as the composition window Windows draws there.
-  def draw_preedit : Nil
+  def draw_preedit(c : Canvas) : Nil
     return if @preedit.empty?
     r = caret_rect
     return unless r
-    w = @canvas.measure(@preedit).w
-    h = @canvas.line_height
+    w = c.measure(@preedit).w
+    h = c.line_height
     x = r.x
     x = @w - w if x + w > @w
     x = 0_f32 if x < 0
-    @canvas.fill_rect(Rect.new(x, r.y, w, h), POPUP_BG)
-    @canvas.text(x, r.y, @preedit, FG)
-    @canvas.line(x, r.y + h - 1, x + w, r.y + h - 1, FG)
+    c.fill_rect(Rect.new(x, r.y, w, h), POPUP_BG)
+    c.text(x, r.y, @preedit, FG)
+    c.line(x, r.y + h - 1, x + w, r.y + h - 1, FG)
   end
 
   pub def focus(w : Widget?) : Nil
@@ -619,6 +668,9 @@ pub class Ui < Context
   # Laid out (or hover moved) since the last drawing.
   @paint_pending : Bool = false
   @canvas : Canvas
+  @list : DisplayList
+  # The next prepare repaints the whole window.
+  @fresh : Bool = true
   @w : Float32
   @h : Float32
 end

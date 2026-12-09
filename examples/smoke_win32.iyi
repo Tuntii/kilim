@@ -4,7 +4,8 @@
 # IME switch and its window at the caret, round-trips the clipboard (and puts back
 # the text it held), recovers from a (simulated) lost GPU device, exercises the live
 # resize path (WM_SIZE redraws from the window procedure) and a move to a 150 %
-# display (WM_DPICHANGED), saves smoke_win32.bmp at that scale and checks its pixels, and
+# display (WM_DPICHANGED), saves smoke_win32.bmp at that scale and checks its pixels,
+# checks that a frame repainting only what changed matches a full repaint, and
 # hands values sent from other threads to the UI thread (Inbox), ending the run loop
 # with a WM_CLOSE sent that way. Prints `smoke ok` and exits 0, or the reason and 1.
 
@@ -32,6 +33,38 @@ PAD = 12_f32
 
 class Counter
   property n = 0
+end
+
+@[Link("user32")]
+lib LibPrint
+  fun PrintWindow(hwnd : Void*, dc : Void*, flags : UInt32) : Int32
+end
+
+# The client area as it is on screen (PW_CLIENTONLY | PW_RENDERFULLCONTENT), 0xRRGGBB.
+# The window's D2D target cannot be read back.
+def window_pixels(win : Window) : Array(UInt32)
+  r = LibWin::RectI.new
+  LibWin.GetClientRect(win.handle, pointerof(r))
+  screen = LibWin.GetDC(null)
+  mem = LibWin.CreateCompatibleDC(screen)
+  LibWin.ReleaseDC(null, screen)
+  bmi = LibWin::BitmapInfoHeader.new
+  bmi.size = 40_u32
+  bmi.width = r.right
+  bmi.height = -r.bottom
+  bmi.planes = 1_u16
+  bmi.bit_count = 32_u16
+  bits = Pointer(Void).new(0_u64)
+  dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
+  fail("CreateDIBSection") if dib.address == 0
+  old = LibWin.SelectObject(mem, dib)
+  fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
+  px = bits.as(UInt32*)
+  a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
+  LibWin.SelectObject(mem, old)
+  LibWin.DeleteObject(dib)
+  LibWin.DeleteDC(mem)
+  a
 end
 
 def fail(why : String) : NoReturn
@@ -169,7 +202,8 @@ def main : Int32
   # Lost GPU device: the frame is dropped, the window target released, and the
   # WM_PAINT this queues recreates it and draws again on the next step.
   canvas.lose_device
-  input.text = input.text
+  # A frame with nothing new on screen is not drawn at all; this one must be.
+  win.ui.repaint_all
   win.step
   fail("no frame ended after lose_device") if canvas.losing_device?
   fail("render target survived a lost device") if canvas.attached?
@@ -236,6 +270,23 @@ def main : Int32
   end
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
   puts "pixels: ok (label ink #{ink})"
+
+  # Partial repaint: a frame draws only what changed and the target keeps the rest,
+  # so after a change the window looks as it does once everything is repainted. The
+  # title gets shorter: its old ink must go. No caret blinks meanwhile.
+  had = win.ui.focused
+  win.ui.focus(nil)
+  win.step
+  before = window_pixels(win)
+  title.text = "Merhaba"
+  win.step
+  partial = window_pixels(win)
+  win.ui.repaint_all
+  win.step
+  fail("the new title did not reach the window") if partial == before
+  fail("a partial repaint left the window unlike a full one") unless partial == window_pixels(win)
+  win.ui.focus(had)
+  puts "partial repaint: ok"
 
   # Text area: typed characters and a posted Enter (VK_RETURN) give two lines.
   win.inject KeyDown.new(Key::Tab, Mods.new)
