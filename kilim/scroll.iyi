@@ -36,7 +36,7 @@ pub class Scroll < Widget
 
   def place_child(c : Canvas) : Nil
     r = @bounds
-    @child.layout(Rect.new(r.x, r.y - @offset, (r.w > SCROLLBAR_W ? r.w - SCROLLBAR_W : 0_f32), @content_h), c)
+    @child.place(Rect.new(r.x, r.y - @offset, (r.w > SCROLLBAR_W ? r.w - SCROLLBAR_W : 0_f32), @content_h), c)
   end
 
   # Scrolls the least amount that makes r (screen coordinates) fully visible; the top wins if r is taller.

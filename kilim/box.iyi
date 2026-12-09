@@ -105,9 +105,9 @@ pub class Box < Widget
       size = w.sizing.mode.fill? ? (weights > 0 ? free * w.sizing.value / weights : 0_f32) : sizes[i]
       size = 0_f32 if size < 0
       if row
-        w.layout(Rect.new(pos, inner.y, size, inner_cross), c)
+        w.place(Rect.new(pos, inner.y, size, inner_cross), c)
       else
-        w.layout(Rect.new(inner.x, pos, inner_cross, size), c)
+        w.place(Rect.new(inner.x, pos, inner_cross, size), c)
       end
       pos += size + @spacing
     end

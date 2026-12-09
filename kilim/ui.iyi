@@ -152,7 +152,7 @@ pub class Ui < Context
     s = m.cached_preferred(@canvas)
     w = s.w < @w ? s.w : @w
     h = s.h < @h ? s.h : @h
-    m.layout(Rect.new((@w - w) / 2, (@h - h) / 2, w, h), @canvas)
+    m.place(Rect.new((@w - w) / 2, (@h - h) / 2, w, h), @canvas)
   end
 
   def layout_overlay : Nil
@@ -165,7 +165,7 @@ pub class Ui < Context
     x = a.x
     x = @w - w if x + w > @w
     x = 0_f32 if x < 0
-    o.layout(Rect.new(x, y, w, s.h), @canvas)
+    o.place(Rect.new(x, y, w, s.h), @canvas)
   end
 
   # Lays out what changed since the last layout; the drawing waits for frame.
@@ -185,7 +185,7 @@ pub class Ui < Context
       if o = @overlay
         o.needs_frame = false
       end
-      @root.layout(Rect.new(0_f32, 0_f32, @w, @h), @canvas)
+      @root.place(Rect.new(0_f32, 0_f32, @w, @h), @canvas)
       layout_modal
       layout_overlay
     end
