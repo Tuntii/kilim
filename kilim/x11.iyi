@@ -1,0 +1,35 @@
+# Xlib, Cairo, FreeType and HarfBuzz bindings for the native X11 backend. Only the
+# funs that kilim calls are here; later tasks add theirs. The signatures mirror the C
+# headers: `Display*`, `cairo_t*` and `cairo_surface_t*` are Void*, `int` -> Int32,
+# `unsigned int` -> UInt32, `unsigned long` (Window, pixel) -> UInt64.
+
+@[Unsafe("binds the Xlib, Cairo, FreeType and HarfBuzz C libraries")]
+module kilim/x11
+
+# shortcut: `pub` on a `lib` is not accepted by iyi 0.22.0; `::` lifts it to the top
+# level, visible to files that write `import kilim/x11`. Use `pub lib` once accepted.
+@[Link("X11")]
+@[Link("cairo")]
+@[Link("freetype")]
+@[Link("harfbuzz")]
+lib ::LibX11
+  # Xlib
+  fun XOpenDisplay(name : UInt8*) : Void*
+  fun XCloseDisplay(dpy : Void*) : Int32
+  fun XDefaultScreen(dpy : Void*) : Int32
+  fun XRootWindow(dpy : Void*, screen : Int32) : UInt64
+  fun XCreateSimpleWindow(dpy : Void*, parent : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, border_w : UInt32, border : UInt64, background : UInt64) : UInt64
+  fun XMapWindow(dpy : Void*, win : UInt64) : Int32
+  fun XDestroyWindow(dpy : Void*, win : UInt64) : Int32
+  fun XSync(dpy : Void*, discard : Int32) : Int32
+
+  # Cairo
+  fun cairo_image_surface_create(format : Int32, w : Int32, h : Int32) : Void*
+  fun cairo_image_surface_get_data(surface : Void*) : UInt8*
+  fun cairo_surface_flush(surface : Void*) : Void
+  fun cairo_surface_destroy(surface : Void*) : Void
+  fun cairo_create(surface : Void*) : Void*
+  fun cairo_destroy(cr : Void*) : Void
+  fun cairo_set_source_rgb(cr : Void*, r : Float64, g : Float64, b : Float64) : Void
+  fun cairo_paint(cr : Void*) : Void
+end

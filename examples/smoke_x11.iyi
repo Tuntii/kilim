@@ -1,0 +1,39 @@
+# Link/open check of the native X11 backend's C pipeline: opens a display, creates and
+# maps a 64x64 window, draws on a Cairo image surface, reads the centre pixel back and
+# writes smoke_x11.bmp. Run under xvfb. Exits 0, or 1 with the reason.
+
+@[Unsafe("calls Xlib and Cairo through raw pointers")]
+module examples/smoke_x11
+
+import kilim/x11::*
+import kilim/bmp::{save_bmp}
+import kilim/testing::{expect}
+
+def main : Int32
+  dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+  expect(dpy.address != 0, "XOpenDisplay failed (no X server?)")
+  scr = LibX11.XDefaultScreen(dpy)
+  win = LibX11.XCreateSimpleWindow(dpy, LibX11.XRootWindow(dpy, scr), 0, 0, 64_u32, 64_u32, 0_u32, 0_u64, 0_u64)
+  LibX11.XMapWindow(dpy, win)
+  LibX11.XSync(dpy, 0)
+
+  # CAIRO_FORMAT_ARGB32 = 0; little-endian memory order is BGRA, which save_bmp takes.
+  surf = LibX11.cairo_image_surface_create(0, 64, 64)
+  cr = LibX11.cairo_create(surf)
+  LibX11.cairo_set_source_rgb(cr, 0.0, 128.0 / 255.0, 1.0)
+  LibX11.cairo_paint(cr)
+  LibX11.cairo_surface_flush(surf)
+  px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+  got = px[32 * 64 + 32]
+  expect(got == 0xFF0080FF_u32, "centre pixel is #{got.to_s(16)}, expected ff0080ff")
+  save_bmp("smoke_x11.bmp", px, 64, 64)
+
+  LibX11.cairo_destroy(cr)
+  LibX11.cairo_surface_destroy(surf)
+  LibX11.XDestroyWindow(dpy, win)
+  LibX11.XCloseDisplay(dpy)
+  puts "smoke ok"
+  0
+end
+
+exit main
