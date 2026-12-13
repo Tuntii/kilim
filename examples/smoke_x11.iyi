@@ -49,6 +49,33 @@ def main : Int32
   expect(canvas.visible?(Rect.new(5_f32, 5_f32, 5_f32, 5_f32)), "visible? inside clip")
   expect(!canvas.visible?(Rect.new(40_f32, 40_f32, 5_f32, 5_f32)), "visible? outside clip")
   canvas.pop_clip
+  # Nested clip: the inner one intersects with the outer one.
+  canvas.push_clip(Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
+  canvas.push_clip(Rect.new(10_f32, 10_f32, 20_f32, 20_f32))
+  expect(canvas.visible?(Rect.new(12_f32, 12_f32, 3_f32, 3_f32)), "nested visible? inside both")
+  expect(!canvas.visible?(Rect.new(2_f32, 2_f32, 3_f32, 3_f32)), "nested visible? outside inner")
+  canvas.pop_clip
+  canvas.pop_clip
+
+  # stroke_rect (drawn above) and line.
+  LibX11.cairo_surface_flush(surf)
+  expect(px[2 * 64 + 2] == 0xFF0000FF_u32, "stroke corner: #{px[2 * 64 + 2].to_s(16)}")
+  expect(px[4 * 64 + 4] == 0xFF000000_u32, "stroke interior: #{px[4 * 64 + 4].to_s(16)}")
+  canvas.line(5_f32, 58.5_f32, 25_f32, 58.5_f32, Color.new(255_u8, 255_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  expect(px[58 * 64 + 15] == 0xFFFFFFFF_u32, "line pixel: #{px[58 * 64 + 15].to_s(16)}")
+
+  # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
+  expect(canvas.measure("Merhaba").w > 0_f32, "measure Merhaba")
+  expect(canvas.measure("Merhaba") != canvas.measure("M"), "measure differs by string")
+  expect(canvas.measure("çğşıİ").w > 0_f32, "measure Turkish")
+  expect(canvas.line_height > 0_f32, "line_height")
+  canvas.fill_rect(Rect.new(32_f32, 0_f32, 32_f32, 32_f32), Color.new(0_u8, 0_u8, 0_u8))
+  canvas.text(34_f32, 2_f32, "çğ", Color.new(255_u8, 255_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  drawn = false
+  (2...28).each { |y| (34...62).each { |x| drawn = true if px[y * 64 + x] != 0xFF000000_u32 } }
+  expect(drawn, "text drew something in the glyph box")
   canvas.close
 
   LibX11.cairo_destroy(cr)

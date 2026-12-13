@@ -1,6 +1,6 @@
-# Xlib, Cairo, FreeType and HarfBuzz bindings for the native X11 backend. Only the
-# funs that kilim calls are here; later tasks add theirs. The signatures mirror the C
-# headers: `Display*`, `cairo_t*` and `cairo_surface_t*` are Void*, `int` -> Int32,
+# Xlib, Cairo (incl. cairo-ft), FreeType and HarfBuzz (incl. hb-ft) bindings for the
+# native X11 backend. Only the funs that kilim calls are here; later tasks add theirs.
+# The signatures mirror the C headers: `Display*`, `cairo_t*` and `cairo_surface_t*` are Void*, `int` -> Int32,
 # `unsigned int` -> UInt32, `unsigned long` (Window, pixel) -> UInt64.
 
 @[Unsafe("binds the Xlib, Cairo, FreeType and HarfBuzz C libraries")]
@@ -42,4 +42,31 @@ lib ::LibX11
   fun cairo_save(cr : Void*) : Void
   fun cairo_restore(cr : Void*) : Void
   fun cairo_clip(cr : Void*) : Void
+  fun cairo_set_antialias(cr : Void*, mode : Int32) : Void
+  fun cairo_set_font_face(cr : Void*, face : Void*) : Void
+  fun cairo_set_font_size(cr : Void*, size : Float64) : Void
+  fun cairo_font_extents(cr : Void*, extents : Float64*) : Void
+  fun cairo_show_glyphs(cr : Void*, glyphs : Float64*, n : Int32) : Void
+  fun cairo_ft_font_face_create_for_ft_face(face : Void*, load_flags : Int32) : Void*
+  fun cairo_font_face_destroy(face : Void*) : Void
+
+  # FreeType
+  fun FT_Init_FreeType(lib : Void**) : Int32
+  fun FT_Done_FreeType(lib : Void*) : Int32
+  fun FT_New_Memory_Face(lib : Void*, data : UInt8*, size : Int64, index : Int64, face : Void**) : Int32
+  fun FT_Set_Pixel_Sizes(face : Void*, w : UInt32, h : UInt32) : Int32
+  fun FT_Done_Face(face : Void*) : Int32
+
+  # HarfBuzz. hb_glyph_info_t / hb_glyph_position_t are five 32-bit words each; the
+  # canvas reads them as UInt32*/Int32* (info: codepoint = glyph index; pos: x_advance).
+  fun hb_ft_font_create_referenced(face : Void*) : Void*
+  fun hb_font_destroy(font : Void*) : Void
+  fun hb_buffer_create : Void*
+  fun hb_buffer_destroy(buf : Void*) : Void
+  fun hb_buffer_clear_contents(buf : Void*) : Void
+  fun hb_buffer_add_utf8(buf : Void*, text : UInt8*, len : Int32, offset : UInt32, item_len : Int32) : Void
+  fun hb_buffer_guess_segment_properties(buf : Void*) : Void
+  fun hb_shape(font : Void*, buf : Void*, features : Void*, n : UInt32) : Void
+  fun hb_buffer_get_glyph_infos(buf : Void*, n : UInt32*) : UInt32*
+  fun hb_buffer_get_glyph_positions(buf : Void*, n : UInt32*) : Int32*
 end
