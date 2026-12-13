@@ -9,6 +9,9 @@ import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/clipboard::{Clipboard}
+import std/time::{Time}
+import std/static_array
 
 # Font embedded in the program (Noto Sans Regular, OFL: assets/fonts/OFL.txt).
 FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
@@ -197,4 +200,114 @@ pub class X11Canvas < Canvas
   @line_h : Float64
   @glyphs : Float64*
   @glyph_cap : Int32
+end
+
+# The CLIPBOARD selection through X11, owner-served: `set` keeps the UTF-8 bytes and
+# owns the selection; requesters get them from `serve`. `win` is any window of `dpy`
+# (the app window in the backend; selections need a window to own them).
+# shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), one transfer
+# (no INCR), UTF8_STRING only; a get gives up after GET_TIMEOUT_MS.
+# XEvent layout (LP64, UInt64 words): w[0] = type (low 32 bits). SelectionRequest:
+# w[3] display, w[4] owner, w[5] requestor, w[6] selection, w[7] target, w[8] property,
+# w[9] time. SelectionNotify: w[3] display, w[4] requestor, w[5] selection, w[6] target,
+# w[7] property, w[8] time.
+GET_TIMEOUT_MS = 700_u64
+SELECTION_REQUEST = 30
+SELECTION_NOTIFY = 31
+
+pub class X11Clipboard < Clipboard
+  def initialize(@dpy : Void*, @win : UInt64)
+    @clipboard = LibX11.XInternAtom(@dpy, "CLIPBOARD", 0)
+    @utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
+    @targets = LibX11.XInternAtom(@dpy, "TARGETS", 0)
+    @prop = LibX11.XInternAtom(@dpy, "KILIM_SELECTION", 0)
+    @text = ""
+  end
+
+  pub def set(s : String) : Bool
+    @text = s
+    LibX11.XSetSelectionOwner(@dpy, @clipboard, @win, 0_u64)
+    LibX11.XSync(@dpy, 0)
+    LibX11.XGetSelectionOwner(@dpy, @clipboard) == @win
+  end
+
+  pub def get : String
+    return "" if LibX11.XGetSelectionOwner(@dpy, @clipboard) == 0_u64
+    LibX11.XDeleteProperty(@dpy, @win, @prop)
+    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, @win, 0_u64)
+    LibX11.XSync(@dpy, 0)
+    deadline = Time.monotonic_nanoseconds + GET_TIMEOUT_MS * 1_000_000_u64
+    ev = uninitialized LibX11::XEvent
+    w = pointerof(ev).as(UInt64*)
+    while Time.monotonic_nanoseconds < deadline
+      # Only these two types are taken off the queue; other events stay for the window loop.
+      if LibX11.XCheckTypedEvent(@dpy, SELECTION_REQUEST, pointerof(ev)) != 0
+        serve(pointerof(ev))
+      elsif LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(ev)) != 0
+        return w[7] == 0_u64 ? "" : read_property
+      else
+        LibX11.usleep(2000_u32)
+      end
+    end
+    ""
+  end
+
+  # Answers a SelectionRequest (the window loop calls this for event type 30 too).
+  pub def serve(ev : LibX11::XEvent*) : Nil
+    w = ev.as(UInt64*)
+    requestor = w[5]
+    target = w[7]
+    prop = w[8] == 0_u64 ? target : w[8]
+    if w[6] != @clipboard
+      prop = 0_u64
+    elsif target == @targets
+      atoms = uninitialized StaticArray(UInt64, 2)
+      atoms[0] = @targets
+      atoms[1] = @utf8
+      LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
+    elsif target == @utf8
+      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
+    else
+      prop = 0_u64
+    end
+    out = uninitialized LibX11::XEvent
+    o = pointerof(out).as(UInt64*)
+    24.times { |i| o[i] = 0_u64 }
+    o[0] = SELECTION_NOTIFY.to_u64
+    o[3] = w[3]
+    o[4] = requestor
+    o[5] = w[6]
+    o[6] = target
+    o[7] = prop
+    o[8] = w[9]
+    LibX11.XSendEvent(@dpy, requestor, 0, 0_i64, pointerof(out))
+    LibX11.XSync(@dpy, 0)
+  end
+
+  # Reads (and deletes) our property once the owner has answered. A cap of one
+  # 1 MiB transfer; an INCR reply (type != UTF8_STRING) yields "".
+  def read_property : String
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, 262144_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return "" if data.address == 0
+    s = ""
+    if type == @utf8 && fmt == 8
+      len = n.to_i
+      s = String.new(len) { |t| t.copy_from(data, len) }
+    end
+    LibX11.XFree(data.as(Void*))
+    s
+  end
+
+  @dpy : Void*
+  @win : UInt64
+  @clipboard : UInt64
+  @utf8 : UInt64
+  @targets : UInt64
+  @prop : UInt64
+  @text : String
 end

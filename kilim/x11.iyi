@@ -23,6 +23,23 @@ lib ::LibX11
   fun XDestroyWindow(dpy : Void*, win : UInt64) : Int32
   fun XSync(dpy : Void*, discard : Int32) : Int32
 
+  # Selections (clipboard). XEvent is a 192-byte union (24 longs on LP64); kilim
+  # reads and writes its fields as UInt64 words, see X11Clipboard for the offsets.
+  struct XEvent
+    words : StaticArray(UInt64, 24)
+  end
+  fun XInternAtom(dpy : Void*, name : UInt8*, only_if_exists : Int32) : UInt64
+  fun XSetSelectionOwner(dpy : Void*, selection : UInt64, owner : UInt64, time : UInt64) : Int32
+  fun XGetSelectionOwner(dpy : Void*, selection : UInt64) : UInt64
+  fun XConvertSelection(dpy : Void*, selection : UInt64, target : UInt64, property : UInt64, requestor : UInt64, time : UInt64) : Int32
+  fun XSendEvent(dpy : Void*, win : UInt64, propagate : Int32, mask : Int64, ev : XEvent*) : Int32
+  fun XCheckTypedEvent(dpy : Void*, type : Int32, ev : XEvent*) : Int32
+  fun XChangeProperty(dpy : Void*, win : UInt64, property : UInt64, type : UInt64, format : Int32, mode : Int32, data : UInt8*, n : Int32) : Int32
+  fun XGetWindowProperty(dpy : Void*, win : UInt64, property : UInt64, offset : Int64, length : Int64, delete : Int32, req_type : UInt64, actual_type : UInt64*, actual_format : Int32*, nitems : UInt64*, bytes_after : UInt64*, data : UInt8**) : Int32
+  fun XDeleteProperty(dpy : Void*, win : UInt64, property : UInt64) : Int32
+  fun XFree(data : Void*) : Int32
+  fun usleep(us : UInt32) : Int32
+
   # Cairo
   fun cairo_image_surface_create(format : Int32, w : Int32, h : Int32) : Void*
   fun cairo_image_surface_get_data(surface : Void*) : UInt8*
