@@ -1,0 +1,92 @@
+# Cairo implementation of Canvas for the native X11 backend. Callers pass logical
+# units; here they are scaled to pixels with `density`.
+
+@[Unsafe("draws through a Cairo context held as a raw pointer")]
+module kilim/x11_canvas
+
+import kilim/x11::*
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+
+pub class X11Canvas < Canvas
+  getter density : Float32
+
+  # `surface` is a Cairo image surface; the canvas creates and owns its own context.
+  def initialize(@surface : Void*, @density : Float32)
+    @cr = LibX11.cairo_create(@surface)
+    @clips = [] of Rect
+  end
+
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64, (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64)
+    LibX11.cairo_fill(@cr)
+  end
+
+  # A one-pixel outline inside r, like SdlCanvas: the stroke is centred half a pixel in.
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_set_line_width(@cr, 1.0)
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64 + 0.5, (r.y * d).to_f64 + 0.5, (r.w * d).to_f64 - 1.0, (r.h * d).to_f64 - 1.0)
+    LibX11.cairo_stroke(@cr)
+  end
+
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_set_line_width(@cr, 1.0)
+    LibX11.cairo_move_to(@cr, (x1 * d).to_f64, (y1 * d).to_f64)
+    LibX11.cairo_line_to(@cr, (x2 * d).to_f64, (y2 * d).to_f64)
+    LibX11.cairo_stroke(@cr)
+  end
+
+  # Placeholders until Task 3 (text through FreeType/HarfBuzz).
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+  end
+
+  pub def measure(s : String) : Size
+    Size.new(0_f32, 0_f32)
+  end
+
+  pub def line_height : Float32
+    0_f32
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    @clips << (@clips.empty? ? r : @clips.last.intersect(r))
+    d = @density
+    LibX11.cairo_save(@cr)
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64, (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64)
+    LibX11.cairo_clip(@cr)
+  end
+
+  pub def pop_clip : Nil
+    return if @clips.empty?
+    @clips.pop
+    LibX11.cairo_restore(@cr)
+  end
+
+  # Without a clip: the whole surface, which the canvas does not know the size of, so
+  # everything counts as visible (a window repaints only what it asks for anyway).
+  pub def visible?(r : Rect) : Bool
+    return r.overlaps?(@clips.last) unless @clips.empty?
+    true
+  end
+
+  # Before the surface is destroyed.
+  pub def close : Nil
+    return if @cr.address == 0
+    LibX11.cairo_destroy(@cr)
+    @cr = Pointer(Void).new(0_u64)
+  end
+
+  def color(c : Color) : Nil
+    LibX11.cairo_set_source_rgba(@cr, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
+  end
+
+  @surface : Void*
+  @cr : Void*
+  @clips : Array(Rect)
+end

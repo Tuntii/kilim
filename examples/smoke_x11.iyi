@@ -8,6 +8,9 @@ module examples/smoke_x11
 import kilim/x11::*
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
+import kilim/canvas::{Color}
+import kilim/geom::{Rect}
+import kilim/x11_canvas::{X11Canvas}
 
 def main : Int32
   dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
@@ -27,6 +30,26 @@ def main : Int32
   got = px[32 * 64 + 32]
   expect(got == 0xFF0080FF_u32, "centre pixel is #{got.to_s(16)}, expected ff0080ff")
   save_bmp("smoke_x11.bmp", px, 64, 64)
+
+  # X11Canvas: rectangles, clipping, visible?.
+  canvas = X11Canvas.new(surf, 1.0_f32)
+  canvas.fill_rect(Rect.new(0_f32, 0_f32, 64_f32, 64_f32), Color.new(0_u8, 0_u8, 0_u8))
+  canvas.fill_rect(Rect.new(10_f32, 10_f32, 20_f32, 20_f32), Color.new(255_u8, 0_u8, 0_u8))
+  canvas.push_clip(Rect.new(40_f32, 40_f32, 10_f32, 10_f32))
+  canvas.fill_rect(Rect.new(30_f32, 30_f32, 30_f32, 30_f32), Color.new(0_u8, 255_u8, 0_u8))
+  canvas.pop_clip
+  canvas.stroke_rect(Rect.new(2_f32, 2_f32, 4_f32, 4_f32), Color.new(0_u8, 0_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  expect(px[15 * 64 + 15] == 0xFFFF0000_u32, "fill_rect inside: #{px[15 * 64 + 15].to_s(16)}")
+  expect(px[5 * 64 + 50] == 0xFF000000_u32, "fill_rect outside: #{px[5 * 64 + 50].to_s(16)}")
+  expect(px[45 * 64 + 45] == 0xFF00FF00_u32, "clip inside: #{px[45 * 64 + 45].to_s(16)}")
+  expect(px[35 * 64 + 35] == 0xFF000000_u32, "clip outside: #{px[35 * 64 + 35].to_s(16)}")
+  expect(px[55 * 64 + 55] == 0xFF000000_u32, "clip outside 2: #{px[55 * 64 + 55].to_s(16)}")
+  canvas.push_clip(Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
+  expect(canvas.visible?(Rect.new(5_f32, 5_f32, 5_f32, 5_f32)), "visible? inside clip")
+  expect(!canvas.visible?(Rect.new(40_f32, 40_f32, 5_f32, 5_f32)), "visible? outside clip")
+  canvas.pop_clip
+  canvas.close
 
   LibX11.cairo_destroy(cr)
   LibX11.cairo_surface_destroy(surf)
