@@ -1,0 +1,6 @@
+# Prints which backend kilim/window selected: win32, cocoa, x11 or sdl.
+module examples/backend_name
+
+import kilim/window::{BACKEND}
+
+puts BACKEND
