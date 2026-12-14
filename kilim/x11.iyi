@@ -69,10 +69,15 @@ lib ::LibX11
   # Held keys send KeyPress repeats without a KeyRelease between them.
   fun XkbSetDetectableAutoRepeat(dpy : Void*, detectable : Int32, supported : Int32*) : Int32
 
-  # Used by examples/smoke_x11.iyi only: synthetic keys, a remapped key.
+  # Used by examples/smoke_x11.iyi only: synthetic keys, a remapped key, window readback.
   fun XKeysymToKeycode(dpy : Void*, keysym : UInt64) : UInt8
   fun XChangeKeyboardMapping(dpy : Void*, first : Int32, per_code : Int32, keysyms : UInt64*, n : Int32) : Int32
   fun XkbSetXlibControls(dpy : Void*, affect : UInt32, values : UInt32) : UInt32
+  fun XFillRectangle(dpy : Void*, d : UInt64, gc : Void*, x : Int32, y : Int32, w : UInt32, h : UInt32) : Int32
+  fun XClearArea(dpy : Void*, win : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, exposures : Int32) : Int32
+  fun XGetImage(dpy : Void*, d : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, planes : UInt64, format : Int32) : Void*
+  fun XGetPixel(image : Void*, x : Int32, y : Int32) : UInt64
+  fun XDestroyImage(image : Void*) : Int32
   fun setenv(name : UInt8*, value : UInt8*, overwrite : Int32) : Int32
   fun unsetenv(name : UInt8*) : Int32
 

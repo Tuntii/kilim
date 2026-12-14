@@ -17,6 +17,7 @@ import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
 import kilim/box::*
+import kilim/theme::{BG}
 
 class Counter
   property n = 0
@@ -100,6 +101,15 @@ def remap(dpy : Void*, key : UInt64, syms : Array(UInt64)) : UInt8
   LibX11.XChangeKeyboardMapping(dpy, kc.to_i32, 4, syms.to_unsafe, 1)
   LibX11.XSync(dpy, 0)
   kc
+end
+
+# One pixel of a window, read back from the server (0xRRGGBB).
+def window_pixel(dpy : Void*, win : UInt64, x : Int32, y : Int32) : UInt64
+  img = LibX11.XGetImage(dpy, win, x, y, 1_u32, 1_u32, ~0_u64, 2) # ZPixmap
+  expect(img.address != 0, "XGetImage at #{x},#{y}")
+  p = LibX11.XGetPixel(img, 0, 0) & 0xFFFFFF_u64
+  LibX11.XDestroyImage(img)
+  p
 end
 
 # A NUL-terminated C string.
@@ -197,9 +207,11 @@ def main : Int32
   LibX11.cairo_surface_flush(surf)
   expect(px[2 * 64 + 2] == 0xFF0000FF_u32, "stroke corner: #{px[2 * 64 + 2].to_s(16)}")
   expect(px[4 * 64 + 4] == 0xFF000000_u32, "stroke interior: #{px[4 * 64 + 4].to_s(16)}")
-  canvas.line(5_f32, 58.5_f32, 25_f32, 58.5_f32, Color.new(255_u8, 255_u8, 255_u8))
+  # A line at whole y 58 fills pixel row 58 at full intensity, not rows 57 and 58 at half.
+  canvas.line(5_f32, 58_f32, 25_f32, 58_f32, Color.new(255_u8, 255_u8, 255_u8))
   LibX11.cairo_surface_flush(surf)
   expect(px[58 * 64 + 15] == 0xFFFFFFFF_u32, "line pixel: #{px[58 * 64 + 15].to_s(16)}")
+  expect(px[57 * 64 + 15] == 0xFF000000_u32, "line spread to the row above: #{px[57 * 64 + 15].to_s(16)}")
 
   # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
   expect(canvas.measure("Merhaba").w > 0_f32, "measure Merhaba")
@@ -256,6 +268,14 @@ def main : Int32
   title = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
   LibX11.XFree(pdata.as(Void*))
   expect(ptype == utf8 && title == "smoke x11 çğ", "_NET_WM_NAME is #{title.inspect}")
+
+  # WM_CLASS (atom 67, type STRING 31): instance and class, each NUL-terminated.
+  pdata = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(wdpy, wwin, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
+  expect(pdata.address != 0, "no WM_CLASS")
+  wm_class = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
+  LibX11.XFree(pdata.as(Void*))
+  expect(wm_class == "kilim\0Kilim\0", "WM_CLASS is #{wm_class.inspect}")
 
   # The input method needs LC_CTYPE only; LC_NUMERIC (decimal comma under tr_TR) stays C.
   num = cstr(LibX11.setlocale(1, Pointer(UInt8).new(0_u64)))
@@ -344,6 +364,39 @@ def main : Int32
   expect(kprobe.texts == ["\u0441"], "group 2 q typed #{kprobe.texts}, expected Cyrillic es")
   last = kprobe.keys.last
   expect(last.key == Key::C && last.mods.primary, "Ctrl+q in group 2 is #{last.key}, expected C")
+
+  # Partial present: hovering the button repaints only around it. A black mark drawn into
+  # the window far from it survives (a whole-window blit would cover it), and around the
+  # button the window shows the surface's new pixels.
+  ww, wh = w.size
+  w.inject MouseMove.new(1_f32, (wh - 2).to_f32 / d)
+  w.step
+  LibX11.XSync(wdpy, 0)
+  w.step
+  hx = ((btn.bounds.x + 4) * d).round.to_i32
+  hy = ((btn.bounds.y + btn.bounds.h / 2) * d).round.to_i32
+  before = window_pixel(wdpy, wwin, hx, hy)
+  gc = LibX11.XDefaultGC(wdpy, LibX11.XDefaultScreen(wdpy))
+  LibX11.XFillRectangle(wdpy, wwin, gc, ww - 4, wh - 4, 4_u32, 4_u32) # default GC: black
+  LibX11.XSync(wdpy, 0)
+  expect(window_pixel(wdpy, wwin, ww - 2, wh - 2) == 0_u64, "the mark was not drawn")
+  w.inject MouseMove.new(hx.to_f32 / d, hy.to_f32 / d)
+  w.step
+  LibX11.XSync(wdpy, 0)
+  after = window_pixel(wdpy, wwin, hx, hy)
+  mark = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  hover = w.screenshot("x11_hover.bmp")
+  expect(after != before, "hover was not presented (#{before.to_s(16)})")
+  expect(after == (hover[hy * ww + hx].to_u64 & 0xFFFFFF_u64), "window #{after.to_s(16)}, surface #{hover[hy * ww + hx].to_s(16)}")
+  expect(mark == 0_u64, "a hover repainted the whole window (mark is #{mark.to_s(16)})")
+
+  # The window's background is the theme's, so the server shows it (not black) where kilim
+  # has not drawn yet: on map, and in newly exposed areas on a resize.
+  LibX11.XClearArea(wdpy, wwin, ww - 4, wh - 4, 4_u32, 4_u32, 0)
+  LibX11.XSync(wdpy, 0)
+  cleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
+  expect(cleared == bg, "window background is #{cleared.to_s(16)}, expected #{bg.to_s(16)}")
 
   # screenshot returns w*h pixels and writes the bmp.
   shot = w.screenshot("x11_win.bmp")

@@ -45,6 +45,9 @@ PROPERTY_CHANGE_MASK  = 4194304_i64
 
 POLLIN = 1_i16
 
+# WM_CLASS: instance and class name, each NUL-terminated.
+WM_CLASS = "kilim\0Kilim\0"
+
 # A press within this long and this close (pixels) of the last one counts as its next click.
 DOUBLE_CLICK_MS = 400_u64
 DOUBLE_CLICK_PX = 4
@@ -114,12 +117,17 @@ pub class X11Window
     density = read_dpi
     @pw = clamp1((width.to_f32 * density).round.to_i32)
     @ph = clamp1((height.to_f32 * density).round.to_i32)
-    @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, 0_u64)
+    # The theme's background (0xRRGGBB on the TrueColor visual check_visual requires): what
+    # the server shows on map and in newly exposed areas before kilim draws, not black.
+    bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
+    @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, bg)
     LibX11.XStoreName(@dpy, @window, title.to_unsafe)
     # WM_NAME (XStoreName) is Latin-1; modern WMs show _NET_WM_NAME, which is UTF-8.
     net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
     utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
     LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
+    # WM_CLASS (atom 67, type STRING 31): instance and class name, each NUL-terminated.
+    LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, WM_CLASS.to_unsafe, WM_CLASS.bytesize.to_i32)
     # A held key repeats as KeyPresses without KeyReleases between them: see @down.
     LibX11.XkbSetDetectableAutoRepeat(@dpy, 1, Pointer(Int32).new(0_u64))
     @down = Array(Bool).new(256, false)
@@ -166,6 +174,7 @@ pub class X11Window
     @gc = LibX11.XDefaultGC(@dpy, @screen)
     @image = Pointer(Void).new(0_u64)
     rebuild_image
+    check_visual
 
     @event = uninitialized LibX11::XEvent
     @xfd = LibX11.XConnectionNumber(@dpy)
@@ -358,9 +367,19 @@ pub class X11Window
     return unless r = @ui.prepare
     @ui.paint(r)
     LibX11.cairo_surface_flush(@surface)
-    # The whole window is blitted: the image surface keeps every pixel between frames, so
-    # the parts outside r are still valid. Only reached when Ui actually drew.
-    LibX11.XPutImage(@dpy, @window, @gc, @image, 0, 0, 0, 0, @pw.to_u32, @ph.to_u32)
+    # Only r (logical units) changed: the window still holds the rest, and an Expose
+    # repaints all of it (repaint_all). Whole pixels covering r, inside the surface.
+    d = @canvas.density
+    x0 = (r.x * d).floor.to_i32
+    y0 = (r.y * d).floor.to_i32
+    x1 = ((r.x + r.w) * d).ceil.to_i32
+    y1 = ((r.y + r.h) * d).ceil.to_i32
+    x0 = 0 if x0 < 0
+    y0 = 0 if y0 < 0
+    x1 = @pw if x1 > @pw
+    y1 = @ph if y1 > @ph
+    return if x1 <= x0 || y1 <= y0
+    LibX11.XPutImage(@dpy, @window, @gc, @image, x0, y0, x0, y0, (x1 - x0).to_u32, (y1 - y0).to_u32)
     LibX11.XFlush(@dpy)
   end
 
@@ -440,7 +459,7 @@ pub class X11Window
         end
       end
     when SELECTION_REQUEST
-      # CARRIED MUST-DO: the clipboard owner answers requests from other apps.
+      # While kilim owns the clipboard, other apps ask it for the text.
       c = @ui.clipboard
       c.serve(ev) if c.is_a?(X11Clipboard)
     end
@@ -463,9 +482,25 @@ pub class X11Window
     relayout
   end
 
-  # (Re)wraps the current image surface's pixels in an XImage for XPutImage. The window's
-  # depth matches the default visual's, with 32 bits per pixel on little-endian TrueColor,
-  # which is exactly Cairo's ARGB32 buffer. XFree frees only the XImage struct we made
+  # Cairo's ARGB32 buffer goes to the server as is, which needs a TrueColor default visual
+  # with 8-bit 0xff0000/0xff00/0xff masks at depth 24 or 32, and an image of 32 bits per
+  # pixel in LSBFirst byte order. Anything else would show wrong colours: exit instead.
+  # shortcut: no pixel format conversion; add one if such a display is ever reported.
+  # Offsets (LP64): Visual class w2 (low 32), masks w3..w5; XImage byte_order int 6,
+  # bits_per_pixel int 12.
+  def check_visual : Nil
+    v = @visual.as(UInt64*)
+    img = @image.as(Int32*)
+    ok = @image.address != 0 && (v[2] & 0xFFFF_FFFF_u64) == 4_u64 &&
+         v[3] == 0xff0000_u64 && v[4] == 0xff00_u64 && v[5] == 0xff_u64 &&
+         (@depth == 24 || @depth == 32) && img[6] == 0 && img[12] == 32
+    return if ok
+    STDERR.puts "kilim: unsupported X visual (need 24/32-bit TrueColor, LSBFirst); build with -Dsdl"
+    exit 1
+  end
+
+  # (Re)wraps the current image surface's pixels in an XImage for XPutImage (see
+  # check_visual for the formats this matches). XFree frees only the XImage struct we made
   # (not the Cairo-owned pixels, unlike XDestroyImage).
   def rebuild_image : Nil
     LibX11.XFree(@image) if @image.address != 0
