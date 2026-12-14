@@ -165,7 +165,9 @@ def main : Int32
   LibX11.cairo_destroy(cr)
   LibX11.cairo_surface_destroy(surf)
   LibX11.XDestroyWindow(dpy, win)
-  LibX11.XCloseDisplay(dpy)
+  LibX11.XSync(dpy, 0)
+  # dpy stays open to the end: Xvfb resets when its last client disconnects, and a window
+  # opened during the reset fails XOpenDisplay.
 
   # X11Window: a real window driven through the event loop (opens its own display).
   n = Counter.new
@@ -319,6 +321,7 @@ def main : Int32
   end
   puts "window ok"
 
+  LibX11.XCloseDisplay(dpy)
   puts "smoke ok"
   0
 end
