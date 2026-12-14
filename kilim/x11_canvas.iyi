@@ -40,10 +40,7 @@ pub class X11Canvas < Canvas
     px = (FONT_SIZE * @density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
     @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
-    LibX11.cairo_set_font_face(@cr, @cairo_face)
-    LibX11.cairo_set_font_size(@cr, px.to_f64)
-    # CAIRO_ANTIALIAS_GRAY = 2: grayscale, not subpixel, so the text has no colour fringes.
-    LibX11.cairo_set_antialias(@cr, 2)
+    apply_font
     @hb_font = LibX11.hb_ft_font_create_referenced(@face)
     @hb_buf = LibX11.hb_buffer_create
     # cairo_font_extents_t: ascent, descent, height, max_x_advance, max_y_advance.
@@ -160,11 +157,21 @@ pub class X11Canvas < Canvas
     LibX11.cairo_destroy(@cr)
     @surface = surface
     @cr = LibX11.cairo_create(@surface)
-    px = (FONT_SIZE * @density).round.to_u32
-    LibX11.cairo_set_font_face(@cr, @cairo_face)
-    LibX11.cairo_set_font_size(@cr, px.to_f64)
-    LibX11.cairo_set_antialias(@cr, 2)
+    apply_font
     @clips = [] of Rect
+  end
+
+  # The font state of a new context: the face, its pixel size, and grayscale antialiasing
+  # (CAIRO_ANTIALIAS_GRAY = 2) for text, not subpixel, so glyphs have no colour fringes.
+  # cairo_set_antialias would not do: it covers shapes, not text.
+  def apply_font : Nil
+    LibX11.cairo_set_font_face(@cr, @cairo_face)
+    LibX11.cairo_set_font_size(@cr, (FONT_SIZE * @density).round.to_f64)
+    opts = LibX11.cairo_font_options_create
+    LibX11.cairo_font_options_set_antialias(opts, 2)
+    # The context keeps a copy.
+    LibX11.cairo_set_font_options(@cr, opts)
+    LibX11.cairo_font_options_destroy(opts)
   end
 
   pub def push_clip(r : Rect) : Nil

@@ -131,7 +131,10 @@ lib ::LibX11
   fun cairo_save(cr : Void*) : Void
   fun cairo_restore(cr : Void*) : Void
   fun cairo_clip(cr : Void*) : Void
-  fun cairo_set_antialias(cr : Void*, mode : Int32) : Void
+  fun cairo_font_options_create : Void*
+  fun cairo_font_options_set_antialias(opts : Void*, mode : Int32) : Void
+  fun cairo_font_options_destroy(opts : Void*) : Void
+  fun cairo_set_font_options(cr : Void*, opts : Void*) : Void
   fun cairo_set_font_face(cr : Void*, face : Void*) : Void
   fun cairo_set_font_size(cr : Void*, size : Float64) : Void
   fun cairo_font_extents(cr : Void*, extents : Float64*) : Void
