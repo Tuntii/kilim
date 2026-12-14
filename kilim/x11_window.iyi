@@ -40,6 +40,10 @@ PROPERTY_CHANGE_MASK  = 4194304_i64
 
 POLLIN = 1_i16
 
+# A press within this long and this close (pixels) of the last one counts as its next click.
+DOUBLE_CLICK_MS = 400_u64
+DOUBLE_CLICK_PX = 4
+
 # X modifier mask bits (XKeyEvent state).
 SHIFT_MASK   = 1_u64
 CONTROL_MASK = 4_u64
@@ -49,6 +53,40 @@ MOD1_MASK    = 8_u64
 # method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
 def primary_down?(state : UInt64) : Bool
   state & CONTROL_MASK != 0_u64 && state & MOD1_MASK == 0_u64
+end
+
+# The density for a RESOURCE_MANAGER string: its integer Xft.dpi / 96, clamped to
+# 0.5..4.0; 1.0 when there is no Xft.dpi or no number on its own line.
+pub def xft_density(s : String) : Float32
+  chars = [] of Char
+  s.each_char { |ch| chars << ch }
+  pat = ['X', 'f', 't', '.', 'd', 'p', 'i']
+  start = -1
+  i = 0
+  while start < 0 && i + pat.size <= chars.size
+    j = 0
+    while j < pat.size && chars[i + j] == pat[j]
+      j += 1
+    end
+    start = i + pat.size if j == pat.size
+    i += 1
+  end
+  return 1.0_f32 if start < 0
+  val = 0
+  k = start
+  # The value is on the same line: stop at its end, or after the first run of digits.
+  while k < chars.size && chars[k] != '\n' && val < 100000
+    c = chars[k]
+    if c >= '0' && c <= '9'
+      val = val * 10 + (c.ord - '0'.ord)
+    elsif val > 0
+      break
+    end
+    k += 1
+  end
+  return 1.0_f32 if val <= 0
+  d = (val.to_f64 / 96.0).to_f32
+  d < 0.5_f32 ? 0.5_f32 : (d > 4.0_f32 ? 4.0_f32 : d)
 end
 
 pub class X11Window
@@ -73,6 +111,10 @@ pub class X11Window
     @ph = clamp1((height.to_f32 * density).round.to_i32)
     @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, 0_u64)
     LibX11.XStoreName(@dpy, @window, title.to_unsafe)
+    # WM_NAME (XStoreName) is Latin-1; modern WMs show _NET_WM_NAME, which is UTF-8.
+    net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
+    utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
+    LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
     LibX11.XSelectInput(@dpy, @window, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
@@ -99,14 +141,22 @@ pub class X11Window
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
     # The wake pipe: an inbox sender writes one byte, the loop's poll() sees the read end.
+    # Non-blocking (O_NONBLOCK | O_CLOEXEC): Inbox#send writes under the window's lock, so a
+    # full pipe must not block it (close would then deadlock); a full pipe already wakes.
     pfds = uninitialized StaticArray(Int32, 2)
-    x11_fatal("pipe") if LibX11.pipe(pointerof(pfds).as(Int32*)) != 0
+    x11_fatal("pipe2") if LibX11.pipe2(pointerof(pfds).as(Int32*), 0x800 | 0x80000) != 0
     @wake_r = pfds[0]
     @wake_w = pfds[1]
+    @last_press = 0_u64
+    @last_button = 0_u64
+    @last_px = 0
+    @last_py = 0
+    @clicks = 0
 
     # Input method for committed text and keysyms. Best-effort: with no IM available
-    # (common headless) key handling falls back to XLookupString.
-    LibX11.setlocale(6, "".to_unsafe)
+    # (common headless) key handling falls back to XLookupString. LC_CTYPE only (0): the
+    # rest (LC_NUMERIC's decimal comma under tr_TR) would change float parsing process-wide.
+    LibX11.setlocale(0, "".to_unsafe)
     LibX11.XSetLocaleModifiers("".to_unsafe)
     @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
     @xic = Pointer(Void).new(0_u64)
@@ -140,9 +190,14 @@ pub class X11Window
 
   # Drains the queue without waiting and draws a frame if needed.
   pub def step : Nil
+    # A handler may close the window: nothing after that touches it.
+    return if @quit
     @pacer.timers.fire(clock_ms)
+    return if @quit
     drain
+    return if @quit
     deliver
+    return if @quit
     present
   end
 
@@ -164,14 +219,23 @@ pub class X11Window
   # loop hands the value to the handler here on the UI thread (see WinWindow#inbox).
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     w = @wake_w
+    # EAGAIN (pipe full) is ignored: unread bytes already guarantee a wake.
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| b = 1_u8; LibX11.write(w, pointerof(b), 1_u64); nil }, @gone)
     @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers. The wake pipe is emptied
+  # first: a byte written after that is for a value the next pass takes.
   def deliver : Nil
+    drain_wake
     @inboxes.each { |d| d.call }
+  end
+
+  def drain_wake : Nil
+    buf = uninitialized StaticArray(UInt8, 256)
+    while LibX11.read(@wake_r, pointerof(buf).as(UInt8*), 256_u64) > 0
+    end
   end
 
   def clock_ms : Int64
@@ -257,13 +321,8 @@ pub class X11Window
     pw.revents = 0_i16
     fds[0] = px
     fds[1] = pw
-    n = LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 2_u64, wait_ms)
-    return false if n <= 0
-    if fds[1].revents != 0_i16
-      buf = uninitialized StaticArray(UInt8, 256)
-      LibX11.read(@wake_r, pointerof(buf).as(UInt8*), 256_u64)
-    end
-    true
+    # The wake pipe is emptied by deliver, which run calls after this.
+    LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 2_u64, wait_ms) > 0
   end
 
   # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
@@ -311,7 +370,7 @@ pub class X11Window
         @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
-          @ui.dispatch MouseDown.new(x, y, mb)
+          @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
         else
           @ui.dispatch MouseUp.new(x, y, mb)
         end
@@ -326,6 +385,7 @@ pub class X11Window
       text = lookup(ev, pointerof(ks))
       mods = Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary_down?(state), word: primary_down?(state))
       @ui.dispatch KeyDown.new(key(ks), mods, false)
+      return if @quit
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) is down.
       unless text.empty? || primary_down?(state)
@@ -382,16 +442,39 @@ pub class X11Window
   # bare control char). Uses the input method when one is open, else plain XLookupString.
   def lookup(ev : LibX11::XEvent*, keysym : UInt64*) : String
     buf = uninitialized StaticArray(UInt8, 64)
+    p = pointerof(buf).as(UInt8*)
     if @xic.address != 0
       status = 0
-      n = LibX11.Xutf8LookupString(@xic, ev, pointerof(buf).as(UInt8*), 64, keysym, pointerof(status))
+      n = LibX11.Xutf8LookupString(@xic, ev, p, 64, keysym, pointerof(status))
+      # XBufferOverflow (-1): a commit over 64 bytes; buf is untouched and n is the size
+      # needed. Xlib's contract: call again with the same event and a big enough buffer.
+      if status == -1 && n > 0
+        p = Pointer(UInt8).malloc(n.to_u64)
+        n = LibX11.Xutf8LookupString(@xic, ev, p, n, keysym, pointerof(status))
+        return "" if status == -1
+      end
     else
-      n = LibX11.XLookupString(ev, pointerof(buf).as(UInt8*), 64, keysym, Pointer(Void).new(0_u64))
+      n = LibX11.XLookupString(ev, p, 64, keysym, Pointer(Void).new(0_u64))
+      n = 64 if n > 64
     end
     return "" if n <= 0
-    first = buf[0]
+    first = p[0]
     return "" if first < 0x20_u8 || first == 0x7F_u8
-    String.new(n) { |t| t.copy_from(pointerof(buf).as(UInt8*), n) }
+    String.new(n) { |t| t.copy_from(p, n) }
+  end
+
+  # The click count for a press: one more than the last when it is the same button, within
+  # DOUBLE_CLICK_MS of it (X server time, event word 7) and DOUBLE_CLICK_PX of it; else 1.
+  # The other backends get this from the system (SDL clicks, Win32 CS_DBLCLKS).
+  def count_click(btn : UInt64, time : UInt64, x : Int32, y : Int32) : Int32
+    near = (x - @last_px).abs <= DOUBLE_CLICK_PX && (y - @last_py).abs <= DOUBLE_CLICK_PX
+    soon = time >= @last_press && time - @last_press <= DOUBLE_CLICK_MS
+    @clicks = btn == @last_button && near && soon && @clicks > 0 ? @clicks + 1 : 1
+    @last_button = btn
+    @last_press = time
+    @last_px = x
+    @last_py = y
+    @clicks
   end
 
   def mouse_button(b : UInt64) : MouseButton?
@@ -437,48 +520,7 @@ pub class X11Window
     return 1.0_f32 if data.address == 0
     s = String.new(n.to_i) { |t| t.copy_from(data, n.to_i) }
     LibX11.XFree(data.as(Void*))
-    dpi = parse_xft_dpi(s)
-    dpi > 0 ? (dpi.to_f64 / 96.0).to_f32 : 1.0_f32
-  end
-
-  # The integer after "Xft.dpi" (skipping the ':' and whitespace); 0 when absent.
-  def parse_xft_dpi(s : String) : Int32
-    chars = [] of Char
-    s.each_char { |ch| chars << ch }
-    pat = ['X', 'f', 't', '.', 'd', 'p', 'i']
-    start = -1
-    i = 0
-    while i + pat.size <= chars.size
-      j = 0
-      ok = true
-      while j < pat.size
-        if chars[i + j] != pat[j]
-          ok = false
-          break
-        end
-        j += 1
-      end
-      if ok
-        start = i + pat.size
-        break
-      end
-      i += 1
-    end
-    return 0 if start < 0
-    val = 0
-    started = false
-    k = start
-    while k < chars.size
-      c = chars[k]
-      if c >= '0' && c <= '9'
-        val = val * 10 + (c.ord - '0'.ord)
-        started = true
-      elsif started
-        break
-      end
-      k += 1
-    end
-    val
+    xft_density(s)
   end
 
   def clamp1(v : Int32) : Int32
@@ -526,4 +568,10 @@ pub class X11Window
   @wake_w : Int32
   @xim : Void*
   @xic : Void*
+  # The last press, for the click count.
+  @last_press : UInt64
+  @last_button : UInt64
+  @last_px : Int32
+  @last_py : Int32
+  @clicks : Int32
 end

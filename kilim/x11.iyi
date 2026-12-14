@@ -86,7 +86,7 @@ lib ::LibX11
     revents : Int16
   end
   fun setlocale(category : Int32, locale : UInt8*) : UInt8*
-  fun pipe(fds : Int32*) : Int32
+  fun pipe2(fds : Int32*, flags : Int32) : Int32
   fun poll(fds : Pollfd*, nfds : UInt64, timeout : Int32) : Int32
   fun read(fd : Int32, buf : UInt8*, n : UInt64) : Int64
   fun write(fd : Int32, buf : UInt8*, n : UInt64) : Int64

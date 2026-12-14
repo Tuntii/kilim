@@ -9,12 +9,12 @@ import kilim/x11::*
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
-import kilim/canvas::{Color}
-import kilim/geom::{Rect}
+import kilim/canvas::{Canvas, Color}
+import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
-import kilim/x11_window::{X11Window}
+import kilim/x11_window::{X11Window, xft_density}
 import kilim/event::*
-import kilim/widget::{Widget}
+import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
 import kilim/box::*
 
@@ -22,10 +22,42 @@ class Counter
   property n = 0
 end
 
+# Records the click count of every MouseDown it gets.
+class ClickProbe < Widget
+  getter clicks = [] of Int32
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @clicks << e.clicks if e.is_a?(MouseDown)
+    e.is_a?(MouseDown) || e.is_a?(MouseUp)
+  end
+end
+
+# A NUL-terminated C string.
+def cstr(p : UInt8*) : String
+  return "" if p.address == 0
+  len = 0
+  while p[len] != 0_u8
+    len += 1
+  end
+  String.new(len) { |t| t.copy_from(p, len) }
+end
+
+# The centre of w, in pixels.
+def centre(w : Widget, d : Float32) : Tuple(Int32, Int32)
+  {((w.bounds.x + w.bounds.w / 2) * d).round.to_i32, ((w.bounds.y + w.bounds.h / 2) * d).round.to_i32}
+end
+
 # A synthetic ButtonPress/Release sent to the window itself (XButtonEvent: window w4,
-# (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window selected
-# Button{Press,Release}Mask.
-def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32) : Nil
+# time w7, (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window
+# selected Button{Press,Release}Mask.
+def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
@@ -33,6 +65,7 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32) :
   w[3] = dpy.address
   w[4] = win
   w[5] = win
+  w[7] = time
   w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
   w[10] = 1_u64 << 32 # button = 1 (Left); state = 0
   w[11] = 1_u64       # same_screen = True
@@ -137,12 +170,37 @@ def main : Int32
   # X11Window: a real window driven through the event loop (opens its own display).
   n = Counter.new
   btn = Button.new("OK", -> { n.n += 1; nil })
-  root = Box.new(Axis::Column, [btn] of Widget, padding: 8_f32)
-  w = X11Window.new("smoke x11 window", 200, 150, root)
+  probe = ClickProbe.new
+  root = Box.new(Axis::Column, [btn, probe] of Widget, padding: 8_f32)
+  w = X11Window.new("smoke x11 çğ", 200, 150, root)
   w.step
   wdpy = w.handle
   wwin = w.window
   d = w.density
+
+  # The title is also set as UTF-8 _NET_WM_NAME (XStoreName's WM_NAME is Latin-1).
+  utf8 = LibX11.XInternAtom(wdpy, "UTF8_STRING", 0)
+  ptype = 0_u64
+  pfmt = 0
+  pn = 0_u64
+  pleft = 0_u64
+  pdata = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(wdpy, wwin, LibX11.XInternAtom(wdpy, "_NET_WM_NAME", 0), 0_i64, 1024_i64, 0, utf8, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
+  expect(pdata.address != 0, "no _NET_WM_NAME")
+  title = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
+  LibX11.XFree(pdata.as(Void*))
+  expect(ptype == utf8 && title == "smoke x11 çğ", "_NET_WM_NAME is #{title.inspect}")
+
+  # The input method needs LC_CTYPE only; LC_NUMERIC (decimal comma under tr_TR) stays C.
+  num = cstr(LibX11.setlocale(1, Pointer(UInt8).new(0_u64)))
+  expect(num == "C", "LC_NUMERIC is #{num.inspect} after opening the window, expected \"C\"")
+
+  # Xft.dpi parsing: the value must be on its own line, and the density stays sane.
+  expect(xft_density("Xft.dpi:\t144\nXft.hinting:\t1\n") == 1.5_f32, "Xft.dpi 144")
+  expect(xft_density("Xft.dpi:\nXft.hinting: 1\n") == 1.0_f32, "empty Xft.dpi took the next line's number")
+  expect(xft_density("Xft.antialias: 1\n") == 1.0_f32, "no Xft.dpi")
+  expect(xft_density("Xft.dpi: 9600\n") == 4.0_f32, "huge Xft.dpi not clamped")
+  expect(xft_density("Xft.dpi: 10\n") == 0.5_f32, "tiny Xft.dpi not clamped")
 
   # inject a MouseDown+MouseUp over the button -> its click handler ran.
   bx = btn.bounds.x + btn.bounds.w / 2
@@ -162,6 +220,17 @@ def main : Int32
   LibX11.XSync(wdpy, 0)
   w.step
   expect(n.n == 3, "two buffered clicks drained in one step (got #{n.n})")
+
+  # Click count: a second press within 400 ms and a few px is a double click (textbox and
+  # text area select a word on clicks >= 2); a late press, or one 20 px away, starts over.
+  cx, cy = centre(probe, d)
+  [{1000_u64, 0}, {1200_u64, 0}, {2000_u64, 0}, {2100_u64, 20}].each do |p|
+    send_button(wdpy, wwin, true, cx + p[1], cy, p[0])
+    send_button(wdpy, wwin, false, cx + p[1], cy, p[0])
+  end
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(probe.clicks == [1, 2, 1, 1], "click counts are #{probe.clicks}, expected [1, 2, 1, 1]")
 
   # screenshot returns w*h pixels and writes the bmp.
   shot = w.screenshot("x11_win.bmp")
@@ -194,14 +263,60 @@ def main : Int32
   end
   expect(ticks == seen, "timer ran after cancel (#{ticks - seen} more)")
 
-  # Inbox + run: a value sent from another thread wakes the loop (wake pipe) and its handler,
-  # on the UI thread, sends a close, ending run.
-  closer = w.inbox(String) { |_s| w.close; nil }
+  # A flood of inbox sends while only step drives the loop: more than a pipe holds (64 KiB).
+  # The wake pipe must neither block the sender (it holds the window's lock, so close would
+  # deadlock) nor stay full; every value arrives, then close returns.
+  got = 0
+  vals = w.inbox(Int32) { |_v| got += 1; nil }
+  group do |g|
+    g.spawn(unit: :new) { 70_000.times { |i| vals.send(i) }; nil }
+    t0 = Time.monotonic_nanoseconds
+    while got < 70_000 && Time.monotonic_nanoseconds - t0 < 20_000_000_000_u64
+      w.step
+    end
+  end
+  w.step
+  expect(got == 70_000, "inbox flood delivered #{got} of 70000")
+  w.close
+  puts "inbox flood: ok"
+
+  # Events already read into Xlib's queue (XSync reads them) do not make the fd readable:
+  # run must handle them before it polls, or it waits forever. The click handler closes.
+  holder = [] of X11Window
+  b2 = Button.new("Close", -> { holder[0].close; nil })
+  w2 = X11Window.new("smoke x11 queued", 200, 100, Box.new(Axis::Column, [b2] of Widget, padding: 8_f32))
+  holder << w2
+  w2.step
+  qx, qy = centre(b2, w2.density)
+  send_button(w2.handle, w2.window, true, qx, qy)
+  send_button(w2.handle, w2.window, false, qx, qy)
+  LibX11.XSync(w2.handle, 0)
+  w2.run
+  puts "queued events before run: ok"
+
+  # A handler that closes the window during step: step must stop there, not draw into
+  # the freed canvas or flush to the closed display.
+  holder3 = [] of X11Window
+  b3 = Button.new("Close", -> { holder3[0].close; nil })
+  w3 = X11Window.new("smoke x11 step close", 200, 100, Box.new(Axis::Column, [b3] of Widget, padding: 8_f32))
+  holder3 << w3
+  w3.step
+  sx, sy = centre(b3, w3.density)
+  send_button(w3.handle, w3.window, true, sx, sy)
+  send_button(w3.handle, w3.window, false, sx, sy)
+  LibX11.XSync(w3.handle, 0)
+  w3.step
+  w3.step
+  puts "close in step: ok"
+
+  # Inbox + run: a value sent from another thread wakes the poll (wake pipe) and its
+  # handler, on the UI thread, closes the window, ending run.
+  w4 = X11Window.new("smoke x11 inbox", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget))
+  closer = w4.inbox(String) { |_s| w4.close; nil }
   group do |g|
     g.spawn(unit: :new) { sleep(30); closer.send("close"); nil }
-    w.run
+    w4.run
   end
-  expect(n.n == 3, "no handler changed state unexpectedly")
   puts "window ok"
 
   puts "smoke ok"
