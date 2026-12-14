@@ -100,17 +100,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+      # The last line, without a CR: what the program printed, not the build's output.
       - name: Native backend name (Linux)
         if: runner.os == 'Linux' && matrix.sdl == ''
-        run: test "$(iyi run examples/backend_name.iyi)" = x11
+        run: test "$(iyi run examples/backend_name.iyi | tr -d '\r' | tail -n1)" = x11
+      # Built first, so the timeout (which catches a hung event loop) does not count a
+      # cold compile.
       - name: Native smoke (Linux)
         if: runner.os == 'Linux' && matrix.sdl == ''
-        run: timeout 120 ${{ matrix.wrap }} iyi run examples/smoke_x11.iyi
+        run: |
+          iyi build examples/smoke_x11.iyi -o smoke_x11
+          timeout 120 ${{ matrix.wrap }} ./smoke_x11
       - name: Native todo self-test (Linux)
         if: runner.os == 'Linux' && matrix.sdl == ''
         env:
           KILIM_SELFTEST: todo_x11.bmp
-        run: timeout 120 ${{ matrix.wrap }} iyi run examples/todo.iyi
+        run: |
+          iyi build examples/todo.iyi -o todo_x11
+          timeout 120 ${{ matrix.wrap }} ./todo_x11
       - name: Native benchmarks (Linux)
         if: runner.os == 'Linux' && matrix.sdl == ''
         shell: bash
@@ -153,7 +160,8 @@ jobs:
       - name: SDL backend name
         if: matrix.sdl != ''
         shell: bash
-        run: test "$(iyi run ${{ matrix.sdl }} examples/backend_name.iyi)" = sdl
+        # Git Bash on Windows keeps the CR of a CRLF line in $(...).
+        run: test "$(iyi run ${{ matrix.sdl }} examples/backend_name.iyi | tr -d '\r' | tail -n1)" = sdl
 
       # --- smoke (Window + SdlCanvas, writes smoke.bmp): default video
       # driver first; offscreen if the window cannot be opened ---
