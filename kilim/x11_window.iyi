@@ -20,9 +20,12 @@ import std/shared_proc::{SharedProc}
 
 # X protocol event type codes (XEvent w[0], low 32 bits).
 KEY_PRESS         =  2
+KEY_RELEASE       =  3
 BUTTON_PRESS      =  4
 BUTTON_RELEASE    =  5
 MOTION_NOTIFY     =  6
+FOCUS_IN          =  9
+FOCUS_OUT         = 10
 EXPOSE            = 12
 CONFIGURE_NOTIFY  = 22
 PROPERTY_NOTIFY   = 28
@@ -31,11 +34,13 @@ CLIENT_MESSAGE    = 33
 
 # Event mask bits for XSelectInput.
 KEY_PRESS_MASK        =       1_i64
+KEY_RELEASE_MASK      =       2_i64
 BUTTON_PRESS_MASK     =       4_i64
 BUTTON_RELEASE_MASK   =       8_i64
 POINTER_MOTION_MASK   =      64_i64
 EXPOSURE_MASK         =   32768_i64
 STRUCTURE_NOTIFY_MASK =  131072_i64
+FOCUS_CHANGE_MASK     = 2097152_i64
 PROPERTY_CHANGE_MASK  = 4194304_i64
 
 POLLIN = 1_i16
@@ -115,7 +120,36 @@ pub class X11Window
     net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
     utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
     LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
-    LibX11.XSelectInput(@dpy, @window, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK)
+    # A held key repeats as KeyPresses without KeyReleases between them: see @down.
+    LibX11.XkbSetDetectableAutoRepeat(@dpy, 1, Pointer(Int32).new(0_u64))
+    @down = Array(Bool).new(256, false)
+
+    # Input method for committed text and keysyms. Best-effort: with no IM available key
+    # handling falls back to XLookupString. LC_CTYPE only (0): the rest (LC_NUMERIC's
+    # decimal comma under tr_TR) would change float parsing process-wide.
+    LibX11.setlocale(0, "".to_unsafe)
+    @utf8_locale = utf8_codeset?
+    LibX11.XSetLocaleModifiers("".to_unsafe)
+    @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
+    if @xim.address == 0
+      # XMODIFIERS names an input method that is not running (ibus or fcitx set up but
+      # dead): Xlib's built-in one still gives UTF-8 text and dead keys.
+      LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
+      @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
+    end
+    @xic = Pointer(Void).new(0_u64)
+    im_events = 0_i64
+    if @xim.address != 0
+      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, Pointer(Void).new(0_u64))
+      if @xic.address != 0
+        # The events the input method needs to see on top of kilim's own (it filters them).
+        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), Pointer(Void).new(0_u64))
+        LibX11.XSetICFocus(@xic)
+      end
+    end
+
+    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
@@ -152,19 +186,6 @@ pub class X11Window
     @last_px = 0
     @last_py = 0
     @clicks = 0
-
-    # Input method for committed text and keysyms. Best-effort: with no IM available
-    # (common headless) key handling falls back to XLookupString. LC_CTYPE only (0): the
-    # rest (LC_NUMERIC's decimal comma under tr_TR) would change float parsing process-wide.
-    LibX11.setlocale(0, "".to_unsafe)
-    LibX11.XSetLocaleModifiers("".to_unsafe)
-    @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
-    @xic = Pointer(Void).new(0_u64)
-    if @xim.address != 0
-      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
-      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, Pointer(Void).new(0_u64))
-      LibX11.XSetICFocus(@xic) if @xic.address != 0
-    end
     relayout
   end
 
@@ -351,11 +372,19 @@ pub class X11Window
 
   def handle_event : Nil
     ev = pointerof(@event)
-    # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
-    return if @xic.address != 0 && LibX11.XFilterEvent(ev, 0_u64) != 0
     w = ev.as(UInt64*)
     t = (w[0] & 0xFFFF_FFFF_u64).to_i32
+    # Before the input method sees them: a release it swallows still ends the key's hold, and
+    # a key released while the window had no focus does not stay down.
+    @down[keycode(w)] = false if t == KEY_RELEASE
+    @down.fill(false) if t == FOCUS_OUT
+    # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
+    return if @xic.address != 0 && LibX11.XFilterEvent(ev, 0_u64) != 0
     case t
+    when FOCUS_IN
+      LibX11.XSetICFocus(@xic) if @xic.address != 0
+    when FOCUS_OUT
+      LibX11.XUnsetICFocus(@xic) if @xic.address != 0
     when EXPOSE
       @ui.repaint_all
     when CONFIGURE_NOTIFY
@@ -381,10 +410,18 @@ pub class X11Window
     when KEY_PRESS
       state = w[10] & 0xFFFF_FFFF_u64
       @pacer.restart_blink(clock_ms)
+      # Still down since its last press, with no release between: auto-repeat. (Without
+      # detectable auto-repeat the server sends a release before each repeat: all false.)
+      kc = keycode(w)
+      repeat = @down[kc]
+      @down[kc] = true
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
+      k = key(ks)
+      # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
+      k = key(LibX11.XLookupKeysym(ev, 0)) if k.other? && primary_down?(state)
       mods = Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary_down?(state), word: primary_down?(state))
-      @ui.dispatch KeyDown.new(key(ks), mods, false)
+      @ui.dispatch KeyDown.new(k, mods, repeat)
       return if @quit
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) is down.
@@ -456,6 +493,15 @@ pub class X11Window
     else
       n = LibX11.XLookupString(ev, p, 64, keysym, Pointer(Void).new(0_u64))
       n = 64 if n > 64
+      # This text is in the locale's codeset (UTF-8 in a UTF-8 locale, else e.g. Latin-1):
+      # outside a UTF-8 locale only plain ASCII is kept, never invalid UTF-8.
+      unless @utf8_locale
+        i = 0
+        while i < n
+          return "" if p[i] >= 0x80_u8
+          i += 1
+        end
+      end
     end
     return "" if n <= 0
     first = p[0]
@@ -488,7 +534,8 @@ pub class X11Window
 
   def key(ks : UInt64) : Key
     case ks
-    when 0xff09_u64              then Key::Tab
+    # Shift+Tab is ISO_Left_Tab (0xfe20) under XKB.
+    when 0xff09_u64, 0xfe20_u64  then Key::Tab
     when 0xff0d_u64, 0xff8d_u64  then Key::Enter
     when 0x0020_u64              then Key::Space
     when 0xff08_u64              then Key::Backspace
@@ -537,6 +584,23 @@ pub class X11Window
     lo32(v >> 32)
   end
 
+  # Is LC_CTYPE's codeset (nl_langinfo(CODESET), 14 on glibc) UTF-8?
+  def utf8_codeset? : Bool
+    cs = LibX11.nl_langinfo(14)
+    want = "UTF-8"
+    i = 0
+    while i < want.bytesize
+      return false if cs[i] != want.byte_at(i)
+      i += 1
+    end
+    cs[i] == 0_u8
+  end
+
+  # A KeyPress/KeyRelease's keycode (8..255): event word 10, high 32 bits.
+  def keycode(w : UInt64*) : Int32
+    ((w[10] >> 32) & 0xFF_u64).to_i32
+  end
+
   def x11_fatal(why : String) : NoReturn
     STDERR.puts "kilim: #{why} failed"
     exit 1
@@ -568,6 +632,10 @@ pub class X11Window
   @wake_w : Int32
   @xim : Void*
   @xic : Void*
+  # XLookupString's text is UTF-8 (the fallback without an input method).
+  @utf8_locale : Bool
+  # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.
+  @down : Array(Bool)
   # The last press, for the click count.
   @last_press : UInt64
   @last_button : UInt64
