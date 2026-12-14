@@ -222,6 +222,16 @@ pub class X11Clipboard < Clipboard
     @targets = LibX11.XInternAtom(@dpy, "TARGETS", 0)
     @prop = LibX11.XInternAtom(@dpy, "KILIM_SELECTION", 0)
     @text = ""
+    # shortcut: process-global handler. Xlib's default exits on any protocol error, and
+    # serving a selection races with the requestor destroying its window (BadWindow) or
+    # its property (BadValue). Those two are ignored; every other error exits like the
+    # default does. Upgrade when the window code needs its own handler.
+    LibX11.XSetErrorHandler(->(dpy : Void*, ev : Void*) do
+      code = ev.as(UInt8*)[32]
+      return 0 if code == 3_u8 || code == 2_u8
+      STDERR.puts "kilim: X error #{code}"
+      exit 1
+    end)
   end
 
   pub def set(s : String) : Bool
@@ -234,6 +244,10 @@ pub class X11Clipboard < Clipboard
   pub def get : String
     return "" if LibX11.XGetSelectionOwner(@dpy, @clipboard) == 0_u64
     LibX11.XDeleteProperty(@dpy, @win, @prop)
+    # A late reply to an earlier, timed-out get must not answer this one.
+    stale = uninitialized LibX11::XEvent
+    while LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(stale)) != 0
+    end
     LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, @win, 0_u64)
     LibX11.XSync(@dpy, 0)
     deadline = Time.monotonic_nanoseconds + GET_TIMEOUT_MS * 1_000_000_u64
@@ -285,7 +299,7 @@ pub class X11Clipboard < Clipboard
   end
 
   # Reads (and deletes) our property once the owner has answered. A cap of one
-  # 1 MiB transfer; an INCR reply (type != UTF8_STRING) yields "".
+  # 1 MiB transfer; an INCR reply (type != UTF8_STRING) or a longer text (bytes left) yields "".
   def read_property : String
     type = 0_u64
     fmt = 0
@@ -295,11 +309,13 @@ pub class X11Clipboard < Clipboard
     LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, 262144_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
     return "" if data.address == 0
     s = ""
-    if type == @utf8 && fmt == 8
+    if type == @utf8 && fmt == 8 && left == 0_u64
       len = n.to_i
       s = String.new(len) { |t| t.copy_from(data, len) }
     end
     LibX11.XFree(data.as(Void*))
+    # A partly read property is not deleted by delete=1: oversized or not, leave nothing behind.
+    LibX11.XDeleteProperty(@dpy, @win, @prop)
     s
   end
 
