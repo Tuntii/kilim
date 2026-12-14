@@ -246,6 +246,9 @@ end
 # w[9] time. SelectionNotify: w[3] display, w[4] requestor, w[5] selection, w[6] target,
 # w[7] property, w[8] time.
 GET_TIMEOUT_MS = 700_u64
+# One transfer, either way: a longer text is refused (not cut mid-character), and a
+# property this big still fits a request (bigger would be BadLength, a fatal X error).
+CLIP_MAX_BYTES = 1_048_576
 SELECTION_REQUEST = 30
 SELECTION_NOTIFY = 31
 
@@ -313,6 +316,9 @@ pub class X11Clipboard < Clipboard
       atoms[0] = @targets
       atoms[1] = @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
+    elsif target == @utf8 && @text.bytesize > CLIP_MAX_BYTES
+      # Refused like an unknown target: the requestor gets property None.
+      prop = 0_u64
     elsif target == @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
     else
@@ -332,15 +338,16 @@ pub class X11Clipboard < Clipboard
     LibX11.XSync(@dpy, 0)
   end
 
-  # Reads (and deletes) our property once the owner has answered. A cap of one
-  # 1 MiB transfer; an INCR reply (type != UTF8_STRING) or a longer text (bytes left) yields "".
+  # Reads (and deletes) our property once the owner has answered. One transfer of at most
+  # CLIP_MAX_BYTES; an INCR reply (type != UTF8_STRING) or a longer text (bytes left) yields "".
   def read_property : String
     type = 0_u64
     fmt = 0
     n = 0_u64
     left = 0_u64
     data = Pointer(UInt8).new(0_u64)
-    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, 262144_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    # The length is in 32-bit units.
+    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, (CLIP_MAX_BYTES // 4).to_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
     return "" if data.address == 0
     s = ""
     if type == @utf8 && fmt == 8 && left == 0_u64

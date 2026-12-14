@@ -236,6 +236,10 @@ def main : Int32
   expect(clip.set("a" * 1_100_000), "set big")
   expect(clip.get == "", "oversized get is refused")
   expect(clip.set("sonra") && clip.get == "sonra", "get after a refused one")
+  # Over the X server's largest request (16 MiB with BIG-REQUESTS): serve refuses it rather
+  # than send it, which would be BadLength, a fatal X error.
+  expect(clip.set("a" * 17_000_000) && clip.get == "", "text over the max request size")
+  expect(clip.set("sonra") && clip.get == "sonra", "get after a huge one")
 
   LibX11.cairo_destroy(cr)
   LibX11.cairo_surface_destroy(surf)
