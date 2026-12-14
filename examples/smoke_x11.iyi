@@ -1,0 +1,519 @@
+# Link/open check of the native X11 backend's C pipeline: opens a display, creates and
+# maps a 64x64 window, draws on a Cairo image surface, reads the centre pixel back and
+# writes smoke_x11.bmp. Run under xvfb. Exits 0, or 1 with the reason.
+
+@[Unsafe("calls Xlib and Cairo through raw pointers")]
+module examples/smoke_x11
+
+import kilim/x11::*
+import kilim/bmp::{save_bmp}
+import kilim/testing::{expect}
+import std/time::{Time}
+import kilim/canvas::{Canvas, Color}
+import kilim/geom::{Rect, Size}
+import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/x11_window::{X11Window, xft_density}
+import kilim/event::*
+import kilim/widget::{Widget, Context}
+import kilim/button::{Button}
+import kilim/box::*
+import kilim/theme::{BG}
+
+class Counter
+  property n = 0
+end
+
+# Records the click count of every MouseDown it gets.
+class ClickProbe < Widget
+  getter clicks = [] of Int32
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @clicks << e.clicks if e.is_a?(MouseDown)
+    e.is_a?(MouseDown) || e.is_a?(MouseUp)
+  end
+end
+
+# Focusable; records every KeyDown and TextInput it gets. Takes text only while text is set
+# (Ui runs a shortcut without Ctrl only while no text field is focused).
+class KeyProbe < Widget
+  getter keys = [] of KeyDown
+  getter texts = [] of String
+  property text = false
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def focusable? : Bool
+    true
+  end
+
+  pub def wants_text_input? : Bool
+    @text
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @keys << e if e.is_a?(KeyDown)
+    @texts << e.text if e.is_a?(TextInput)
+    e.is_a?(KeyDown) || e.is_a?(TextInput)
+  end
+end
+
+# A synthetic KeyPress (2) / KeyRelease (3) (XKeyEvent: window w4, (state, keycode) w10,
+# same_screen w11). state 0x2000 selects the second keyboard group (layout).
+def send_key(dpy : Void*, win : UInt64, press : Bool, keycode : UInt8, state : UInt64 = 0_u64) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (press ? 2 : 3).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[10] = (keycode.to_u64 << 32) | state
+  w[11] = 1_u64
+  LibX11.XSendEvent(dpy, win, 1, press ? 1_i64 : 2_i64, pointerof(ev))
+end
+
+# A synthetic FocusIn (9) / FocusOut (10), mode and detail 0 (XFocusChangeEvent: window w4).
+def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (focus_in ? 9 : 10).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
+end
+
+# Gives the key that types `key` four keysyms: group 1 (unshifted, shifted), group 2 (same).
+def remap(dpy : Void*, key : UInt64, syms : Array(UInt64)) : UInt8
+  kc = LibX11.XKeysymToKeycode(dpy, key)
+  LibX11.XChangeKeyboardMapping(dpy, kc.to_i32, 4, syms.to_unsafe, 1)
+  LibX11.XSync(dpy, 0)
+  kc
+end
+
+# One pixel of a window, read back from the server (0xRRGGBB).
+def window_pixel(dpy : Void*, win : UInt64, x : Int32, y : Int32) : UInt64
+  img = LibX11.XGetImage(dpy, win, x, y, 1_u32, 1_u32, ~0_u64, 2) # ZPixmap
+  expect(img.address != 0, "XGetImage at #{x},#{y}")
+  p = LibX11.XGetPixel(img, 0, 0) & 0xFFFFFF_u64
+  LibX11.XDestroyImage(img)
+  p
+end
+
+# A NUL-terminated C string.
+def cstr(p : UInt8*) : String
+  return "" if p.address == 0
+  len = 0
+  while p[len] != 0_u8
+    len += 1
+  end
+  String.new(len) { |t| t.copy_from(p, len) }
+end
+
+# The centre of w, in pixels.
+def centre(w : Widget, d : Float32) : Tuple(Int32, Int32)
+  {((w.bounds.x + w.bounds.w / 2) * d).round.to_i32, ((w.bounds.y + w.bounds.h / 2) * d).round.to_i32}
+end
+
+# A synthetic ButtonPress/Release sent to the window itself (XButtonEvent: window w4,
+# time w7, (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window
+# selected Button{Press,Release}Mask.
+def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (press ? 4 : 5).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[7] = time
+  w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
+  w[10] = 1_u64 << 32 # button = 1 (Left); state = 0
+  w[11] = 1_u64       # same_screen = True
+  LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
+end
+
+# A synthetic ConfigureNotify (XConfigureEvent: window w5, (width, height) w7).
+def send_configure(dpy : Void*, win : UInt64, cw : Int32, ch : Int32) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = 22_u64 # ConfigureNotify
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[7] = (cw.to_u64 & 0xFFFF_FFFF_u64) | (ch.to_u64 << 32)
+  LibX11.XSendEvent(dpy, win, 0, 131072_i64, pointerof(ev)) # StructureNotifyMask
+end
+
+def main : Int32
+  dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+  expect(dpy.address != 0, "XOpenDisplay failed (no X server?)")
+  scr = LibX11.XDefaultScreen(dpy)
+  win = LibX11.XCreateSimpleWindow(dpy, LibX11.XRootWindow(dpy, scr), 0, 0, 64_u32, 64_u32, 0_u32, 0_u64, 0_u64)
+  LibX11.XMapWindow(dpy, win)
+  LibX11.XSync(dpy, 0)
+
+  # CAIRO_FORMAT_ARGB32 = 0; little-endian memory order is BGRA, which save_bmp takes.
+  surf = LibX11.cairo_image_surface_create(0, 64, 64)
+  cr = LibX11.cairo_create(surf)
+  LibX11.cairo_set_source_rgb(cr, 0.0, 128.0 / 255.0, 1.0)
+  LibX11.cairo_paint(cr)
+  LibX11.cairo_surface_flush(surf)
+  px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+  got = px[32 * 64 + 32]
+  expect(got == 0xFF0080FF_u32, "centre pixel is #{got.to_s(16)}, expected ff0080ff")
+  save_bmp("smoke_x11.bmp", px, 64, 64)
+
+  # X11Canvas: rectangles, clipping, visible?.
+  canvas = X11Canvas.new(surf, 1.0_f32)
+  canvas.fill_rect(Rect.new(0_f32, 0_f32, 64_f32, 64_f32), Color.new(0_u8, 0_u8, 0_u8))
+  canvas.fill_rect(Rect.new(10_f32, 10_f32, 20_f32, 20_f32), Color.new(255_u8, 0_u8, 0_u8))
+  canvas.push_clip(Rect.new(40_f32, 40_f32, 10_f32, 10_f32))
+  canvas.fill_rect(Rect.new(30_f32, 30_f32, 30_f32, 30_f32), Color.new(0_u8, 255_u8, 0_u8))
+  canvas.pop_clip
+  canvas.stroke_rect(Rect.new(2_f32, 2_f32, 4_f32, 4_f32), Color.new(0_u8, 0_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  expect(px[15 * 64 + 15] == 0xFFFF0000_u32, "fill_rect inside: #{px[15 * 64 + 15].to_s(16)}")
+  expect(px[5 * 64 + 50] == 0xFF000000_u32, "fill_rect outside: #{px[5 * 64 + 50].to_s(16)}")
+  expect(px[45 * 64 + 45] == 0xFF00FF00_u32, "clip inside: #{px[45 * 64 + 45].to_s(16)}")
+  expect(px[35 * 64 + 35] == 0xFF000000_u32, "clip outside: #{px[35 * 64 + 35].to_s(16)}")
+  expect(px[55 * 64 + 55] == 0xFF000000_u32, "clip outside 2: #{px[55 * 64 + 55].to_s(16)}")
+  canvas.push_clip(Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
+  expect(canvas.visible?(Rect.new(5_f32, 5_f32, 5_f32, 5_f32)), "visible? inside clip")
+  expect(!canvas.visible?(Rect.new(40_f32, 40_f32, 5_f32, 5_f32)), "visible? outside clip")
+  canvas.pop_clip
+  # Nested clip: the inner one intersects with the outer one.
+  canvas.push_clip(Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
+  canvas.push_clip(Rect.new(10_f32, 10_f32, 20_f32, 20_f32))
+  expect(canvas.visible?(Rect.new(12_f32, 12_f32, 3_f32, 3_f32)), "nested visible? inside both")
+  expect(!canvas.visible?(Rect.new(2_f32, 2_f32, 3_f32, 3_f32)), "nested visible? outside inner")
+  canvas.pop_clip
+  canvas.pop_clip
+
+  # stroke_rect (drawn above) and line.
+  LibX11.cairo_surface_flush(surf)
+  expect(px[2 * 64 + 2] == 0xFF0000FF_u32, "stroke corner: #{px[2 * 64 + 2].to_s(16)}")
+  expect(px[4 * 64 + 4] == 0xFF000000_u32, "stroke interior: #{px[4 * 64 + 4].to_s(16)}")
+  # A line at whole y 58 fills pixel row 58 at full intensity, not rows 57 and 58 at half.
+  canvas.line(5_f32, 58_f32, 25_f32, 58_f32, Color.new(255_u8, 255_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  expect(px[58 * 64 + 15] == 0xFFFFFFFF_u32, "line pixel: #{px[58 * 64 + 15].to_s(16)}")
+  expect(px[57 * 64 + 15] == 0xFF000000_u32, "line spread to the row above: #{px[57 * 64 + 15].to_s(16)}")
+
+  # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
+  expect(canvas.measure("Merhaba").w > 0_f32, "measure Merhaba")
+  expect(canvas.measure("Merhaba") != canvas.measure("M"), "measure differs by string")
+  expect(canvas.measure("çğşıİ").w > 0_f32, "measure Turkish")
+  expect(canvas.line_height > 0_f32, "line_height")
+  canvas.fill_rect(Rect.new(32_f32, 0_f32, 32_f32, 32_f32), Color.new(0_u8, 0_u8, 0_u8))
+  canvas.text(34_f32, 2_f32, "çğ", Color.new(255_u8, 255_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  drawn = false
+  (2...28).each { |y| (34...62).each { |x| drawn = true if px[y * 64 + x] != 0xFF000000_u32 } }
+  expect(drawn, "text drew something in the glyph box")
+  canvas.close
+
+  # Clipboard: nothing owns CLIPBOARD yet (get returns at once), then a same-process
+  # round-trip through SelectionRequest/SelectionNotify. Run under `timeout` to catch a hang.
+  clip = X11Clipboard.new(dpy, win)
+  expect(clip.get == "", "get with no owner")
+  expect(clip.set("kopyala çğ"), "set takes ownership")
+  expect(clip.get == "kopyala çğ", "get round-trips what set")
+  # Over the one-transfer cap (1 MiB): refused, not cut mid-character.
+  expect(clip.set("a" * 1_100_000), "set big")
+  expect(clip.get == "", "oversized get is refused")
+  expect(clip.set("sonra") && clip.get == "sonra", "get after a refused one")
+  # Over the X server's largest request (16 MiB with BIG-REQUESTS): serve refuses it rather
+  # than send it, which would be BadLength, a fatal X error.
+  expect(clip.set("a" * 17_000_000) && clip.get == "", "text over the max request size")
+  expect(clip.set("sonra") && clip.get == "sonra", "get after a huge one")
+
+  LibX11.cairo_destroy(cr)
+  LibX11.cairo_surface_destroy(surf)
+  LibX11.XDestroyWindow(dpy, win)
+  LibX11.XSync(dpy, 0)
+  # dpy stays open to the end: Xvfb resets when its last client disconnects, and a window
+  # opened during the reset fails XOpenDisplay.
+
+  # X11Window: a real window driven through the event loop (opens its own display).
+  n = Counter.new
+  btn = Button.new("OK", -> { n.n += 1; nil })
+  probe = ClickProbe.new
+  kprobe = KeyProbe.new
+  root = Box.new(Axis::Column, [btn, probe, kprobe] of Widget, padding: 8_f32)
+  w = X11Window.new("smoke x11 çğ", 200, 150, root)
+  w.step
+  wdpy = w.handle
+  wwin = w.window
+  d = w.density
+
+  # The title is also set as UTF-8 _NET_WM_NAME (XStoreName's WM_NAME is Latin-1).
+  utf8 = LibX11.XInternAtom(wdpy, "UTF8_STRING", 0)
+  ptype = 0_u64
+  pfmt = 0
+  pn = 0_u64
+  pleft = 0_u64
+  pdata = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(wdpy, wwin, LibX11.XInternAtom(wdpy, "_NET_WM_NAME", 0), 0_i64, 1024_i64, 0, utf8, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
+  expect(pdata.address != 0, "no _NET_WM_NAME")
+  title = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
+  LibX11.XFree(pdata.as(Void*))
+  expect(ptype == utf8 && title == "smoke x11 çğ", "_NET_WM_NAME is #{title.inspect}")
+
+  # WM_CLASS (atom 67, type STRING 31): instance and class, each NUL-terminated.
+  pdata = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(wdpy, wwin, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
+  expect(pdata.address != 0, "no WM_CLASS")
+  wm_class = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
+  LibX11.XFree(pdata.as(Void*))
+  expect(wm_class == "kilim\0Kilim\0", "WM_CLASS is #{wm_class.inspect}")
+
+  # The input method needs LC_CTYPE only; LC_NUMERIC (decimal comma under tr_TR) stays C.
+  num = cstr(LibX11.setlocale(1, Pointer(UInt8).new(0_u64)))
+  expect(num == "C", "LC_NUMERIC is #{num.inspect} after opening the window, expected \"C\"")
+
+  # Xft.dpi parsing: the value must be on its own line, and the density stays sane.
+  expect(xft_density("Xft.dpi:\t144\nXft.hinting:\t1\n") == 1.5_f32, "Xft.dpi 144")
+  expect(xft_density("Xft.dpi:\nXft.hinting: 1\n") == 1.0_f32, "empty Xft.dpi took the next line's number")
+  expect(xft_density("Xft.antialias: 1\n") == 1.0_f32, "no Xft.dpi")
+  expect(xft_density("Xft.dpi: 9600\n") == 4.0_f32, "huge Xft.dpi not clamped")
+  expect(xft_density("Xft.dpi: 10\n") == 0.5_f32, "tiny Xft.dpi not clamped")
+
+  # inject a MouseDown+MouseUp over the button -> its click handler ran.
+  bx = btn.bounds.x + btn.bounds.w / 2
+  by = btn.bounds.y + btn.bounds.h / 2
+  w.inject MouseDown.new(bx, by, MouseButton::Left)
+  w.inject MouseUp.new(bx, by, MouseButton::Left)
+  expect(n.n == 1, "button click via inject (got #{n.n})")
+
+  # Buffered events: four synthetic button events queued back-to-back; a single step must
+  # drain all of them (the XPending loop), clicking the button twice.
+  pxb = (bx * d).round.to_i32
+  pyb = (by * d).round.to_i32
+  send_button(wdpy, wwin, true, pxb, pyb)
+  send_button(wdpy, wwin, false, pxb, pyb)
+  send_button(wdpy, wwin, true, pxb, pyb)
+  send_button(wdpy, wwin, false, pxb, pyb)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(n.n == 3, "two buffered clicks drained in one step (got #{n.n})")
+
+  # Click count: a second press within 400 ms and a few px is a double click (textbox and
+  # text area select a word on clicks >= 2); a late press, or one 20 px away, starts over.
+  cx, cy = centre(probe, d)
+  [{1000_u64, 0}, {1200_u64, 0}, {2000_u64, 0}, {2100_u64, 20}].each do |p|
+    send_button(wdpy, wwin, true, cx + p[1], cy, p[0])
+    send_button(wdpy, wwin, false, cx + p[1], cy, p[0])
+  end
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(probe.clicks == [1, 2, 1, 1], "click counts are #{probe.clicks}, expected [1, 2, 1, 1]")
+
+  # Key repeat: a second press of a key with no release between is a repeat (a held key);
+  # a release, or the window losing focus, ends the hold.
+  w.ui.focus(kprobe)
+  ka = LibX11.XKeysymToKeycode(wdpy, 0x61_u64) # a
+  send_key(wdpy, wwin, true, ka)
+  send_key(wdpy, wwin, true, ka)
+  send_key(wdpy, wwin, false, ka)
+  send_key(wdpy, wwin, true, ka)
+  send_focus(wdpy, wwin, false)
+  send_focus(wdpy, wwin, true)
+  send_key(wdpy, wwin, true, ka)
+  send_key(wdpy, wwin, false, ka)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  reps = kprobe.keys.map { |k| k.repeat }
+  expect(kprobe.keys.all? { |k| k.key == Key::A }, "key a is #{kprobe.keys.map { |k| k.key }}")
+  expect(reps == [false, true, false, false], "repeats are #{reps}, expected [false, true, false, false]")
+
+  # Shift+Tab is ISO_Left_Tab under XKB: still Key::Tab, with shift.
+  back_tabs = 0
+  w.shortcut(Key::Tab, primary: false, shift: true) { back_tabs += 1; nil }
+  ktab = LibX11.XKeysymToKeycode(wdpy, 0xff09_u64)
+  send_key(wdpy, wwin, true, ktab, 1_u64) # ShiftMask
+  send_key(wdpy, wwin, false, ktab, 1_u64)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(back_tabs == 1, "Shift+Tab ran the Shift+Tab shortcut #{back_tabs} times, expected 1")
+
+  # A second, non-Latin layout: the q key types Cyrillic es in group 2. Without Ctrl it is
+  # text; with Ctrl it is the shortcut key of the key's first keysym (c), like Ctrl+C.
+  kq = remap(wdpy, 0x71_u64, [0x63_u64, 0x43_u64, 0x6d3_u64, 0x6f3_u64])
+  # Off: Xlib's own Ctrl fallback to a Latin keysym (XkbLC_ControlFallback, 1 << 4). An
+  # input method does not always apply it; the window must not depend on it.
+  LibX11.XkbSetXlibControls(wdpy, 16_u32, 0_u32)
+  w.step
+  kprobe.text = true
+  send_key(wdpy, wwin, true, kq, 0x2000_u64)
+  send_key(wdpy, wwin, false, kq, 0x2000_u64)
+  send_key(wdpy, wwin, true, kq, 0x2004_u64) # + ControlMask
+  send_key(wdpy, wwin, false, kq, 0x2004_u64)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  kprobe.text = false
+  expect(kprobe.texts == ["\u0441"], "group 2 q typed #{kprobe.texts}, expected Cyrillic es")
+  last = kprobe.keys.last
+  expect(last.key == Key::C && last.mods.primary, "Ctrl+q in group 2 is #{last.key}, expected C")
+
+  # Partial present: hovering the button repaints only around it. A black mark drawn into
+  # the window far from it survives (a whole-window blit would cover it), and around the
+  # button the window shows the surface's new pixels.
+  ww, wh = w.size
+  w.inject MouseMove.new(1_f32, (wh - 2).to_f32 / d)
+  w.step
+  LibX11.XSync(wdpy, 0)
+  w.step
+  hx = ((btn.bounds.x + 4) * d).round.to_i32
+  hy = ((btn.bounds.y + btn.bounds.h / 2) * d).round.to_i32
+  before = window_pixel(wdpy, wwin, hx, hy)
+  gc = LibX11.XDefaultGC(wdpy, LibX11.XDefaultScreen(wdpy))
+  LibX11.XFillRectangle(wdpy, wwin, gc, ww - 4, wh - 4, 4_u32, 4_u32) # default GC: black
+  LibX11.XSync(wdpy, 0)
+  expect(window_pixel(wdpy, wwin, ww - 2, wh - 2) == 0_u64, "the mark was not drawn")
+  w.inject MouseMove.new(hx.to_f32 / d, hy.to_f32 / d)
+  w.step
+  LibX11.XSync(wdpy, 0)
+  after = window_pixel(wdpy, wwin, hx, hy)
+  mark = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  hover = w.screenshot("x11_hover.bmp")
+  expect(after != before, "hover was not presented (#{before.to_s(16)})")
+  expect(after == (hover[hy * ww + hx].to_u64 & 0xFFFFFF_u64), "window #{after.to_s(16)}, surface #{hover[hy * ww + hx].to_s(16)}")
+  expect(mark == 0_u64, "a hover repainted the whole window (mark is #{mark.to_s(16)})")
+
+  # The window's background is the theme's, so the server shows it (not black) where kilim
+  # has not drawn yet: on map, and in newly exposed areas on a resize.
+  LibX11.XClearArea(wdpy, wwin, ww - 4, wh - 4, 4_u32, 4_u32, 0)
+  LibX11.XSync(wdpy, 0)
+  cleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
+  expect(cleared == bg, "window background is #{cleared.to_s(16)}, expected #{bg.to_s(16)}")
+
+  # screenshot returns w*h pixels and writes the bmp.
+  shot = w.screenshot("x11_win.bmp")
+  sw, sh = w.size
+  expect(shot.size == sw * sh, "screenshot size #{shot.size}, expected #{sw * sh}")
+  expect(shot.size > 0, "screenshot not empty")
+
+  # Resize: a ConfigureNotify with height 0 must clamp to >= 1 and not crash or divide by zero.
+  send_configure(wdpy, wwin, 300, 0)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  rw, rh = w.size
+  expect(rw == 300 && rh == 1, "resize clamped to 300x1 (got #{rw}x#{rh})")
+
+  # Timers on the loop: a repeating timer ticks across steps, then stops once cancelled.
+  ticks = 0
+  id = w.every(5) { ticks += 1; nil }
+  t0 = Time.monotonic_nanoseconds
+  while ticks < 2 && Time.monotonic_nanoseconds - t0 < 500_000_000_u64
+    w.step
+    LibX11.usleep(2000_u32)
+  end
+  expect(ticks >= 2, "repeating timer ran #{ticks} times, expected >= 2")
+  w.cancel_timer(id)
+  seen = ticks
+  t0 = Time.monotonic_nanoseconds
+  while Time.monotonic_nanoseconds - t0 < 50_000_000_u64
+    w.step
+    LibX11.usleep(2000_u32)
+  end
+  expect(ticks == seen, "timer ran after cancel (#{ticks - seen} more)")
+
+  # A flood of inbox sends while only step drives the loop: more than a pipe holds (64 KiB).
+  # The wake pipe must neither block the sender (it holds the window's lock, so close would
+  # deadlock) nor stay full; every value arrives, then close returns.
+  got = 0
+  vals = w.inbox(Int32) { |_v| got += 1; nil }
+  group do |g|
+    g.spawn(unit: :new) { 70_000.times { |i| vals.send(i) }; nil }
+    t0 = Time.monotonic_nanoseconds
+    while got < 70_000 && Time.monotonic_nanoseconds - t0 < 20_000_000_000_u64
+      w.step
+    end
+  end
+  w.step
+  expect(got == 70_000, "inbox flood delivered #{got} of 70000")
+  w.close
+  puts "inbox flood: ok"
+
+  # Events already read into Xlib's queue (XSync reads them) do not make the fd readable:
+  # run must handle them before it polls, or it waits forever. The click handler closes.
+  holder = [] of X11Window
+  b2 = Button.new("Close", -> { holder[0].close; nil })
+  w2 = X11Window.new("smoke x11 queued", 200, 100, Box.new(Axis::Column, [b2] of Widget, padding: 8_f32))
+  holder << w2
+  w2.step
+  qx, qy = centre(b2, w2.density)
+  send_button(w2.handle, w2.window, true, qx, qy)
+  send_button(w2.handle, w2.window, false, qx, qy)
+  LibX11.XSync(w2.handle, 0)
+  w2.run
+  puts "queued events before run: ok"
+
+  # A handler that closes the window during step: step must stop there, not draw into
+  # the freed canvas or flush to the closed display.
+  holder3 = [] of X11Window
+  b3 = Button.new("Close", -> { holder3[0].close; nil })
+  w3 = X11Window.new("smoke x11 step close", 200, 100, Box.new(Axis::Column, [b3] of Widget, padding: 8_f32))
+  holder3 << w3
+  w3.step
+  sx, sy = centre(b3, w3.density)
+  send_button(w3.handle, w3.window, true, sx, sy)
+  send_button(w3.handle, w3.window, false, sx, sy)
+  LibX11.XSync(w3.handle, 0)
+  w3.step
+  w3.step
+  puts "close in step: ok"
+
+  # Inbox + run: a value sent from another thread wakes the poll (wake pipe) and its
+  # handler, on the UI thread, closes the window, ending run.
+  w4 = X11Window.new("smoke x11 inbox", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget))
+  closer = w4.inbox(String) { |_s| w4.close; nil }
+  group do |g|
+    g.spawn(unit: :new) { sleep(30); closer.send("close"); nil }
+    w4.run
+  end
+  puts "window ok"
+
+  # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
+  # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to
+  # XLookupString. In the C locale, as here, XLookupString cannot type ğ at all (in a
+  # UTF-8 locale it can, so this would not tell). The w key is remapped to ğ for this.
+  LibX11.setenv("XMODIFIERS".to_unsafe, "@im=nonexistent".to_unsafe, 1)
+  LibX11.setenv("LC_ALL".to_unsafe, "C".to_unsafe, 1)
+  kp5 = KeyProbe.new
+  kp5.text = true
+  w5 = X11Window.new("smoke x11 im", 200, 100, Box.new(Axis::Column, [kp5] of Widget))
+  LibX11.unsetenv("XMODIFIERS".to_unsafe)
+  LibX11.unsetenv("LC_ALL".to_unsafe)
+  kw = remap(w5.handle, 0x77_u64, [0x2bb_u64, 0x2ab_u64, 0x2bb_u64, 0x2ab_u64]) # gbreve, Gbreve
+  w5.step
+  w5.ui.focus(kp5)
+  send_key(w5.handle, w5.window, true, kw)
+  send_key(w5.handle, w5.window, false, kw)
+  LibX11.XSync(w5.handle, 0)
+  w5.step
+  expect(kp5.texts == ["ğ"], "with a dead XMODIFIERS input method ğ typed #{kp5.texts}")
+  w5.close
+  puts "input method fallback: ok"
+
+  LibX11.XCloseDisplay(dpy)
+  puts "smoke ok"
+  0
+end
+
+exit main

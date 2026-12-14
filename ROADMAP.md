@@ -21,7 +21,9 @@ pano needs and kilim lacks comes first.
   threads.
 - **Windows: native backend** (Win32 + Direct2D + DirectWrite), the default.
   No DLLs; per-monitor DPI; IME window at the caret; device-loss recovery.
-- **Linux and macOS: SDL3 + SDL3_ttf.** `-Dsdl` selects SDL on Windows too.
+- **Linux: native X11 backend** (Xlib + Cairo + FreeType + HarfBuzz), the
+  default. SDL3 + SDL3_ttf is the fallback on every platform with `-Dsdl`.
+- **macOS: native AppKit backend**, with SDL3 + SDL3_ttf as the fallback.
 - CI on Windows, Linux and macOS: unit tests, smoke tests, a self-driving
   to-do app with screenshots, and benchmarks.
 - Performance (Windows desktop, debug build, full frame of the to-do list):
@@ -48,7 +50,7 @@ pano needs and kilim lacks comes first.
 | App | menu bar, context menus, toolbar, status bar, modal and file dialogs, multiple windows, keyboard shortcuts, file drop, cursors, timers and animation, a custom-drawing widget |
 | Text | selection, undo/redo, inline IME, Turkish, emoji and CJK; font sizes and weights, styled text, a Markdown view |
 | Look | light, dark and high-contrast themes, following the system; rounded corners; per-widget styles |
-| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows and (if the spike works) macOS |
+| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows, Linux (X11) and (if the spike works) macOS |
 | Quality | screen-reader support on Windows and macOS, packaging guides, API reference, tutorial, examples gallery |
 
 ## Decisions
@@ -56,7 +58,7 @@ pano needs and kilim lacks comes first.
 - **Native backends where they pay off.** Windows is native and stays the
   default. macOS goes native in March 2027 if the February spike shows iyi can
   drive AppKit ([#9](https://github.com/Tuntii/kilim/issues/9)); otherwise it
-  stays on SDL. Linux stays on SDL for this year.
+  stays on SDL. Linux is native X11 by default; SDL is its fallback.
 - **No SDL GPU backend.** It was planned as the fast path, but the native
   backends already draw on the GPU and the benchmarks show kilim's own layout
   and draw traversal, not the backend, is the cost that grows. The effort goes
@@ -299,7 +301,11 @@ work of April, and everything after it moves up a month.
 
 ## After 1.0
 
-- A native Linux backend (X11 or Wayland, FreeType, HarfBuzz, fontconfig).
+- A Wayland backend for Linux.
+- X11 follow-ups: clipboard text that survives the app exiting (a
+  CLIPBOARD_MANAGER handoff), INCR transfers for large clipboard data,
+  per-monitor RandR scale, and pixel conversion for displays that are not
+  24/32-bit TrueColor (the X11 backend exits on them today).
 - An optional "rebuild the tree from state" layer on top of the retained
   widgets.
 - Mobile and web.
@@ -309,8 +315,8 @@ work of April, and everything after it moves up a month.
 | Platform | Runner | iyi | Backend |
 |---|---|---|---|
 | Windows x86-64 | `windows-latest` | native | Win32 + Direct2D, and SDL with `-Dsdl` |
-| Linux x86-64 | `ubuntu-24.04` + Xvfb | native | SDL |
-| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled from x86-64, linked on the runner ([#1](https://github.com/Tuntii/kilim/issues/1)) | SDL |
+| Linux x86-64 | `ubuntu-24.04` + Xvfb | native | native X11; SDL with `-Dsdl` |
+| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled from x86-64, linked on the runner ([#1](https://github.com/Tuntii/kilim/issues/1)) | native X11; SDL with `-Dsdl` |
 | macOS arm64 | `macos-15` | native | SDL; AppKit from March 2027 |
 | macOS x86-64 | `macos-15-intel` | cross-compiled from arm64, linked on the runner ([#2](https://github.com/Tuntii/kilim/issues/2)) | SDL; AppKit from March 2027 |
 

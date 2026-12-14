@@ -5,7 +5,7 @@
 <h1 align="center">kilim</h1>
 
 <p align="center">
-  A retained-mode GUI library for <a href="https://iyi.dev">iyi</a>, woven from scratch on Win32 + Direct2D on Windows, AppKit + CoreGraphics on macOS and SDL3 on Linux.
+  A retained-mode GUI library for <a href="https://iyi.dev">iyi</a>, woven from scratch on Win32 + Direct2D on Windows, AppKit + CoreGraphics on macOS and Xlib + Cairo on Linux.
 </p>
 
 <p align="center">
@@ -37,7 +37,8 @@
 - **Plain iyi.** No `--crystal` and no Crystal standard library. On Windows
   kilim uses only the system's Win32, Direct2D and DirectWrite, and on macOS
   only AppKit, CoreGraphics and CoreText, so there are no libraries to ship;
-  on Linux the native dependencies are SDL3 and SDL3_ttf.
+  on Linux the native backend uses X11, Cairo, FreeType and HarfBuzz from your
+  distribution, and SDL3 stays available as a fallback with `-Dsdl`.
 - **Unicode text that works.** Turkish and other non-ASCII text displays and
   edits correctly, with an embedded Noto Sans font. On Windows, characters it
   lacks (emoji, CJK) come from the system's font fallback.
@@ -178,16 +179,28 @@ irm https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.sh | IYI_VERSION=0.22.0 sh
 ```
 
+### Linux: X11, Cairo, FreeType and HarfBuzz
+
+On Linux the default build is a native X11 backend (Xlib + Cairo + FreeType +
+HarfBuzz). It needs the development packages, for example on Debian and Ubuntu:
+
+```sh
+sudo apt-get install libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+```
+
+**Breaking change:** a Linux build without flags no longer uses SDL. Install
+these packages, or build with `-Dsdl` to keep using SDL3.
+
 ### SDL3 and SDL3_ttf
 
-The versions are pinned in `scripts/sdl-versions.txt`. On Windows and macOS SDL
-is only needed for the SDL backend, which a program selects with `-Dsdl`
-(`iyi run -Dsdl main.iyi`); the default build there uses the native backend.
+The versions are pinned in `scripts/sdl-versions.txt`. SDL is only needed for
+the SDL backend, which a program selects with `-Dsdl` (`iyi run -Dsdl
+main.iyi`) on every platform; the default build uses the native backend.
 
 | Platform | Setup |
 |---|---|
 | Windows | `. .\scripts\fetch-sdl.ps1` (the leading dot matters). It downloads the VC development packages into `vendor/windows/`, checks their SHA256, and sets `IYI_LIBRARY_PATH` and `PATH` for the current session. Ship `SDL3.dll` and `SDL3_ttf.dll` next to your exe. |
-| Linux | `bash scripts/build-sdl-linux.sh` builds from source and installs to `/usr/local` (needs cmake, ninja and the X11 development packages; see `.github/workflows/ci.yml`). |
+| Linux | `bash scripts/build-sdl-linux.sh` builds from source and installs to `/usr/local` (only for `-Dsdl`; needs cmake, ninja and the X11 development packages; see `.github/workflows/ci.yml`). |
 | macOS | `brew install sdl3 sdl3_ttf` and `export IYI_LIBRARY_PATH=$(brew --prefix)/lib`. |
 
 iyi looks for `SDL3.lib` (`libSDL3` on Unix) in the directories listed in
@@ -196,12 +209,13 @@ iyi looks for `SDL3.lib` (`libSDL3` on Unix) in the directories listed in
 ### Working on kilim itself
 
 ```sh
-iyi test                                            # core tests, no SDL needed
+iyi test                                            # core tests, no SDL or X11 needed
 iyi run examples/todo.iyi                           # the to-do example
 KILIM_SELFTEST=todo.bmp iyi run examples/todo.iyi   # hands-off acceptance test, writes todo.bmp
 iyi run examples/smoke_win32.iyi                    # Windows: native backend end to end
 iyi run examples/smoke_macos.iyi                    # macOS: native backend end to end
-iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end (-Dsdl not needed on Linux)
+xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: native X11 backend end to end
+iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end
 ```
 
 Benchmarks print Markdown tables (median and 95th percentile per case, for
@@ -235,9 +249,9 @@ kilim is at **v0.1**: small, tested, and young. Not there yet:
 - mobile and web.
 
 A change repaints only what looks different: each frame is recorded and
-compared with the one before, and on Windows and macOS only the area where they
-differ is drawn again and handed to the compositor (SDL draws a changed frame
-whole). A frame in which nothing
+compared with the one before, and on Windows, macOS and Linux (X11) only the
+area where they differ is drawn again and handed to the compositor or the X
+server (SDL draws a changed frame whole). A frame in which nothing
 visible changed is not drawn or presented at all. Only the widgets that changed
 (and the ones they move) are laid out again, rows scrolled out of view are
 skipped, widget sizes are cached and rendered text is reused. Ship with
@@ -290,8 +304,9 @@ CI runs without a visible display, so check these by hand on a real screen:
 - Scrolling with the mouse wheel, and the scroll direction on macOS with
   natural scrolling.
 - Resizing the window by dragging: the layout should follow without freezing.
-- CPU use while idle should be close to 0 % (Linux with an inbox: about 100
-  wakeups/s).
+- CPU use while idle should be close to 0 %, also with an inbox on native Linux
+  (X11 waits on a wake pipe). With `-Dsdl` on Linux an inbox costs about 100
+  wakeups/s.
 - On Windows at 125-150 % display scaling, the UI should have the same
   physical size as other apps, also after moving the window to a monitor with
   a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put
@@ -304,6 +319,12 @@ CI runs without a visible display, so check these by hand on a real screen:
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
+- On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
+  `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
+  ç, ğ, ı, İ, ö, ş and ü both with ibus running and with it stopped (`XMODIFIERS`
+  still set); a held key repeats in a text field while a held Enter confirms a
+  dialog once; Shift+Tab moves focus backwards; Ctrl+C/V work with a Russian or
+  Greek layout active.
 
 </details>
 

@@ -1,0 +1,377 @@
+# Cairo implementation of Canvas for the native X11 backend. Callers pass logical
+# units; here they are scaled to pixels with `density`.
+
+@[Unsafe("draws through a Cairo context held as a raw pointer")]
+module kilim/x11_canvas
+
+import std/float
+import kilim/x11::*
+import kilim/theme::*
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+import kilim/clipboard::{Clipboard}
+import std/time::{Time}
+import std/static_array
+
+# Font embedded in the program (Noto Sans Regular, OFL: assets/fonts/OFL.txt).
+FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
+
+# shortcut: the cache is cleared whole when full (no LRU), like SdlCanvas; a frame needs
+# far fewer entries. Shaped runs are not cached: shaping a short label is cheap next to
+# the glyph rasterization Cairo already caches per (font, glyph).
+MEASURE_CACHE_MAX = 4096
+
+pub class X11Canvas < Canvas
+  getter density : Float32
+
+  # `surface` is a Cairo image surface; the canvas creates and owns its own context.
+  def initialize(@surface : Void*, @density : Float32)
+    @cr = LibX11.cairo_create(@surface)
+    @clips = [] of Rect
+    @sizes = {} of String => Size
+
+    # FreeType face over the embedded font, shared by Cairo (drawing) and HarfBuzz (shaping).
+    ftlib = Pointer(Void).new(0_u64)
+    x11_fatal("FT_Init_FreeType") unless LibX11.FT_Init_FreeType(pointerof(ftlib)) == 0
+    @ft = ftlib
+    face = Pointer(Void).new(0_u64)
+    x11_fatal("FT_New_Memory_Face") unless LibX11.FT_New_Memory_Face(@ft, FONT_DATA.to_unsafe, FONT_DATA.bytesize.to_i64, 0_i64, pointerof(face)) == 0
+    @face = face
+    px = (FONT_SIZE * @density).round.to_u32
+    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
+    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
+    apply_font
+    @hb_font = LibX11.hb_ft_font_create_referenced(@face)
+    @hb_buf = LibX11.hb_buffer_create
+    # cairo_font_extents_t: ascent, descent, height, max_x_advance, max_y_advance.
+    ext = Pointer(Float64).malloc(5_u64)
+    LibX11.cairo_font_extents(@cr, ext)
+    @ascent = ext[0].ceil
+    @line_h = (ext[0] + ext[1]).ceil
+    @glyphs = Pointer(Float64).malloc(3_u64 * 64_u64)
+    @glyph_cap = 64
+  end
+
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64, (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64)
+    LibX11.cairo_fill(@cr)
+  end
+
+  # A one-pixel outline inside r, like SdlCanvas: the stroke is centred half a pixel in.
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_set_line_width(@cr, 1.0)
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64 + 0.5, (r.y * d).to_f64 + 0.5, (r.w * d).to_f64 - 1.0, (r.h * d).to_f64 - 1.0)
+    LibX11.cairo_stroke(@cr)
+  end
+
+  # One pixel wide, through the centres of the pixels it names: on the pixel edge a
+  # one-pixel line would be spread over two at half intensity.
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    color(c)
+    d = @density
+    LibX11.cairo_set_line_width(@cr, 1.0)
+    LibX11.cairo_move_to(@cr, (x1 * d).to_f64 + 0.5, (y1 * d).to_f64 + 0.5)
+    LibX11.cairo_line_to(@cr, (x2 * d).to_f64 + 0.5, (y2 * d).to_f64 + 0.5)
+    LibX11.cairo_stroke(@cr)
+  end
+
+  # (x, y) is the top-left of the line box, like SdlCanvas; the baseline is one ascent
+  # below it. Rounded to whole pixels so the glyphs stay sharp.
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    return if s.empty?
+    n = shape(s)
+    return if n == 0
+    cnt = n.to_i32
+    if cnt > @glyph_cap
+      @glyph_cap = cnt * 2
+      @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64) # the old buffer is leaked: rare, tiny
+    end
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+    idx = @glyphs.as(UInt64*)
+    pen = (x * @density).round.to_f64
+    base = (y * @density).round.to_f64 + @ascent
+    i = 0
+    while i < cnt
+      # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
+      idx[i * 3] = infos[i * 5].to_u64
+      @glyphs[i * 3 + 1] = pen + pos[i * 5 + 2] / 64.0
+      @glyphs[i * 3 + 2] = base - pos[i * 5 + 3] / 64.0
+      pen += pos[i * 5] / 64.0
+      i += 1
+    end
+    color(c)
+    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+  end
+
+  pub def measure(s : String) : Size
+    if m = @sizes[s]?
+      return m
+    end
+    w = 0.0
+    n = shape(s)
+    if n > 0
+      pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+      i = 0
+      while i < n.to_i32
+        w += pos[i * 5] / 64.0
+        i += 1
+      end
+    end
+    m = Size.new((w.ceil / @density).to_f32, line_height)
+    @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
+    @sizes[s] = m
+    m
+  end
+
+  pub def line_height : Float32
+    (@line_h / @density).to_f32
+  end
+
+  # New pixel density (DPI change): resize the FreeType face and the Cairo font, resync
+  # HarfBuzz (it cached the FT size at hb_ft_font creation), recompute the metrics and
+  # drop the measure cache. The window relayouts after.
+  pub def set_density(d : Float32) : Nil
+    return if d == @density
+    @density = d
+    px = (FONT_SIZE * d).round.to_u32
+    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
+    LibX11.cairo_set_font_size(@cr, px.to_f64)
+    # Without this HarfBuzz keeps shaping at the old size and the glyph advances drift.
+    LibX11.hb_ft_font_changed(@hb_font)
+    ext = Pointer(Float64).malloc(5_u64)
+    LibX11.cairo_font_extents(@cr, ext)
+    @ascent = ext[0].ceil
+    @line_h = (ext[0] + ext[1]).ceil
+    @sizes.clear
+  end
+
+  # Points the canvas at a new image surface (a window resize makes one): the old context
+  # is destroyed, a new one made on `surface`, and the font state reapplied. The caller
+  # owns `surface` and destroys the old one after this returns.
+  pub def rebind(surface : Void*) : Nil
+    LibX11.cairo_destroy(@cr)
+    @surface = surface
+    @cr = LibX11.cairo_create(@surface)
+    apply_font
+    @clips = [] of Rect
+  end
+
+  # The font state of a new context: the face, its pixel size, and grayscale antialiasing
+  # (CAIRO_ANTIALIAS_GRAY = 2) for text, not subpixel, so glyphs have no colour fringes.
+  # cairo_set_antialias would not do: it covers shapes, not text.
+  def apply_font : Nil
+    LibX11.cairo_set_font_face(@cr, @cairo_face)
+    LibX11.cairo_set_font_size(@cr, (FONT_SIZE * @density).round.to_f64)
+    opts = LibX11.cairo_font_options_create
+    LibX11.cairo_font_options_set_antialias(opts, 2)
+    # The context keeps a copy.
+    LibX11.cairo_set_font_options(@cr, opts)
+    LibX11.cairo_font_options_destroy(opts)
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    @clips << (@clips.empty? ? r : @clips.last.intersect(r))
+    d = @density
+    LibX11.cairo_save(@cr)
+    LibX11.cairo_rectangle(@cr, (r.x * d).to_f64, (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64)
+    LibX11.cairo_clip(@cr)
+  end
+
+  pub def pop_clip : Nil
+    return if @clips.empty?
+    @clips.pop
+    LibX11.cairo_restore(@cr)
+  end
+
+  # Without a clip: the whole surface, which the canvas does not know the size of, so
+  # everything counts as visible (a window repaints only what it asks for anyway).
+  pub def visible?(r : Rect) : Bool
+    return r.overlaps?(@clips.last) unless @clips.empty?
+    true
+  end
+
+  # Before the surface is destroyed.
+  pub def close : Nil
+    return if @cr.address == 0
+    LibX11.cairo_destroy(@cr)
+    @cr = Pointer(Void).new(0_u64)
+    # The cr held the Cairo font face, which holds the FreeType face: free in that order.
+    LibX11.hb_buffer_destroy(@hb_buf)
+    LibX11.hb_font_destroy(@hb_font)
+    LibX11.cairo_font_face_destroy(@cairo_face)
+    LibX11.FT_Done_Face(@face)
+    LibX11.FT_Done_FreeType(@ft)
+  end
+
+  # Shapes s into @hb_buf and returns the glyph count.
+  def shape(s : String) : UInt32
+    LibX11.hb_buffer_clear_contents(@hb_buf)
+    LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, 0_u32, s.bytesize.to_i32)
+    LibX11.hb_buffer_guess_segment_properties(@hb_buf)
+    LibX11.hb_shape(@hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
+    n = 0_u32
+    LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    n
+  end
+
+  def x11_fatal(why : String) : NoReturn
+    STDERR.puts "kilim: #{why} failed"
+    exit 1
+  end
+
+  def color(c : Color) : Nil
+    LibX11.cairo_set_source_rgba(@cr, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
+  end
+
+  @surface : Void*
+  @cr : Void*
+  @clips : Array(Rect)
+  @sizes : Hash(String, Size)
+  @ft : Void*
+  @face : Void*
+  @cairo_face : Void*
+  @hb_font : Void*
+  @hb_buf : Void*
+  @ascent : Float64
+  @line_h : Float64
+  @glyphs : Float64*
+  @glyph_cap : Int32
+end
+
+# The CLIPBOARD selection through X11, owner-served: `set` keeps the UTF-8 bytes and
+# owns the selection; requesters get them from `serve`. `win` is any window of `dpy`
+# (the app window in the backend; selections need a window to own them).
+# shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), one transfer
+# (no INCR), UTF8_STRING only; a get gives up after GET_TIMEOUT_MS.
+# XEvent layout (LP64, UInt64 words): w[0] = type (low 32 bits). SelectionRequest:
+# w[3] display, w[4] owner, w[5] requestor, w[6] selection, w[7] target, w[8] property,
+# w[9] time. SelectionNotify: w[3] display, w[4] requestor, w[5] selection, w[6] target,
+# w[7] property, w[8] time.
+GET_TIMEOUT_MS = 700_u64
+# One transfer, either way: a longer text is refused (not cut mid-character), and a
+# property this big still fits a request (bigger would be BadLength, a fatal X error).
+CLIP_MAX_BYTES = 1_048_576
+SELECTION_REQUEST = 30
+SELECTION_NOTIFY = 31
+
+pub class X11Clipboard < Clipboard
+  def initialize(@dpy : Void*, @win : UInt64)
+    @clipboard = LibX11.XInternAtom(@dpy, "CLIPBOARD", 0)
+    @utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
+    @targets = LibX11.XInternAtom(@dpy, "TARGETS", 0)
+    @prop = LibX11.XInternAtom(@dpy, "KILIM_SELECTION", 0)
+    @text = ""
+    # shortcut: process-global handler. Xlib's default exits on any protocol error, and
+    # serving a selection races with the requestor destroying its window (BadWindow) or
+    # its property (BadValue). Those two are ignored; every other error exits like the
+    # default does. Upgrade when the window code needs its own handler.
+    LibX11.XSetErrorHandler(->(dpy : Void*, ev : Void*) do
+      code = ev.as(UInt8*)[32]
+      return 0 if code == 3_u8 || code == 2_u8
+      STDERR.puts "kilim: X error #{code}"
+      exit 1
+    end)
+  end
+
+  pub def set(s : String) : Bool
+    @text = s
+    LibX11.XSetSelectionOwner(@dpy, @clipboard, @win, 0_u64)
+    LibX11.XSync(@dpy, 0)
+    LibX11.XGetSelectionOwner(@dpy, @clipboard) == @win
+  end
+
+  pub def get : String
+    return "" if LibX11.XGetSelectionOwner(@dpy, @clipboard) == 0_u64
+    LibX11.XDeleteProperty(@dpy, @win, @prop)
+    # A late reply to an earlier, timed-out get must not answer this one.
+    stale = uninitialized LibX11::XEvent
+    while LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(stale)) != 0
+    end
+    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, @win, 0_u64)
+    LibX11.XSync(@dpy, 0)
+    deadline = Time.monotonic_nanoseconds + GET_TIMEOUT_MS * 1_000_000_u64
+    ev = uninitialized LibX11::XEvent
+    w = pointerof(ev).as(UInt64*)
+    while Time.monotonic_nanoseconds < deadline
+      # Only these two types are taken off the queue; other events stay for the window loop.
+      if LibX11.XCheckTypedEvent(@dpy, SELECTION_REQUEST, pointerof(ev)) != 0
+        serve(pointerof(ev))
+      elsif LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(ev)) != 0
+        return w[7] == 0_u64 ? "" : read_property
+      else
+        LibX11.usleep(2000_u32)
+      end
+    end
+    ""
+  end
+
+  # Answers a SelectionRequest (the window loop calls this for event type 30 too).
+  pub def serve(ev : LibX11::XEvent*) : Nil
+    w = ev.as(UInt64*)
+    requestor = w[5]
+    target = w[7]
+    prop = w[8] == 0_u64 ? target : w[8]
+    if w[6] != @clipboard
+      prop = 0_u64
+    elsif target == @targets
+      atoms = uninitialized StaticArray(UInt64, 2)
+      atoms[0] = @targets
+      atoms[1] = @utf8
+      LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
+    elsif target == @utf8 && @text.bytesize > CLIP_MAX_BYTES
+      # Refused like an unknown target: the requestor gets property None.
+      prop = 0_u64
+    elsif target == @utf8
+      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
+    else
+      prop = 0_u64
+    end
+    out = uninitialized LibX11::XEvent
+    o = pointerof(out).as(UInt64*)
+    24.times { |i| o[i] = 0_u64 }
+    o[0] = SELECTION_NOTIFY.to_u64
+    o[3] = w[3]
+    o[4] = requestor
+    o[5] = w[6]
+    o[6] = target
+    o[7] = prop
+    o[8] = w[9]
+    LibX11.XSendEvent(@dpy, requestor, 0, 0_i64, pointerof(out))
+    LibX11.XSync(@dpy, 0)
+  end
+
+  # Reads (and deletes) our property once the owner has answered. One transfer of at most
+  # CLIP_MAX_BYTES; an INCR reply (type != UTF8_STRING) or a longer text (bytes left) yields "".
+  def read_property : String
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    # The length is in 32-bit units.
+    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, (CLIP_MAX_BYTES // 4).to_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return "" if data.address == 0
+    s = ""
+    if type == @utf8 && fmt == 8 && left == 0_u64
+      len = n.to_i
+      s = String.new(len) { |t| t.copy_from(data, len) }
+    end
+    LibX11.XFree(data.as(Void*))
+    # A partly read property is not deleted by delete=1: oversized or not, leave nothing behind.
+    LibX11.XDeleteProperty(@dpy, @win, @prop)
+    s
+  end
+
+  @dpy : Void*
+  @win : UInt64
+  @clipboard : UInt64
+  @utf8 : UInt64
+  @targets : UInt64
+  @prop : UInt64
+  @text : String
+end
