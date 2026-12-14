@@ -50,7 +50,7 @@ pano needs and kilim lacks comes first.
 | App | menu bar, context menus, toolbar, status bar, modal and file dialogs, multiple windows, keyboard shortcuts, file drop, cursors, timers and animation, a custom-drawing widget |
 | Text | selection, undo/redo, inline IME, Turkish, emoji and CJK; font sizes and weights, styled text, a Markdown view |
 | Look | light, dark and high-contrast themes, following the system; rounded corners; per-widget styles |
-| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows and (if the spike works) macOS |
+| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows, Linux (X11) and (if the spike works) macOS |
 | Quality | screen-reader support on Windows and macOS, packaging guides, API reference, tutorial, examples gallery |
 
 ## Decisions
@@ -304,8 +304,8 @@ work of April, and everything after it moves up a month.
 - A Wayland backend for Linux.
 - X11 follow-ups: clipboard text that survives the app exiting (a
   CLIPBOARD_MANAGER handoff), INCR transfers for large clipboard data,
-  per-monitor RandR scale, and dirty-rect (damage) presentation (the X11
-  backend blits the whole surface today).
+  per-monitor RandR scale, and pixel conversion for displays that are not
+  24/32-bit TrueColor (the X11 backend exits on them today).
 - An optional "rebuild the tree from state" layer on top of the retained
   widgets.
 - Mobile and web.
@@ -316,7 +316,7 @@ work of April, and everything after it moves up a month.
 |---|---|---|---|
 | Windows x86-64 | `windows-latest` | native | Win32 + Direct2D, and SDL with `-Dsdl` |
 | Linux x86-64 | `ubuntu-24.04` + Xvfb | native | native X11; SDL with `-Dsdl` |
-| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled from x86-64, linked on the runner ([#1](https://github.com/Tuntii/kilim/issues/1)) | SDL |
+| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled from x86-64, linked on the runner ([#1](https://github.com/Tuntii/kilim/issues/1)) | native X11; SDL with `-Dsdl` |
 | macOS arm64 | `macos-15` | native | SDL; AppKit from March 2027 |
 | macOS x86-64 | `macos-15-intel` | cross-compiled from arm64, linked on the runner ([#2](https://github.com/Tuntii/kilim/issues/2)) | SDL; AppKit from March 2027 |
 

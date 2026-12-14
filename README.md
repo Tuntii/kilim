@@ -214,6 +214,7 @@ iyi run examples/todo.iyi                           # the to-do example
 KILIM_SELFTEST=todo.bmp iyi run examples/todo.iyi   # hands-off acceptance test, writes todo.bmp
 iyi run examples/smoke_win32.iyi                    # Windows: native backend end to end
 iyi run examples/smoke_macos.iyi                    # macOS: native backend end to end
+xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: native X11 backend end to end
 iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end
 ```
 
@@ -248,9 +249,9 @@ kilim is at **v0.1**: small, tested, and young. Not there yet:
 - mobile and web.
 
 A change repaints only what looks different: each frame is recorded and
-compared with the one before, and on Windows and macOS only the area where they
-differ is drawn again and handed to the compositor (SDL and X11 draw a changed
-frame whole). A frame in which nothing
+compared with the one before, and on Windows, macOS and Linux (X11) only the
+area where they differ is drawn again and handed to the compositor or the X
+server (SDL draws a changed frame whole). A frame in which nothing
 visible changed is not drawn or presented at all. Only the widgets that changed
 (and the ones they move) are laid out again, rows scrolled out of view are
 skipped, widget sizes are cached and rendered text is reused. Ship with
@@ -303,8 +304,9 @@ CI runs without a visible display, so check these by hand on a real screen:
 - Scrolling with the mouse wheel, and the scroll direction on macOS with
   natural scrolling.
 - Resizing the window by dragging: the layout should follow without freezing.
-- CPU use while idle should be close to 0 % (Linux with an inbox: about 100
-  wakeups/s).
+- CPU use while idle should be close to 0 %, also with an inbox on native Linux
+  (X11 waits on a wake pipe). With `-Dsdl` on Linux an inbox costs about 100
+  wakeups/s.
 - On Windows at 125-150 % display scaling, the UI should have the same
   physical size as other apps, also after moving the window to a monitor with
   a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put
@@ -317,6 +319,12 @@ CI runs without a visible display, so check these by hand on a real screen:
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
+- On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
+  `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
+  ç, ğ, ı, İ, ö, ş and ü both with ibus running and with it stopped (`XMODIFIERS`
+  still set); a held key repeats in a text field while a held Enter confirms a
+  dialog once; Shift+Tab moves focus backwards; Ctrl+C/V work with a Russian or
+  Greek layout active.
 
 </details>
 
