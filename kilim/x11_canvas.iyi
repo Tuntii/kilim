@@ -133,6 +133,38 @@ pub class X11Canvas < Canvas
     (@line_h / @density).to_f32
   end
 
+  # New pixel density (DPI change): resize the FreeType face and the Cairo font, resync
+  # HarfBuzz (it cached the FT size at hb_ft_font creation), recompute the metrics and
+  # drop the measure cache. The window relayouts after.
+  pub def set_density(d : Float32) : Nil
+    return if d == @density
+    @density = d
+    px = (FONT_SIZE * d).round.to_u32
+    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
+    LibX11.cairo_set_font_size(@cr, px.to_f64)
+    # Without this HarfBuzz keeps shaping at the old size and the glyph advances drift.
+    LibX11.hb_ft_font_changed(@hb_font)
+    ext = Pointer(Float64).malloc(5_u64)
+    LibX11.cairo_font_extents(@cr, ext)
+    @ascent = ext[0].ceil
+    @line_h = (ext[0] + ext[1]).ceil
+    @sizes.clear
+  end
+
+  # Points the canvas at a new image surface (a window resize makes one): the old context
+  # is destroyed, a new one made on `surface`, and the font state reapplied. The caller
+  # owns `surface` and destroys the old one after this returns.
+  pub def rebind(surface : Void*) : Nil
+    LibX11.cairo_destroy(@cr)
+    @surface = surface
+    @cr = LibX11.cairo_create(@surface)
+    px = (FONT_SIZE * @density).round.to_u32
+    LibX11.cairo_set_font_face(@cr, @cairo_face)
+    LibX11.cairo_set_font_size(@cr, px.to_f64)
+    LibX11.cairo_set_antialias(@cr, 2)
+    @clips = [] of Rect
+  end
+
   pub def push_clip(r : Rect) : Nil
     @clips << (@clips.empty? ? r : @clips.last.intersect(r))
     d = @density

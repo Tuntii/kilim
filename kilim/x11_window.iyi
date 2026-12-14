@@ -1,0 +1,529 @@
+# Native X11 window and event loop. Xlib events become kilim events and go to Ui; if Ui
+# drew, the Cairo image surface is blitted to the window with XPutImage.
+
+@[Unsafe("drives an X11 window and its event loop through Xlib")]
+module kilim/x11_window
+
+import std/float
+import std/time::{Time}
+import kilim/x11::*
+import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/bmp::{save_bmp}
+import kilim/event::*
+import kilim/widget::{Widget}
+import kilim/ui::{Ui}
+import kilim/timers::{Pacer}
+import kilim/inbox::{Inbox}
+import kilim/theme::*
+import std/mutex::{Mutex}
+import std/shared_proc::{SharedProc}
+
+# X protocol event type codes (XEvent w[0], low 32 bits).
+KEY_PRESS         =  2
+BUTTON_PRESS      =  4
+BUTTON_RELEASE    =  5
+MOTION_NOTIFY     =  6
+EXPOSE            = 12
+CONFIGURE_NOTIFY  = 22
+PROPERTY_NOTIFY   = 28
+SELECTION_REQUEST = 30
+CLIENT_MESSAGE    = 33
+
+# Event mask bits for XSelectInput.
+KEY_PRESS_MASK        =       1_i64
+BUTTON_PRESS_MASK     =       4_i64
+BUTTON_RELEASE_MASK   =       8_i64
+POINTER_MOTION_MASK   =      64_i64
+EXPOSURE_MASK         =   32768_i64
+STRUCTURE_NOTIFY_MASK =  131072_i64
+PROPERTY_CHANGE_MASK  = 4194304_i64
+
+POLLIN = 1_i16
+
+# X modifier mask bits (XKeyEvent state).
+SHIFT_MASK   = 1_u64
+CONTROL_MASK = 4_u64
+MOD1_MASK    = 8_u64
+
+# primary: Ctrl on Linux. Ctrl+Alt together is AltGr (produces composed text via the input
+# method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
+def primary_down?(state : UInt64) : Bool
+  state & CONTROL_MASK != 0_u64 && state & MOD1_MASK == 0_u64
+end
+
+pub class X11Window
+  getter ui : Ui
+  # Raw Display*; for Xlib calls kilim does not bind.
+  getter handle : Void*
+  # The X window id (for synthetic events and Xlib calls kilim does not bind).
+  getter window : UInt64
+
+  def initialize(title : String, width : Int32, height : Int32, root : Widget)
+    @dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+    x11_fatal("XOpenDisplay (no X server?)") if @dpy.address == 0
+    @handle = @dpy
+    @screen = LibX11.XDefaultScreen(@dpy)
+    @root_win = LibX11.XRootWindow(@dpy, @screen)
+    @resource_manager = LibX11.XInternAtom(@dpy, "RESOURCE_MANAGER", 0)
+    @wm_protocols = LibX11.XInternAtom(@dpy, "WM_PROTOCOLS", 0)
+    @wm_delete = LibX11.XInternAtom(@dpy, "WM_DELETE_WINDOW", 0)
+
+    density = read_dpi
+    @pw = clamp1((width.to_f32 * density).round.to_i32)
+    @ph = clamp1((height.to_f32 * density).round.to_i32)
+    @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, 0_u64)
+    LibX11.XStoreName(@dpy, @window, title.to_unsafe)
+    LibX11.XSelectInput(@dpy, @window, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK)
+    # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
+    LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
+    del = @wm_delete
+    LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
+    LibX11.XMapWindow(@dpy, @window)
+    LibX11.XSync(@dpy, 0)
+
+    # CAIRO_FORMAT_ARGB32 = 0; its little-endian memory order is BGRA.
+    @surface = LibX11.cairo_image_surface_create(0, @pw, @ph)
+    @canvas = X11Canvas.new(@surface, density)
+    @ui = Ui.new(root, @canvas, X11Clipboard.new(@dpy, @window))
+    @visual = LibX11.XDefaultVisual(@dpy, @screen)
+    @depth = LibX11.XDefaultDepth(@dpy, @screen)
+    @gc = LibX11.XDefaultGC(@dpy, @screen)
+    @image = Pointer(Void).new(0_u64)
+    rebuild_image
+
+    @event = uninitialized LibX11::XEvent
+    @xfd = LibX11.XConnectionNumber(@dpy)
+    @quit = false
+    @closed = false
+    @pacer = Pacer.new
+    @gone = Mutex.new { false }
+    @inboxes = [] of -> Nil
+    # The wake pipe: an inbox sender writes one byte, the loop's poll() sees the read end.
+    pfds = uninitialized StaticArray(Int32, 2)
+    x11_fatal("pipe") if LibX11.pipe(pointerof(pfds).as(Int32*)) != 0
+    @wake_r = pfds[0]
+    @wake_w = pfds[1]
+
+    # Input method for committed text and keysyms. Best-effort: with no IM available
+    # (common headless) key handling falls back to XLookupString.
+    LibX11.setlocale(6, "".to_unsafe)
+    LibX11.XSetLocaleModifiers("".to_unsafe)
+    @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
+    @xic = Pointer(Void).new(0_u64)
+    if @xim.address != 0
+      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, Pointer(Void).new(0_u64))
+      LibX11.XSetICFocus(@xic) if @xic.address != 0
+    end
+    relayout
+  end
+
+  # Waits for and handles events until closed, then closes. A timer or inbox handler may
+  # quit (or close) the window, so @quit is checked before each step that touches it.
+  pub def run : Nil
+    present
+    until @quit
+      wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)
+      woke = block(wait)
+      now = clock_ms
+      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)
+      @pacer.timers.fire(now)
+      break if @quit
+      drain
+      break if @quit
+      deliver
+      break if @quit
+      present
+    end
+    close
+  end
+
+  # Drains the queue without waiting and draws a frame if needed.
+  pub def step : Nil
+    @pacer.timers.fire(clock_ms)
+    drain
+    deliver
+    present
+  end
+
+  # Runs the block every ms milliseconds on the event loop (no threads); returns an id for cancel_timer.
+  pub def every(ms : Int32, &fn : -> Nil) : Int32
+    @pacer.timers.add(ms, true, clock_ms, &fn)
+  end
+
+  # Runs the block once, ms milliseconds from now; returns an id for cancel_timer.
+  pub def after(ms : Int32, &fn : -> Nil) : Int32
+    @pacer.timers.add(ms, false, clock_ms, &fn)
+  end
+
+  pub def cancel_timer(id : Int32) : Nil
+    @pacer.timers.cancel(id)
+  end
+
+  # An inbox other threads send T values to; each writes a byte to the wake pipe, and the
+  # loop hands the value to the handler here on the UI thread (see WinWindow#inbox).
+  pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
+    w = @wake_w
+    box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| b = 1_u8; LibX11.write(w, pointerof(b), 1_u64); nil }, @gone)
+    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    box
+  end
+
+  # Hands values sent since the last pass to their handlers.
+  def deliver : Nil
+    @inboxes.each { |d| d.call }
+  end
+
+  def clock_ms : Int64
+    (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
+  end
+
+  # Runs the block on a matching KeyDown instead of the focused widget. With
+  # primary: false it applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, &fn)
+  end
+
+  pub def inject(e : Event) : Nil
+    @ui.dispatch(e)
+  end
+
+  # Redraws the whole window and reads the image surface's ARGB32 pixels (== BGRA on
+  # little-endian) into an Array(UInt32), writes it as a BMP, and returns the pixels
+  # (length @pw * @ph, rows top to bottom).
+  pub def screenshot(path : String) : Array(UInt32)
+    relayout
+    @ui.frame
+    LibX11.cairo_surface_flush(@surface)
+    data = LibX11.cairo_image_surface_get_data(@surface).as(UInt32*)
+    stride = LibX11.cairo_image_surface_get_stride(@surface) // 4
+    pixels = Array(UInt32).new(@pw * @ph, 0_u32)
+    y = 0
+    while y < @ph
+      base = y * stride
+      x = 0
+      while x < @pw
+        pixels[y * @pw + x] = data[base + x]
+        x += 1
+      end
+      y += 1
+    end
+    save_bmp(path, pixels.to_unsafe, @pw, @ph)
+    pixels
+  end
+
+  pub def close : Nil
+    return if @closed
+    @closed = true
+    # Ends run's loop if close is called from within a handler it drives.
+    @quit = true
+    # From here sends are dropped, and none is mid-wake.
+    @gone.update { |_g| true }
+    @canvas.close
+    LibX11.XFree(@image) if @image.address != 0
+    LibX11.cairo_surface_destroy(@surface)
+    LibX11.XDestroyIC(@xic) if @xic.address != 0
+    LibX11.XCloseIM(@xim) if @xim.address != 0
+    LibX11.XDestroyWindow(@dpy, @window)
+    LibX11.XCloseDisplay(@dpy)
+    LibX11.close(@wake_r)
+    LibX11.close(@wake_w)
+  end
+
+  # Pixels per logical unit.
+  pub def density : Float32
+    @canvas.density
+  end
+
+  # The window's size in pixels.
+  pub def size : Tuple(Int32, Int32)
+    {@pw, @ph}
+  end
+
+  # Blocks until the X connection or the wake pipe is readable, or wait_ms elapses (wait_ms
+  # < 0 blocks with no timeout, so idle costs ~0). Returns true if something woke it.
+  # Events already buffered inside Xlib do NOT make the fd readable, so XPending is checked
+  # first; skipping that would hang the UI with events waiting.
+  def block(wait_ms : Int32) : Bool
+    return true if LibX11.XPending(@dpy) > 0
+    fds = uninitialized StaticArray(LibX11::Pollfd, 2)
+    px = LibX11::Pollfd.new
+    px.fd = @xfd
+    px.events = POLLIN
+    px.revents = 0_i16
+    pw = LibX11::Pollfd.new
+    pw.fd = @wake_r
+    pw.events = POLLIN
+    pw.revents = 0_i16
+    fds[0] = px
+    fds[1] = pw
+    n = LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 2_u64, wait_ms)
+    return false if n <= 0
+    if fds[1].revents != 0_i16
+      buf = uninitialized StaticArray(UInt8, 256)
+      LibX11.read(@wake_r, pointerof(buf).as(UInt8*), 256_u64)
+    end
+    true
+  end
+
+  # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
+  def drain : Nil
+    while !@quit && LibX11.XPending(@dpy) > 0
+      LibX11.XNextEvent(@dpy, pointerof(@event))
+      handle_event
+    end
+  end
+
+  def present : Nil
+    return unless r = @ui.prepare
+    @ui.paint(r)
+    LibX11.cairo_surface_flush(@surface)
+    # The whole window is blitted: the image surface keeps every pixel between frames, so
+    # the parts outside r are still valid. Only reached when Ui actually drew.
+    LibX11.XPutImage(@dpy, @window, @gc, @image, 0, 0, 0, 0, @pw.to_u32, @ph.to_u32)
+    LibX11.XFlush(@dpy)
+  end
+
+  # Hands the window's logical size to Ui (always requests a redraw).
+  def relayout : Nil
+    d = @canvas.density
+    @ui.resize(@pw.to_f32 / d, @ph.to_f32 / d)
+  end
+
+  def handle_event : Nil
+    ev = pointerof(@event)
+    # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
+    return if @xic.address != 0 && LibX11.XFilterEvent(ev, 0_u64) != 0
+    w = ev.as(UInt64*)
+    t = (w[0] & 0xFFFF_FFFF_u64).to_i32
+    case t
+    when EXPOSE
+      @ui.repaint_all
+    when CONFIGURE_NOTIFY
+      resize_to(lo32(w[7]), hi32(w[7]))
+    when BUTTON_PRESS, BUTTON_RELEASE
+      d = @canvas.density
+      x = lo32(w[8]).to_f32 / d
+      y = hi32(w[8]).to_f32 / d
+      btn = (w[10] >> 32) & 0xFFFF_FFFF_u64
+      if btn == 4_u64 || btn == 5_u64
+        # Wheel: button 4 up, 5 down. Only the press carries a notch; the release is ignored.
+        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS
+      elsif mb = mouse_button(btn)
+        if t == BUTTON_PRESS
+          @ui.dispatch MouseDown.new(x, y, mb)
+        else
+          @ui.dispatch MouseUp.new(x, y, mb)
+        end
+      end
+    when MOTION_NOTIFY
+      d = @canvas.density
+      @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
+    when KEY_PRESS
+      state = w[10] & 0xFFFF_FFFF_u64
+      @pacer.restart_blink(clock_ms)
+      ks = 0_u64
+      text = lookup(ev, pointerof(ks))
+      mods = Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary_down?(state), word: primary_down?(state))
+      @ui.dispatch KeyDown.new(key(ks), mods, false)
+      # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
+      # while Ctrl (not AltGr) is down.
+      unless text.empty? || primary_down?(state)
+        @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
+      end
+    when CLIENT_MESSAGE
+      @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete
+    when PROPERTY_NOTIFY
+      if w[5] == @resource_manager
+        d = read_dpi
+        if d != @canvas.density
+          @canvas.set_density(d)
+          @ui.drop_caches
+          relayout
+        end
+      end
+    when SELECTION_REQUEST
+      # CARRIED MUST-DO: the clipboard owner answers requests from other apps.
+      c = @ui.clipboard
+      c.serve(ev) if c.is_a?(X11Clipboard)
+    end
+  end
+
+  # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image
+  # surface at the new pixel size, the canvas rebound to it, and a relayout.
+  def resize_to(new_w : Int32, new_h : Int32) : Nil
+    pw = clamp1(new_w)
+    ph = clamp1(new_h)
+    return if pw == @pw && ph == @ph
+    @pw = pw
+    @ph = ph
+    old = @surface
+    @surface = LibX11.cairo_image_surface_create(0, @pw, @ph)
+    @canvas.rebind(@surface)
+    LibX11.cairo_surface_destroy(old)
+    rebuild_image
+    @ui.repaint_all
+    relayout
+  end
+
+  # (Re)wraps the current image surface's pixels in an XImage for XPutImage. The window's
+  # depth matches the default visual's, with 32 bits per pixel on little-endian TrueColor,
+  # which is exactly Cairo's ARGB32 buffer. XFree frees only the XImage struct we made
+  # (not the Cairo-owned pixels, unlike XDestroyImage).
+  def rebuild_image : Nil
+    LibX11.XFree(@image) if @image.address != 0
+    data = LibX11.cairo_image_surface_get_data(@surface)
+    stride = LibX11.cairo_image_surface_get_stride(@surface)
+    # format ZPixmap = 2, bitmap_pad = 32.
+    @image = LibX11.XCreateImage(@dpy, @visual, @depth.to_u32, 2, 0, data, @pw.to_u32, @ph.to_u32, 32, stride)
+  end
+
+  # Fills @keysym with the keysym and returns any committed UTF-8 text (empty for none or a
+  # bare control char). Uses the input method when one is open, else plain XLookupString.
+  def lookup(ev : LibX11::XEvent*, keysym : UInt64*) : String
+    buf = uninitialized StaticArray(UInt8, 64)
+    if @xic.address != 0
+      status = 0
+      n = LibX11.Xutf8LookupString(@xic, ev, pointerof(buf).as(UInt8*), 64, keysym, pointerof(status))
+    else
+      n = LibX11.XLookupString(ev, pointerof(buf).as(UInt8*), 64, keysym, Pointer(Void).new(0_u64))
+    end
+    return "" if n <= 0
+    first = buf[0]
+    return "" if first < 0x20_u8 || first == 0x7F_u8
+    String.new(n) { |t| t.copy_from(pointerof(buf).as(UInt8*), n) }
+  end
+
+  def mouse_button(b : UInt64) : MouseButton?
+    case b
+    when 1_u64 then MouseButton::Left
+    when 2_u64 then MouseButton::Middle
+    when 3_u64 then MouseButton::Right
+    else            nil
+    end
+  end
+
+  def key(ks : UInt64) : Key
+    case ks
+    when 0xff09_u64              then Key::Tab
+    when 0xff0d_u64, 0xff8d_u64  then Key::Enter
+    when 0x0020_u64              then Key::Space
+    when 0xff08_u64              then Key::Backspace
+    when 0xffff_u64              then Key::Delete
+    when 0xff51_u64              then Key::Left
+    when 0xff53_u64              then Key::Right
+    when 0xff50_u64              then Key::Home
+    when 0xff57_u64              then Key::End
+    when 0xff1b_u64              then Key::Escape
+    when 0xff52_u64              then Key::Up
+    when 0xff54_u64              then Key::Down
+    when 0xff55_u64              then Key::PageUp
+    when 0xff56_u64              then Key::PageDown
+    when 0x61_u64..0x7a_u64      then letter_key((ks - 0x61_u64).to_i32)
+    when 0x41_u64..0x5a_u64      then letter_key((ks - 0x41_u64).to_i32)
+    else                              Key::Other
+    end
+  end
+
+  # The resource-manager string's integer Xft.dpi, as a density (value / 96), else 1.0.
+  def read_dpi : Float32
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    # XA_STRING = 31.
+    LibX11.XGetWindowProperty(@dpy, @root_win, @resource_manager, 0_i64, 65536_i64, 0, 31_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return 1.0_f32 if data.address == 0
+    s = String.new(n.to_i) { |t| t.copy_from(data, n.to_i) }
+    LibX11.XFree(data.as(Void*))
+    dpi = parse_xft_dpi(s)
+    dpi > 0 ? (dpi.to_f64 / 96.0).to_f32 : 1.0_f32
+  end
+
+  # The integer after "Xft.dpi" (skipping the ':' and whitespace); 0 when absent.
+  def parse_xft_dpi(s : String) : Int32
+    chars = [] of Char
+    s.each_char { |ch| chars << ch }
+    pat = ['X', 'f', 't', '.', 'd', 'p', 'i']
+    start = -1
+    i = 0
+    while i + pat.size <= chars.size
+      j = 0
+      ok = true
+      while j < pat.size
+        if chars[i + j] != pat[j]
+          ok = false
+          break
+        end
+        j += 1
+      end
+      if ok
+        start = i + pat.size
+        break
+      end
+      i += 1
+    end
+    return 0 if start < 0
+    val = 0
+    started = false
+    k = start
+    while k < chars.size
+      c = chars[k]
+      if c >= '0' && c <= '9'
+        val = val * 10 + (c.ord - '0'.ord)
+        started = true
+      elsif started
+        break
+      end
+      k += 1
+    end
+    val
+  end
+
+  def clamp1(v : Int32) : Int32
+    v < 1 ? 1 : v
+  end
+
+  # The low / high 32 bits of a 64-bit XEvent word as a signed Int32 (packed int pairs).
+  def lo32(v : UInt64) : Int32
+    x = v & 0xFFFF_FFFF_u64
+    (x >= 0x8000_0000_u64 ? x.unsafe_to_i64 - 0x1_0000_0000_i64 : x.unsafe_to_i64).to_i32
+  end
+
+  def hi32(v : UInt64) : Int32
+    lo32(v >> 32)
+  end
+
+  def x11_fatal(why : String) : NoReturn
+    STDERR.puts "kilim: #{why} failed"
+    exit 1
+  end
+
+  @dpy : Void*
+  @screen : Int32
+  @root_win : UInt64
+  @resource_manager : UInt64
+  @wm_protocols : UInt64
+  @wm_delete : UInt64
+  @pw : Int32
+  @ph : Int32
+  @surface : Void*
+  @canvas : X11Canvas
+  @visual : Void*
+  @depth : Int32
+  @gc : Void*
+  @image : Void*
+  @event : LibX11::XEvent
+  @xfd : Int32
+  @quit : Bool
+  @closed : Bool
+  @pacer : Pacer
+  # Set by close, under its lock; shared with every inbox.
+  @gone : Mutex(Bool)
+  @inboxes : Array(-> Nil)
+  @wake_r : Int32
+  @wake_w : Int32
+  @xim : Void*
+  @xic : Void*
+end

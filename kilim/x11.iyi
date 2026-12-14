@@ -41,9 +41,61 @@ lib ::LibX11
   fun XFree(data : Void*) : Int32
   fun usleep(us : UInt32) : Int32
 
+  # Window + event loop (added for X11Window). XEvent field offsets (LP64, UInt64 words),
+  # all after the common head type(w0), serial(w1), send_event(w2), display(w3):
+  #   ButtonPress/Release (4/5): window w4, root w5, subwindow w6, time w7,
+  #     (x:int, y:int) w8, (x_root, y_root) w9, (state:uint, button:uint) w10, same_screen w11.
+  #   MotionNotify (6): same up to w10 (state low 32).
+  #   KeyPress/Release (2/3): same, keycode in w10 high 32 (read via the lookup funs).
+  #   Expose (12): window w4, (x, y) w5, (width, height) w6, count w7.
+  #   ConfigureNotify (22): event w4, window w5, (x, y) w6, (width, height) w7, border w8.
+  #   ClientMessage (33): window w4, message_type(Atom) w5, format(int) w6, data.l[0] w7.
+  #   PropertyNotify (28): window w4, atom w5, time w6, state w7.
+  fun XSelectInput(dpy : Void*, win : UInt64, mask : Int64) : Int32
+  fun XStoreName(dpy : Void*, win : UInt64, name : UInt8*) : Int32
+  fun XSetWMProtocols(dpy : Void*, win : UInt64, protocols : UInt64*, count : Int32) : Int32
+  fun XNextEvent(dpy : Void*, ev : XEvent*) : Int32
+  fun XPending(dpy : Void*) : Int32
+  fun XFlush(dpy : Void*) : Int32
+  fun XConnectionNumber(dpy : Void*) : Int32
+  fun XDefaultVisual(dpy : Void*, screen : Int32) : Void*
+  fun XDefaultDepth(dpy : Void*, screen : Int32) : Int32
+  fun XDefaultGC(dpy : Void*, screen : Int32) : Void*
+  fun XCreateImage(dpy : Void*, visual : Void*, depth : UInt32, format : Int32, offset : Int32, data : UInt8*, w : UInt32, h : UInt32, bitmap_pad : Int32, bytes_per_line : Int32) : Void*
+  fun XPutImage(dpy : Void*, d : UInt64, gc : Void*, image : Void*, src_x : Int32, src_y : Int32, dest_x : Int32, dest_y : Int32, w : UInt32, h : UInt32) : Int32
+  fun XLookupKeysym(ev : XEvent*, index : Int32) : UInt64
+  fun XLookupString(ev : XEvent*, buf : UInt8*, len : Int32, keysym : UInt64*, status : Void*) : Int32
+
+  # Input method (XIM/XIC) for committed text + keysyms. XCreateIC is variadic in C; this
+  # fixed 6-arg prototype matches exactly XCreateIC(im, XNInputStyle, style, XNClientWindow,
+  # win, NULL): on the SysV AMD64 ABI all six args are integer-class (passed in registers
+  # rdi..r9) and the callee's varargs prologue saves them regardless, so no vararg marker.
+  fun XSetLocaleModifiers(modifiers : UInt8*) : UInt8*
+  fun XOpenIM(dpy : Void*, db : Void*, res_name : UInt8*, res_class : UInt8*) : Void*
+  fun XCreateIC(im : Void*, a1 : UInt8*, v1 : UInt64, a2 : UInt8*, v2 : UInt64, term : Void*) : Void*
+  fun XSetICFocus(ic : Void*) : Void
+  fun XDestroyIC(ic : Void*) : Void
+  fun XCloseIM(im : Void*) : Int32
+  fun XFilterEvent(ev : XEvent*, win : UInt64) : Int32
+  fun Xutf8LookupString(ic : Void*, ev : XEvent*, buf : UInt8*, len : Int32, keysym : UInt64*, status : Int32*) : Int32
+
+  # poll() on the X connection fd + a wake pipe is how the loop blocks (see X11Window).
+  struct Pollfd
+    fd : Int32
+    events : Int16
+    revents : Int16
+  end
+  fun setlocale(category : Int32, locale : UInt8*) : UInt8*
+  fun pipe(fds : Int32*) : Int32
+  fun poll(fds : Pollfd*, nfds : UInt64, timeout : Int32) : Int32
+  fun read(fd : Int32, buf : UInt8*, n : UInt64) : Int64
+  fun write(fd : Int32, buf : UInt8*, n : UInt64) : Int64
+  fun close(fd : Int32) : Int32
+
   # Cairo
   fun cairo_image_surface_create(format : Int32, w : Int32, h : Int32) : Void*
   fun cairo_image_surface_get_data(surface : Void*) : UInt8*
+  fun cairo_image_surface_get_stride(surface : Void*) : Int32
   fun cairo_surface_flush(surface : Void*) : Void
   fun cairo_surface_destroy(surface : Void*) : Void
   fun cairo_create(surface : Void*) : Void*
@@ -78,6 +130,8 @@ lib ::LibX11
   # HarfBuzz. hb_glyph_info_t / hb_glyph_position_t are five 32-bit words each; the
   # canvas reads them as UInt32*/Int32* (info: codepoint = glyph index; pos: x_advance).
   fun hb_ft_font_create_referenced(face : Void*) : Void*
+  # Resyncs the cached FreeType size after FT_Set_Pixel_Sizes (density change).
+  fun hb_ft_font_changed(font : Void*) : Void
   fun hb_font_destroy(font : Void*) : Void
   fun hb_buffer_create : Void*
   fun hb_buffer_destroy(buf : Void*) : Void

@@ -8,9 +8,49 @@ module examples/smoke_x11
 import kilim/x11::*
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
+import std/time::{Time}
 import kilim/canvas::{Color}
 import kilim/geom::{Rect}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/x11_window::{X11Window}
+import kilim/event::*
+import kilim/widget::{Widget}
+import kilim/button::{Button}
+import kilim/box::*
+
+class Counter
+  property n = 0
+end
+
+# A synthetic ButtonPress/Release sent to the window itself (XButtonEvent: window w4,
+# (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window selected
+# Button{Press,Release}Mask.
+def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (press ? 4 : 5).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
+  w[10] = 1_u64 << 32 # button = 1 (Left); state = 0
+  w[11] = 1_u64       # same_screen = True
+  LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
+end
+
+# A synthetic ConfigureNotify (XConfigureEvent: window w5, (width, height) w7).
+def send_configure(dpy : Void*, win : UInt64, cw : Int32, ch : Int32) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = 22_u64 # ConfigureNotify
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[7] = (cw.to_u64 & 0xFFFF_FFFF_u64) | (ch.to_u64 << 32)
+  LibX11.XSendEvent(dpy, win, 0, 131072_i64, pointerof(ev)) # StructureNotifyMask
+end
 
 def main : Int32
   dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
@@ -93,6 +133,77 @@ def main : Int32
   LibX11.cairo_surface_destroy(surf)
   LibX11.XDestroyWindow(dpy, win)
   LibX11.XCloseDisplay(dpy)
+
+  # X11Window: a real window driven through the event loop (opens its own display).
+  n = Counter.new
+  btn = Button.new("OK", -> { n.n += 1; nil })
+  root = Box.new(Axis::Column, [btn] of Widget, padding: 8_f32)
+  w = X11Window.new("smoke x11 window", 200, 150, root)
+  w.step
+  wdpy = w.handle
+  wwin = w.window
+  d = w.density
+
+  # inject a MouseDown+MouseUp over the button -> its click handler ran.
+  bx = btn.bounds.x + btn.bounds.w / 2
+  by = btn.bounds.y + btn.bounds.h / 2
+  w.inject MouseDown.new(bx, by, MouseButton::Left)
+  w.inject MouseUp.new(bx, by, MouseButton::Left)
+  expect(n.n == 1, "button click via inject (got #{n.n})")
+
+  # Buffered events: four synthetic button events queued back-to-back; a single step must
+  # drain all of them (the XPending loop), clicking the button twice.
+  pxb = (bx * d).round.to_i32
+  pyb = (by * d).round.to_i32
+  send_button(wdpy, wwin, true, pxb, pyb)
+  send_button(wdpy, wwin, false, pxb, pyb)
+  send_button(wdpy, wwin, true, pxb, pyb)
+  send_button(wdpy, wwin, false, pxb, pyb)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(n.n == 3, "two buffered clicks drained in one step (got #{n.n})")
+
+  # screenshot returns w*h pixels and writes the bmp.
+  shot = w.screenshot("x11_win.bmp")
+  sw, sh = w.size
+  expect(shot.size == sw * sh, "screenshot size #{shot.size}, expected #{sw * sh}")
+  expect(shot.size > 0, "screenshot not empty")
+
+  # Resize: a ConfigureNotify with height 0 must clamp to >= 1 and not crash or divide by zero.
+  send_configure(wdpy, wwin, 300, 0)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  rw, rh = w.size
+  expect(rw == 300 && rh == 1, "resize clamped to 300x1 (got #{rw}x#{rh})")
+
+  # Timers on the loop: a repeating timer ticks across steps, then stops once cancelled.
+  ticks = 0
+  id = w.every(5) { ticks += 1; nil }
+  t0 = Time.monotonic_nanoseconds
+  while ticks < 2 && Time.monotonic_nanoseconds - t0 < 500_000_000_u64
+    w.step
+    LibX11.usleep(2000_u32)
+  end
+  expect(ticks >= 2, "repeating timer ran #{ticks} times, expected >= 2")
+  w.cancel_timer(id)
+  seen = ticks
+  t0 = Time.monotonic_nanoseconds
+  while Time.monotonic_nanoseconds - t0 < 50_000_000_u64
+    w.step
+    LibX11.usleep(2000_u32)
+  end
+  expect(ticks == seen, "timer ran after cancel (#{ticks - seen} more)")
+
+  # Inbox + run: a value sent from another thread wakes the loop (wake pipe) and its handler,
+  # on the UI thread, sends a close, ending run.
+  closer = w.inbox(String) { |_s| w.close; nil }
+  group do |g|
+    g.spawn(unit: :new) { sleep(30); closer.send("close"); nil }
+    w.run
+  end
+  expect(n.n == 3, "no handler changed state unexpectedly")
+  puts "window ok"
+
   puts "smoke ok"
   0
 end
