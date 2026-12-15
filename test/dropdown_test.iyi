@@ -47,9 +47,9 @@ def main : Int32
   expect !ui.overlay.nil?, "click opens the overlay"
   ui.frame
   if o = ui.overlay
-    expect_eq o.children.size, 3, "one row per option"
+    expect_eq o.children[0].children.size, 3, "one row per option"
     expect_eq o.bounds.y, d.bounds.y + d.bounds.h, "popup sits below the dropdown"
-    click(ui, o.children[2])
+    click(ui, o.children[0].children[2])
   end
   expect_eq log.picks, [2], "on_change(2)"
   expect_eq d.selected, 2, "selected"
@@ -139,7 +139,7 @@ def main : Int32
   ui.frame
   row = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
   if o = ui.overlay
-    row = o.children[1].bounds
+    row = o.children[0].children[1].bounds
   end
   col.remove(d)
   rc.calls.clear
@@ -202,7 +202,7 @@ def main : Int32
   if o = ui.overlay
     ui.dispatch Wheel.new(o.bounds.x + 5, o.bounds.y + 5, -1_f32)
   end
-  expect ui.overlay.nil?, "wheel over the popup hides it too"
+  expect !ui.overlay.nil? && sc.offset == 0, "wheel over the popup is the popup's: it stays, the list under it does not scroll"
 
   # a resize hides the popup
   log = Log.new

@@ -77,6 +77,10 @@ pub class ListView < Widget
       key = @rows[i].key
     end
     @rows = rows
+    # A drag over the list may point past the new end until the pointer moves again.
+    if (a = @drop_at) && a > rows.size
+      @drop_at = rows.size
+    end
     @selected = nil
     unless key.empty?
       j = rows.index { |r| !r.header && r.key == key }

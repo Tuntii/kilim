@@ -8,12 +8,28 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
+import kilim/scroll::{Scroll}
 import kilim/theme::*
 
-# The open list: a column of rows on a white card.
-class Popup < Box
+# The open list: a column of rows on a white card; it scrolls when the window cuts it.
+class Popup < Scroll
+  # The row to scroll into view at the next layout; -1 for none.
+  property show_row : Int32 = -1
+
   def initialize(rows : Array(Widget))
-    super(Axis::Column, rows)
+    super(Box.new(Axis::Column, rows))
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(super.w, @child.cached_preferred(c).h)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    super
+    if @show_row >= 0
+      reveal(@child.children[@show_row].bounds)
+      @show_row = -1
+    end
   end
 
   pub def draw(c : Canvas) : Nil
@@ -143,6 +159,8 @@ pub class Dropdown < Widget
     @options.each_with_index { |o, i| rows << OptionRow.new(self, i, o) }
     popup = Popup.new(rows)
     popup.owner = self
+    popup.show_row = @highlight
+    @popup = popup
     ui.show_overlay(popup, bounds)
   end
 
@@ -151,6 +169,11 @@ pub class Dropdown < Widget
     return if j < 0 || j >= @options.size
     @highlight = j
     invalidate
+    # Only called while the list is open, so @popup is the one on screen.
+    if p = @popup
+      p.show_row = j
+      p.invalidate
+    end
   end
 
   # Selects i if it is a different, valid option.
@@ -162,4 +185,6 @@ pub class Dropdown < Widget
       f.call(i)
     end
   end
+
+  @popup : Popup? = nil
 end

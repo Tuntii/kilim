@@ -31,7 +31,11 @@ pub class Box < Widget
     invalidate
   end
 
+  # For a child of this Box, i counts the children before the move, as a drop position does.
   pub def insert(i : Int32, w : Widget) : Nil
+    if (old = @kids.index(w)) && old < i
+      i -= 1
+    end
     detach(w)
     @kids.insert(i, w)
     w.parent = self
