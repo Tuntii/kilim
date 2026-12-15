@@ -214,7 +214,7 @@ def main : Int32
   win.step
   pop = win.ui.overlay
   fail("a click did not open the dropdown") unless pop
-  row = pop.children[2].bounds
+  row = pop.children[0].children[2].bounds
   click(win, row.x + 10, row.y + 10)
   win.step
   fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
