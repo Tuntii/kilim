@@ -316,7 +316,7 @@ def main : Int32
   win.step
   pop = win.ui.overlay
   fail("a click did not open the dropdown") unless pop
-  row = pop.children[2].bounds
+  row = pop.children[0].children[2].bounds
   post(win, WM_LBUTTONDOWN, 1_u64, at(win, row.x + 10, row.y + 10))
   post(win, WM_LBUTTONUP, 0_u64, at(win, row.x + 10, row.y + 10))
   win.step

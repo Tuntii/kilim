@@ -225,7 +225,8 @@ pub class WinWindow
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
       # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
       @ui.dispatch MouseUp.new(lx(lp), ly(lp), button(msg))
-      LibWin.ReleaseCapture
+      # A button still held (MK_LBUTTON 1, MK_RBUTTON 2, MK_MBUTTON 0x10) keeps the capture and its drag.
+      LibWin.ReleaseCapture if wp & 0x13_u64 == 0
       return 0_i64
     when WM_CAPTURECHANGED
       # Another window or the system took the mouse: no MouseUp will come.

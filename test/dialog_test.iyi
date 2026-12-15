@@ -214,7 +214,7 @@ def main : Int32
   expect !f.ui.overlay.nil?, "its popup survives sanitize"
   f.ui.frame
   if o = f.ui.overlay
-    click(f.ui, o.children[1])
+    click(f.ui, o.children[0].children[1])
   end
   expect_eq dd.selected, 1, "an option in the popup is pickable"
   expect !f.ui.modal.nil?, "picking leaves the modal"

@@ -71,6 +71,8 @@ pub class TextEdit
   end
 
   pub def insert(s : String) : Nil
+    # An empty paste (nothing or no text on the clipboard) keeps the selection.
+    return if s.empty?
     # One splice: inserting character by character is O(n²) for a large paste.
     add = [] of Char
     s.each_char { |ch| add << ch }

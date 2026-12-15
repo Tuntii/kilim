@@ -192,7 +192,7 @@ def main : Int32
   press(ui, x, y)
   check(ui, pc, "dropdown opened")
   if o = ui.overlay
-    x, y = centre(o.children[2])
+    x, y = centre(o.children[0].children[2])
     ui.dispatch MouseMove.new(x, y)
     check(ui, pc, "hover in the popup")
     press(ui, x, y)

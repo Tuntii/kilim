@@ -11,9 +11,15 @@ import kilim/theme::*
 
 pub class Checkbox < Widget
   getter text : String
-  property checked : Bool
+  getter checked : Bool
 
   def initialize(@text : String, @checked : Bool = false, @on_change : (Bool -> Nil)? = nil)
+  end
+
+  pub def checked=(v : Bool) : Nil
+    return if v == @checked
+    @checked = v
+    invalidate
   end
 
   pub def focusable? : Bool
