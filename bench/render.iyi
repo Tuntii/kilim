@@ -17,6 +17,8 @@ def main : Int32
     header("Render (SDL, renderer: #{ENV["SDL_RENDER_DRIVER"]? || "default"})")
   elsif BACKEND == "cocoa"
     header("Render (AppKit + CoreGraphics + CoreText)")
+  elsif BACKEND == "x11"
+    header("Render (Xlib + Cairo + FreeType + HarfBuzz)")
   else
     header("Render (Win32 + Direct2D)")
   end

@@ -22,17 +22,21 @@ jobs:
         include:
           # sdl: the SDL backend must always be asked for (-Dsdl); empty means the native backend.
           # Linux has both rows: native X11 by default, and the SDL fallback.
+          # -noreset: by default Xvfb resets when its last client disconnects, and a program
+          # that closes its window and opens the next one (bench/render.iyi) can connect
+          # during that reset: "XOpenDisplay (no X server?) failed" (15 Dec). -s replaces
+          # xvfb-run's server arguments, so the screen is spelled out again.
           - os: windows-latest
             label: windows-latest
             wrap: ""
             sdl: -Dsdl
           - os: ubuntu-24.04
             label: ubuntu-24.04
-            wrap: xvfb-run -a
+            wrap: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
             sdl: ""
           - os: ubuntu-24.04
             label: ubuntu-24.04-sdl
-            wrap: xvfb-run -a
+            wrap: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
             sdl: -Dsdl
           - os: macos-15
             label: macos-15
@@ -43,16 +47,34 @@ jobs:
       - uses: actions/checkout@v5
 
       # --- iyi 0.22.0 (installer from the same tag, pinned by IYI_VERSION) ---
+      # The installers download the release without retrying, and GitHub answers a 5xx
+      # now and then (504 on 17 Dec): the whole install is tried up to 5 times.
       - name: Install iyi (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          irm https://raw.githubusercontent.com/iyilang/iyi/v$env:IYI_VERSION/install.ps1 | iex
+          foreach ($i in 1..5) {
+            try {
+              irm -MaximumRetryCount 5 -RetryIntervalSec 5 https://raw.githubusercontent.com/iyilang/iyi/v$env:IYI_VERSION/install.ps1 | iex
+              break
+            } catch {
+              if ($i -eq 5) { throw }
+              Write-Host "install failed ($_), retrying in 20 s"
+              Start-Sleep 20
+            }
+          }
           "$env:LOCALAPPDATA\Programs\iyi\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Install iyi (Linux/macOS)
         if: runner.os != 'Windows'
+        # bash here means -o pipefail: a failed fetch of install.sh fails the pipe.
+        shell: bash
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # Core modules are SDL-free; tests run without SDL installed.
@@ -131,7 +153,12 @@ jobs:
       - name: SDL (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/fetch-sdl.ps1
+        # Same 5xx risk as the iyi install; a half-written zip fails its SHA256 and is deleted.
+        run: |
+          foreach ($i in 1..5) {
+            try { ./scripts/fetch-sdl.ps1; break }
+            catch { if ($i -eq 5) { throw }; Write-Host "SDL download failed ($_), retrying in 20 s"; Start-Sleep 20 }
+          }
 
       - name: Build deps (Linux)
         if: runner.os == 'Linux' && matrix.sdl != ''
