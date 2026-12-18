@@ -68,21 +68,18 @@ most of what was planned for January to March 2027.
 
 ## How releases work
 
-- **About one minor release a month**, then v1.0.0 in November 2027. The
+- **About one minor release a month** (fixes ship as patches in between), then v1.0.0 in November 2027. The
   months below keep their themes; their version numbers were the plan in
   November 2026, and the real numbers follow from what has shipped (v0.6.0 in
   December 2026).
-- Work merges to `master` all month. The release is cut in the last week of
-  the month, from whatever is on `master` and green. A planned item that is
-  not ready moves to the next month instead of delaying the release.
-- semantic-release runs on demand (a manual workflow run) instead of on every
-  merge. Before 1.0, `feat` and breaking changes make the minor release; a
-  month with only fixes makes a patch release. An urgent fix between releases
-  ships as a patch the same way.
+- semantic-release runs after every merge to `master` whose CI passes (since
+  v0.6.1; before that it ran by hand once a month). Before 1.0, `feat` and
+  breaking changes make a minor release and `fix` or `perf` a patch; `docs`,
+  `ci`, `test`, `chore`, `refactor` and `bench` release nothing.
 - Commit messages stay Conventional Commits, and pull requests are merged
   with a merge commit.
-- The quick start (`docs/quick-start.md`) is bumped to the new version right
-  after each release.
+- Each release appends its notes to `CHANGELOG.md` and bumps the version the
+  quick start (`docs/quick-start.md`) pins, in a `chore(release)` commit.
 
 ## Monthly plan
 

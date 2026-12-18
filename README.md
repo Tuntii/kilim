@@ -316,12 +316,13 @@ CI.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat:`, `fix:`, `perf:`, `docs:`, `ci:`, `bench:` and so on), because releases
-are cut from them. There is one release a month, run by hand: open the
-Actions tab, pick the CI workflow, "Run workflow" on branch `master`. Once the
-smoke jobs pass, [semantic-release](https://github.com/semantic-release/semantic-release)
-tags the next version and publishes the release notes. `feat` and breaking
-changes (`feat!:` or a `BREAKING CHANGE:` footer) make the minor release; `fix`
-and `perf` alone make a patch. Other types release nothing. Pull requests are
+are cut from them. After every merge to `master` whose CI passes,
+[semantic-release](https://github.com/semantic-release/semantic-release) tags
+the next version, publishes the release notes, adds them to
+[CHANGELOG.md](CHANGELOG.md) and bumps the version the quick start pins.
+`feat` and breaking changes (`feat!:` or a `BREAKING CHANGE:` footer) make a
+minor release while kilim is before 1.0; `fix` and `perf` make a patch. Other
+types (`docs`, `ci`, `test`, `chore`, `refactor`, `bench`) release nothing. Pull requests are
 merged with a merge commit rather than squashed, so
 each commit keeps its message.
 

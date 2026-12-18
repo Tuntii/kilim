@@ -372,7 +372,12 @@ jobs:
   release:
     name: release
     needs: [smoke, cross]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    # Every push to master whose CI passed; the release's own commit carries [skip ci].
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # One release at a time, in merge order: two runs would version the same commits.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -381,6 +386,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # master as it is now: a queued run must see the release commit the run
+          # before it pushed, or its own push is rejected.
+          ref: master
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
@@ -388,4 +396,7 @@ jobs:
       - name: semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx --yes -p semantic-release@24 -p conventional-changelog-conventionalcommits@8 semantic-release
+        run: >-
+          npx --yes -p semantic-release@24 -p conventional-changelog-conventionalcommits@8
+          -p @semantic-release/changelog@6 -p @semantic-release/exec@7 -p @semantic-release/git@10
+          semantic-release

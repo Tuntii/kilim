@@ -1,7 +1,8 @@
-// semantic-release: run by the release job in .github/workflows/ci.yml on master.
-// Commits follow Conventional Commits. One release a month, run by hand (Run
-// workflow on CI, branch master): feat and breaking changes make the minor release
-// (pre-1.0), fix and perf alone a patch; other types make none.
+// semantic-release: run by the release job in .github/workflows/ci.yml after every
+// push to master whose CI passed. Commits follow Conventional Commits: feat and
+// breaking changes make a minor release (pre-1.0), fix and perf a patch; other types
+// make none. A release writes CHANGELOG.md and the version the quick start pins, and
+// commits both to master with [skip ci].
 
 // `#` starts an issue reference only before a digit, so iyi method names in commit
 // bodies (`Widget#layout`) are not read as issues. A RegExp, because the parser
@@ -43,6 +44,21 @@ export default {
         },
       },
     ],
-    "@semantic-release/github",
+    ["@semantic-release/changelog", { changelogFile: "CHANGELOG.md", changelogTitle: "# Changelog" }],
+    [
+      "@semantic-release/exec",
+      {
+        prepareCmd:
+          "sed -i -E 's#(github.com/tuntii/kilim[ @])v[0-9]+[.][0-9]+[.][0-9]+#\\1v${nextRelease.version}#g' docs/quick-start.md",
+      },
+    ],
+    [
+      "@semantic-release/git",
+      {
+        assets: ["CHANGELOG.md", "docs/quick-start.md"],
+        message: "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
+      },
+    ],
+    ["@semantic-release/github", { successComment: false, failTitle: false }],
   ],
 };
