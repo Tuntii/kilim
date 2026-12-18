@@ -195,6 +195,10 @@ pub class D2dCanvas < Canvas
     hr_fatal(create.call(@ctx, surface, pointerof(props), pointerof(@bitmap)), "CreateBitmapFromDxgiSurface")
     release(surface)
     com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, @bitmap)
+    # The context draws at its own DPI, not the target bitmap's, and a new one
+    # starts at 96; set_density reaches only a context that already exists.
+    # ID2D1RenderTarget::SetDpi
+    com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * @density, 96_f32 * @density)
   end
 
   # Physical pixel size of the window's client area.
