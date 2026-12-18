@@ -104,7 +104,8 @@ pub class X11Window
   # The X window id (for synthetic events and Xlib calls kilim does not bind).
   getter window : UInt64
 
-  def initialize(title : String, width : Int32, height : Int32, root : Widget)
+  # show false: the window starts unmapped (see `show`).
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
     @dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
     x11_fatal("XOpenDisplay (no X server?)") if @dpy.address == 0
     @handle = @dpy
@@ -162,7 +163,8 @@ pub class X11Window
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
     LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
-    LibX11.XMapWindow(@dpy, @window)
+    LibX11.XMapWindow(@dpy, @window) if show
+    @shown = show
     LibX11.XSync(@dpy, 0)
 
     # CAIRO_FORMAT_ARGB32 = 0; its little-endian memory order is BGRA.
@@ -200,6 +202,25 @@ pub class X11Window
 
   # Waits for and handles events until closed, then closes. A timer or inbox handler may
   # quit (or close) the window, so @quit is checked before each step that touches it.
+  # Maps the window; the Expose that follows repaints all of it.
+  pub def show : Nil
+    LibX11.XMapWindow(@dpy, @window)
+    LibX11.XFlush(@dpy)
+    @shown = true
+  end
+
+  # Withdraws the window (the window manager forgets it too); it keeps running.
+  pub def hide : Nil
+    LibX11.XWithdrawWindow(@dpy, @window, @screen)
+    LibX11.XFlush(@dpy)
+    @shown = false
+  end
+
+  # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
+  pub def visible? : Bool
+    @shown
+  end
+
   pub def run : Nil
     present
     until @quit
@@ -658,6 +679,7 @@ pub class X11Window
   @event : LibX11::XEvent
   @xfd : Int32
   @quit : Bool
+  @shown : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

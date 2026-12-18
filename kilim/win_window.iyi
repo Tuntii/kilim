@@ -31,8 +31,15 @@ pub class WinWindow
   # Raw HWND; for Win32 calls kilim does not bind.
   getter handle : Void*
   getter canvas : D2dCanvas
+  # Sees every window message before kilim does (msg, wParam, lParam). Returning true
+  # marks it handled: kilim skips it and the window procedure returns 0. For messages
+  # kilim has no API for: a tray icon's callback, WM_CLOSE to hide instead of quit,
+  # TaskbarCreated, a message from a second instance.
+  property hook : Proc(UInt32, UInt64, Int64, Bool)?
 
-  def initialize(title : String, width : Int32, height : Int32, root : Widget)
+  # show false: the window starts hidden (see `show`) and makes no Direct3D device
+  # until it is shown.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     @canvas = D2dCanvas.new
@@ -47,6 +54,7 @@ pub class WinWindow
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
     @high_surrogate = 0_u16
+    @hook = nil
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
@@ -92,8 +100,24 @@ pub class WinWindow
     LibWin.AdjustWindowRectExForDpi(pointerof(r), WS_OVERLAPPEDWINDOW, 0, 0_u32, dpi)
     @canvas.set_density(d)
     LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
-    LibWin.ShowWindow(@handle, SW_SHOWNORMAL)
+    LibWin.ShowWindow(@handle, SW_SHOWNORMAL) if show
     relayout
+  end
+
+  # Shows the window (restored if it was minimized). Its first frame is drawn from the
+  # WM_PAINT this sends.
+  pub def show : Nil
+    LibWin.ShowWindow(@handle, SW_SHOWNORMAL)
+  end
+
+  # Hides the window; it keeps running. Nothing is drawn while it is hidden.
+  pub def hide : Nil
+    LibWin.ShowWindow(@handle, SW_HIDE)
+  end
+
+  # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
+  pub def visible? : Bool
+    LibWin.IsWindowVisible(@handle) != 0
   end
 
   # Waits for and handles messages until closed, then closes.
@@ -188,6 +212,9 @@ pub class WinWindow
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
   # frame, moving the window), which is why resizing redraws from here.
   def message(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int64
+    if h = @hook
+      return 0_i64 if h.call(msg, wp, lp)
+    end
     case msg
     when WM_CLOSE
       @quit = true
@@ -296,6 +323,9 @@ pub class WinWindow
   def present : Nil
     sync_text_input
     return unless @ui.needs_frame?
+    # Hidden: no frame (and no device yet, for a window started hidden). Showing it
+    # sends WM_PAINT, which repaints everything.
+    return unless visible?
     unless @canvas.attached?
       pw, ph = client_size
       @canvas.attach(@handle, pw, ph)

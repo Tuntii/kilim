@@ -110,6 +110,15 @@ seconds and `win.after(ms) { ... }` runs it once; both return an id for
 `win.cancel_timer(id)`. The loop sleeps until the next timer is due, so idle
 windows use no CPU, and the block runs on the UI thread and may change widgets.
 
+**Hidden windows.** `Kilim.window(title, w, h, root, show: false)` opens the
+window hidden; `win.show`, `win.hide` and `win.visible?` change and read that
+while the loop keeps running, for an app that lives in the tray or starts with
+the system. On Windows, `win.hook = ->(msg : UInt32, wp : UInt64, lp : Int64) { ... }`
+sees every window message before kilim does; returning `true` marks it handled.
+Use it for what kilim has no API for: a tray icon's callback message, `WM_CLOSE`
+to hide instead of quit, `TaskbarCreated`. A window started hidden on Windows
+creates no Direct3D device until it is first shown.
+
 **Background work.** Slow work (a network sync, a file scan) runs in a
 task of its own (`g.spawn(unit: :new)`) and hands its result to the UI through
 an inbox:

@@ -103,6 +103,26 @@ def remap(dpy : Void*, key : UInt64, syms : Array(UInt64)) : UInt8
   kc
 end
 
+# The window's map state from the server: 0 unmapped, 2 viewable.
+def map_state(w : X11Window) : Int32
+  attrs = Array(UInt64).new(17, 0_u64)
+  expect(LibX11.XGetWindowAttributes(w.handle, w.window, attrs.to_unsafe.as(Void*)) != 0, "XGetWindowAttributes")
+  (attrs.to_unsafe.as(UInt8*) + 92).as(Int32*).value
+end
+
+# Steps w until its map state is `want`, for up to 2 s: under a window manager a map
+# or withdraw goes through it and lands a little later.
+def await_map_state(w : X11Window, want : Int32) : Int32
+  100.times do
+    LibX11.XSync(w.handle, 0)
+    w.step
+    st = map_state(w)
+    return st if st == want
+    LibX11.usleep(20000_u32)
+  end
+  map_state(w)
+end
+
 # One pixel of a window, read back from the server (0xRRGGBB).
 def window_pixel(dpy : Void*, win : UInt64, x : Int32, y : Int32) : UInt64
   img = LibX11.XGetImage(dpy, win, x, y, 1_u32, 1_u32, ~0_u64, 2) # ZPixmap
@@ -488,6 +508,19 @@ def main : Int32
     w4.run
   end
   puts "window ok"
+
+  # A window can start unmapped; show maps it and hide withdraws it.
+  w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
+  expect(!w6.visible? && map_state(w6) == 0, "a window opened with show: false has map state #{map_state(w6)}")
+  w6.step
+  w6.show
+  st = await_map_state(w6, 2)
+  expect(w6.visible? && st == 2, "after show the map state is #{st}, expected 2 (viewable)")
+  w6.hide
+  st = await_map_state(w6, 0)
+  expect(!w6.visible? && st == 0, "after hide the map state is #{st}, expected 0")
+  w6.close
+  puts "hidden window: ok"
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to

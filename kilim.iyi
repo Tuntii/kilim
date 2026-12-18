@@ -22,8 +22,8 @@ pub import kilim/dialog
 pub import kilim/event
 pub import kilim/window
 
-pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget) : Kilim::Window::Window
-  Kilim::Window::Window.new(title, width, height, child)
+pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
+  Kilim::Window::Window.new(title, width, height, child, show)
 end
 
 pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = 0_f32, spacing : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box

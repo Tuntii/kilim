@@ -231,7 +231,8 @@ pub class MacWindow
   getter handle : Void*
   getter canvas : CgCanvas
 
-  def initialize(title : String, width : Int32, height : Int32, root : Widget)
+  # show false: the window starts hidden (see `show`).
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
     pool = LibMac.objc_autoreleasePoolPush
     setup_app
     @canvas = CgCanvas.new
@@ -267,8 +268,10 @@ pub class MacWindow
     send_bool(@handle, "setAcceptsMouseMovedEvents:", true)
     send(@handle, "makeFirstResponder:", @view)
     send(@handle, "center")
-    send(@handle, "makeKeyAndOrderFront:", null)
-    send_bool(ns_app, "activateIgnoringOtherApps:", true)
+    if show
+      send(@handle, "makeKeyAndOrderFront:", null)
+      send_bool(ns_app, "activateIgnoringOtherApps:", true)
+    end
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
     relayout
@@ -276,6 +279,22 @@ pub class MacWindow
   end
 
   # Waits for and handles events until closed, then closes.
+  # Brings the window to the front, key, and activates the app.
+  pub def show : Nil
+    send(@handle, "makeKeyAndOrderFront:", null)
+    send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  # Takes the window off the screen; it keeps running.
+  pub def hide : Nil
+    send(@handle, "orderOut:", null)
+  end
+
+  # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
+  pub def visible? : Bool
+    msg(Proc(Void*, Void*, Bool)).call(@handle, sel("isVisible"))
+  end
+
   pub def run : Nil
     present
     until @quit

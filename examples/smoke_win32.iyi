@@ -7,7 +7,8 @@
 # display (WM_DPICHANGED), saves smoke_win32.bmp at that scale and checks its pixels,
 # checks that a frame repainting only what changed matches a full repaint, and
 # hands values sent from other threads to the UI thread (Inbox), ending the run loop
-# with a WM_CLOSE sent that way. Prints `smoke ok` and exits 0, or the reason and 1.
+# with a WM_CLOSE sent that way. Last, a window opened hidden, shown, and hidden by a
+# message hook that takes its WM_CLOSE. Prints `smoke ok` and exits 0, or the reason and 1.
 
 @[Unsafe("posts window messages through the Win32 API")]
 module examples/smoke_win32
@@ -405,6 +406,35 @@ def main : Int32
   results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
   fail("a handler ran after close") unless title.text == "done"
+
+  # A window started hidden makes no Direct3D device until it is shown. The hook sees
+  # messages first: handling WM_CLOSE there hides the window instead of ending run.
+  hw = Window.new("smoke hidden", 200, 100, Label.new("hidden"), show: false)
+  fail("a window opened with show: false is visible") if hw.visible?
+  hw.step
+  fail("a hidden window made a render target") if hw.canvas.attached?
+  hw.show
+  hw.step
+  fail("show did not show the window") unless hw.visible?
+  fail("a shown window made no render target") unless hw.canvas.attached?
+  closes = 0
+  hw.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) do
+    return false unless m == WM_CLOSE
+    closes += 1
+    hw.hide
+    true
+  end
+  post(hw, WM_CLOSE, 0_u64, 0_i64)
+  hw.step
+  fail("the hook saw WM_CLOSE #{closes} times, expected 1") unless closes == 1
+  fail("the hook's WM_CLOSE did not hide the window") if hw.visible?
+  # Had kilim seen that WM_CLOSE, run would end at once, before this timer.
+  hw.hook = nil
+  timer_ran = false
+  hw.after(30) { timer_ran = true; post(hw, WM_CLOSE, 0_u64, 0_i64); nil }
+  hw.run
+  fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
+  puts "hidden window and hook: ok"
   puts "smoke ok"
   0
 end
