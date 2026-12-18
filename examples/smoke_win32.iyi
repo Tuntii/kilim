@@ -28,6 +28,9 @@ import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Color}
+import kilim/geom::{Size}
+import kilim/image::{Image}
+import kilim/image_view::{ImageView}
 import kilim/theme::*
 
 PAD = 12_f32
@@ -109,6 +112,10 @@ def near?(p : UInt32, c : Color) : Bool
   ch.call(16, c.r) && ch.call(8, c.g) && ch.call(0, c.b)
 end
 
+def bytes(list : Array(Int32)) : String
+  String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
 def hex(p : UInt32) : String
   "#" + (p & 0xFFFFFF_u32).to_s(16).rjust(6, '0')
 end
@@ -121,7 +128,15 @@ def main : Int32
   title = Label.new("Merhaba şöğüt")
   hint = Label.new("Bu uzun açıklama dar pencerede satırlara bölünür; şöğüt.", nil, true)
   status = Dropdown.new(["To do", "Doing", "Done"])
-  root = Box.new(Axis::Column, [title, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
+  # 4 x 4 in quadrants of 2 x 2: red and blue on top, clear green and white below.
+  quads = [[200, 40, 20, 255], [20, 60, 200, 255], [0, 255, 0, 0], [255, 255, 255, 255]]
+  rgba = [] of Int32
+  4.times { |y| 4.times { |x| rgba.concat(quads[(y // 2) * 2 + x // 2]) } }
+  picture = Image.from_rgba(4, 4, bytes(rgba))
+  fail("Image.from_rgba") if picture.nil?
+  view = ImageView.new(picture, Size.new(16_f32, 16_f32))
+  head = Box.new(Axis::Row, [title, view] of Widget, spacing: 8_f32)
+  root = Box.new(Axis::Column, [head, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
   win = Window.new("smoke", 320, 200, root)
   win.step
   # A wrapping label: two or more lines in the first frame, and the button below it.
@@ -264,7 +279,7 @@ def main : Int32
   ib = input.bounds
   ring = pixel(px, w, d, ib.x, ib.y + ib.h / 2)
   fail("textbox focus ring is #{hex(ring)}") unless near?(ring, FOCUS_RING)
-  lb = root.children[0].bounds
+  lb = title.bounds
   ink = 0
   y = lb.y
   while y < lb.y + lb.h
@@ -277,7 +292,21 @@ def main : Int32
     y += 1_f32 / d
   end
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
-  puts "pixels: ok (label ink #{ink})"
+  # The image, stretched 4 times: each quadrant's middle is its colour
+  # (premultiplied BGRA in, the right channels out); the clear one shows the background.
+  if img = view.image
+    f = ImageView.fit(img, view.bounds)
+    {
+      {0.25_f32, 0.25_f32, Color.new(200_u8, 40_u8, 20_u8)},
+      {0.75_f32, 0.25_f32, Color.new(20_u8, 60_u8, 200_u8)},
+      {0.25_f32, 0.75_f32, BG},
+      {0.75_f32, 0.75_f32, Color.new(255_u8, 255_u8, 255_u8)},
+    }.each do |q|
+      got = pixel(px, w, d, f.x + f.w * q[0], f.y + f.h * q[1])
+      fail("image pixel at #{q[0]}, #{q[1]} is #{hex(got)}") unless near?(got, q[2])
+    end
+  end
+  puts "pixels: ok (label ink #{ink}, image)"
 
   # A device made while the window is already at 150 % (here, after a lost
   # device) must draw at that scale too: a new device context starts at 96 DPI.

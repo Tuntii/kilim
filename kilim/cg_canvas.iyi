@@ -12,6 +12,8 @@ import std/float
 import kilim/cocoa::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
+import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
@@ -48,6 +50,7 @@ pub class CgCanvas < Canvas
     @clips = [] of Rect
     @sizes = {} of String => Size
     @lines = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8) => Void*
+    @images = ImageCache.new
   end
 
   # The family of the font text is drawn in ("Noto Sans" unless the embedded font failed).
@@ -192,7 +195,46 @@ pub class CgCanvas < Canvas
     r.overlaps?(Rect.new(0_f32, 0_f32, @pw / @density, @ph / @density))
   end
 
+  # The whole image in r. The CTM is flipped and CGContextDrawImage draws with
+  # y up, so it is flipped back around r.
+  pub def draw_image(img : Image, r : Rect) : Nil
+    cg = cg_image(img)
+    return if cg.address == 0
+    LibMac.CGContextSaveGState(@ctx)
+    LibMac.CGContextTranslateCTM(@ctx, r.x.to_f64, (r.y + r.h).to_f64)
+    LibMac.CGContextScaleCTM(@ctx, 1.0, -1.0)
+    # kCGInterpolationHigh
+    LibMac.CGContextSetInterpolationQuality(@ctx, 3)
+    LibMac.CGContextDrawImage(@ctx, cgrect(0.0, 0.0, r.w.to_f64, r.h.to_f64), cg)
+    LibMac.CGContextRestoreGState(@ctx)
+  end
+
+  # A CGImage of img, made on first use through a bitmap context that owns its
+  # memory (BGRA premultiplied, as Image keeps it); null if CoreGraphics refused.
+  def cg_image(img : Image) : Void*
+    if c = @images[img]
+      return c
+    end
+    ctx = LibMac.CGBitmapContextCreate(null, img.width.to_u64, img.height.to_u64, 8_u64, 0_u64, @space, BGRA)
+    return null if ctx.address == 0
+    data = LibMac.CGBitmapContextGetData(ctx)
+    stride = LibMac.CGBitmapContextGetBytesPerRow(ctx)
+    row = img.width * 4
+    src = img.bgra.to_unsafe
+    y = 0
+    while y < img.height
+      Pointer(UInt8).new(data.address + y.to_u64 * stride).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
+      y += 1
+    end
+    cg = LibMac.CGBitmapContextCreateImage(ctx)
+    LibMac.CGContextRelease(ctx)
+    return null if cg.address == 0
+    @images.put(img, cg) { |v| LibMac.CGImageRelease(v) }
+    cg
+  end
+
   pub def close : Nil
+    @images.clear { |v| LibMac.CGImageRelease(v) }
     drop_lines
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
     @ctx = null
@@ -232,6 +274,8 @@ pub class CgCanvas < Canvas
   @clips : Array(Rect)
   @sizes : Hash(String, Size)
   @lines : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8), Void*)
+  # CGImages of images, by image.
+  @images : ImageCache
 end
 
 # The general pasteboard, as plain text.

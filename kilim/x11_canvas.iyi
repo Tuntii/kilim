@@ -9,6 +9,8 @@ import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
+import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
@@ -29,6 +31,7 @@ pub class X11Canvas < Canvas
     @cr = LibX11.cairo_create(@surface)
     @clips = [] of Rect
     @sizes = {} of String => Size
+    @images = ImageCache.new
 
     # FreeType face over the embedded font, shared by Cairo (drawing) and HarfBuzz (shaping).
     ftlib = Pointer(Void).new(0_u64)
@@ -106,6 +109,54 @@ pub class X11Canvas < Canvas
     end
     color(c)
     LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
+    surface = image_surface(img)
+    return if surface.address == 0
+    d = @density.to_f64
+    LibX11.cairo_save(@cr)
+    x = r.x.to_f64 * d
+    y = r.y.to_f64 * d
+    w = r.w.to_f64 * d
+    h = r.h.to_f64 * d
+    LibX11.cairo_rectangle(@cr, x, y, w, h)
+    LibX11.cairo_clip(@cr)
+    LibX11.cairo_translate(@cr, x, y)
+    LibX11.cairo_scale(@cr, w / img.width, h / img.height)
+    LibX11.cairo_set_source_surface(@cr, surface, 0.0, 0.0)
+    pattern = LibX11.cairo_get_source(@cr)
+    # CAIRO_FILTER_GOOD; CAIRO_EXTEND_PAD, so the edges do not fade into transparency.
+    LibX11.cairo_pattern_set_filter(pattern, 1)
+    LibX11.cairo_pattern_set_extend(pattern, 3)
+    LibX11.cairo_paint(@cr)
+    LibX11.cairo_restore(@cr)
+  end
+
+  # A Cairo image surface (ARGB32: premultiplied B, G, R, A in memory on a
+  # little-endian machine, as Image keeps them) holding img, made on first use.
+  def image_surface(img : Image) : Void*
+    if s = @images[img]
+      return s
+    end
+    s = LibX11.cairo_image_surface_create(0, img.width, img.height)
+    data = LibX11.cairo_image_surface_get_data(s)
+    # Out of memory, or too large: Cairo answers an error surface with no data.
+    if data.address == 0
+      LibX11.cairo_surface_destroy(s)
+      return Pointer(Void).new(0_u64)
+    end
+    stride = LibX11.cairo_image_surface_get_stride(s)
+    row = img.width * 4
+    src = img.bgra.to_unsafe
+    y = 0
+    while y < img.height
+      Pointer(UInt8).new(data.address + (y * stride).to_u64).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
+      y += 1
+    end
+    LibX11.cairo_surface_mark_dirty(s)
+    @images.put(img, s) { |v| LibX11.cairo_surface_destroy(v) }
+    s
   end
 
   pub def measure(s : String) : Size
@@ -198,6 +249,7 @@ pub class X11Canvas < Canvas
   # Before the surface is destroyed.
   pub def close : Nil
     return if @cr.address == 0
+    @images.clear { |v| LibX11.cairo_surface_destroy(v) }
     LibX11.cairo_destroy(@cr)
     @cr = Pointer(Void).new(0_u64)
     # The cr held the Cairo font face, which holds the FreeType face: free in that order.
@@ -232,6 +284,8 @@ pub class X11Canvas < Canvas
   @cr : Void*
   @clips : Array(Rect)
   @sizes : Hash(String, Size)
+  # Cairo surfaces of images, by image.
+  @images : ImageCache
   @ft : Void*
   @face : Void*
   @cairo_face : Void*

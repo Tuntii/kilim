@@ -1,0 +1,17 @@
+# The package import alone is enough to make and show an image.
+
+module test/image_facade_test
+
+import kilim
+import kilim/testing::*
+
+def main : Nil
+  img = Kilim::Image::Image.from_rgba(1, 1, String.build { |io| 4.times { io.write_byte(255_u8) } })
+  expect(!img.nil?, "from_rgba through the package")
+  v = Kilim.image(img, Kilim::Geom::Size.new(10_f32, 10_f32))
+  expect_eq(v.image.nil?, false, "image set")
+  expect_eq(v.preferred(RecordCanvas.new).w, 10_f32, "size")
+  puts "image_facade_test ok"
+end
+
+main

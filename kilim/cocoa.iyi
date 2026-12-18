@@ -83,6 +83,7 @@ lib ::LibMac
   fun CGColorRelease(c : Void*) : Void
   fun CGBitmapContextCreate(data : Void*, w : UInt64, h : UInt64, bits : UInt64, row : UInt64, cs : Void*, info : UInt32) : Void*
   fun CGBitmapContextGetData(ctx : Void*) : Void*
+  fun CGBitmapContextGetBytesPerRow(ctx : Void*) : UInt64
   fun CGBitmapContextCreateImage(ctx : Void*) : Void*
   fun CGContextRelease(ctx : Void*) : Void
   fun CGImageRelease(img : Void*) : Void
@@ -100,6 +101,7 @@ lib ::LibMac
   fun CGContextAddLineToPoint(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextStrokePath(ctx : Void*) : Void
   fun CGContextDrawImage(ctx : Void*, r : CGRect, img : Void*) : Void
+  fun CGContextSetInterpolationQuality(ctx : Void*, quality : Int32) : Void
   fun CGContextSetTextMatrix(ctx : Void*, t : CGAffineTransform) : Void
   fun CGContextSetTextPosition(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextSetShouldSmoothFonts(ctx : Void*, b : Bool) : Void

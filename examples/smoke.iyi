@@ -19,6 +19,10 @@ import kilim/text_area::{TextArea}
 import kilim/window::{Window}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
+import kilim/geom::{Size}
+import kilim/image::{Image}
+import kilim/image_view::{ImageView}
+import kilim/theme::{BG}
 
 PAD = 12_f32
 
@@ -75,13 +79,25 @@ def push_quit : Nil
   push(e)
 end
 
+def bytes(list : Array(Int32)) : String
+  String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
 def main : Int32
   n = Counter.new
   button = Button.new("OK", -> { n.n += 1; nil })
   title = Label.new("Merhaba şöğüt")
   hint = Label.new("Bu uzun açıklama dar pencerede satırlara bölünür; şöğüt.", nil, true)
   notes = TextArea.new
-  root = Box.new(Axis::Column, [title, hint, button, notes] of Widget, padding: PAD, spacing: 8_f32)
+  # 4 x 4 in quadrants of 2 x 2: red and blue on top, clear green and white below.
+  quads = [[200, 40, 20, 255], [20, 60, 200, 255], [0, 255, 0, 0], [255, 255, 255, 255]]
+  rgba = [] of Int32
+  4.times { |y| 4.times { |x| rgba.concat(quads[(y // 2) * 2 + x // 2]) } }
+  picture = Image.from_rgba(4, 4, bytes(rgba))
+  fail("Image.from_rgba") if picture.nil?
+  view = ImageView.new(picture, Size.new(16_f32, 16_f32))
+  head = Box.new(Axis::Row, [title, view] of Widget, spacing: 8_f32)
+  root = Box.new(Axis::Column, [head, hint, button, notes] of Widget, padding: PAD, spacing: 8_f32)
   win = Window.new("smoke", 320, 200, root)
   win.step
   # A wrapping label: two or more lines in the first frame, and the button below it.
@@ -145,6 +161,31 @@ def main : Int32
 
   win.step
   win.screenshot("smoke.bmp")
+
+  # The image, stretched 4 times, read back from the renderer: each quadrant's
+  # middle is its colour; the clear one shows the background.
+  win.ui.repaint_all
+  win.ui.frame
+  frame = LibSDL3.SDL_RenderReadPixels(LibSDL3.SDL_GetRenderer(win.handle), Pointer(LibSDL3::Rect).new(0_u64))
+  fail("SDL_RenderReadPixels") if frame.address == 0
+  if img = view.image
+    pd = LibSDL3.SDL_GetWindowPixelDensity(win.handle)
+    f = ImageView.fit(img, view.bounds)
+    {
+      {0.25_f32, 0.25_f32, {200, 40, 20}},
+      {0.75_f32, 0.25_f32, {20, 60, 200}},
+      {0.25_f32, 0.75_f32, {BG.r.to_i, BG.g.to_i, BG.b.to_i}},
+      {0.75_f32, 0.75_f32, {255, 255, 255}},
+    }.each do |q|
+      r = g = b = a = 0_u8
+      LibSDL3.SDL_ReadSurfacePixel(frame, ((f.x + f.w * q[0]) * pd).to_i, ((f.y + f.h * q[1]) * pd).to_i, pointerof(r), pointerof(g), pointerof(b), pointerof(a))
+      want = q[2]
+      ok = (r.to_i - want[0]).abs <= 2 && (g.to_i - want[1]).abs <= 2 && (b.to_i - want[2]).abs <= 2
+      fail("image pixel at #{q[0]}, #{q[1]} is #{r},#{g},#{b}, expected #{want}") unless ok
+    end
+  end
+  LibSDL3.SDL_DestroySurface(frame)
+  puts "image: ok"
 
   # Drag and drop with real SDL events: the first row of a list dragged below the second.
   drops = [] of String

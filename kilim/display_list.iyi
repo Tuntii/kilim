@@ -6,6 +6,7 @@ module kilim/display_list
 import std/float
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
 
 FILL   = 0_u8
 STROKE = 1_u8
@@ -13,6 +14,7 @@ LINE   = 2_u8
 TEXT   = 3_u8
 CLIP   = 4_u8
 UNCLIP = 5_u8
+IMAGE  = 6_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
@@ -27,8 +29,10 @@ struct Cmd
   getter text : String
   # Where it can put pixels, inside the clip it was drawn in (empty for clips).
   getter ink : Rect
+  # An image command's image; two are the same command only with the same Image.
+  getter image : Image?
 
-  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect)
+  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil)
   end
 end
 
@@ -85,6 +89,10 @@ pub class DisplayList < Canvas
           c.stroke_rect(Rect.new(m.a, m.b, m.c, m.d), m.color)
         when LINE
           c.line(m.a, m.b, m.c, m.d, m.color)
+        when IMAGE
+          if img = m.image
+            c.draw_image(img, Rect.new(m.a, m.b, m.c, m.d))
+          end
         else
           c.text(m.a, m.b, m.text, m.color)
         end
@@ -112,6 +120,12 @@ pub class DisplayList < Canvas
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     return if s.empty?
     add(TEXT, x, y, 0_f32, 0_f32, c, s, Rect.new(x, y, measure(s).w, line_height).inset(-2_f32))
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
+    ink = r.intersect(@clips.last)
+    return if ink.w <= 0 || ink.h <= 0
+    @cmds << Cmd.new(IMAGE, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, img)
   end
 
   pub def measure(s : String) : Size

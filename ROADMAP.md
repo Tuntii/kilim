@@ -235,7 +235,7 @@ January and February and starts the text work of April.
 6. feat: tooltip and toast notifications.
 7. feat: tabs.
 8. feat: modal dialog (shipped in v0.2.0).
-9. feat: image widget (`std/png`) and image drawing on every backend.
+9. feat: image widget (`std/png`) and image drawing on every backend (shipped in v0.7.0).
 10. example: a widget gallery.
 
 ### August 2027: v0.11.0, lists and data

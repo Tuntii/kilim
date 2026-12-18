@@ -3,6 +3,7 @@
 module kilim/canvas
 
 import kilim/geom::{Rect, Size}
+import kilim/image::{Image}
 
 pub struct Color
   getter r : UInt8
@@ -19,6 +20,8 @@ pub abstract class Canvas
   pub abstract def stroke_rect(r : Rect, c : Color) : Nil
   pub abstract def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
   pub abstract def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+  # The whole image, scaled to fill r (smoothly; the caller keeps its aspect ratio).
+  pub abstract def draw_image(img : Image, r : Rect) : Nil
   pub abstract def measure(s : String) : Size
   pub abstract def line_height : Float32
   pub abstract def push_clip(r : Rect) : Nil

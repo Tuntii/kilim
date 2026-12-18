@@ -15,6 +15,8 @@ import kilim/win32::*
 import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
+import kilim/image_cache::{ImageCache}
 import kilim/theme::*
 
 # The same embedded font as SdlCanvas (Noto Sans Regular, OFL: assets/fonts/OFL.txt),
@@ -68,6 +70,7 @@ pub class D2dCanvas < Canvas
     @line_h = 0_f32
     @clips = [] of Rect
     @layouts = {} of String => TextLayout
+    @images = ImageCache.new
     @lose_device = false
     # ID2D1Factory1: CreateDevice, for a device context on the swap chain.
     iid = guid(0xbb12d362_u32, 0xdaee_u16, 0x4b9a_u16, StaticArray[0xaa_u8, 0x1d_u8, 0x14_u8, 0xba_u8, 0x40_u8, 0x1c_u8, 0xfa_u8, 0x1f_u8])
@@ -332,9 +335,14 @@ pub class D2dCanvas < Canvas
     hr_fatal(com(Proc(Void*, Void*, LibWin::RectI*, Int32), slot(dc_target, 57)).call(dc_target, mem, pointerof(r)), "BindDC")
     @target = dc_target
     @brush = new_brush(dc_target)
+    # A bitmap belongs to the target that made it: the window's stay for later.
+    window_images = @images
+    @images = ImageCache.new
     begin_frame
     yield
     end_frame
+    drop_images
+    @images = window_images
     save_bmp(path, bits.as(UInt32*), pw, ph)
     px = bits.as(UInt32*)
     pixels = Array(UInt32).new(pw * ph) { |i| px[i] }
@@ -385,6 +393,41 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, UInt64, Void*, Void*, UInt32, Nil), slot(@target, 28)).call(@target, point(ox, oy), t.layout, @brush, 0_u32)
   end
 
+  pub def draw_image(img : Image, r : Rect) : Nil
+    bmp = bitmap(img)
+    return if bmp.address == 0
+    rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
+    # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
+    # shortcut: linear, the best a DC render target has; an image much larger than r
+    # looks a little rough. ID2D1DeviceContext's cubic mode would need two paths.
+    draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
+    draw.call(@target, bmp, pointerof(rf), 1_f32, 1_u32, Pointer(LibD2D::RectF).new(0_u64))
+  end
+
+  # The target's bitmap of img, made on first use; null if Direct2D refused it
+  # (larger than the device allows, say): nothing is drawn then.
+  def bitmap(img : Image) : Void*
+    if b = @images[img]
+      return b
+    end
+    props = LibD2D::BitmapProps.new
+    props.format = 87_u32         # DXGI_FORMAT_B8G8R8A8_UNORM
+    props.alpha_mode = 1_u32      # D2D1_ALPHA_MODE_PREMULTIPLIED
+    props.dpi_x = 96_f32
+    props.dpi_y = 96_f32
+    size = img.width.to_u32.to_u64 | (img.height.to_u32.to_u64 << 32)
+    made = null
+    # ID2D1RenderTarget::CreateBitmap(D2D1_SIZE_U, data, pitch, props, out)
+    create = com(Proc(Void*, UInt64, Void*, UInt32, LibD2D::BitmapProps*, Void**, Int32), slot(@target, 4))
+    return null if create.call(@target, size, img.bgra.to_unsafe.as(Void*), (img.width * 4).to_u32, pointerof(props), pointerof(made)) < 0
+    @images.put(img, made) { |v| release(v) }
+    made
+  end
+
+  def drop_images : Nil
+    @images.clear { |v| release(v) }
+  end
+
   pub def measure(s : String) : Size
     layout(s).size
   end
@@ -432,6 +475,7 @@ pub class D2dCanvas < Canvas
   end
 
   def drop_target : Nil
+    drop_images
     release(@ctx_brush)
     release(@bitmap)
     release(@ctx)
@@ -540,6 +584,8 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @layouts : Hash(String, TextLayout)
+  # Bitmaps made on @target, by image.
+  @images : ImageCache
   @lose_device : Bool
 end
 

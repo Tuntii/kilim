@@ -9,6 +9,8 @@ import std/float
 import kilim/sdl::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
+import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
@@ -41,6 +43,7 @@ pub class SdlCanvas < Canvas
     @clips = [] of Rect
     @sizes = {} of String => Size
     @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8) => TextTexture
+    @images = ImageCache.new
     LibSDL3.SDL_SetRenderDrawBlendMode(@renderer, LibSDL3::BLENDMODE_BLEND)
   end
 
@@ -57,6 +60,7 @@ pub class SdlCanvas < Canvas
   pub def drop_textures : Nil
     @textures.each_value { |t| LibSDL3.SDL_DestroyTexture(t.texture) }
     @textures.clear
+    @images.clear { |t| LibSDL3.SDL_DestroyTexture(t) }
   end
 
   pub def fill_rect(r : Rect, c : Color) : Nil
@@ -96,6 +100,27 @@ pub class SdlCanvas < Canvas
     # Rounded to whole pixels: at a fractional position the texture gets filtered and the text blurs.
     dst = LibSDL3::FRect.new(x: (x * @density).round, y: (y * @density).round, w: t.w, h: t.h)
     LibSDL3.SDL_RenderTexture(@renderer, t.texture, Pointer(LibSDL3::FRect).new(0_u64), pointerof(dst))
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
+    t = image_texture(img)
+    return if t.address == 0
+    dst = frect(r)
+    LibSDL3.SDL_RenderTexture(@renderer, t, Pointer(LibSDL3::FRect).new(0_u64), pointerof(dst))
+  end
+
+  # The renderer's texture of img, made on first use; null if SDL refused it.
+  # Textures scale linearly, SDL's default.
+  def image_texture(img : Image) : Void*
+    if t = @images[img]
+      return t
+    end
+    t = LibSDL3.SDL_CreateTexture(@renderer, LibSDL3::PIXELFORMAT_ARGB8888, LibSDL3::TEXTUREACCESS_STATIC, img.width, img.height)
+    return t if t.address == 0
+    LibSDL3.SDL_UpdateTexture(t, Pointer(LibSDL3::Rect).new(0_u64), img.bgra.to_unsafe.as(Void*), img.width * 4)
+    LibSDL3.SDL_SetTextureBlendMode(t, LibSDL3::BLENDMODE_BLEND_PREMULTIPLIED)
+    @images.put(img, t) { |v| LibSDL3.SDL_DestroyTexture(v) }
+    t
   end
 
   pub def measure(s : String) : Size
@@ -174,6 +199,8 @@ pub class SdlCanvas < Canvas
   @clips : Array(Rect)
   @sizes : Hash(String, Size)
   @textures : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8), TextTexture)
+  # Textures of images, by image.
+  @images : ImageCache
 end
 
 pub class SdlClipboard < Clipboard

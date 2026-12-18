@@ -188,6 +188,14 @@ lib ::LibD2D
   end
 
   # D2D1_BITMAP_PROPERTIES1
+  # D2D1_BITMAP_PROPERTIES
+  struct BitmapProps
+    format : UInt32
+    alpha_mode : UInt32
+    dpi_x : Float32
+    dpi_y : Float32
+  end
+
   struct BitmapProps1
     format : UInt32
     alpha_mode : UInt32
