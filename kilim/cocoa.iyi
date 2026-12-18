@@ -4,8 +4,8 @@
 # AppKit is reached through the Objective-C runtime. objc_msgSend is not variadic on
 # arm64: each call needs its exact signature. iyi refuses a second `fun` bound to the
 # same C symbol, so `msg(Proc(...))` casts the function's address to a Proc of that
-# signature. On arm64 a CGRect/NSPoint (an HFA) travels in d0-d3 either way, so a Proc
-# takes it as separate Float64 arguments and returns it as the struct.
+# signature. A CGPoint travels in two float registers on arm64 and x86-64 alike; a
+# CGRect needs the send_rect/get_rect helpers below, as x86-64 passes it in memory.
 
 @[Unsafe("binds the Objective-C runtime, CoreFoundation, CoreGraphics and CoreText C APIs")]
 module kilim/cocoa
@@ -206,6 +206,85 @@ end
 # A CFString the caller releases.
 pub def cfstring(s : String) : Void*
   LibMac.CFStringCreateWithBytes(null, s.to_unsafe, s.bytesize.to_i64, UTF8, false)
+end
+
+# CGRect through objc_msgSend. arm64 passes a CGRect in d0-d3 and returns it there, so
+# four Float64 arguments and a CGRect result do it. x86-64 passes a CGRect (32 bytes)
+# on the stack, after the integer registers, and returns one through
+# objc_msgSend_stret's hidden first argument: there zeros fill the integer registers
+# a call leaves free (rdx, rcx, r8, r9), so the rect's four words land on the stack.
+{% if flag?(:x86_64) %}
+  MSG_STRET = LibMac.dlsym(Pointer(Void).new(0xFFFFFFFFFFFFFFFE_u64), "objc_msgSend_stret")
+
+  def stret(type : P.class) : P forall P
+    msg_at(MSG_STRET, type)
+  end
+
+  def bits(f : Float64) : UInt64
+    v = f
+    pointerof(v).as(UInt64*).value
+  end
+{% end %}
+
+# [obj name:rect], returning an object or nothing.
+pub def send_rect(obj : Void*, name : String, r : LibMac::CGRect) : Void*
+  {% if flag?(:x86_64) %}
+    msg(Proc(Void*, Void*, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, Void*)).call(obj, sel(name),
+      0_u64, 0_u64, 0_u64, 0_u64, bits(r.origin.x), bits(r.origin.y), bits(r.size.w), bits(r.size.h))
+  {% else %}
+    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*)).call(obj, sel(name), r.origin.x, r.origin.y, r.size.w, r.size.h)
+  {% end %}
+end
+
+# [obj name:rect a:… b:… c:…] (initWithContentRect:styleMask:backing:defer:).
+pub def send_rect_3(obj : Void*, name : String, r : LibMac::CGRect, a : UInt64, b : UInt64, c : Bool) : Void*
+  {% if flag?(:x86_64) %}
+    msg(Proc(Void*, Void*, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, Void*)).call(obj, sel(name),
+      a, b, c ? 1_u64 : 0_u64, 0_u64, bits(r.origin.x), bits(r.origin.y), bits(r.size.w), bits(r.size.h))
+  {% else %}
+    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, UInt64, UInt64, Bool, Void*)).call(obj, sel(name),
+      r.origin.x, r.origin.y, r.size.w, r.size.h, a, b, c)
+  {% end %}
+end
+
+# [obj name], returning a CGRect.
+pub def get_rect(obj : Void*, name : String) : LibMac::CGRect
+  {% if flag?(:x86_64) %}
+    out = LibMac::CGRect.new
+    stret(Proc(Void*, Void*, Void*, Nil)).call(pointerof(out).as(Void*), obj, sel(name))
+    out
+  {% else %}
+    msg(Proc(Void*, Void*, LibMac::CGRect)).call(obj, sel(name))
+  {% end %}
+end
+
+# [obj name:rect] (p null) or [obj name:rect other:p], returning a CGRect.
+pub def get_rect(obj : Void*, name : String, r : LibMac::CGRect, p : Void*, with_p : Bool) : LibMac::CGRect
+  {% if flag?(:x86_64) %}
+    out = LibMac::CGRect.new
+    stret(Proc(Void*, Void*, Void*, Void*, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, Nil)).call(pointerof(out).as(Void*), obj, sel(name),
+      p, 0_u64, 0_u64, bits(r.origin.x), bits(r.origin.y), bits(r.size.w), bits(r.size.h))
+    out
+  {% else %}
+    if with_p
+      msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*, LibMac::CGRect)).call(obj, sel(name),
+        r.origin.x, r.origin.y, r.size.w, r.size.h, p)
+    else
+      msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, LibMac::CGRect)).call(obj, sel(name),
+        r.origin.x, r.origin.y, r.size.w, r.size.h)
+    end
+  {% end %}
+end
+
+# [obj name:range other:p], returning a CGRect (firstRectForCharacterRange:actualRange:).
+pub def get_rect(obj : Void*, name : String, location : UInt64, length : UInt64, p : Void*) : LibMac::CGRect
+  {% if flag?(:x86_64) %}
+    out = LibMac::CGRect.new
+    stret(Proc(Void*, Void*, Void*, UInt64, UInt64, Void*, Nil)).call(pointerof(out).as(Void*), obj, sel(name), location, length, p)
+    out
+  {% else %}
+    msg(Proc(Void*, Void*, UInt64, UInt64, Void*, LibMac::CGRect)).call(obj, sel(name), location, length, p)
+  {% end %}
 end
 
 pub def cgrect(x : Float64, y : Float64, w : Float64, h : Float64) : LibMac::CGRect

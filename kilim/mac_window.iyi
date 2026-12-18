@@ -190,8 +190,15 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("validAttributesForMarkedText"),
     imp(->(v : Void*, s : Void*) { msg_any_thread(Proc(Void*, Void*, Void*)).call(cls("NSArray"), sel("array")) }), "@@:")
   # Where the candidate window and the emoji picker open: at the caret.
-  ok &&= LibMac.class_addMethod(vc, sel("firstRectForCharacterRange:actualRange:"),
-    imp(->(v : Void*, s : Void*, a : UInt64, n : UInt64, actual : Void*) { on_first_rect(v) }), "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
+  # x86-64 returns a CGRect through a hidden first argument, and hands it back in rax.
+  {% if flag?(:x86_64) %}
+    ok &&= LibMac.class_addMethod(vc, sel("firstRectForCharacterRange:actualRange:"),
+      imp(->(ret : Void*, v : Void*, s : Void*, a : UInt64, n : UInt64, actual : Void*) { ret.as(LibMac::CGRect*).value = on_first_rect(v); ret }),
+      "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
+  {% else %}
+    ok &&= LibMac.class_addMethod(vc, sel("firstRectForCharacterRange:actualRange:"),
+      imp(->(v : Void*, s : Void*, a : UInt64, n : UInt64, actual : Void*) { on_first_rect(v) }), "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
+  {% end %}
   # Commands (insertNewline:, deleteBackward:, moveLeft: ...): KeyDown has handled the key.
   ok &&= LibMac.class_addMethod(vc, sel("doCommandBySelector:"), imp(->(v : Void*, s : Void*, c : Void*) { nil }), "v@::")
   # The view is also the window's delegate.
@@ -251,14 +258,12 @@ pub class MacWindow
     @box = null
     @box = Box.box(self)
 
-    @handle = msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, UInt64, UInt64, Bool, Void*)).call(
-      send(cls("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"),
-      0.0, 0.0, width.to_f64, height.to_f64, WINDOW_STYLE, BACKING_BUFFERED, false)
+    @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
+      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, false)
     mac_fatal("NSWindow initWithContentRect") if @handle.address == 0
     send_bool(@handle, "setReleasedWhenClosed:", false)
     send(@handle, "setTitle:", nsstring(title))
-    @view = msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*)).call(
-      send(SHARED.view_class, "alloc"), sel("initWithFrame:"), 0.0, 0.0, width.to_f64, height.to_f64)
+    @view = send_rect(send(SHARED.view_class, "alloc"), "initWithFrame:", cgrect(0.0, 0.0, width.to_f64, height.to_f64))
     mac_fatal("KilimView initWithFrame") if @view.address == 0
     (@view.as(UInt8*) + SHARED.box_offset).as(Void**).value = @box
     send(@handle, "setContentView:", @view)
@@ -442,8 +447,7 @@ pub class MacWindow
     @canvas.end_frame
     # The view is not flipped: its origin is at the bottom left.
     h = bounds.size.h
-    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Nil)).call(@view, sel("setNeedsDisplayInRect:"),
-      r.x.to_f64, h - (r.y + r.h).to_f64, r.w.to_f64, r.h.to_f64)
+    send_rect(@view, "setNeedsDisplayInRect:", cgrect(r.x.to_f64, h - (r.y + r.h).to_f64, r.w.to_f64, r.h.to_f64))
   end
 
   def draw_frame : Nil
@@ -453,7 +457,7 @@ pub class MacWindow
   end
 
   def bounds : LibMac::CGRect
-    msg(Proc(Void*, Void*, LibMac::CGRect)).call(@view, sel("bounds"))
+    get_rect(@view, "bounds")
   end
 
   # Hands the view's size (points) to Ui (always requests a redraw).
@@ -575,10 +579,8 @@ pub class MacWindow
   def ime_rect : LibMac::CGRect
     r = @ui.caret_rect || Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
     y = bounds.size.h - (r.y + r.h).to_f64
-    w = msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, Void*, LibMac::CGRect)).call(@view, sel("convertRect:toView:"),
-      r.x.to_f64, y, r.w.to_f64, r.h.to_f64, null)
-    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, LibMac::CGRect)).call(@handle, sel("convertRectToScreen:"),
-      w.origin.x, w.origin.y, w.size.w, w.size.h)
+    w = get_rect(@view, "convertRect:toView:", cgrect(r.x.to_f64, y, r.w.to_f64, r.h.to_f64), null, true)
+    get_rect(@handle, "convertRectToScreen:", w, null, false)
   end
 
   # Ui dropped the preedit (focus moved): the input method drops its composition too.

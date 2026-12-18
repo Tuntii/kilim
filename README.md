@@ -188,6 +188,16 @@ irm https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.sh | IYI_VERSION=0.22.0 sh
 ```
 
+### Linux arm64 and Intel Macs
+
+iyi 0.22.0 ships compilers for Windows x86-64, Linux x86-64 and macOS arm64
+only. For Linux arm64 and Intel Macs (x86-64) build on one of those with
+`iyi build --cross-compile --target aarch64-linux-gnu main.iyi` (or
+`x86_64-apple-darwin`): it writes `main.o` and prints the `cc` line that links
+it, which you run on the target. CI builds and runs kilim this way on both
+(`scripts/cross-build.sh`). On Intel Macs iyi 0.22.0 has no `group` or
+`spawn`, so an app there cannot send to an inbox from another thread.
+
 ### Linux: X11, Cairo, FreeType and HarfBuzz
 
 On Linux the default build is a native X11 backend (Xlib + Cairo + FreeType +
