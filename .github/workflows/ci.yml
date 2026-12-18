@@ -262,12 +262,116 @@ jobs:
             todo_x11.bmp
           if-no-files-found: warn
 
+  # Linux arm64 and Intel macOS: iyi ships no compiler for them, so a runner that has one
+  # cross-compiles every test and example (scripts/cross-build.sh) and the target runner
+  # links and runs them, the same checks as the smoke job's native rows.
+  cross-build:
+    name: cross-build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-arm64
+            os: ubuntu-24.04
+            target: aarch64-linux-gnu
+            programs: test/*_test.iyi examples/backend_name.iyi examples/smoke_x11.iyi examples/todo.iyi
+          # inbox_test needs group/spawn, which iyi 0.22 lacks on x86_64-darwin.
+          - label: macos-intel
+            os: macos-15
+            target: x86_64-apple-darwin
+            programs: $(ls test/*_test.iyi | grep -v /inbox_test) examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install iyi
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Cross-compile
+        shell: bash
+        run: bash scripts/cross-build.sh ${{ matrix.target }} cross ${{ matrix.programs }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cross-${{ matrix.label }}
+          path: cross/
+          if-no-files-found: error
+
+  cross:
+    name: smoke (${{ matrix.label }})
+    needs: cross-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            wrap: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
+            backend: x11
+            smoke: smoke_x11
+          - label: macos-intel
+            os: macos-15-intel
+            wrap: ""
+            backend: cocoa
+            smoke: smoke_macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: cross-${{ matrix.label }}
+          path: cross
+      - name: Build deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+      - name: Link
+        run: sh cross/link.sh
+      - name: Minimum macOS version
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          minos=$(otool -l cross/todo | awk '/LC_BUILD_VERSION/ { f = 1 } f && $1 == "minos" { print $2; exit }')
+          echo "Intel build: minos $minos" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test
+        shell: bash
+        run: |
+          pass=0; fail=0
+          for t in cross/*_test; do
+            if "$t" > test.log 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $t"; cat test.log; fi
+          done
+          echo "$pass passed, $fail failed"
+          test "$fail" = 0
+      - name: Backend name
+        shell: bash
+        run: test "$(./cross/backend_name | tail -n1)" = ${{ matrix.backend }}
+      - name: Smoke
+        run: ${{ matrix.wrap }} ./cross/${{ matrix.smoke }}
+      - name: Todo self-test
+        env:
+          KILIM_SELFTEST: todo-${{ matrix.label }}.bmp
+        run: ${{ matrix.wrap }} ./cross/todo
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: screenshots-${{ matrix.label }}
+          path: |
+            *.bmp
+          if-no-files-found: warn
+
   # Releases from master on demand (Run workflow) once every platform passed: semantic-release reads the
   # Conventional Commits since the last tag, picks the version (release.config.mjs),
   # tags it and publishes a GitHub release with the notes.
   release:
     name: release
-    needs: smoke
+    needs: [smoke, cross]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
