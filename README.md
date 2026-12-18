@@ -256,16 +256,17 @@ artifacts.
 
 ## Status
 
-kilim is at **v0.1**: small, tested, and young. Not there yet:
+kilim is at **v0.6**: native on Windows, macOS and Linux, tested in CI on
+Windows, Linux (x86-64 and arm64) and macOS (arm64 and Intel), and used by a
+real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
-- menu bar and multiple windows (one window per process);
-- image widget, theme system (light theme only), animation, drag and drop;
-- text selection and multi-line text;
-- inline IME composition: text typed through an input method arrives when it
-  is committed (on Windows the input method shows it until then in its own
-  window at the caret);
+- menu bar, context menus and multiple windows (one window per process);
+- image widget, theme system (light theme only), rich text, animation;
+- inline IME composition on Windows and Linux: text typed through an input
+  method arrives when it is committed, and until then the input method shows it
+  in its own window (on macOS it is drawn in the field);
 - accessibility (screen readers);
-- mobile and web.
+- Wayland (Linux runs on X11 or XWayland), mobile and web.
 
 A change repaints only what looks different: each frame is recorded and
 compared with the one before, and on Windows, macOS and Linux (X11) only the
