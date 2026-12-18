@@ -75,6 +75,7 @@ lib ::LibX11
   # Used by examples/smoke_x11.iyi only: synthetic keys, a remapped key, window readback.
   fun XKeysymToKeycode(dpy : Void*, keysym : UInt64) : UInt8
   fun XChangeKeyboardMapping(dpy : Void*, first : Int32, per_code : Int32, keysyms : UInt64*, n : Int32) : Int32
+  fun XGetKeyboardMapping(dpy : Void*, first : UInt8, count : Int32, per_code : Int32*) : UInt64*
   fun XkbSetXlibControls(dpy : Void*, affect : UInt32, values : UInt32) : UInt32
   fun XFillRectangle(dpy : Void*, d : UInt64, gc : Void*, x : Int32, y : Int32, w : UInt32, h : UInt32) : Int32
   fun XClearArea(dpy : Void*, win : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, exposures : Int32) : Int32

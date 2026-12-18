@@ -1,6 +1,7 @@
 # Link/open check of the native X11 backend's C pipeline: opens a display, creates and
 # maps a 64x64 window, draws on a Cairo image surface, reads the centre pixel back and
 # writes smoke_x11.bmp. Run under xvfb. Exits 0, or 1 with the reason.
+# On a desktop it also runs, but takes CLIPBOARD and leaves it empty when it exits.
 
 @[Unsafe("calls Xlib and Cairo through raw pointers")]
 module examples/smoke_x11
@@ -95,12 +96,24 @@ def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
   LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
 end
 
-# Gives the key that types `key` four keysyms: group 1 (unshifted, shifted), group 2 (same).
-def remap(dpy : Void*, key : UInt64, syms : Array(UInt64)) : UInt8
+# The keycode that types keysym `key`.
+def keycode(dpy : Void*, key : UInt64) : UInt8
   kc = LibX11.XKeysymToKeycode(dpy, key)
-  LibX11.XChangeKeyboardMapping(dpy, kc.to_i32, 4, syms.to_unsafe, 1)
-  LibX11.XSync(dpy, 0)
+  expect(kc != 0, "no key types keysym #{key}")
   kc
+end
+
+# Gives keycode kc the keysyms syms (four: group 1 unshifted, shifted, group 2 the same)
+# and returns the ones it had. Callers put them back: on a desktop, unlike under Xvfb,
+# the change would outlive the smoke.
+def remap(dpy : Void*, kc : UInt8, syms : Array(UInt64)) : Array(UInt64)
+  per = 0
+  old = LibX11.XGetKeyboardMapping(dpy, kc, 1, pointerof(per))
+  was = Array(UInt64).new(per) { |i| old[i] }
+  LibX11.XFree(old.as(Void*))
+  LibX11.XChangeKeyboardMapping(dpy, kc.to_i32, syms.size, syms.to_unsafe, 1)
+  LibX11.XSync(dpy, 0)
+  was
 end
 
 # The window's map state from the server: 0 unmapped, 2 viewable.
@@ -246,10 +259,13 @@ def main : Int32
   expect(drawn, "text drew something in the glyph box")
   canvas.close
 
-  # Clipboard: nothing owns CLIPBOARD yet (get returns at once), then a same-process
-  # round-trip through SelectionRequest/SelectionNotify. Run under `timeout` to catch a hang.
+  # Clipboard: with no owner get returns "" at once, then a same-process round-trip
+  # through SelectionRequest/SelectionNotify. Run under `timeout` to catch a hang.
+  # On a desktop another program may own CLIPBOARD already; then the no-owner check is skipped.
   clip = X11Clipboard.new(dpy, win)
-  expect(clip.get == "", "get with no owner")
+  if LibX11.XGetSelectionOwner(dpy, LibX11.XInternAtom(dpy, "CLIPBOARD", 0)) == 0
+    expect(clip.get == "", "get with no owner")
+  end
   expect(clip.set("kopyala çğ"), "set takes ownership")
   expect(clip.get == "kopyala çğ", "get round-trips what set")
   # Over the one-transfer cap (1 MiB): refused, not cut mid-character.
@@ -372,7 +388,8 @@ def main : Int32
 
   # A second, non-Latin layout: the q key types Cyrillic es in group 2. Without Ctrl it is
   # text; with Ctrl it is the shortcut key of the key's first keysym (c), like Ctrl+C.
-  kq = remap(wdpy, 0x71_u64, [0x63_u64, 0x43_u64, 0x6d3_u64, 0x6f3_u64])
+  kq = keycode(wdpy, 0x71_u64)
+  kq_was = remap(wdpy, kq, [0x63_u64, 0x43_u64, 0x6d3_u64, 0x6f3_u64])
   # Off: Xlib's own Ctrl fallback to a Latin keysym (XkbLC_ControlFallback, 1 << 4). An
   # input method does not always apply it; the window must not depend on it.
   LibX11.XkbSetXlibControls(wdpy, 16_u32, 0_u32)
@@ -384,6 +401,7 @@ def main : Int32
   send_key(wdpy, wwin, false, kq, 0x2004_u64)
   LibX11.XSync(wdpy, 0)
   w.step
+  remap(wdpy, kq, kq_was)
   kprobe.text = false
   expect(kprobe.texts == ["\u0441"], "group 2 q typed #{kprobe.texts}, expected Cyrillic es")
   last = kprobe.keys.last
@@ -533,13 +551,15 @@ def main : Int32
   w5 = X11Window.new("smoke x11 im", 200, 100, Box.new(Axis::Column, [kp5] of Widget))
   LibX11.unsetenv("XMODIFIERS".to_unsafe)
   LibX11.unsetenv("LC_ALL".to_unsafe)
-  kw = remap(w5.handle, 0x77_u64, [0x2bb_u64, 0x2ab_u64, 0x2bb_u64, 0x2ab_u64]) # gbreve, Gbreve
+  kw = keycode(w5.handle, 0x77_u64)
+  kw_was = remap(w5.handle, kw, [0x2bb_u64, 0x2ab_u64, 0x2bb_u64, 0x2ab_u64]) # gbreve, Gbreve
   w5.step
   w5.ui.focus(kp5)
   send_key(w5.handle, w5.window, true, kw)
   send_key(w5.handle, w5.window, false, kw)
   LibX11.XSync(w5.handle, 0)
   w5.step
+  remap(w5.handle, kw, kw_was)
   expect(kp5.texts == ["ğ"], "with a dead XMODIFIERS input method ğ typed #{kp5.texts}")
   w5.close
   puts "input method fallback: ok"
