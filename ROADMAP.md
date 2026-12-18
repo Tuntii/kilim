@@ -8,36 +8,33 @@ This is the plan for the thirteen months from November 2026 to November 2027:
 **one release a month and about ten pull requests a month**, ending with
 **v1.0.0** in November 2027.
 
-The plan is driven by a real app: **pano**, a desktop project tracker with
-GitHub sync and an MCP server, built with kilim in its own repository. What
+The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
+(planned as pano, the name used below), a desktop project tracker with GitHub
+sync and an MCP server, built with kilim in its own repository. What
 pano needs and kilim lacks comes first.
 
-## Where we are (v0.2.0)
+## Where we are (v0.6.0, December 2026)
+
+Releases ran ahead of the plan below: v0.6.0 shipped in December 2026 with
+most of what was planned for January to March 2027.
 
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
-  resize. Widgets: label, button, checkbox, text field with selection,
-  multi-line text area, selectable list, dropdown, confirmation dialog.
-- Timers, window shortcuts, and a typed inbox for results from background
-  threads.
-- **Windows: native backend** (Win32 + Direct2D + DirectWrite), the default.
-  No DLLs; per-monitor DPI; IME window at the caret; device-loss recovery.
-- **Linux: native X11 backend** (Xlib + Cairo + FreeType + HarfBuzz), the
-  default. SDL3 + SDL3_ttf is the fallback on every platform with `-Dsdl`.
-- **macOS: native AppKit backend**, with SDL3 + SDL3_ttf as the fallback.
-- CI on Windows, Linux and macOS: unit tests, smoke tests, a self-driving
-  to-do app with screenshots, and benchmarks.
-- Performance (Windows desktop, debug build, full frame of the to-do list):
-
-  | | 100 rows | 1,000 rows | 10,000 rows |
-  |---|---:|---:|---:|
-  | kilim core (layout + draw calls) | 0.03 ms | 0.29 ms | 3.0 ms |
-  | Native window (Direct2D) | 0.59 ms | 0.95 ms | 4.2 ms |
-  | SDL window | 0.26 ms | 0.68 ms | 3.8 ms |
-
-  A release build is 2-6x faster. The costs that grow with the tree: every
-  keystroke lays out the whole tree again (about 3 ms at 10,000 rows), and
-  hit-testing scans children one by one (0.14 ms per mouse move at 10,000
-  rows).
+  resize. Widgets: label (wrapping), button, checkbox, text field and
+  multi-line text area (selection, word moves, undo/redo), selectable list
+  with drag and drop between lists, dropdown, confirmation dialog.
+- Timers, window shortcuts, a typed inbox for results from background
+  threads, and windows that open hidden (`show: false`, `show`/`hide`).
+- **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
+  DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
+  Linux (Xlib + Cairo + FreeType + HarfBuzz). SDL3 + SDL3_ttf is the fallback
+  on every platform with `-Dsdl`.
+- Partial layout and redraw: only changed subtrees are laid out, and only the
+  area that looks different is drawn and presented.
+- CI on all five platforms: Windows x86-64, Linux x86-64 and arm64, macOS
+  arm64 and x86-64 (the last two cross-compiled, as iyi has no compiler
+  there). Unit tests, smoke tests, a self-driving to-do app with screenshots,
+  and benchmarks.
+- Performance numbers are in the README's Status section.
 
 ## What 1.0 contains
 
@@ -50,15 +47,14 @@ pano needs and kilim lacks comes first.
 | App | menu bar, context menus, toolbar, status bar, modal and file dialogs, multiple windows, keyboard shortcuts, file drop, cursors, timers and animation, a custom-drawing widget |
 | Text | selection, undo/redo, inline IME, Turkish, emoji and CJK; font sizes and weights, styled text, a Markdown view |
 | Look | light, dark and high-contrast themes, following the system; rounded corners; per-widget styles |
-| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows, Linux (X11) and (if the spike works) macOS |
+| Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows, Linux (X11) and macOS |
 | Quality | screen-reader support on Windows and macOS, packaging guides, API reference, tutorial, examples gallery |
 
 ## Decisions
 
-- **Native backends where they pay off.** Windows is native and stays the
-  default. macOS goes native in March 2027 if the February spike shows iyi can
-  drive AppKit ([#9](https://github.com/Tuntii/kilim/issues/9)); otherwise it
-  stays on SDL. Linux is native X11 by default; SDL is its fallback.
+- **Native backends where they pay off.** Windows, macOS (since v0.4.0) and
+  Linux (X11, since v0.5.0) are native by default; SDL is the fallback
+  everywhere with `-Dsdl`.
 - **No SDL GPU backend.** It was planned as the fast path, but the native
   backends already draw on the GPU and the benchmarks show kilim's own layout
   and draw traversal, not the backend, is the cost that grows. The effort goes
@@ -72,8 +68,10 @@ pano needs and kilim lacks comes first.
 
 ## How releases work
 
-- **One minor release a month**, v0.2.0 in November 2026 to v0.13.0 in October
-  2027, then v1.0.0 in November 2027.
+- **About one minor release a month**, then v1.0.0 in November 2027. The
+  months below keep their themes; their version numbers were the plan in
+  November 2026, and the real numbers follow from what has shipped (v0.6.0 in
+  December 2026).
 - Work merges to `master` all month. The release is cut in the last week of
   the month, from whatever is on `master` and green. A planned item that is
   not ready moves to the next month instead of delaying the release.
@@ -117,6 +115,8 @@ All items below shipped in v0.2.0. The first version of pano is built on it.
 
 ### December 2026: v0.3.0, fixes and what pano needs next
 
+Shipped in v0.3.0 to v0.4.0, along with the native macOS backend from March.
+
 1. ci: a `permissions:` block, Node 24 actions, cache the SDL build on Linux.
 2. fix: lay out before hit-testing when a frame is pending, so a batch of
    mouse events does not hit the previous layout.
@@ -136,6 +136,8 @@ All items below shipped in v0.2.0. The first version of pano is built on it.
 
 ### January 2027: v0.4.0, partial layout and redraw
 
+Items 3-5 shipped in v0.4.1 (with a DXGI swap chain for 7); the rest is open.
+
 1. bench: count idle wake-ups per second.
 2. ci: benchmark regression gate (median of several runs, agreed threshold).
 3. perf: skip `layout` for subtrees that did not change.
@@ -150,6 +152,9 @@ All items below shipped in v0.2.0. The first version of pano is built on it.
 10. docs: a performance guide for app authors.
 
 ### February 2027: v0.5.0, five platforms in CI and the macOS spike
+
+Items 1-6 are done: the spike passed and became the backend (v0.4.0), and
+Linux arm64 and macOS x86-64 run the whole suite in CI.
 
 1. ci: Linux arm64 spike, one program cross-compiled, linked and run
    ([#1](https://github.com/Tuntii/kilim/issues/1)).
@@ -168,8 +173,8 @@ All items below shipped in v0.2.0. The first version of pano is built on it.
 
 ### March 2027: v0.6.0, native macOS backend
 
-If the February spike failed, macOS stays on SDL, this month starts the text
-work of April, and everything after it moves up a month.
+All shipped in v0.4.0, in December 2026. This month goes to the open items of
+January and February and starts the text work of April.
 
 1. feat(macos): Objective-C runtime and framework bindings (`kilim/cocoa`).
 2. feat(macos): window and run loop (`MacWindow`).
@@ -225,14 +230,14 @@ work of April, and everything after it moves up a month.
 
 ### July 2027: v0.10.0, widgets
 
-1. feat: an overlay layer in `Ui` for popups.
+1. feat: an overlay layer in `Ui` for popups (shipped in v0.2.0).
 2. feat: radio group and toggle switch.
 3. feat: slider and number field.
 4. feat: progress bar and spinner.
-5. feat: dropdown.
+5. feat: dropdown (shipped in v0.2.0).
 6. feat: tooltip and toast notifications.
 7. feat: tabs.
-8. feat: modal dialog.
+8. feat: modal dialog (shipped in v0.2.0).
 9. feat: image widget (`std/png`) and image drawing on every backend.
 10. example: a widget gallery.
 
@@ -252,7 +257,7 @@ work of April, and everything after it moves up a month.
 
 ### September 2027: v0.12.0, app features
 
-1. feat: keyboard shortcuts.
+1. feat: keyboard shortcuts (shipped in v0.2.0).
 2. feat: menu bar (native on Windows and macOS) and context menus.
 3. feat: toolbar and status bar.
 4. feat: multiple windows per process.
@@ -262,7 +267,7 @@ work of April, and everything after it moves up a month.
 7. feat: window options (minimum size, icon, title changes) and asking before
    closing (`on_close` can cancel).
 8. feat: mouse cursors (I-beam over text, hand over links).
-9. feat: timers and an animation frame callback.
+9. feat: an animation frame callback (timers shipped in v0.2.0).
 10. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
 
 ### October 2027: v0.13.0, accessibility and packaging
@@ -296,8 +301,8 @@ work of April, and everything after it moves up a month.
 - **Manual checks on real machines**, before the release: Turkish and AltGr
   typing, a real IME, mouse wheel and natural scrolling, drag-resize, idle CPU,
   125-150 % scaling, moving between displays.
-- **Housekeeping**: the project board, issues, and the packs.iyi.dev listing
-  ([domify/iyipacks-website#1](https://github.com/domify/iyipacks-website/issues/1)).
+- **Housekeeping**: the project board, issues, and the
+  [packs.iyi.dev](https://packs.iyi.dev/github.com/tuntii/kilim) listing.
 
 ## After 1.0
 
@@ -310,17 +315,18 @@ work of April, and everything after it moves up a month.
   widgets.
 - Mobile and web.
 
-## CI matrix (target, February 2027)
+## CI matrix
 
 | Platform | Runner | iyi | Backend |
 |---|---|---|---|
 | Windows x86-64 | `windows-latest` | native | Win32 + Direct2D, and SDL with `-Dsdl` |
 | Linux x86-64 | `ubuntu-24.04` + Xvfb | native | native X11; SDL with `-Dsdl` |
-| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled from x86-64, linked on the runner ([#1](https://github.com/Tuntii/kilim/issues/1)) | native X11; SDL with `-Dsdl` |
-| macOS arm64 | `macos-15` | native | SDL; AppKit from March 2027 |
-| macOS x86-64 | `macos-15-intel` | cross-compiled from arm64, linked on the runner ([#2](https://github.com/Tuntii/kilim/issues/2)) | SDL; AppKit from March 2027 |
+| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled on `ubuntu-24.04`, linked on the runner | native X11 |
+| macOS arm64 | `macos-15` | native | AppKit, and SDL with `-Dsdl` |
+| macOS x86-64 | `macos-15-intel` | cross-compiled on `macos-15`, linked on the runner | AppKit |
 
-Each cell runs `iyi test`, the smoke test, the to-do selftest with a
-screenshot, and the benchmarks. iyi 0.22.0 publishes compiler binaries only for
-Windows x86-64, Linux x86-64 and macOS arm64, so the other two platforms
-compile on a supported host and link and run on the target runner.
+Each native row runs `iyi test`, the smoke test, the to-do selftest with a
+screenshot, and the benchmarks; the two cross-compiled rows run the tests, the
+smoke test and the to-do selftest. iyi 0.22.0 publishes compiler binaries only
+for Windows x86-64, Linux x86-64 and macOS arm64, and has no `group`/`spawn` on
+x86-64 macOS, so the Intel row skips the threaded inbox checks.
