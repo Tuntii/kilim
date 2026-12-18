@@ -13,6 +13,7 @@ module kilim/sdl
 lib ::LibSDL3
   INIT_VIDEO = 0x00000020_u32
 
+  WINDOW_HIDDEN             = 0x0000000000000008_u64
   WINDOW_RESIZABLE          = 0x0000000000000020_u64
   WINDOW_HIGH_PIXEL_DENSITY = 0x0000000000002000_u64
 
@@ -172,6 +173,9 @@ lib ::LibSDL3
   fun SDL_free(mem : Void*) : Void
   fun SDL_CreateWindow(title : UInt8*, w : Int32, h : Int32, flags : UInt64) : Void*
   fun SDL_DestroyWindow(window : Void*) : Void
+  fun SDL_ShowWindow(window : Void*) : Bool
+  fun SDL_HideWindow(window : Void*) : Bool
+  fun SDL_GetWindowFlags(window : Void*) : UInt64
   fun SDL_GetWindowSize(window : Void*, w : Int32*, h : Int32*) : Bool
   fun SDL_SetWindowSize(window : Void*, w : Int32, h : Int32) : Bool
   fun SDL_SyncWindow(window : Void*) : Bool

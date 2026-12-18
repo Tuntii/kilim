@@ -44,10 +44,13 @@ pub class SdlWindow
   # Raw SDL_Window*; for SDL calls kilim does not bind.
   getter handle : Void*
 
-  def initialize(title : String, width : Int32, height : Int32, root : Widget)
+  # show false: the window starts hidden (see `show`).
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
     sdl_fatal("SDL_Init") unless LibSDL3.SDL_Init(LibSDL3::INIT_VIDEO)
     sdl_fatal("TTF_Init") unless LibTTF.TTF_Init
-    @handle = LibSDL3.SDL_CreateWindow(title, width, height, LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY)
+    flags = LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY
+    flags |= LibSDL3::WINDOW_HIDDEN unless show
+    @handle = LibSDL3.SDL_CreateWindow(title, width, height, flags)
     sdl_fatal("SDL_CreateWindow") if @handle.address == 0
     @renderer = LibSDL3.SDL_CreateRenderer(@handle, Pointer(UInt8).new(0_u64))
     sdl_fatal("SDL_CreateRenderer") if @renderer.address == 0
@@ -87,6 +90,21 @@ pub class SdlWindow
   end
 
   # Waits for and handles events until closed, then closes.
+  # Shows the window.
+  pub def show : Nil
+    LibSDL3.SDL_ShowWindow(@handle)
+  end
+
+  # Hides the window; it keeps running.
+  pub def hide : Nil
+    LibSDL3.SDL_HideWindow(@handle)
+  end
+
+  # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
+  pub def visible? : Bool
+    (LibSDL3.SDL_GetWindowFlags(@handle) & LibSDL3::WINDOW_HIDDEN) == 0
+  end
+
   pub def run : Nil
     present
     until @quit

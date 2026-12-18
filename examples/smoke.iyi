@@ -223,6 +223,19 @@ def main : Int32
   results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
   fail("a handler ran after close") unless title.text == "done"
+
+  # A window can start hidden; show and hide toggle it.
+  hw = Window.new("smoke hidden", 200, 100, Label.new("hidden"), show: false)
+  fail("a window opened with show: false is visible") if hw.visible?
+  hw.step
+  hw.show
+  hw.step
+  fail("show did not show the window") unless hw.visible?
+  hw.hide
+  hw.step
+  fail("hide did not hide the window") if hw.visible?
+  hw.close
+  puts "hidden window: ok"
   puts "smoke ok"
   0
 end
