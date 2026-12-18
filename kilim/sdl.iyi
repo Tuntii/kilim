@@ -18,6 +18,12 @@ lib ::LibSDL3
   WINDOW_HIGH_PIXEL_DENSITY = 0x0000000000002000_u64
 
   BLENDMODE_BLEND = 0x00000001_u32
+  BLENDMODE_BLEND_PREMULTIPLIED = 0x00000010_u32
+  # SDL_SystemTheme
+  SYSTEM_THEME_DARK = 2
+  # SDL_PIXELFORMAT_ARGB8888: B, G, R, A in memory on a little-endian machine.
+  PIXELFORMAT_ARGB8888 = 0x16362004_u32
+  TEXTUREACCESS_STATIC = 0
 
   EVENT_QUIT                         = 0x100_u32
   EVENT_WINDOW_EXPOSED               = 0x204_u32
@@ -181,6 +187,8 @@ lib ::LibSDL3
   fun SDL_SyncWindow(window : Void*) : Bool
   fun SDL_GetWindowPixelDensity(window : Void*) : Float32
   fun SDL_CreateRenderer(window : Void*, name : UInt8*) : Void*
+  fun SDL_GetRenderer(window : Void*) : Void*
+  fun SDL_GetSystemTheme : Int32
   fun SDL_DestroyRenderer(renderer : Void*) : Void
   fun SDL_SetRenderDrawColor(renderer : Void*, r : UInt8, g : UInt8, b : UInt8, a : UInt8) : Bool
   fun SDL_SetRenderDrawBlendMode(renderer : Void*, mode : UInt32) : Bool
@@ -194,6 +202,9 @@ lib ::LibSDL3
   fun SDL_RenderPresent(renderer : Void*) : Bool
   fun SDL_RenderReadPixels(renderer : Void*, rect : Rect*) : Void*
   fun SDL_CreateTextureFromSurface(renderer : Void*, surface : Void*) : Void*
+  fun SDL_CreateTexture(renderer : Void*, format : UInt32, access : Int32, w : Int32, h : Int32) : Void*
+  fun SDL_UpdateTexture(texture : Void*, rect : Rect*, pixels : Void*, pitch : Int32) : Bool
+  fun SDL_SetTextureBlendMode(texture : Void*, mode : UInt32) : Bool
   fun SDL_GetTextureSize(texture : Void*, w : Float32*, h : Float32*) : Bool
   fun SDL_DestroyTexture(texture : Void*) : Void
   fun SDL_SaveBMP(surface : Void*, file : UInt8*) : Bool

@@ -4,7 +4,7 @@ module kilim/ui
 
 import std/float
 import kilim/geom::{Rect}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Palette}
 import kilim/display_list::{DisplayList}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
@@ -249,6 +249,17 @@ pub class Ui < Context
     true
   end
 
+  # The colours the window draws in (light unless set). Setting another repaints it all.
+  pub def palette : Palette
+    @list.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @list.palette = p
+    @canvas.palette = p
+    repaint_all
+  end
+
   # The window lost its pixels (a new surface, an expose): the next prepare covers it all.
   pub def repaint_all : Nil
     @fresh = true
@@ -260,10 +271,10 @@ pub class Ui < Context
   end
 
   def draw(c : Canvas) : Nil
-    c.fill_rect(surface, BG)
+    c.fill_rect(surface, c.palette.bg)
     @root.draw(c)
     if m = @modal
-      c.fill_rect(surface, SCRIM)
+      c.fill_rect(surface, c.palette.scrim)
       m.draw(c)
     end
     if o = @overlay
@@ -286,9 +297,9 @@ pub class Ui < Context
     x = 0_f32 if x < 0
     y = 0_f32 if y < 0
     r = Rect.new(x, y, w, h)
-    c.fill_rect(r, POPUP_BG)
-    c.stroke_rect(r, BORDER)
-    c.text(x + PADDING, y + PADDING / 2, d.label, FG)
+    c.fill_rect(r, c.palette.popup_bg)
+    c.stroke_rect(r, c.palette.border)
+    c.text(x + PADDING, y + PADDING / 2, d.label, c.palette.fg)
   end
 
   # Ends the drag without a drop: Escape, a modal, a resize, a lost mouse capture,
@@ -381,9 +392,9 @@ pub class Ui < Context
     x = r.x
     x = @w - w if x + w > @w
     x = 0_f32 if x < 0
-    c.fill_rect(Rect.new(x, r.y, w, h), POPUP_BG)
-    c.text(x, r.y, @preedit, FG)
-    c.line(x, r.y + h - 1, x + w, r.y + h - 1, FG)
+    c.fill_rect(Rect.new(x, r.y, w, h), c.palette.popup_bg)
+    c.text(x, r.y, @preedit, c.palette.fg)
+    c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
   pub def focus(w : Widget?) : Nil

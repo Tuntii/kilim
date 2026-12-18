@@ -4,6 +4,7 @@ module kilim/testing
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
 import kilim/clipboard::{Clipboard}
 
 pub def expect(cond : Bool, msg : String) : Nil
@@ -36,6 +37,10 @@ pub class RecordCanvas < Canvas
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     @calls << "text #{x},#{y},#{s}"
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
+    @calls << "image #{img.width}x#{img.height} #{r.x},#{r.y},#{r.w},#{r.h}"
   end
 
   pub def measure(s : String) : Size

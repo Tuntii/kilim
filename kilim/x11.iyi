@@ -78,6 +78,7 @@ lib ::LibX11
   fun XGetKeyboardMapping(dpy : Void*, first : UInt8, count : Int32, per_code : Int32*) : UInt64*
   fun XkbSetXlibControls(dpy : Void*, affect : UInt32, values : UInt32) : UInt32
   fun XFillRectangle(dpy : Void*, d : UInt64, gc : Void*, x : Int32, y : Int32, w : UInt32, h : UInt32) : Int32
+  fun XSetWindowBackground(dpy : Void*, win : UInt64, pixel : UInt64) : Int32
   fun XClearArea(dpy : Void*, win : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, exposures : Int32) : Int32
   fun XGetImage(dpy : Void*, d : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, planes : UInt64, format : Int32) : Void*
   fun XGetPixel(image : Void*, x : Int32, y : Int32) : UInt64
@@ -120,6 +121,7 @@ lib ::LibX11
   fun cairo_image_surface_get_data(surface : Void*) : UInt8*
   fun cairo_image_surface_get_stride(surface : Void*) : Int32
   fun cairo_surface_flush(surface : Void*) : Void
+  fun cairo_surface_mark_dirty(surface : Void*) : Void
   fun cairo_surface_destroy(surface : Void*) : Void
   fun cairo_create(surface : Void*) : Void*
   fun cairo_destroy(cr : Void*) : Void
@@ -135,6 +137,12 @@ lib ::LibX11
   fun cairo_save(cr : Void*) : Void
   fun cairo_restore(cr : Void*) : Void
   fun cairo_clip(cr : Void*) : Void
+  fun cairo_translate(cr : Void*, x : Float64, y : Float64) : Void
+  fun cairo_scale(cr : Void*, x : Float64, y : Float64) : Void
+  fun cairo_set_source_surface(cr : Void*, surface : Void*, x : Float64, y : Float64) : Void
+  fun cairo_get_source(cr : Void*) : Void*
+  fun cairo_pattern_set_filter(pattern : Void*, filter : Int32) : Void
+  fun cairo_pattern_set_extend(pattern : Void*, extend : Int32) : Void
   fun cairo_font_options_create : Void*
   fun cairo_font_options_set_antialias(opts : Void*, mode : Int32) : Void
   fun cairo_font_options_destroy(opts : Void*) : Void

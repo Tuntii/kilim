@@ -165,7 +165,7 @@ pub class ListView < Widget
 
   pub def draw(c : Canvas) : Nil
     # With no selected row to carry the ring, the visible part of the list shows the focus.
-    c.stroke_rect(@bounds.intersect(viewport), FOCUS_RING) if focused && @selected.nil?
+    c.stroke_rect(@bounds.intersect(viewport), c.palette.focus_ring) if focused && @selected.nil?
     draw_drop_mark(c)
     return if @rows.empty?
     measure_rows(c)
@@ -187,7 +187,7 @@ pub class ListView < Widget
     y = @bounds.y + @tops[at] - 1
     y = @bounds.y if y < @bounds.y
     y = @bounds.y + @bounds.h - 2 if y + 2 > @bounds.y + @bounds.h && @bounds.h >= 2
-    c.fill_rect(Rect.new(@bounds.x, y, @bounds.w, 2_f32), ACCENT)
+    c.fill_rect(Rect.new(@bounds.x, y, @bounds.w, 2_f32), c.palette.accent)
   end
 
   # Where a drop at screen-y y goes: before the row whose top half it is in.
@@ -234,15 +234,15 @@ pub class ListView < Widget
     r = @rows[i]
     w = rr.w - 2 * PADDING
     if r.header
-      c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), MUTED)
+      c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), c.palette.muted)
       return
     end
     if @selected == i
-      c.fill_rect(rr, ROW_SELECTED)
-      c.stroke_rect(rr, FOCUS_RING) if focused
+      c.fill_rect(rr, c.palette.row_selected)
+      c.stroke_rect(rr, c.palette.focus_ring) if focused
     end
-    c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), FG)
-    c.text(rr.x + PADDING, rr.y + PADDING / 2 + c.line_height, ellipsize(c, r.detail, w), MUTED) unless r.detail.empty?
+    c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), c.palette.fg)
+    c.text(rr.x + PADDING, rr.y + PADDING / 2 + c.line_height, ellipsize(c, r.detail, w), c.palette.muted) unless r.detail.empty?
   end
 
   pub def handle(e : Event, ui : Context) : Bool

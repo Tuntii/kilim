@@ -8,6 +8,7 @@ import bench/timing::{todo_tree, list_tree, set_row_text, header, measure}
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
 import kilim/ui::{Ui}
 import kilim/widget::{Widget, Sizing}
 import kilim/box::{Box, Axis}
@@ -29,6 +30,9 @@ class NullCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
   end
 
   pub def measure(s : String) : Size

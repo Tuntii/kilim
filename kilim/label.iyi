@@ -17,7 +17,7 @@ pub class Label < Widget
   getter wrap : Bool
 
   def initialize(@text : String, color : Color? = nil, @wrap : Bool = false)
-    @color = color || FG
+    @color = color
   end
 
   pub def text=(s : String) : Nil
@@ -60,7 +60,7 @@ pub class Label < Widget
 
   pub def draw(c : Canvas) : Nil
     unless @wrap
-      c.text(bounds.x, bounds.y, @text, @color)
+      c.text(bounds.x, bounds.y, @text, @color || c.palette.fg)
       return
     end
     lh = c.line_height
@@ -70,13 +70,14 @@ pub class Label < Widget
     @lines.each do |l|
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
-        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, @color)
+        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, @color || c.palette.fg)
       end
       y += lh
     end
   end
 
-  @color : Color
+  # nil draws in the palette's text colour.
+  @color : Color?
   @wrap_w : Float32 = -1_f32
   @lines : Array(Line) = [] of Line
 end

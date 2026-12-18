@@ -24,6 +24,9 @@ import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
 import kilim/window::{Window}
 import kilim/canvas::{Color}
+import kilim/geom::{Size}
+import kilim/image::{Image}
+import kilim/image_view::{ImageView}
 import kilim/theme::*
 
 PAD = 12_f32
@@ -89,6 +92,10 @@ def near?(p : UInt32, c : Color) : Bool
   ch.call(16, c.r) && ch.call(8, c.g) && ch.call(0, c.b)
 end
 
+def bytes(list : Array(Int32)) : String
+  String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
 def hex(p : UInt32) : String
   "#" + (p & 0xFFFFFF_u32).to_s(16).rjust(6, '0')
 end
@@ -101,7 +108,15 @@ def main : Int32
   title = Label.new("Merhaba şöğüt")
   hint = Label.new("Bu uzun açıklama dar pencerede satırlara bölünür; şöğüt.", nil, true)
   status = Dropdown.new(["To do", "Doing", "Done"])
-  root = Box.new(Axis::Column, [title, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
+  # 4 x 4 in quadrants of 2 x 2: red and blue on top, clear green and white below.
+  quads = [[200, 40, 20, 255], [20, 60, 200, 255], [0, 255, 0, 0], [255, 255, 255, 255]]
+  rgba = [] of Int32
+  4.times { |y| 4.times { |x| rgba.concat(quads[(y // 2) * 2 + x // 2]) } }
+  picture = Image.from_rgba(4, 4, bytes(rgba))
+  fail("Image.from_rgba") if picture.nil?
+  shown = ImageView.new(picture, Size.new(16_f32, 16_f32))
+  head = Box.new(Axis::Row, [title, shown] of Widget, spacing: 8_f32)
+  root = Box.new(Axis::Column, [head, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
   win = Window.new("smoke", 320, 260, root)
   win.step
   puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
@@ -275,7 +290,49 @@ def main : Int32
     y += 1_f32 / d
   end
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
-  puts "pixels: ok at #{d}x (label ink #{ink})"
+  # The image, stretched 4 times: each quadrant's middle is its colour
+  # (premultiplied BGRA in, the right channels out); the clear one shows the background.
+  if img = shown.image
+    f = ImageView.fit(img, shown.bounds)
+    {
+      {0.25_f32, 0.25_f32, Color.new(200_u8, 40_u8, 20_u8)},
+      {0.75_f32, 0.25_f32, Color.new(20_u8, 60_u8, 200_u8)},
+      {0.25_f32, 0.75_f32, BG},
+      {0.75_f32, 0.75_f32, Color.new(255_u8, 255_u8, 255_u8)},
+    }.each do |q|
+      got = pixel(px, w, d, f.x + f.w * q[0], f.y + f.h * q[1])
+      fail("image pixel at #{q[0]}, #{q[1]} is #{hex(got)}") unless near?(got, q[2])
+    end
+  end
+  puts "pixels: ok at #{d}x (label ink #{ink}, image)"
+
+  # The dark palette: the whole window again in its colours, light text on dark.
+  puts "system dark: #{win.system_dark?}"
+  win.palette = DARK
+  fail("the window's palette is not dark") unless win.palette.dark
+  dpx = win.screenshot("smoke_macos_dark.bmp")
+  dbg = pixel(dpx, w, d, 2_f32, 2_f32)
+  fail("dark background is #{hex(dbg)}") unless near?(dbg, DARK.bg)
+  dfill = pixel(dpx, w, d, bb.x + 3, bb.y + 3)
+  fail("dark button fill is #{hex(dfill)}") unless near?(dfill, button.hovered ? DARK.button_hover : DARK.button_bg)
+  dring = pixel(dpx, w, d, ib.x, ib.y + ib.h / 2)
+  fail("dark focus ring is #{hex(dring)}") unless near?(dring, DARK.focus_ring)
+  lit = 0
+  y = lb.y
+  while y < lb.y + lb.h
+    x = lb.x
+    while x < lb.x + lb.w
+      p = pixel(dpx, w, d, x, y)
+      lit += 1 if (p & 0xFF_u32) > 150_u32 && ((p >> 8) & 0xFF_u32) > 150_u32
+      x += 1_f32 / d
+    end
+    y += 1_f32 / d
+  end
+  fail("dark label has #{lit} light pixels, expected text") unless lit > 50
+  win.palette = LIGHT
+  lpx = win.screenshot("smoke_macos.bmp")
+  fail("back to light, the background is #{hex(pixel(lpx, w, d, 2_f32, 2_f32))}") unless near?(pixel(lpx, w, d, 2_f32, 2_f32), BG)
+  puts "dark: ok (label ink #{lit})"
   LibMac.class_replaceMethod(cls("NSWindow"), sel("backingScaleFactor"), old_scale, "d@:")
   send(view, "windowDidChangeBackingProperties:", null)
   win.step

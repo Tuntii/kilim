@@ -86,6 +86,7 @@ Built something with kilim? Open a pull request to add it here.
 | `dropdown(options, selected:, on_change:, sizing:)` | Shows the chosen option; a click, Space or Enter opens the list as an overlay. Up and Down change the choice, Enter or a click picks, Escape or a click outside closes (that click does not reach the widget under it). |
 | `confirm(ui, title, message, ok_text, &on_ok)` | A modal confirmation: centred over a dimmed window, Cancel / `ok_text`. OK has the focus, so Enter confirms (Enter on a focused Cancel cancels); Escape cancels. Input behind it is ignored, Tab stays inside, window shortcuts do not fire, and focus goes back to the previous widget on close. The block runs after the dialog closes. Underneath: `Context#show_modal(widget)` / `#close_modal`; a dropdown inside a modal opens above it. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport with a scrollbar. |
+| `image(img, size:)` | Shows an image, scaled to fit with its aspect ratio kept and centred; `image =` changes it, `nil` shows nothing. It asks for `size` (a `Size`) if given, else for the image's own size. Make one with `Kilim::Image::Image.from_png(bytes)` (read through `std/png`) or `.from_rgba(width, height, bytes)`; both answer `nil` for data they cannot use. An image never changes, so one made on another thread can be sent through an inbox; `from_png` itself has to run on the UI thread for now (iyi 0.22's `std/png` cannot be reached from a parallel task). Any widget can draw one too: `canvas.draw_image(img, rect)`. |
 | `list_view(on_select:, sizing:)` | A selectable list; set `rows =` to `ListRow`s (title, optional detail line, header rows). Up, Down, PageUp and PageDown move the selection; long text ends in an ellipsis. Put it inside `scroll(...)`: on its own it neither scrolls nor keeps the selection in view. `rows =` keeps the selection on the row with the same `key`, so read `selected` after it. |
 
 **Sizing.** Each child of a `row` or `column` sizes itself along that box's
@@ -118,6 +119,18 @@ sees every window message before kilim does; returning `true` marks it handled.
 Use it for what kilim has no API for: a tray icon's callback message, `WM_CLOSE`
 to hide instead of quit, `TaskbarCreated`. A window started hidden on Windows
 creates no Direct3D device until it is first shown.
+
+**Light and dark.** Widgets draw in the window's palette, light by default.
+`win.palette = Kilim::Theme::DARK` switches the window to the dark one (and
+`LIGHT` back): everything repaints in its colours, and on Windows and macOS the
+title bar turns dark too. `win.system_dark?` says whether the system is set to
+dark mode (Windows, macOS and SDL; X11 has no such setting and answers `false`).
+kilim does not switch by itself; on Windows, an app that follows the system can
+ask again when `win.hook` sees `WM_SETTINGCHANGE`. A widget of your own draws
+with `c.palette.fg`, `c.palette.bg` and the rest (see `Palette` in
+`kilim/canvas.iyi`) rather than fixed colours, so it follows too; a `Label`
+given its own colour keeps it. The old constants (`FG`, `BG`, ...) are the light
+palette's colours.
 
 **Background work.** Slow work (a network sync, a file scan) runs in a
 task of its own (`g.spawn(unit: :new)`) and hands its result to the UI through
@@ -271,7 +284,7 @@ Windows, Linux (x86-64 and arm64) and macOS (arm64 and Intel), and used by a
 real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
 - menu bar, context menus and multiple windows (one window per process);
-- image widget, theme system (light theme only), rich text, animation;
+- metrics in the theme, high contrast, rounded corners, rich text, animation;
 - inline IME composition on Windows and Linux: text typed through an input
   method arrives when it is committed, and until then the input method shows it
   in its own window (on macOS it is drawn in the field);

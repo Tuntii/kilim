@@ -188,6 +188,14 @@ lib ::LibD2D
   end
 
   # D2D1_BITMAP_PROPERTIES1
+  # D2D1_BITMAP_PROPERTIES
+  struct BitmapProps
+    format : UInt32
+    alpha_mode : UInt32
+    dpi_x : Float32
+    dpi_y : Float32
+  end
+
   struct BitmapProps1
     format : UInt32
     alpha_mode : UInt32
@@ -230,6 +238,15 @@ lib ::LibD2D
 
   fun D2D1CreateFactory(type : UInt32, riid : Guid*, opts : Void*, out : Void**) : Int32
 end
+
+# The title bar's dark mode (Windows 10 20H1 and later; older ones ignore it).
+@[Link("dwmapi")]
+lib ::LibDwm
+  fun DwmSetWindowAttribute(hwnd : Void*, attr : UInt32, value : Void*, size : UInt32) : Int32
+end
+
+pub DWMWA_USE_IMMERSIVE_DARK_MODE = 20_u32
+pub RRF_RT_REG_DWORD = 0x10_u32
 
 @[Link("d3d11")]
 lib ::LibD3D11

@@ -1,0 +1,62 @@
+# A picture to draw: `Canvas#draw_image` scales it into a rectangle, and the
+# image widget (kilim/image_view) shows one. Pixels are kept as every native
+# backend takes them: 8-bit blue, green, red, alpha, alpha premultiplied, rows
+# top to bottom, so a backend uploads them as they are.
+#
+# An image never changes after it is made, so it is Share: one made on a worker
+# thread can be handed to the UI thread through an inbox. `from_png` cannot run
+# on another thread yet: iyi 0.22's std/png keeps tables in module state that a
+# parallel task may not reach, so decode PNGs on the UI thread.
+
+module kilim/image
+
+import std/png::{Png, PngFile}
+
+pub class Image
+  getter width : Int32
+  getter height : Int32
+  # width * height * 4 bytes: B, G, R, A, premultiplied.
+  getter bgra : String
+
+  # From premultiplied BGRA bytes, as `bgra` holds them.
+  def initialize(@width : Int32, @height : Int32, @bgra : String)
+  end
+
+  # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
+  # nil if *rgba* is not width * height * 4 bytes.
+  pub def self.from_rgba(width : Int32, height : Int32, rgba : String) : Image?
+    return nil if width <= 0 || height <= 0 || rgba.bytesize != width * height * 4
+    bytes = String.build(rgba.bytesize) do |io|
+      i = 0
+      n = rgba.bytesize
+      while i < n
+        a = rgba.byte_at(i + 3).to_i32
+        io.write_byte(premultiply(rgba.byte_at(i + 2).to_i32, a))
+        io.write_byte(premultiply(rgba.byte_at(i + 1).to_i32, a))
+        io.write_byte(premultiply(rgba.byte_at(i).to_i32, a))
+        io.write_byte(a.to_u8)
+        i += 4
+      end
+    end
+    Image.new(width, height, bytes)
+  end
+
+  # A PNG file's bytes, read with std/png; nil if it is not a PNG std/png can read.
+  pub def self.from_png(data : String) : Image?
+    f = Png.decode(data)
+    return nil unless f.is_a?(PngFile)
+    from_rgba(f.image.width, f.image.height, f.image.to_rgba8)
+  end
+
+  # c * a / 255, rounded.
+  def self.premultiply(c : Int32, a : Int32) : UInt8
+    return c.to_u8 if a == 255
+    ((c * a + 127) // 255).to_u8
+  end
+
+  # The pixel at x, y as {r, g, b, a}, premultiplied.
+  pub def pixel(x : Int32, y : Int32) : Tuple(UInt8, UInt8, UInt8, UInt8)
+    i = (y * @width + x) * 4
+    {@bgra.byte_at(i + 2), @bgra.byte_at(i + 1), @bgra.byte_at(i), @bgra.byte_at(i + 3)}
+  end
+end

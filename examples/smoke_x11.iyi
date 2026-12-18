@@ -11,6 +11,7 @@ import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
 import kilim/canvas::{Canvas, Color}
+import kilim/image::{Image}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/x11_window::{X11Window, xft_density}
@@ -18,7 +19,7 @@ import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
 import kilim/box::*
-import kilim/theme::{BG}
+import kilim/theme::{BG, DARK, LIGHT}
 
 class Counter
   property n = 0
@@ -146,6 +147,15 @@ def window_pixel(dpy : Void*, win : UInt64, x : Int32, y : Int32) : UInt64
 end
 
 # A NUL-terminated C string.
+def bytes(list : Array(Int32)) : String
+  String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
+# Same pixel, within 2 per channel (filtering may round).
+def close?(a : UInt32, b : UInt32) : Bool
+  [0, 8, 16, 24].all? { |s| (((a >> s) & 0xFF_u32).to_i - ((b >> s) & 0xFF_u32).to_i).abs <= 2 }
+end
+
 def cstr(p : UInt8*) : String
   return "" if p.address == 0
   len = 0
@@ -257,6 +267,26 @@ def main : Int32
   drawn = false
   (2...28).each { |y| (34...62).each { |x| drawn = true if px[y * 64 + x] != 0xFF000000_u32 } }
   expect(drawn, "text drew something in the glyph box")
+
+  # draw_image: a 4 x 4 image in quadrants of 2 x 2 (red, blue; clear, white) drawn
+  # 16 px wide on black. Each quadrant's middle is its colour; the clear one stays black.
+  # 4 x 4 in quadrants of 2 x 2: red and blue on top, clear green and white below.
+  quads = [[200, 40, 20, 255], [20, 60, 200, 255], [0, 255, 0, 0], [255, 255, 255, 255]]
+  rgba = [] of Int32
+  4.times { |y| 4.times { |x| rgba.concat(quads[(y // 2) * 2 + x // 2]) } }
+  picture = Image.from_rgba(4, 4, bytes(rgba))
+  expect(!picture.nil?, "Image.from_rgba")
+  if img = picture
+    canvas.fill_rect(Rect.new(0_f32, 32_f32, 16_f32, 16_f32), Color.new(0_u8, 0_u8, 0_u8))
+    canvas.draw_image(img, Rect.new(0_f32, 32_f32, 16_f32, 16_f32))
+    LibX11.cairo_surface_flush(surf)
+    [
+      {4, 36, 0xFFC82814_u32}, {12, 36, 0xFF143CC8_u32}, {4, 44, 0xFF000000_u32}, {12, 44, 0xFFFFFFFF_u32},
+    ].each do |q|
+      seen = px[q[1] * 64 + q[0]]
+      expect(close?(seen, q[2]), "image pixel at #{q[0]}, #{q[1]}: #{seen.to_s(16)}, expected #{q[2].to_s(16)}")
+    end
+  end
   canvas.close
 
   # Clipboard: with no owner get returns "" at once, then a same-process round-trip
@@ -439,6 +469,21 @@ def main : Int32
   cleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
   bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
   expect(cleared == bg, "window background is #{cleared.to_s(16)}, expected #{bg.to_s(16)}")
+
+  # The dark palette: the whole window in its colours, and the server's background
+  # for the window (shown before kilim draws) follows it.
+  puts "system dark: #{w.system_dark?}"
+  w.palette = DARK
+  dshot = w.screenshot("x11_dark.bmp")
+  dark_bg = (DARK.bg.r.to_u64 << 16) | (DARK.bg.g.to_u64 << 8) | DARK.bg.b.to_u64
+  expect((dshot[2].to_u64 & 0xFFFFFF_u64) == dark_bg, "dark background is #{dshot[2].to_s(16)}, expected #{dark_bg.to_s(16)}")
+  LibX11.XClearArea(wdpy, wwin, ww - 4, wh - 4, 4_u32, 4_u32, 0)
+  LibX11.XSync(wdpy, 0)
+  dcleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  expect(dcleared == dark_bg, "dark window background is #{dcleared.to_s(16)}")
+  w.palette = LIGHT
+  w.step
+  puts "dark: ok"
 
   # screenshot returns w*h pixels and writes the bmp.
   shot = w.screenshot("x11_win.bmp")

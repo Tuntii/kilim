@@ -84,24 +84,24 @@ pub class Textbox < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, BUTTON_BG)
-    c.stroke_rect(bounds, focused ? FOCUS_RING : BORDER)
+    c.fill_rect(bounds, c.palette.button_bg)
+    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
     ty = bounds.y + (bounds.h - c.line_height) / 2
     c.push_clip(bounds.inset(PADDING / 2))
     if sel = @edit.selection
       x0 = bounds.x + PADDING - @scroll_x
       xa = x0 + c.measure(@edit.prefix(sel[0])).w
       xb = x0 + c.measure(@edit.prefix(sel[1])).w
-      c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), SELECTION)
+      c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), c.palette.selection)
     end
     if @edit.size == 0
-      c.text(bounds.x + PADDING, ty, @placeholder, MUTED)
+      c.text(bounds.x + PADDING, ty, @placeholder, c.palette.muted)
     else
-      c.text(bounds.x + PADDING - @scroll_x, ty, @edit.text, FG)
+      c.text(bounds.x + PADDING - @scroll_x, ty, @edit.text, c.palette.fg)
     end
     if focused && @caret_visible
       r = caret_at(c)
-      c.line(r.x, r.y, r.x, r.y + r.h, FG)
+      c.line(r.x, r.y, r.x, r.y + r.h, c.palette.fg)
     end
     c.pop_clip
   end

@@ -24,10 +24,10 @@ pub class Button < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    bg = pressed ? BUTTON_PRESSED : (hovered ? BUTTON_HOVER : BUTTON_BG)
+    bg = pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg)
     c.fill_rect(bounds, bg)
-    c.stroke_rect(bounds, focused ? FOCUS_RING : BORDER)
-    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, FG)
+    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
+    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, c.palette.fg)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

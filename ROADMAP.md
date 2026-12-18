@@ -218,9 +218,11 @@ January and February and starts the text work of April.
 2. feat: minimum and maximum sizes.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
-5. feat: a theme object; colours and metrics move out of constants.
-6. feat: a built-in dark theme.
-7. feat: follow the system's light or dark setting (Windows, macOS).
+5. feat: a theme object; colours and metrics move out of constants (colours
+   shipped early, as `Palette`; metrics are still constants).
+6. feat: a built-in dark theme (shipped early).
+7. feat: follow the system's light or dark setting (Windows, macOS) (shipped
+   early as `system_dark?`, which an app asks; kilim does not switch by itself).
 8. feat: rounded corners on every backend.
 9. feat: per-widget style overrides.
 10. docs: a theming guide.
@@ -235,7 +237,7 @@ January and February and starts the text work of April.
 6. feat: tooltip and toast notifications.
 7. feat: tabs.
 8. feat: modal dialog (shipped in v0.2.0).
-9. feat: image widget (`std/png`) and image drawing on every backend.
+9. feat: image widget (`std/png`) and image drawing on every backend (shipped in v0.7.0).
 10. example: a widget gallery.
 
 ### August 2027: v0.11.0, lists and data

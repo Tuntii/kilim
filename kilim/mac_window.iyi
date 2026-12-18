@@ -10,6 +10,7 @@ import std/int
 import std/box::{Box}
 import kilim/cocoa::*
 import kilim/cg_canvas::{CgCanvas, MacClipboard}
+import kilim/canvas::{Palette}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -288,6 +289,24 @@ pub class MacWindow
   pub def show : Nil
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  # The colours the window draws in; the title bar and system controls follow
+  # through the window's appearance (Aqua or Dark Aqua).
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+    name = p.dark ? "NSAppearanceNameDarkAqua" : "NSAppearanceNameAqua"
+    send(@handle, "setAppearance:", send(cls("NSAppearance"), "appearanceNamed:", nsstring(name)))
+  end
+
+  # Whether the system is in dark mode (AppleInterfaceStyle is "Dark").
+  pub def system_dark? : Bool
+    defaults = send(cls("NSUserDefaults"), "standardUserDefaults")
+    from_nsstring(send(defaults, "stringForKey:", nsstring("AppleInterfaceStyle"))) == "Dark"
   end
 
   # Takes the window off the screen; it keeps running.

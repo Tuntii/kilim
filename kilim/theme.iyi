@@ -1,8 +1,8 @@
-# Light theme constants (logical units).
+# Sizes (logical units) and the two palettes.
 
 module kilim/theme
 
-import kilim/canvas::{Color}
+import kilim/canvas::{Color, Palette}
 
 pub FONT_SIZE = 15_f32
 pub PADDING = 8_f32
@@ -19,6 +19,11 @@ pub DRAG_THRESHOLD = 4_f32
 pub DRAG_SCROLL_EDGE = 24_f32
 pub DRAG_SCROLL_STEP = 12_f32
 
+pub LIGHT = Palette.light
+pub DARK = Palette.dark
+
+# The light palette's colours, by name. Widgets draw with `c.palette`, which
+# follows the window's palette; these stay for code that wants a fixed colour.
 pub BG = Color.new(250_u8, 250_u8, 252_u8)
 pub FG = Color.new(28_u8, 30_u8, 36_u8)
 pub MUTED = Color.new(120_u8, 124_u8, 134_u8)

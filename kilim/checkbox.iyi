@@ -32,18 +32,18 @@ pub class Checkbox < Widget
 
   pub def draw(c : Canvas) : Nil
     box = Rect.new(bounds.x, bounds.y + (bounds.h - CHECK_BOX) / 2, CHECK_BOX, CHECK_BOX)
-    c.fill_rect(box, pressed ? BUTTON_PRESSED : (hovered ? BUTTON_HOVER : BUTTON_BG))
-    c.stroke_rect(box, focused ? FOCUS_RING : BORDER)
+    c.fill_rect(box, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
+    c.stroke_rect(box, focused ? c.palette.focus_ring : c.palette.border)
     if @checked
-      c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, ACCENT)
-      c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, ACCENT)
+      c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, c.palette.accent)
+      c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, c.palette.accent)
     end
     tx = box.x + CHECK_BOX + PADDING
     ty = bounds.y + (bounds.h - c.line_height) / 2
-    c.text(tx, ty, @text, @checked ? MUTED : FG)
+    c.text(tx, ty, @text, @checked ? c.palette.muted : c.palette.fg)
     if @checked
       sy = ty + c.line_height / 2
-      c.line(tx, sy, tx + c.measure(@text).w, sy, MUTED)
+      c.line(tx, sy, tx + c.measure(@text).w, sy, c.palette.muted)
     end
   end
 
