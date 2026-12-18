@@ -175,8 +175,8 @@ def main : Int32
   marked = msg(Proc(Void*, Void*, LibMac::NSRange)).call(view, sel("markedRange"))
   fail("markedRange is #{marked.location},#{marked.length}, expected 0,2") unless marked.location == 0 && marked.length == 2
   # The candidate window opens at the caret: on screen, inside the window.
-  r = msg(Proc(Void*, Void*, UInt64, UInt64, Void*, LibMac::CGRect)).call(view, sel("firstRectForCharacterRange:actualRange:"), 0_u64, 2_u64, null)
-  f = msg(Proc(Void*, Void*, LibMac::CGRect)).call(win.handle, sel("frame"))
+  r = get_rect(view, "firstRectForCharacterRange:actualRange:", 0_u64, 2_u64, null)
+  f = get_rect(win.handle, "frame")
   inside = r.origin.x > f.origin.x && r.origin.x < f.origin.x + f.size.w && r.origin.y > f.origin.y && r.origin.y < f.origin.y + f.size.h
   fail("candidate rect #{r.origin.x},#{r.origin.y} is outside the window #{f.origin.x},#{f.origin.y} #{f.size.w}x#{f.size.h}") unless inside
   insert = msg(Proc(Void*, Void*, Void*, UInt64, UInt64, Nil))
