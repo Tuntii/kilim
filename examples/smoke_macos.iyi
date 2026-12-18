@@ -294,13 +294,20 @@ def main : Int32
 
   # Inbox: a value sent from another thread reaches its handler on the UI thread.
   results = win.inbox(String) { |s| title.text = s; nil }
-  group do |g|
-    g.spawn(unit: :new) { sleep(20); results.send("done"); nil }
-    t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
-    while title.text != "done" && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 2000_u64
-      win.step
+  # shortcut: iyi 0.22 has no concurrency runtime (group, spawn) on x86_64-darwin, so an
+  # Intel build sends from the UI thread; use the threaded path there once iyi has one.
+  {% if flag?(:aarch64) %}
+    group do |g|
+      g.spawn(unit: :new) { sleep(20); results.send("done"); nil }
+      t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
+      while title.text != "done" && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 2000_u64
+        win.step
+      end
     end
-  end
+  {% else %}
+    results.send("done")
+    win.step
+  {% end %}
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
   puts "inbox: ok"
 
@@ -317,10 +324,17 @@ def main : Int32
   # CLOCK_PROCESS_CPUTIME_ID: what the loop costs while it waits.
   cpu0 = LibMac.clock_gettime_nsec_np(12)
   closer = win.inbox(String) { |_s| took = (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0).to_i64; send(handle, "performClose:", null); nil }
-  group do |g|
-    g.spawn(unit: :new) { sleep(300); closer.send("close"); nil }
+  {% if flag?(:aarch64) %}
+    group do |g|
+      g.spawn(unit: :new) { sleep(300); closer.send("close"); nil }
+      win.run
+    end
+  {% else %}
+    # Intel (see the shortcut above): a timer sends instead, so this checks the inbox
+    # delivers from inside run and that run ends on close, not the wake from a thread.
+    win.after(300) { closer.send("close"); nil }
     win.run
-  end
+  {% end %}
   cpu = (LibMac.clock_gettime_nsec_np(12) - cpu0) // 1_000_000_u64
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 1000
   fail("the loop used #{cpu} ms of CPU in #{took} ms, mostly idle") if cpu > 50_u64
