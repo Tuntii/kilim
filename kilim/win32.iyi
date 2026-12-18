@@ -245,25 +245,8 @@ lib ::LibDwm
   fun DwmSetWindowAttribute(hwnd : Void*, attr : UInt32, value : Void*, size : UInt32) : Int32
 end
 
-# Whether apps should be dark: HKCU\...\Themes\Personalize, AppsUseLightTheme.
-@[Link("advapi32")]
-lib ::LibAdvapi
-  fun RegGetValueW(key : Void*, subkey : UInt16*, value : UInt16*, flags : UInt32, type : UInt32*, data : Void*, size : UInt32*) : Int32
-end
-
 pub DWMWA_USE_IMMERSIVE_DARK_MODE = 20_u32
 pub RRF_RT_REG_DWORD = 0x10_u32
-
-# True when Windows is set to dark mode for apps; false when it is light or says nothing.
-pub def windows_dark? : Bool
-  hkcu = Pointer(Void).new(0xFFFFFFFF80000001_u64)
-  key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
-  name = wide("AppsUseLightTheme")
-  value = 1_u32
-  size = 4_u32
-  ok = LibAdvapi.RegGetValueW(hkcu, key.to_unsafe, name.to_unsafe, RRF_RT_REG_DWORD, Pointer(UInt32).new(0_u64), pointerof(value).as(Void*), pointerof(size))
-  ok == 0 && value == 0_u32
-end
 
 @[Link("d3d11")]
 lib ::LibD3D11

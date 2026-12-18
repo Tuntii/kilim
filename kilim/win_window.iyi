@@ -20,6 +20,24 @@ import kilim/theme::*
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
+# Whether apps should be dark: HKCU\...\Themes\Personalize, AppsUseLightTheme.
+@[Link("advapi32")]
+lib ::LibAdvapi
+  fun RegGetValueW(key : Void*, subkey : UInt16*, value : UInt16*, flags : UInt32, type : UInt32*, data : Void*, size : UInt32*) : Int32
+end
+
+# Lives here, not in win32.iyi: that one is also built on other systems
+# (win32_test), where advapi32 does not exist.
+def windows_dark? : Bool
+  hkcu = Pointer(Void).new(0xFFFFFFFF80000001_u64)
+  key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+  name = wide("AppsUseLightTheme")
+  value = 1_u32
+  size = 4_u32
+  ok = LibAdvapi.RegGetValueW(hkcu, key.to_unsafe, name.to_unsafe, RRF_RT_REG_DWORD, Pointer(UInt32).new(0_u64), pointerof(value).as(Void*), pointerof(size))
+  ok == 0 && value == 0_u32
+end
+
 CLASS_NAME = wide("kilim")
 
 # Ctrl+Alt together is AltGr on Windows (Polish AltGr+C = ć): not a shortcut.
