@@ -215,6 +215,16 @@ main.iyi`) on every platform; the default build uses the native backend.
 iyi looks for `SDL3.lib` (`libSDL3` on Unix) in the directories listed in
 `IYI_LIBRARY_PATH`. On Windows the DLLs must also be on `PATH` at run time.
 
+### Windows: software rendering
+
+On Windows kilim draws through a Direct3D 11 device on the GPU, and uses WARP,
+the software rasterizer, only when no GPU is usable. Build with `-Dkilim_warp`
+to try WARP first. A GPU device loads the graphics driver into the process,
+which for a small window costs more memory than everything else: a window with
+one label holds about 19 MB of private memory on the GPU and about 3 MB with
+WARP (#55). WARP draws on the CPU, so keep the default for large windows that
+redraw often.
+
 ### Working on kilim itself
 
 ```sh

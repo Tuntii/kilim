@@ -279,6 +279,19 @@ def main : Int32
   fail("label has #{ink} dark pixels, expected text") unless ink > 50
   puts "pixels: ok (label ink #{ink})"
 
+  # A device made while the window is already at 150 % (here, after a lost
+  # device) must draw at that scale too: a new device context starts at 96 DPI.
+  canvas.lose_device
+  win.ui.repaint_all
+  win.step
+  win.step
+  fail("render target was not recreated at 150 %") unless canvas.attached?
+  shown = window_pixels(win)
+  got = pixel(shown, w, d, bb.x + bb.w - 3, bb.y + bb.h - 3)
+  fill = button.hovered ? BUTTON_HOVER : BUTTON_BG
+  fail("after a new device at 150 %, the window shows #{hex(got)} where the button is") unless near?(got, fill)
+  puts "new device at 150 %: ok"
+
   # Partial repaint: a frame draws and presents only what changed, and the swap
   # chain carries the rest over from the frame before, so after changes the window
   # looks as it does once everything is repainted. Two frames change two places in

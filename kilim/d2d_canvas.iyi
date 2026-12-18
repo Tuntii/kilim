@@ -140,9 +140,14 @@ pub class D2dCanvas < Canvas
     @ph = ph < 1 ? 1 : ph
     # D3D11_CREATE_DEVICE_BGRA_SUPPORT, which Direct2D needs. Without a usable GPU
     # (CI, some virtual machines) WARP, the software rasterizer, takes over.
+    # -Dkilim_warp tries WARP first: a GPU device loads the graphics driver into
+    # the process, which for a small window costs more memory than the rest.
+    # D3D_DRIVER_TYPE_HARDWARE 1, D3D_DRIVER_TYPE_WARP 5
+    first = ({{ flag?(:kilim_warp) ? 5 : 1 }}).to_u32
+    second = ({{ flag?(:kilim_warp) ? 1 : 5 }}).to_u32
     levels = Pointer(UInt32).new(0_u64)
-    hr = LibD3D11.D3D11CreateDevice(null, 1_u32, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context))
-    hr = LibD3D11.D3D11CreateDevice(null, 5_u32, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context)) if hr < 0
+    hr = LibD3D11.D3D11CreateDevice(null, first, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context))
+    hr = LibD3D11.D3D11CreateDevice(null, second, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context)) if hr < 0
     hr_fatal(hr, "D3D11CreateDevice")
     dxgi = query(@d3d, guid(0x54ec77fa_u32, 0x1377_u16, 0x44e6_u16, StaticArray[0x8c_u8, 0x32_u8, 0x88_u8, 0xfd_u8, 0x5f_u8, 0x44_u8, 0xc8_u8, 0x4c_u8]), "IDXGIDevice")
     device = null
@@ -195,6 +200,10 @@ pub class D2dCanvas < Canvas
     hr_fatal(create.call(@ctx, surface, pointerof(props), pointerof(@bitmap)), "CreateBitmapFromDxgiSurface")
     release(surface)
     com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, @bitmap)
+    # The context draws at its own DPI, not the target bitmap's, and a new one
+    # starts at 96; set_density reaches only a context that already exists.
+    # ID2D1RenderTarget::SetDpi
+    com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * @density, 96_f32 * @density)
   end
 
   # Physical pixel size of the window's client area.
