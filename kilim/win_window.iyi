@@ -8,6 +8,7 @@ import std/float
 import std/int
 import std/box::{Box}
 import kilim/win32::*
+import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
@@ -113,6 +114,24 @@ pub class WinWindow
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
   pub def hide : Nil
     LibWin.ShowWindow(@handle, SW_HIDE)
+  end
+
+  # The colours the window draws in; a dark palette also makes the title bar dark.
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+    on = p.dark ? 1_i32 : 0_i32
+    LibDwm.DwmSetWindowAttribute(@handle, DWMWA_USE_IMMERSIVE_DARK_MODE, pointerof(on).as(Void*), 4_u32)
+    LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+  end
+
+  # Whether the system is set to dark mode for apps. When it changes, Windows sends
+  # WM_SETTINGCHANGE (see `hook`), so an app that follows it asks again then.
+  pub def system_dark? : Bool
+    windows_dark?
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).

@@ -22,7 +22,7 @@ import kilim/widget::{DragData, Sizing}
 import kilim/geom::{Size}
 import kilim/image::{Image}
 import kilim/image_view::{ImageView}
-import kilim/theme::{BG}
+import kilim/theme::{BG, DARK, LIGHT}
 
 PAD = 12_f32
 
@@ -186,6 +186,29 @@ def main : Int32
   end
   LibSDL3.SDL_DestroySurface(frame)
   puts "image: ok"
+
+  # The dark palette: the whole frame again in its colours.
+  puts "system dark: #{win.system_dark?}"
+  win.palette = DARK
+  win.ui.frame
+  dark = LibSDL3.SDL_RenderReadPixels(LibSDL3.SDL_GetRenderer(win.handle), Pointer(LibSDL3::Rect).new(0_u64))
+  fail("SDL_RenderReadPixels") if dark.address == 0
+  dd = LibSDL3.SDL_GetWindowPixelDensity(win.handle)
+  bb = button.bounds
+  {
+    {2_f32, 2_f32, DARK.bg},
+    {bb.x + 3, bb.y + 3, button.hovered ? DARK.button_hover : DARK.button_bg},
+  }.each do |q|
+    r = g = b = a = 0_u8
+    LibSDL3.SDL_ReadSurfacePixel(dark, (q[0] * dd).to_i, (q[1] * dd).to_i, pointerof(r), pointerof(g), pointerof(b), pointerof(a))
+    want = q[2]
+    ok = (r.to_i - want.r.to_i).abs <= 2 && (g.to_i - want.g.to_i).abs <= 2 && (b.to_i - want.b.to_i).abs <= 2
+    fail("dark pixel at #{q[0]}, #{q[1]} is #{r},#{g},#{b}") unless ok
+  end
+  LibSDL3.SDL_DestroySurface(dark)
+  win.palette = LIGHT
+  win.ui.frame
+  puts "dark: ok"
 
   # Drag and drop with real SDL events: the first row of a list dragged below the second.
   drops = [] of String

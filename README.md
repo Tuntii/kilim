@@ -120,6 +120,18 @@ Use it for what kilim has no API for: a tray icon's callback message, `WM_CLOSE`
 to hide instead of quit, `TaskbarCreated`. A window started hidden on Windows
 creates no Direct3D device until it is first shown.
 
+**Light and dark.** Widgets draw in the window's palette, light by default.
+`win.palette = Kilim::Theme::DARK` switches the window to the dark one (and
+`LIGHT` back): everything repaints in its colours, and on Windows and macOS the
+title bar turns dark too. `win.system_dark?` says whether the system is set to
+dark mode (Windows, macOS and SDL; X11 has no such setting and answers `false`).
+kilim does not switch by itself; on Windows, an app that follows the system can
+ask again when `win.hook` sees `WM_SETTINGCHANGE`. A widget of your own draws
+with `c.palette.fg`, `c.palette.bg` and the rest (see `Palette` in
+`kilim/canvas.iyi`) rather than fixed colours, so it follows too; a `Label`
+given its own colour keeps it. The old constants (`FG`, `BG`, ...) are the light
+palette's colours.
+
 **Background work.** Slow work (a network sync, a file scan) runs in a
 task of its own (`g.spawn(unit: :new)`) and hands its result to the UI through
 an inbox:
@@ -272,7 +284,7 @@ Windows, Linux (x86-64 and arm64) and macOS (arm64 and Intel), and used by a
 real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
 - menu bar, context menus and multiple windows (one window per process);
-- theme system (light theme only), rich text, animation;
+- metrics in the theme, high contrast, rounded corners, rich text, animation;
 - inline IME composition on Windows and Linux: text typed through an input
   method arrives when it is committed, and until then the input method shows it
   in its own window (on macOS it is drawn in the field);

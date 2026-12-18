@@ -308,6 +308,34 @@ def main : Int32
   end
   puts "pixels: ok (label ink #{ink}, image)"
 
+  # The dark palette: the whole window again in its colours, light text on dark.
+  puts "system dark: #{win.system_dark?}"
+  win.palette = DARK
+  fail("the window's palette is not dark") unless win.palette.dark
+  dpx = win.screenshot("smoke_win32_dark.bmp")
+  dbg = pixel(dpx, w, d, 2_f32, 2_f32)
+  fail("dark background is #{hex(dbg)}") unless near?(dbg, DARK.bg)
+  dfill = pixel(dpx, w, d, bb.x + 3, bb.y + 3)
+  fail("dark button fill is #{hex(dfill)}") unless near?(dfill, button.hovered ? DARK.button_hover : DARK.button_bg)
+  dring = pixel(dpx, w, d, ib.x, ib.y + ib.h / 2)
+  fail("dark focus ring is #{hex(dring)}") unless near?(dring, DARK.focus_ring)
+  lit = 0
+  y = lb.y
+  while y < lb.y + lb.h
+    x = lb.x
+    while x < lb.x + lb.w
+      p = pixel(dpx, w, d, x, y)
+      lit += 1 if (p & 0xFF_u32) > 150_u32 && ((p >> 8) & 0xFF_u32) > 150_u32
+      x += 1_f32 / d
+    end
+    y += 1_f32 / d
+  end
+  fail("dark label has #{lit} light pixels, expected text") unless lit > 50
+  win.palette = LIGHT
+  lpx = win.screenshot("smoke_win32.bmp")
+  fail("back to light, the background is #{hex(pixel(lpx, w, d, 2_f32, 2_f32))}") unless near?(pixel(lpx, w, d, 2_f32, 2_f32), BG)
+  puts "dark: ok (label ink #{lit})"
+
   # A device made while the window is already at 150 % (here, after a lost
   # device) must draw at that scale too: a new device context starts at 96 DPI.
   canvas.lose_device

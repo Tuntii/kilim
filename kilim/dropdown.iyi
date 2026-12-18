@@ -33,9 +33,9 @@ class Popup < Scroll
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, POPUP_BG)
+    c.fill_rect(bounds, c.palette.popup_bg)
     super
-    c.stroke_rect(bounds, BORDER)
+    c.stroke_rect(bounds, c.palette.border)
   end
 end
 
@@ -48,8 +48,8 @@ class OptionRow < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, ROW_SELECTED) if hovered || @owner_dd.highlight == @index
-    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, @owner_dd.selected == @index ? ACCENT : FG)
+    c.fill_rect(bounds, c.palette.row_selected) if hovered || @owner_dd.highlight == @index
+    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, @owner_dd.selected == @index ? c.palette.accent : c.palette.fg)
   end
 
   # Picks on release, like a button click.
@@ -96,16 +96,16 @@ pub class Dropdown < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, pressed ? BUTTON_PRESSED : (hovered ? BUTTON_HOVER : BUTTON_BG))
-    c.stroke_rect(bounds, focused ? FOCUS_RING : BORDER)
+    c.fill_rect(bounds, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
+    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
     if @selected >= 0 && @selected < @options.size
-      c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @options[@selected], FG)
+      c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @options[@selected], c.palette.fg)
     end
     # Down arrow.
     ax = bounds.x + bounds.w - PADDING - CHECK_BOX / 2
     ay = bounds.y + bounds.h / 2
-    c.line(ax - 4, ay - 2, ax, ay + 2, MUTED)
-    c.line(ax, ay + 2, ax + 4, ay - 2, MUTED)
+    c.line(ax - 4, ay - 2, ax, ay + 2, c.palette.muted)
+    c.line(ax, ay + 2, ax + 4, ay - 2, c.palette.muted)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

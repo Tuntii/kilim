@@ -78,6 +78,7 @@ lib ::LibX11
   fun XGetKeyboardMapping(dpy : Void*, first : UInt8, count : Int32, per_code : Int32*) : UInt64*
   fun XkbSetXlibControls(dpy : Void*, affect : UInt32, values : UInt32) : UInt32
   fun XFillRectangle(dpy : Void*, d : UInt64, gc : Void*, x : Int32, y : Int32, w : UInt32, h : UInt32) : Int32
+  fun XSetWindowBackground(dpy : Void*, win : UInt64, pixel : UInt64) : Int32
   fun XClearArea(dpy : Void*, win : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, exposures : Int32) : Int32
   fun XGetImage(dpy : Void*, d : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, planes : UInt64, format : Int32) : Void*
   fun XGetPixel(image : Void*, x : Int32, y : Int32) : UInt64

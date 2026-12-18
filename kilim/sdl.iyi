@@ -19,6 +19,8 @@ lib ::LibSDL3
 
   BLENDMODE_BLEND = 0x00000001_u32
   BLENDMODE_BLEND_PREMULTIPLIED = 0x00000010_u32
+  # SDL_SystemTheme
+  SYSTEM_THEME_DARK = 2
   # SDL_PIXELFORMAT_ARGB8888: B, G, R, A in memory on a little-endian machine.
   PIXELFORMAT_ARGB8888 = 0x16362004_u32
   TEXTUREACCESS_STATIC = 0
@@ -186,6 +188,7 @@ lib ::LibSDL3
   fun SDL_GetWindowPixelDensity(window : Void*) : Float32
   fun SDL_CreateRenderer(window : Void*, name : UInt8*) : Void*
   fun SDL_GetRenderer(window : Void*) : Void*
+  fun SDL_GetSystemTheme : Int32
   fun SDL_DestroyRenderer(renderer : Void*) : Void
   fun SDL_SetRenderDrawColor(renderer : Void*, r : UInt8, g : UInt8, b : UInt8, a : UInt8) : Bool
   fun SDL_SetRenderDrawBlendMode(renderer : Void*, mode : UInt32) : Bool

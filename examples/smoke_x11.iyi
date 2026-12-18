@@ -19,7 +19,7 @@ import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
 import kilim/box::*
-import kilim/theme::{BG}
+import kilim/theme::{BG, DARK, LIGHT}
 
 class Counter
   property n = 0
@@ -469,6 +469,21 @@ def main : Int32
   cleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
   bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
   expect(cleared == bg, "window background is #{cleared.to_s(16)}, expected #{bg.to_s(16)}")
+
+  # The dark palette: the whole window in its colours, and the server's background
+  # for the window (shown before kilim draws) follows it.
+  puts "system dark: #{w.system_dark?}"
+  w.palette = DARK
+  dshot = w.screenshot("x11_dark.bmp")
+  dark_bg = (DARK.bg.r.to_u64 << 16) | (DARK.bg.g.to_u64 << 8) | DARK.bg.b.to_u64
+  expect((dshot[2].to_u64 & 0xFFFFFF_u64) == dark_bg, "dark background is #{dshot[2].to_s(16)}, expected #{dark_bg.to_s(16)}")
+  LibX11.XClearArea(wdpy, wwin, ww - 4, wh - 4, 4_u32, 4_u32, 0)
+  LibX11.XSync(wdpy, 0)
+  dcleared = window_pixel(wdpy, wwin, ww - 2, wh - 2)
+  expect(dcleared == dark_bg, "dark window background is #{dcleared.to_s(16)}")
+  w.palette = LIGHT
+  w.step
+  puts "dark: ok"
 
   # screenshot returns w*h pixels and writes the bmp.
   shot = w.screenshot("x11_win.bmp")

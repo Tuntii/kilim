@@ -15,7 +15,77 @@ pub struct Color
   end
 end
 
+# The colours widgets draw with. Every canvas has one (`c.palette`), the light one
+# unless the window was given another: a widget that draws with `c.palette.fg`
+# rather than a fixed colour follows the theme.
+pub struct Palette
+  # True for a dark palette, so a window can match its title bar.
+  getter dark : Bool
+  getter bg : Color
+  getter fg : Color
+  getter muted : Color
+  getter border : Color
+  getter accent : Color
+  # Text and marks on accent.
+  getter on_accent : Color
+  getter button_bg : Color
+  getter button_hover : Color
+  getter button_pressed : Color
+  getter focus_ring : Color
+  getter scrollbar : Color
+  getter popup_bg : Color
+  getter row_selected : Color
+  getter selection : Color
+  getter scrim : Color
+
+  def initialize(@dark : Bool, @bg : Color, @fg : Color, @muted : Color, @border : Color, @accent : Color,
+                 @on_accent : Color, @button_bg : Color, @button_hover : Color, @button_pressed : Color,
+                 @focus_ring : Color, @scrollbar : Color, @popup_bg : Color, @row_selected : Color,
+                 @selection : Color, @scrim : Color)
+  end
+
+  pub def self.light : Palette
+    Palette.new(false,
+      bg: Color.new(250_u8, 250_u8, 252_u8),
+      fg: Color.new(28_u8, 30_u8, 36_u8),
+      muted: Color.new(120_u8, 124_u8, 134_u8),
+      border: Color.new(200_u8, 203_u8, 210_u8),
+      accent: Color.new(37_u8, 99_u8, 235_u8),
+      on_accent: Color.new(255_u8, 255_u8, 255_u8),
+      button_bg: Color.new(235_u8, 237_u8, 242_u8),
+      button_hover: Color.new(224_u8, 228_u8, 238_u8),
+      button_pressed: Color.new(205_u8, 211_u8, 226_u8),
+      focus_ring: Color.new(96_u8, 150_u8, 250_u8),
+      scrollbar: Color.new(170_u8, 174_u8, 184_u8, 200_u8),
+      popup_bg: Color.new(255_u8, 255_u8, 255_u8),
+      row_selected: Color.new(220_u8, 232_u8, 252_u8),
+      selection: Color.new(191_u8, 214_u8, 255_u8),
+      scrim: Color.new(0_u8, 0_u8, 0_u8, 90_u8))
+  end
+
+  pub def self.dark : Palette
+    Palette.new(true,
+      bg: Color.new(24_u8, 25_u8, 29_u8),
+      fg: Color.new(230_u8, 232_u8, 238_u8),
+      muted: Color.new(148_u8, 153_u8, 166_u8),
+      border: Color.new(68_u8, 72_u8, 84_u8),
+      accent: Color.new(96_u8, 145_u8, 255_u8),
+      on_accent: Color.new(255_u8, 255_u8, 255_u8),
+      button_bg: Color.new(40_u8, 42_u8, 49_u8),
+      button_hover: Color.new(50_u8, 53_u8, 62_u8),
+      button_pressed: Color.new(64_u8, 68_u8, 80_u8),
+      focus_ring: Color.new(110_u8, 160_u8, 255_u8),
+      scrollbar: Color.new(110_u8, 115_u8, 128_u8, 200_u8),
+      popup_bg: Color.new(36_u8, 38_u8, 44_u8),
+      row_selected: Color.new(38_u8, 58_u8, 96_u8),
+      selection: Color.new(52_u8, 84_u8, 150_u8),
+      scrim: Color.new(0_u8, 0_u8, 0_u8, 140_u8))
+  end
+end
+
 pub abstract class Canvas
+  # The colours to draw with; Ui sets it from the window's.
+  property palette : Palette = Palette.light
   pub abstract def fill_rect(r : Rect, c : Color) : Nil
   pub abstract def stroke_rect(r : Rect, c : Color) : Nil
   pub abstract def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
