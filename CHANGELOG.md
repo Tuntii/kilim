@@ -4,7 +4,7 @@
 
 ### Features
 
-* images: Canvas[#draw](https://github.com/Tuntii/kilim/issues/draw)_image on every backend and an ImageView ([74284b6](https://github.com/Tuntii/kilim/commit/74284b6fb4b76a6b1b5a10c4881b6c61651716cd))
+* images: `Canvas#draw_image` on every backend and an ImageView ([74284b6](https://github.com/Tuntii/kilim/commit/74284b6fb4b76a6b1b5a10c4881b6c61651716cd))
 * light and dark palettes, and the system's dark mode setting ([30c2d12](https://github.com/Tuntii/kilim/commit/30c2d129508e6e1f9cd3959b533d688a59b27115))
 
 ### Bug Fixes
