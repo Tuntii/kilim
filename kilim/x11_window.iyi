@@ -8,6 +8,7 @@ import std/float
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -120,7 +121,7 @@ pub class X11Window
     @ph = clamp1((height.to_f32 * density).round.to_i32)
     # The theme's background (0xRRGGBB on the TrueColor visual check_visual requires): what
     # the server shows on map and in newly exposed areas before kilim draws, not black.
-    bg = (BG.r.to_u64 << 16) | (BG.g.to_u64 << 8) | BG.b.to_u64
+    bg = pixel_of(BG)
     @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, bg)
     LibX11.XStoreName(@dpy, @window, title.to_unsafe)
     # WM_NAME (XStoreName) is Latin-1; modern WMs show _NET_WM_NAME, which is UTF-8.
@@ -210,6 +211,26 @@ pub class X11Window
   end
 
   # Withdraws the window (the window manager forgets it too); it keeps running.
+  # The colours the window draws in; the server's background for the window follows.
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+    LibX11.XSetWindowBackground(@dpy, @window, pixel_of(p.bg))
+  end
+
+  # X11 has no one dark mode setting; desktops keep their own. Always false.
+  pub def system_dark? : Bool
+    false
+  end
+
+  # 0xRRGGBB, a pixel on the TrueColor visual check_visual requires.
+  def pixel_of(c : Color) : UInt64
+    (c.r.to_u64 << 16) | (c.g.to_u64 << 8) | c.b.to_u64
+  end
+
   pub def hide : Nil
     LibX11.XWithdrawWindow(@dpy, @window, @screen)
     LibX11.XFlush(@dpy)

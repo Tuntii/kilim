@@ -8,6 +8,7 @@ import std/float
 import std/int
 import std/box::{Box}
 import kilim/win32::*
+import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
@@ -18,6 +19,24 @@ import kilim/inbox::{Inbox}
 import kilim/theme::*
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
+
+# Whether apps should be dark: HKCU\...\Themes\Personalize, AppsUseLightTheme.
+@[Link("advapi32")]
+lib ::LibAdvapi
+  fun RegGetValueW(key : Void*, subkey : UInt16*, value : UInt16*, flags : UInt32, type : UInt32*, data : Void*, size : UInt32*) : Int32
+end
+
+# Lives here, not in win32.iyi: that one is also built on other systems
+# (win32_test), where advapi32 does not exist.
+def windows_dark? : Bool
+  hkcu = Pointer(Void).new(0xFFFFFFFF80000001_u64)
+  key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+  name = wide("AppsUseLightTheme")
+  value = 1_u32
+  size = 4_u32
+  ok = LibAdvapi.RegGetValueW(hkcu, key.to_unsafe, name.to_unsafe, RRF_RT_REG_DWORD, Pointer(UInt32).new(0_u64), pointerof(value).as(Void*), pointerof(size))
+  ok == 0 && value == 0_u32
+end
 
 CLASS_NAME = wide("kilim")
 
@@ -113,6 +132,24 @@ pub class WinWindow
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
   pub def hide : Nil
     LibWin.ShowWindow(@handle, SW_HIDE)
+  end
+
+  # The colours the window draws in; a dark palette also makes the title bar dark.
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+    on = p.dark ? 1_i32 : 0_i32
+    LibDwm.DwmSetWindowAttribute(@handle, DWMWA_USE_IMMERSIVE_DARK_MODE, pointerof(on).as(Void*), 4_u32)
+    LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+  end
+
+  # Whether the system is set to dark mode for apps. When it changes, Windows sends
+  # WM_SETTINGCHANGE (see `hook`), so an app that follows it asks again then.
+  pub def system_dark? : Bool
+    windows_dark?
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).

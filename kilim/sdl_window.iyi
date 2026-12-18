@@ -8,6 +8,7 @@ import std/float
 import std/box::{Box}
 import kilim/sdl::*
 import kilim/sdl_canvas::{SdlCanvas, SdlClipboard}
+import kilim/canvas::{Palette}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
@@ -96,6 +97,20 @@ pub class SdlWindow
   end
 
   # Hides the window; it keeps running.
+  # The colours the window draws in.
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+  end
+
+  # SDL_GetSystemTheme: dark when the system says so.
+  pub def system_dark? : Bool
+    LibSDL3.SDL_GetSystemTheme == LibSDL3::SYSTEM_THEME_DARK
+  end
+
   pub def hide : Nil
     LibSDL3.SDL_HideWindow(@handle)
   end
