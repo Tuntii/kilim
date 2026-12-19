@@ -44,6 +44,8 @@ end
 Put it in a row or column like any other widget. `bounds` is where layout put
 it, in logical pixels.
 
+<!-- shot: custom | The Meter widget filled to 62 % -->
+
 ## The canvas
 
 | Call | Draws |

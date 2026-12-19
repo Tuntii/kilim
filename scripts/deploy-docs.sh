@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the documentation on the docs host and publishes it to kilim.rustapi.cloud.
+# Builds the documentation on the docs host and publishes it to kilim.rustapi.cloud,
+# without screenshots (CI's docs job makes those and publishes on every push to master).
 # The host (ssh alias, default hostlab) needs iyi 0.22.0, python3-markdown and
 # python3-pygments; nginx serves /var/www/kilim (kilim.rustapi.cloud.conf there).
 #   bash scripts/deploy-docs.sh [ssh-host]

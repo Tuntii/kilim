@@ -5,7 +5,7 @@ The guides are the Markdown files in docs/, plus ROADMAP.md and CHANGELOG.md;
 the API reference comes from `iyi doc --json`. Needs Python 3 with the
 `markdown` and `pygments` packages, and iyi on PATH (or --api FILE).
 
-    python3 scripts/build-docs.py [--out _site] [--api api.json]
+    python3 scripts/build-docs.py [--out _site] [--api api.json] [--shots DIR]
 """
 
 import argparse
@@ -14,8 +14,10 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 
 import markdown
 
@@ -48,6 +50,13 @@ NAV = [
 ]
 PAGES = {src: (out, title) for _, items in NAV for src, out, title in items}
 
+# The search index: {"t": title, "u": url, "x": text}, written as search.json.
+INDEX = []
+
+# Screenshots made by examples/docs_shots.iyi: name -> (width, height) in pixels, 2x.
+SHOTS = {}
+SHOT_MARK = re.compile(r"^<!-- shot: ([\w-]+) \| (.+?) -->$", re.M)
+
 # API modules by group; anything not named lands in "Internals".
 API_GROUPS = [
     ("Facade", ["kilim"]),
@@ -66,8 +75,58 @@ def version():
     return m.group(1) if m else ""
 
 
+def bmp_to_png(src, dst):
+    """A 32-bit BMP (kilim's screenshots) as an RGB PNG; returns (width, height)."""
+    b = open(src, "rb").read()
+    off, = struct.unpack_from("<I", b, 10)
+    w, h, _, bpp = struct.unpack_from("<iihH", b, 18)
+    if bpp != 32:
+        raise ValueError("%s: %d bits per pixel, want 32" % (src, bpp))
+    top_down = h < 0
+    h = abs(h)
+    raw = bytearray()
+    for y in range(h):
+        row = y if top_down else h - 1 - y
+        px = b[off + row * w * 4: off + (row + 1) * w * 4]
+        raw.append(0)
+        rgb = bytearray(w * 3)
+        rgb[0::3] = px[2::4]
+        rgb[1::3] = px[1::4]
+        rgb[2::3] = px[0::4]
+        raw += rgb
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
+    open(dst, "wb").write(png)
+    return w, h
+
+
+def convert_shots(shots_dir, out_dir):
+    os.makedirs(os.path.join(out_dir, "shots"), exist_ok=True)
+    for f in sorted(os.listdir(shots_dir)):
+        if f.endswith(".bmp"):
+            size = bmp_to_png(os.path.join(shots_dir, f), os.path.join(out_dir, "shots", f[:-4] + ".png"))
+            if f.endswith("-light.bmp"):
+                SHOTS[f[:-len("-light.bmp")]] = size
+
+
+def shot_html(m):
+    """A screenshot in the reader's light or dark scheme, shown at 1x; nothing if it was not made."""
+    name, alt = m.group(1), html.escape(m.group(2))
+    if name not in SHOTS:
+        return ""
+    w, h = SHOTS[name]
+    return ('<figure class="shot"><picture><source srcset="shots/%s-dark.png" media="(prefers-color-scheme: dark)">'
+            '<img src="shots/%s-light.png" alt="%s" width="%d" height="%d" loading="lazy"></picture>'
+            '<figcaption>%s</figcaption></figure>' % (name, name, alt, w // 2, h // 2, alt))
+
+
 def md(text):
     text = re.sub(r"^```iyi\b", "```crystal", text, flags=re.M)  # Pygments reads iyi as Crystal
+    text = SHOT_MARK.sub(shot_html, text)
     conv = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "codehilite"], extension_configs={
         "toc": {"permalink": "#", "toc_depth": "2-3"},
         "codehilite": {"css_class": "hl", "guess_lang": False},
@@ -106,6 +165,20 @@ def toc_html(tokens):
             if h["level"] in (2, 3):
                 items.append('<li class="l%d"><a href="#%s">%s</a></li>' % (h["level"], h["id"], h["name"]))
     return '<nav class="toc"><p>On this page</p><ul>%s</ul></nav>' % "".join(items) if len(items) > 1 else ""
+
+
+def plain(s):
+    return html.unescape(re.sub(r"<[^>]+>", " ", s)).replace("#", " ").split()
+
+
+def index_page(title, out, body):
+    """One entry per page and per h2/h3 section, with the start of its text."""
+    parts = re.split(r'<h([23]) id="([^"]+)">(.*?)</h\1>', body)
+    INDEX.append({"t": title, "u": out, "x": " ".join(plain(parts[0]))[:160]})
+    for i in range(1, len(parts), 4):
+        head = " ".join(plain(parts[i + 2]))
+        INDEX.append({"t": "%s › %s" % (title, head), "u": "%s#%s" % (out, parts[i + 1]),
+                      "x": " ".join(plain(parts[i + 3]))[:160]})
 
 
 def nav_html(current, prefix, api_modules):
@@ -183,11 +256,13 @@ def api_pages(out_dir, api, api_modules):
                  '<p class="import"><code>import github.com/tuntii/kilim%s</code></p>' % ("" if n == "kilim" else "/" + n),
                  '<p><a href="%s/blob/master/%s.iyi">Source</a></p>' % (REPO, n)]
         toc = []
+        page_url = "api/%s.html" % slug(n)
+        INDEX.append({"t": n, "u": page_url, "x": "module"})
         if a["functions"]:
             parts.append('<h2 id="functions">Functions</h2>')
             toc.append(("functions", "Functions"))
             for f in sorted(a["functions"], key=lambda f: f["name"]):
-                parts.append(member(f))
+                parts.append(member(f, n, None, page_url))
         for t in sorted(a["types"], key=lambda t: t["name"]):
             if t.get("visibility") != "pub":
                 continue
@@ -195,22 +270,28 @@ def api_pages(out_dir, api, api_modules):
             toc.append((tid, t["name"]))
             parts.append('<h2 id="%s"><span class="kind">%s</span> %s</h2>' % (tid, html.escape(t["kind"]), t["name"]))
             parts.append(doc_html(t.get("doc")))
+            INDEX.append({"t": t["name"], "u": "%s#%s" % (page_url, tid), "x": "%s in %s" % (t["kind"], n)})
             for m in sorted(t.get("methods", []), key=lambda m: (m["name"] != "initialize", m["name"])):
-                parts.append(member(m))
+                parts.append(member(m, n, t["name"], page_url))
         toc_block = ('<nav class="toc"><p>On this page</p><ul>%s</ul></nav>' %
                      "".join('<li class="l2"><a href="#%s">%s</a></li>' % (i, html.escape(t)) for i, t in toc)) if len(toc) > 1 else ""
         write(out_dir, "api/%s.html" % slug(n), page(n, "\n".join(parts), "api/%s.html" % slug(n), "../", api_modules, toc_block))
 
 
-def member(m):
+def member(m, module, owner, page_url):
     sig = m.get("rendered") or m["name"]
-    return '<div class="member"><pre class="sig"><code>%s</code></pre>%s</div>' % (html.escape(sig), doc_html(m.get("doc")))
+    mid = "m-%s-%s" % (owner or "fn", re.sub(r"[^A-Za-z0-9_]", lambda c: "_%x" % ord(c.group()), m["name"]))
+    name = m["name"] if owner is None else "%s#%s" % (owner, m["name"])
+    INDEX.append({"t": name, "u": "%s#%s" % (page_url, mid), "x": (m.get("doc") or sig).split("\n")[0][:160]})
+    return '<div class="member" id="%s"><pre class="sig"><code>%s</code></pre>%s</div>' % (
+        mid, html.escape(sig), doc_html(m.get("doc")))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "_site"))
     ap.add_argument("--api", help="iyi doc --json output; run iyi when left out")
+    ap.add_argument("--shots", help="folder of examples/docs_shots.iyi's BMPs; pages show no screenshots without it")
     args = ap.parse_args()
 
     if args.api:
@@ -224,15 +305,21 @@ def main():
         shutil.rmtree(args.out)
     os.makedirs(args.out)
 
+    if args.shots:
+        convert_shots(args.shots, args.out)
+
     for src, (out, title) in PAGES.items():
         text = open(os.path.join(ROOT, src), encoding="utf-8").read()
         body, tokens = md(text)
         body = rewrite_links(body, src, "")
+        index_page(title, out, body)
         write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens)))
 
     api_pages(args.out, api, api_modules)
 
+    write(args.out, "search.json", json.dumps(INDEX, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(ROOT, "docs/site/style.css"), os.path.join(args.out, "style.css"))
+    shutil.copy(os.path.join(ROOT, "docs/site/search.js"), os.path.join(args.out, "search.js"))
     shutil.copy(os.path.join(ROOT, "assets/logo.svg"), os.path.join(args.out, "logo.svg"))
     write(args.out, "404.html", page("Not found", "<h1>Not found</h1><p>No page here. Start from the "
                                      '<a href="/">overview</a>.</p>', "", "/", api_modules))

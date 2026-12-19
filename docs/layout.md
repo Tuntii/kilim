@@ -35,6 +35,8 @@ Across the other direction, children stretch. Builders take a `sizing:`
 argument, and every widget has `sizing =`. Most widgets default to `fit`;
 `textbox`, `text_area`, `list_view` and `scroll` default to `fill`.
 
+<!-- shot: layout | Four buttons in a row: fit, fixed(120), fill(1) and fill(2) -->
+
 A `textbox` with `fill` belongs inside a `row`; inside a `column` it would grow
 vertically. A label that should wrap needs its width given: put it in a column,
 or give it `fill` in a row.

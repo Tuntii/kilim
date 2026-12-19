@@ -11,6 +11,8 @@ win.palette = DARK    # and LIGHT back
 Everything repaints in the new colours, and on Windows and macOS the title bar
 turns dark too.
 
+<!-- shot: overview | The same window in the palette that matches this page: switch your system to light or dark to see the other -->
+
 ## Following the system
 
 `win.system_dark?` says whether the system is set to dark mode (Windows, macOS

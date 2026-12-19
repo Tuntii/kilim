@@ -13,3 +13,4 @@ todo.log
 docs/superpowers/
 .superpowers/
 _site/
+__pycache__/

@@ -400,3 +400,60 @@ jobs:
           npx --yes -p semantic-release@24 -p conventional-changelog-conventionalcommits@8
           -p @semantic-release/changelog@6 -p @semantic-release/exec@7 -p @semantic-release/git@10
           semantic-release
+
+  # The documentation site: screenshots from real windows (Xvfb, Xft.dpi 192 for 2x),
+  # the guides and the API reference. Every run uploads it as an artifact; a push to
+  # master publishes it to kilim.rustapi.cloud after the release, so the quick start
+  # shows the new version.
+  docs:
+    name: docs
+    needs: [smoke, cross, release]
+    if: >-
+      !cancelled() && needs.smoke.result == 'success' && needs.cross.result == 'success'
+      && needs.release.result != 'failure'
+    concurrency:
+      group: docs-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # On master, master as it is now: it has the release commit's version bump.
+          ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'master' || '' }}
+      - name: Install iyi
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb x11-xserver-utils libx11-dev libcairo2-dev libfreetype-dev \
+            libharfbuzz-dev python3-markdown python3-pygments
+      - name: Screenshots
+        run: >-
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
+          sh -c 'echo "Xft.dpi: 192" | xrdb -merge && iyi run examples/docs_shots.iyi -- shots'
+      - name: Build the site
+        run: python3 scripts/build-docs.py --out _site --shots shots
+      - uses: actions/upload-artifact@v6
+        with:
+          name: docs-site
+          path: _site
+      # The key only runs a receive command on the host that unpacks the tarball into
+      # the site's folder (see scripts/kilim-docs-receive).
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          DEPLOY_KEY: ${{ secrets.DOCS_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOCS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/docs_key && chmod 600 ~/.ssh/docs_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          tar -czf - -C _site . | ssh -i ~/.ssh/docs_key -o IdentitiesOnly=yes root@kilim.rustapi.cloud

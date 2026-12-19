@@ -5,6 +5,8 @@ edit Turkish and other non-ASCII text correctly, with an embedded Noto Sans
 font. On Windows, characters the font lacks (emoji, CJK) come from the system's
 font fallback.
 
+<!-- shot: text | Labels in three fonts and a text area with selected Turkish text -->
+
 ## Editing keys
 
 In a textbox and a text area:
