@@ -18,6 +18,8 @@ pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
 pub import kilim/dropdown
+pub import kilim/slider
+pub import kilim/progress_bar
 pub import kilim/dialog
 pub import kilim/image
 pub import kilim/canvas
@@ -83,6 +85,21 @@ pub def dropdown(options : Array(String), selected : Int32 = 0, on_change : (Int
   d = Kilim::Dropdown::Dropdown.new(options, selected, on_change)
   d.sizing = sizing
   d
+end
+
+# A value from min to max, dragged or set with the arrow keys; step > 0 snaps it to min + n * step.
+# on_change runs on the user's changes only, not on `value =`.
+pub def slider(min : Float32 = 0_f32, max : Float32 = 1_f32, value : Float32 = 0_f32, step : Float32 = 0_f32, on_change : (Float32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Slider::Slider
+  s = Kilim::Slider::Slider.new(min, max, value, step, on_change)
+  s.sizing = sizing
+  s
+end
+
+# How much is done, 0 to 1; set `value =` as the work goes on.
+pub def progress_bar(value : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::ProgressBar::ProgressBar
+  p = Kilim::ProgressBar::ProgressBar.new(value)
+  p.sizing = sizing
+  p
 end
 
 # Shows an image scaled to fit, aspect kept; nil shows nothing until `image =`. It asks for

@@ -16,6 +16,8 @@ returns the widget, so you can keep it and change it later.
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
+| `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
+| `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
@@ -79,6 +81,29 @@ click outside closes (that click does not reach the widget under it). A
 dropdown inside a modal opens above it.
 
 <!-- shot: dropdown | An open dropdown with three options -->
+
+## Slider and progress bar
+
+```iyi
+volume = Kilim.slider(0, 100, value: 40, step: 5,
+  on_change: ->(v : Float32) { player.volume = v; nil })
+volume.value = 80   # snapped and repainted; does not call on_change
+
+copying = Kilim.progress_bar(0)
+copying.value = done.to_f32 / total.to_f32   # 0 to 1
+```
+
+A click on the slider's track jumps there and dragging follows the pointer.
+With the keyboard, Left and Down step down, Right and Up step up, Page Up and
+Page Down move a tenth of the range, Home and End go to the ends. With `step`
+the value snaps to `min + n * step`; without it, the arrow keys move a
+hundredth. Both are 160 pixels wide when they fit; give them `Kilim.fill` to
+take the row's width.
+
+A progress bar has nothing to click. Set its `value` as the work goes on, from
+the UI thread (see [background work](windows.md#background-work-the-inbox)).
+
+<!-- shot: slider | A volume slider with its value, and a progress bar two thirds full -->
 
 ## List view
 

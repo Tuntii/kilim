@@ -127,6 +127,17 @@ def main : Int32
   shoot(dir, "dropdown", 300, 190, Kilim.column([Kilim.label("Status"), Kilim.row([dd] of Widget)] of Widget,
     padding: 16, spacing: 8)) { |win| click(win, dd); nil }
 
+  # Slider and progress bar.
+  vol_label = Kilim.label("Volume: 40")
+  vol = Kilim.slider(0, 100, value: 40, step: 5, sizing: Kilim.fill)
+  vol.on_change = ->(v : Float32) { vol_label.text = "Volume: #{v.to_i}"; nil }
+  bar = Kilim.progress_bar(0.66_f32, sizing: Kilim.fill)
+  shoot(dir, "slider", 400, 170, Kilim.column([vol_label, vol, Kilim.label("Copying 2 of 3 files"), bar] of Widget,
+    padding: 16, spacing: 8)) do |win|
+    win.ui.focus(vol)
+    nil
+  end
+
   # Text: fonts, a wrapping label and a text area with Turkish text.
   area = Kilim.text_area("Notes")
   area.text = "Bugün yapılacaklar: dokümanları bitir, ekran görüntülerini ekle, sürümü çıkar.\n\n" +
