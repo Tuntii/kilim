@@ -4,26 +4,29 @@ kilim's goal is to be **the** GUI library for iyi: everything a desktop app
 needs, with widgets drawn by kilim itself, the same look on every platform,
 and a small declarative API in the spirit of V's `ui`.
 
-This is the plan for the thirteen months from November 2026 to November 2027:
-**one release a month and about ten pull requests a month**, ending with
-**v1.0.0** in November 2027.
+It was planned in November 2026 as **one release and about ten pull requests a
+month**, ending with **v1.0.0** in November 2027. Releases ran ahead of that
+plan, so this file keeps what is done and what is left apart.
 
 The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
-(planned as pano, the name used below), a desktop project tracker with GitHub
+(planned as pano), a desktop project tracker with GitHub
 sync and an MCP server, built with kilim in its own repository. What
-pano needs and kilim lacks comes first.
+loser needs and kilim lacks comes first.
 
-## Where we are (v0.6.0, December 2026)
+## Where we are (v0.8.0, December 2026)
 
-Releases ran ahead of the plan below: v0.6.0 shipped in December 2026 with
-most of what was planned for January to March 2027.
+Releases ran ahead of the plan: by December 2026 kilim had shipped most of
+what was planned up to July 2027. What shipped, release by release, is under
+[Done](#done); what is left is under [Still to do](#still-to-do).
 
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
-  resize. Widgets: label (wrapping), button, checkbox, text field and
-  multi-line text area (selection, word moves, undo/redo), selectable list
-  with drag and drop between lists, dropdown, confirmation dialog.
+  resize. Widgets: label (wrapping, font size and weight), button, checkbox,
+  text field and multi-line text area (selection, word moves, undo/redo),
+  selectable list (hover, drag and drop between lists), dropdown, image view,
+  confirmation dialog.
 - Timers, window shortcuts, a typed inbox for results from background
   threads, and windows that open hidden (`show: false`, `show`/`hide`).
+- Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
   Linux (Xlib + Cairo + FreeType + HarfBuzz). SDL3 + SDL3_ttf is the fallback
@@ -68,10 +71,9 @@ most of what was planned for January to March 2027.
 
 ## How releases work
 
-- **About one minor release a month** (fixes ship as patches in between), then v1.0.0 in November 2027. The
-  months below keep their themes; their version numbers were the plan in
-  November 2026, and the real numbers follow from what has shipped (v0.6.0 in
-  December 2026).
+- **About one minor release a month** (fixes ship as patches in between), then
+  v1.0.0 in November 2027. Version numbers follow from what ships, so the plan
+  below names months and themes, not versions.
 - semantic-release runs after every merge to `master` whose CI passes (since
   v0.6.1; before that it ran by hand once a month). Before 1.0, `feat` and
   breaking changes make a minor release and `fix` or `perf` a patch; `docs`,
@@ -81,221 +83,155 @@ most of what was planned for January to March 2027.
 - Each release appends its notes to `CHANGELOG.md` and bumps the version the
   quick start (`docs/quick-start.md`) pins, in a `chore(release)` commit.
 
-## Monthly plan
+## Done
 
-Each month lists about ten pull requests. The theme is fixed; the exact list
-can change as the work teaches us something.
+What has shipped, newest first. The [CHANGELOG](CHANGELOG.md) (from v0.6.1)
+and the [GitHub releases](https://github.com/Tuntii/kilim/releases) have the
+details.
 
-### November 2026: v0.2.0, what a real app needs (released 6 November)
+| Release | Date | What it brought |
+|---|---|---|
+| v0.8.0 | Dec 2026 | Font sizes and weights in `Canvas` on every backend (synthetic bold); `Image.from_jpeg`, a baseline JPEG decoder in iyi; the list marks the row under the pointer (`Widget#pointer_move`, `Palette#row_hover`). |
+| v0.7.0 | Dec 2026 | Images: `Canvas#draw_image` on every backend, `ImageView`, `ImageCache`; light and dark palettes (`win.palette =`), `system_dark?`. |
+| v0.6.1 | Dec 2026 | macOS x86-64 passes `CGRect` the x86-64 way. Since this release, every green merge to `master` releases on its own. |
+| v0.6.0 | Dec 2026 | Windows that open hidden (`show: false`, `show`/`hide`), a Win32 message hook, `-Dkilim_warp`; Linux arm64 and macOS x86-64 run the whole suite in CI. |
+| v0.5.0 | Dec 2026 | **Native X11 backend** on Linux (Xlib + Cairo + FreeType + HarfBuzz), Xft.dpi and live DPI changes; SDL only with `-Dsdl`. |
+| v0.4.1 | Dec 2026 | Partial layout (clean subtrees are skipped), dirty rectangles: each frame is recorded, diffed and only the damage is drawn; Win32 on a D3D11 + flip-model DXGI swap chain; lazy text-area wrapping. |
+| v0.4.0 | Dec 2026 | **Native macOS backend** (AppKit + CoreGraphics + CoreText, `NSTextInputClient` inline IME); drag and drop (a `Ui` drag session, list sources and targets, reordering, auto-scroll). |
+| v0.3.0 | Nov 2026 | Undo/redo in text fields, label wrapping, double-click and word-wise caret moves, caret API (`caret`, `select_all`, `selected_text`), text area rewraps only what changed, layout before hit-testing, CI upkeep, `--release` docs. |
+| v0.2.1 | Nov 2026 | iyi 0.21.0. |
+| v0.2.0 | Nov 2026 | What a real app needs: timers, the typed inbox, window shortcuts, `ListView`, text selection, `TextArea`, dropdown and the overlay layer, modal confirmation dialog. |
+| v0.1.x | Nov 2026 | First release on SDL3; semantic-release; layout and draw caching; **native Windows backend** (Win32 + Direct2D + DirectWrite, embedded Noto Sans, IME window at the caret). |
 
-All items below shipped in v0.2.0. The first version of pano is built on it.
+## Still to do
 
-1. ci: `macos-15` instead of the removed `macos-14`.
-2. feat: timers (`Window#every`, `Window#after`) that wake the event loop.
-3. feat: background work: a typed inbox (`Window#inbox`, `Inbox#send`) that
-   hands values from other threads to the UI thread.
-4. feat: keyboard shortcuts at window level (Ctrl on Windows and Linux, Cmd
-   on macOS).
-5. feat: a list with a selected row, Up/Down keys and two-line rows truncated
-   with an ellipsis.
-6. feat: text selection in the text field: click to place the caret, drag,
-   Shift+arrows, Ctrl/Cmd+A; copy and cut act on the selection.
-7. feat: a multi-line text area: wrapping, vertical scrolling, Up/Down,
-   line-wise Home/End, selection, multi-line paste.
-8. feat: a dropdown, and the overlay layer for popups.
-9. feat: a modal confirmation dialog.
-10. fix: hover after scrolling and removal, Tab scrolls the focused widget
-    into view, the wheel goes to the parent at a scroll limit, no `on_change`
-    on programmatic `text=`; perf: binary search for hit-testing.
-11. ci: run semantic-release on demand, `feat` makes a minor release; release
-    v0.2.0.
+The plan for 2027, about ten pull requests and one minor release a month,
+ending with v1.0.0 in November 2027. Only what has not shipped is listed; a
+month whose items run out early starts the next one.
 
-### December 2026: v0.3.0, fixes and what pano needs next
-
-Shipped in v0.3.0 to v0.4.0, along with the native macOS backend from March.
-
-1. ci: a `permissions:` block, Node 24 actions, cache the SDL build on Linux.
-2. fix: lay out before hit-testing when a frame is pending, so a batch of
-   mouse events does not hit the previous layout.
-3. fix(textbox): shrink `scroll_x` when text gets shorter, filter control
-   characters on paste.
-4. fix: keep the caret blinking while events arrive; key repeat does not
-   toggle a checkbox again and again.
-5. feat: drag and drop between widgets (for pano's board view).
-6. feat: double-click selects a word; word-wise caret movement
-   (Ctrl/Alt+arrows).
-7. feat: undo and redo in text fields and the text area.
-8. feat: labels wrap to their width.
-9. perf: the text area lays out only the visible lines, so long notes stay
-   fast.
-10. docs: recommend `--release` builds; README performance numbers for the
-    native backend.
-
-### January 2027: v0.4.0, partial layout and redraw
-
-Items 3-5 shipped in v0.4.1 (with a DXGI swap chain for 7); the rest is open.
+### January 2027: performance gaps and CI
 
 1. bench: count idle wake-ups per second.
 2. ci: benchmark regression gate (median of several runs, agreed threshold).
-3. perf: skip `layout` for subtrees that did not change.
-4. perf: dirty rectangles in `Ui`: invalidation records what changed.
-5. perf(win32): draw and present only the dirty rectangles.
-6. perf(sdl): redraw only the dirty rectangles.
-7. perf(win32): find and remove the 0.3 ms fixed cost per native frame
-   (brush colour changes, present).
-8. perf(sdl): glyph atlas through SDL3_ttf's text engine, so a changed string
+3. ci: benchmarks from all five platforms in one summary.
+4. perf(sdl): redraw only the dirty rectangles (SDL still paints a changed
+   frame whole).
+5. perf(sdl): glyph atlas through SDL3_ttf's text engine, so a changed string
    needs no new texture.
-9. test: invalidation and dirty-rectangle tests for every widget.
-10. docs: a performance guide for app authors.
-
-### February 2027: v0.5.0, five platforms in CI and the macOS spike
-
-Items 1-6 are done: the spike passed and became the backend (v0.4.0), and
-Linux arm64 and macOS x86-64 run the whole suite in CI.
-
-1. ci: Linux arm64 spike, one program cross-compiled, linked and run
-   ([#1](https://github.com/Tuntii/kilim/issues/1)).
-2. ci: Linux arm64 runs the whole suite.
-3. ci: macOS x86-64 spike ([#2](https://github.com/Tuntii/kilim/issues/2)).
-4. ci: macOS x86-64 runs the whole suite.
-5. spike(macos): typed `objc_msgSend` calls and `CGRect` by value from iyi
-   ([#9](https://github.com/Tuntii/kilim/issues/9)).
-6. spike(macos): an `NSView` subclass with iyi callbacks, and kilim's own run
-   loop at ~0 % idle CPU.
-7. test: pixel checks on the SDL screenshots, like the native smoke test.
-8. ci: benchmarks from all five platforms in one summary.
-9. fix(sdl): a failing `SDL_WaitEvent` no longer busy-loops; a `Window` dropped
+6. fix(sdl): a failing `SDL_WaitEvent` no longer busy-loops; a `Window` dropped
    without `close` no longer leaves a dangling event-watch pointer.
+7. test: invalidation and dirty-rectangle tests for every widget.
+8. test: pixel checks on the SDL screenshots, like the native smoke tests.
+9. docs: a performance guide for app authors.
 10. docs: a platform support table.
 
-### March 2027: v0.6.0, native macOS backend
-
-All shipped in v0.4.0, in December 2026. This month goes to the open items of
-January and February and starts the text work of April.
-
-1. feat(macos): Objective-C runtime and framework bindings (`kilim/cocoa`).
-2. feat(macos): window and run loop (`MacWindow`).
-3. feat(macos): CoreGraphics canvas: rectangles, lines, clipping.
-4. feat(macos): CoreText drawing and measuring, with the embedded Noto Sans.
-5. feat(macos): mouse, trackpad scrolling and keyboard events.
-6. feat(macos): text input through `NSTextInputClient`, IME included.
-7. feat(macos): clipboard through `NSPasteboard`.
-8. feat(macos): Retina scale and moving between displays.
-9. test(macos): `smoke_macos`, the to-do selftest and benchmarks in CI.
-10. docs: the macOS backend, and `-Dsdl` as the fallback.
-
-### April 2027: v0.7.0, text input complete
+### February 2027: text input complete
 
 1. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
-2. feat(sdl, macos): inline IME composition.
+2. feat(x11, sdl): inline IME composition (macOS has it).
 3. feat: a password field.
 4. feat: maximum length and read-only text fields.
 5. feat: find in a text area (next and previous match).
 6. feat: Tab and indentation in the text area.
 7. feat: a monospace font option for text fields and areas.
-8. bench: a text area with 10,000 lines.
-9. test: text editing on every backend, including Turkish, emoji and CJK.
-10. docs: a text-input guide.
+8. test: text editing on every backend, including Turkish, emoji and CJK.
+9. docs: a text-input guide.
 
-### May 2027: v0.8.0, rich text
+### March 2027: rich text
 
-1. feat: font sizes and weights in `Canvas` on every backend (came early, with
-   synthetic bold; item 7 still embeds real bold and italic faces).
-2. feat: styled text spans (bold, italic, colour, monospace).
-3. feat: a rich label that wraps styled spans.
-4. feat: links in rich text (click, hover cursor, keyboard).
-5. feat: a Markdown view (headings, lists, emphasis, code, links), for pano's
+1. feat: styled text spans (bold, italic, colour, monospace).
+2. feat: a rich label that wraps styled spans.
+3. feat: links in rich text (click, hover cursor, keyboard).
+4. feat: a Markdown view (headings, lists, emphasis, code, links), for loser's
    notes.
-6. feat: selection and copy in rich text and the Markdown view.
-7. feat: bold and italic Noto Sans embedded next to the regular face.
-8. perf: cache laid-out rich text.
-9. test: rich text on every backend.
-10. example: a Markdown viewer.
+5. feat: selection and copy in rich text and the Markdown view.
+6. feat: bold and italic Noto Sans embedded next to the regular face (bold is
+   synthesized today).
+7. perf: cache laid-out rich text.
+8. test: rich text on every backend.
+9. example: a Markdown viewer.
 
-### June 2027: v0.9.0, layout and theming
+### April 2027: layout and theming
 
 1. feat: cross-axis alignment (start, centre, end, stretch).
 2. feat: minimum and maximum sizes.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
-5. feat: a theme object; colours and metrics move out of constants (colours
-   shipped early, as `Palette`; metrics are still constants).
-6. feat: a built-in dark theme (shipped early).
-7. feat: follow the system's light or dark setting (Windows, macOS) (shipped
-   early as `system_dark?`, which an app asks; kilim does not switch by itself).
-8. feat: rounded corners on every backend.
-9. feat: per-widget style overrides.
-10. docs: a theming guide.
+5. feat: metrics (padding, spacing, sizes) in the theme next to the palette.
+6. feat: follow the system's light or dark setting by itself (today an app
+   asks `system_dark?`).
+7. feat: rounded corners on every backend.
+8. feat: per-widget style overrides.
+9. docs: a theming guide.
 
-### July 2027: v0.10.0, widgets
+### May 2027: widgets
 
-1. feat: an overlay layer in `Ui` for popups (shipped in v0.2.0).
-2. feat: radio group and toggle switch.
-3. feat: slider and number field.
-4. feat: progress bar and spinner.
-5. feat: dropdown (shipped in v0.2.0).
-6. feat: tooltip and toast notifications.
-7. feat: tabs.
-8. feat: modal dialog (shipped in v0.2.0).
-9. feat: image widget (`std/png`) and image drawing on every backend (shipped in v0.7.0);
-   baseline JPEG reading (shipped early, after v0.7.0).
-10. example: a widget gallery.
+1. feat: radio group and toggle switch.
+2. feat: slider and number field.
+3. feat: progress bar and spinner.
+4. feat: tooltip and toast notifications.
+5. feat: tabs.
+6. example: a widget gallery.
 
-### August 2027: v0.11.0, lists and data
+### June 2027: lists and data
 
-1. feat: a virtual list that lays out only the visible rows, benchmarked at
-   100,000 rows.
-2. feat: selection in lists (single and multiple, keyboard).
+1. feat: a virtual list benchmarked at 100,000 rows (rows out of view are
+   already skipped when drawing).
+2. feat: multiple selection in lists (keyboard included).
 3. feat: a table with columns.
 4. feat: resizable and sortable columns.
 5. feat: tree view.
 6. feat: split pane.
 7. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
-8. feat: date picker.
-9. feat: colour picker.
-10. example: a file-browser style app.
+8. example: a file-browser style app.
 
-### September 2027: v0.12.0, app features
+### July 2027: pickers
 
-1. feat: keyboard shortcuts (shipped in v0.2.0).
-2. feat: menu bar (native on Windows and macOS) and context menus.
-3. feat: toolbar and status bar.
-4. feat: multiple windows per process.
-5. feat: file open and save dialogs (native on Windows and macOS, SDL on
-   Linux).
-6. feat: dropping files onto a window.
-7. feat: window options (minimum size, icon, title changes) and asking before
+1. feat: date picker.
+2. feat: colour picker.
+
+### August 2027: app features
+
+1. feat: menu bar (native on Windows and macOS) and context menus.
+2. feat: toolbar and status bar.
+3. feat: multiple windows per process.
+4. feat: file open and save dialogs (native on Windows and macOS).
+5. feat: dropping files onto a window.
+6. feat: window options (minimum size, icon, title changes) and asking before
    closing (`on_close` can cancel).
-8. feat: mouse cursors (I-beam over text, hand over links).
-9. feat: an animation frame callback (timers shipped in v0.2.0).
-10. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
+7. feat: mouse cursors (I-beam over text, hand over links).
+8. feat: an animation frame callback.
+9. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
 
-### October 2027: v0.13.0, accessibility and packaging
+### September 2027: accessibility
 
 1. docs: accessibility design (roles, names, focus, actions).
 2. feat(win32): UI Automation for basic widgets.
 3. feat(win32): UI Automation for text fields.
 4. feat(macos): NSAccessibility for basic widgets.
 5. feat: a high-contrast theme, and a keyboard-only pass over every widget.
-6. feat(win32): app icon and manifest in a single exe.
-7. docs: packaging on Windows.
-8. docs: `.app` bundles on macOS (arm64, x86-64, universal).
-9. docs: AppImage on Linux (x86-64, arm64).
-10. ci: build the example apps as packages.
+
+### October 2027: packaging
+
+1. feat(win32): app icon and manifest in a single exe.
+2. docs: packaging on Windows.
+3. docs: `.app` bundles on macOS (arm64, x86-64, universal).
+4. docs: AppImage on Linux (x86-64, arm64).
+5. ci: build the example apps as packages.
 
 ### November 2027: v1.0.0, stable API
 
 1. refactor!: API review and the last breaking renames.
 2. feat: short names from a single import, if iyi allows it by then.
-3. docs: API reference from `iyi doc`, published with GitHub Pages.
-4. docs: a tutorial from an empty folder to a packaged app.
-5. example: an examples gallery (five apps).
-6. chore: move to the newest iyi release (a deliberate, tested upgrade).
-7. test: fuzz text input and layout with random trees.
-8. ci: every platform and benchmark gate required for a release.
-9. docs: a migration guide from 0.x and the 1.0 compatibility promise.
-10. release: v1.0.0.
+3. docs: a tutorial from an empty folder to a packaged app (the API reference
+   is generated on [kilim.rustapi.cloud](https://kilim.rustapi.cloud)).
+4. example: an examples gallery (five apps).
+5. chore: move to the newest iyi release (a deliberate, tested upgrade).
+6. test: fuzz text input and layout with random trees.
+7. ci: every platform and benchmark gate required for a release.
+8. docs: a migration guide from 0.x and the 1.0 compatibility promise.
+9. release: v1.0.0.
 
 ## Every month
 
