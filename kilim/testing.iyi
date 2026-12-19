@@ -3,7 +3,7 @@
 module kilim/testing
 
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/clipboard::{Clipboard}
 
@@ -37,6 +37,15 @@ pub class RecordCanvas < Canvas
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     @calls << "text #{x},#{y},#{s}"
+  end
+
+  # Text in another font is recorded with its size, and "bold".
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    if font.default?
+      text(x, y, s, c)
+    else
+      @calls << "text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}"
+    end
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil

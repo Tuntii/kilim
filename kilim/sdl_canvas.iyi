@@ -8,7 +8,7 @@ module kilim/sdl_canvas
 import std/float
 import kilim/sdl::*
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
@@ -36,15 +36,37 @@ pub class SdlCanvas < Canvas
   getter density : Float32
 
   def initialize(@renderer : Void*, @density : Float32)
-    io = LibSDL3.SDL_IOFromConstMem(FONT_DATA.to_unsafe.as(Void*), FONT_DATA.bytesize.to_u64)
-    sdl_fatal("SDL_IOFromConstMem") if io.address == 0
-    @font = LibTTF.TTF_OpenFontIO(io, true, FONT_SIZE * @density)
+    @font = open_font(FONT_SIZE, false)
     sdl_fatal("TTF_OpenFontIO") if @font.address == 0
+    @fonts = {} of Tuple(Float32, Bool) => Void*
     @clips = [] of Rect
-    @sizes = {} of String => Size
-    @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8) => TextTexture
+    @sizes = {} of Tuple(String, Float32, Bool) => Size
+    @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool) => TextTexture
     @images = ImageCache.new
     LibSDL3.SDL_SetRenderDrawBlendMode(@renderer, LibSDL3::BLENDMODE_BLEND)
+  end
+
+  # The embedded face at *size* (logical units), bold or not; null if SDL_ttf refused it.
+  def open_font(size : Float32, bold : Bool) : Void*
+    io = LibSDL3.SDL_IOFromConstMem(FONT_DATA.to_unsafe.as(Void*), FONT_DATA.bytesize.to_u64)
+    sdl_fatal("SDL_IOFromConstMem") if io.address == 0
+    f = LibTTF.TTF_OpenFontIO(io, true, size * @density)
+    LibTTF.TTF_SetFontStyle(f, 1_u32) if bold && f.address != 0
+    f
+  end
+
+  # The SDL_ttf font for *font*, opened on first use and kept until close; the
+  # default one if another could not be opened.
+  def ttf(font : Font) : Void*
+    return @font if font.default?
+    key = {font.size, font.bold}
+    if f = @fonts[key]?
+      return f
+    end
+    f = open_font(font.size, font.bold)
+    return @font if f.address == 0
+    @fonts[key] = f
+    f
   end
 
   # When the window moves to a display with a different density.
@@ -52,6 +74,7 @@ pub class SdlCanvas < Canvas
     return if d == @density
     @density = d
     LibTTF.TTF_SetFontSize(@font, FONT_SIZE * d)
+    @fonts.each { |k, f| LibTTF.TTF_SetFontSize(f, k[0] * d) }
     @sizes.clear
     drop_textures
   end
@@ -82,11 +105,15 @@ pub class SdlCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    text(x, y, s, c, Font.new)
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty? || @font.address == 0
-    key = {s, c.r, c.g, c.b, c.a}
+    key = {s, c.r, c.g, c.b, c.a, font.size, font.bold}
     t = @textures[key]?
     unless t
-      surface = LibTTF.TTF_RenderText_Blended(@font, s.to_unsafe, s.bytesize.to_u64, sdl_color(c))
+      surface = LibTTF.TTF_RenderText_Blended(ttf(font), s.to_unsafe, s.bytesize.to_u64, sdl_color(c))
       return if surface.address == 0
       texture = LibSDL3.SDL_CreateTextureFromSurface(@renderer, surface)
       LibSDL3.SDL_DestroySurface(surface)
@@ -124,19 +151,28 @@ pub class SdlCanvas < Canvas
   end
 
   pub def measure(s : String) : Size
-    if m = @sizes[s]?
+    measure(s, Font.new)
+  end
+
+  pub def measure(s : String, font : Font) : Size
+    key = {s, font.size, font.bold}
+    if m = @sizes[key]?
       return m
     end
     w = h = 0
-    LibTTF.TTF_GetStringSize(@font, s.to_unsafe, s.bytesize.to_u64, pointerof(w), pointerof(h))
+    LibTTF.TTF_GetStringSize(ttf(font), s.to_unsafe, s.bytesize.to_u64, pointerof(w), pointerof(h))
     m = Size.new(w / @density, h / @density)
     @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
-    @sizes[s] = m
+    @sizes[key] = m
     m
   end
 
   pub def line_height : Float32
     LibTTF.TTF_GetFontHeight(@font) / @density
+  end
+
+  pub def line_height(font : Font) : Float32
+    LibTTF.TTF_GetFontHeight(ttf(font)) / @density
   end
 
   pub def push_clip(r : Rect) : Nil
@@ -160,6 +196,8 @@ pub class SdlCanvas < Canvas
   # Before the renderer is destroyed: the textures belong to it.
   pub def close : Nil
     drop_textures
+    @fonts.each_value { |f| LibTTF.TTF_CloseFont(f) }
+    @fonts.clear
     return if @font.address == 0
     LibTTF.TTF_CloseFont(@font)
     @font = Pointer(Void).new(0_u64)
@@ -196,9 +234,11 @@ pub class SdlCanvas < Canvas
 
   @renderer : Void*
   @font : Void*
+  # Fonts other than the default, by size and boldness.
+  @fonts : Hash(Tuple(Float32, Bool), Void*)
   @clips : Array(Rect)
-  @sizes : Hash(String, Size)
-  @textures : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8), TextTexture)
+  @sizes : Hash(Tuple(String, Float32, Bool), Size)
+  @textures : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool), TextTexture)
   # Textures of images, by image.
   @images : ImageCache
 end

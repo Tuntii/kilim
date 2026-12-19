@@ -10,7 +10,7 @@ import kilim/x11::*
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
@@ -19,7 +19,7 @@ import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
 import kilim/box::*
-import kilim/theme::{BG, DARK, LIGHT}
+import kilim/theme::{BG, DARK, LIGHT, FONT_SIZE}
 
 class Counter
   property n = 0
@@ -201,6 +201,21 @@ def send_configure(dpy : Void*, win : UInt64, cw : Int32, ch : Int32) : Nil
   LibX11.XSendEvent(dpy, win, 0, 131072_i64, pointerof(ev)) # StructureNotifyMask
 end
 
+# Lit pixels of s drawn white on black in font, on a surface of its own.
+def ink(s : String, font : Font) : Int32
+  surf = LibX11.cairo_image_surface_create(0, 240, 80)
+  c = X11Canvas.new(surf, 1.0_f32)
+  c.fill_rect(Rect.new(0_f32, 0_f32, 240_f32, 80_f32), Color.new(0_u8, 0_u8, 0_u8))
+  c.text(4_f32, 4_f32, s, Color.new(255_u8, 255_u8, 255_u8), font)
+  LibX11.cairo_surface_flush(surf)
+  px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+  n = 0
+  (0...80).each { |y| (0...240).each { |x| n += 1 if (px[y * 240 + x] & 0xFF_u32) > 100_u32 } }
+  c.close
+  LibX11.cairo_surface_destroy(surf)
+  n
+end
+
 def main : Int32
   dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
   expect(dpy.address != 0, "XOpenDisplay failed (no X server?)")
@@ -267,6 +282,21 @@ def main : Int32
   drawn = false
   (2...28).each { |y| (34...62).each { |x| drawn = true if px[y * 64 + x] != 0xFF000000_u32 } }
   expect(drawn, "text drew something in the glyph box")
+
+  # Fonts: bold measures a little wider and has more ink; twice the size is about
+  # twice as large every way.
+  bold = Font.new(FONT_SIZE, true)
+  big = Font.new(FONT_SIZE * 2)
+  m = canvas.measure("Merhaba")
+  expect(canvas.measure("Merhaba", bold).w > m.w, "bold measures #{canvas.measure("Merhaba", bold).w}, regular #{m.w}")
+  bm = canvas.measure("Merhaba", big)
+  expect(bm.w >= m.w * 1.8 && canvas.line_height(big) >= canvas.line_height * 1.8, "twice the size measures #{bm.w}x#{canvas.line_height(big)}, regular #{m.w}x#{canvas.line_height}")
+  regular = ink("Merhaba", Font.new)
+  heavy = ink("Merhaba", bold)
+  large = ink("Merhaba", big)
+  expect(heavy > regular + regular // 8, "bold ink #{heavy}, regular #{regular}")
+  expect(large > regular * 3, "ink at twice the size #{large}, regular #{regular}")
+  puts "fonts: ok (ink #{regular}, bold #{heavy}, twice the size #{large})"
 
   # draw_image: a 4 x 4 image in quadrants of 2 x 2 (red, blue; clear, white) drawn
   # 16 px wide on black. Each quadrant's middle is its colour; the clear one stays black.

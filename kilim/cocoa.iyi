@@ -110,6 +110,9 @@ lib ::LibMac
   fun CTFontCreateWithFontDescriptor(desc : Void*, size : Float64, matrix : Void*) : Void*
   fun CTFontCreateWithName(name : Void*, size : Float64, matrix : Void*) : Void*
   fun CTFontCopyFamilyName(font : Void*) : Void*
+  fun CTFontCreateCopyWithAttributes(font : Void*, size : Float64, matrix : Void*, attrs : Void*) : Void*
+  # kCFNumberFloat64Type is 6.
+  fun CFNumberCreate(alloc : Void*, type : Int64, value : Void*) : Void*
   fun CTFontGetAscent(font : Void*) : Float64
   fun CTFontGetDescent(font : Void*) : Float64
   fun CTFontGetLeading(font : Void*) : Float64
@@ -119,6 +122,8 @@ lib ::LibMac
 
   $ct_font_attribute_name = kCTFontAttributeName : Void*
   $ct_foreground_color_attribute_name = kCTForegroundColorAttributeName : Void*
+  $ct_stroke_width_attribute_name = kCTStrokeWidthAttributeName : Void*
+  $ct_stroke_color_attribute_name = kCTStrokeColorAttributeName : Void*
   $cg_color_space_srgb = kCGColorSpaceSRGB : Void*
   $ns_default_run_loop_mode = NSDefaultRunLoopMode : Void*
   $ns_pasteboard_type_string = NSPasteboardTypeString : Void*
