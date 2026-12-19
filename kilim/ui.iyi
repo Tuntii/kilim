@@ -214,7 +214,12 @@ pub class Ui < Context
     return nil unless needs_frame?
     layout_pending
     # Content moved under a resting pointer; draw already shows the right hover.
-    set_hover(hit_at(@mx, @my)) if @mouse
+    if @mouse
+      set_hover(hit_at(@mx, @my))
+      if h = @hovered
+        h.pointer_move(@mx, @my) unless @dragging || @captured
+      end
+    end
     @paint_pending = false
     whole = surface
     @list.begin(whole)
@@ -465,6 +470,8 @@ pub class Ui < Context
       elsif c = @captured
         # A held button: the capturing widget follows the pointer, unless it starts a drag.
         c.handle(e, self) unless maybe_start_drag(c, e.x, e.y)
+      elsif (h = @hovered) && h.pointer_move(e.x, e.y)
+        @paint_pending = true
       end
     when MouseDown
       # Another button while dragging or while a press is held: the first button owns the mouse.

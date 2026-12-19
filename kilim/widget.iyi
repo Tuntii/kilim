@@ -132,6 +132,14 @@ pub abstract class Widget
   pub def blink : Nil
   end
 
+  # The pointer moved to x, y over this widget, the hovered one, with no button
+  # held. A widget that marks what is under the pointer (a list's row) keeps it
+  # here and answers true when the mark moved: Ui then paints a frame. Ui also
+  # calls it before each frame, as content may have moved under the pointer.
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    false
+  end
+
   # Drag source. Asked once per press, when the pointer has moved DRAG_THRESHOLD
   # with the button held, if this widget handled the MouseDown. x, y is where the
   # press was. nil keeps the ordinary capture drag (text selection, scrollbars).
