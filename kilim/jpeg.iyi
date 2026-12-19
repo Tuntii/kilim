@@ -394,6 +394,8 @@ class Decoder
     s = dc.decode(r)
     return false if s < 0 || s > 11
     c.pred += r.receive(s)
+    # An 8-bit picture's DC stays within 11 bits; a damaged one would overflow pred * q.
+    return false if c.pred > 2047 || c.pred < -2048
     b[0] = c.pred * q[0]
     k = 1
     while k < 64
@@ -441,10 +443,11 @@ class Decoder
       8.times do |y|
         s = 0_f32
         8.times { |v| s += COS[y * 8 + v] * t[v * 8 + x] }
-        p = (s + 128.5_f32).floor.to_i32
-        p = 0 if p < 0
-        p = 255 if p > 255
-        plane[(y0 + y) * stride + x0 + x] = p.to_u8
+        # Clamped as a float: 16-bit tables can give sums past Int32, and to_i32 would panic.
+        s += 128.5_f32
+        s = 0_f32 if s < 0_f32
+        s = 255_f32 if s > 255_f32
+        plane[(y0 + y) * stride + x0 + x] = s.floor.to_i32.to_u8
       end
     end
   end

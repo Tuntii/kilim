@@ -176,6 +176,19 @@ PROG =
   "d9"
 PROG_RGB = ""
 
+# Made to overflow: every block adds -2047 to the DC prediction (1024x1024,
+# no scan data), and every AC coefficient is -32767 * 65535 (16-bit table).
+DC_RUN =
+  "ffd8ffdb004300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" +
+  "ffffffffffffffffffffffffffffffffffffffffffffffffc0000b080400040001011100ffc400140001000000000000" +
+  "0000000000000000000bffc40014100100000000000000000000000000000000ffda0008010100003f00"
+AC_HUGE =
+  "ffd8ffdb008310ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" +
+  "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" +
+  "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0000b0800100010" +
+  "01011100ffc40014000100000000000000000000000000000000ffc4001410010000000000000000000000000000000f" +
+  "ffda0008010100003f00"
+
 def main : Nil
   check("s420", 17, 11, S420, S420_RGB)
   check("s422", 16, 9, S422, S422_RGB)
@@ -197,6 +210,8 @@ def main : Nil
     end
   end
   Image.from_jpeg(damaged)
+  expect(Image.from_jpeg(bytes(DC_RUN)).nil?, "a DC prediction past 11 bits")
+  expect(Image.from_jpeg(bytes(AC_HUGE)).is_a?(Image), "coefficients past Int32 clamp")
 
   # Random cuts, insertions and byte changes must never panic. A run of 100k
   # found reads past a cut segment, a second frame header and 3:2 sampling.
