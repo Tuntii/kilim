@@ -201,8 +201,6 @@ pub class X11Window
     relayout
   end
 
-  # Waits for and handles events until closed, then closes. A timer or inbox handler may
-  # quit (or close) the window, so @quit is checked before each step that touches it.
   # Maps the window; the Expose that follows repaints all of it.
   pub def show : Nil
     LibX11.XMapWindow(@dpy, @window)
@@ -210,7 +208,6 @@ pub class X11Window
     @shown = true
   end
 
-  # Withdraws the window (the window manager forgets it too); it keeps running.
   # The colours the window draws in; the server's background for the window follows.
   pub def palette : Palette
     @ui.palette
@@ -231,6 +228,7 @@ pub class X11Window
     (c.r.to_u64 << 16) | (c.g.to_u64 << 8) | c.b.to_u64
   end
 
+  # Withdraws the window (the window manager forgets it too); it keeps running.
   pub def hide : Nil
     LibX11.XWithdrawWindow(@dpy, @window, @screen)
     LibX11.XFlush(@dpy)
@@ -242,6 +240,8 @@ pub class X11Window
     @shown
   end
 
+  # Waits for and handles events until closed, then closes. A timer or inbox handler may
+  # quit (or close) the window, so @quit is checked before each step that touches it.
   pub def run : Nil
     present
     until @quit

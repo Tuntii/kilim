@@ -90,13 +90,11 @@ pub class SdlWindow
     relayout
   end
 
-  # Waits for and handles events until closed, then closes.
   # Shows the window.
   pub def show : Nil
     LibSDL3.SDL_ShowWindow(@handle)
   end
 
-  # Hides the window; it keeps running.
   # The colours the window draws in.
   pub def palette : Palette
     @ui.palette
@@ -111,6 +109,7 @@ pub class SdlWindow
     LibSDL3.SDL_GetSystemTheme == LibSDL3::SYSTEM_THEME_DARK
   end
 
+  # Hides the window; it keeps running.
   pub def hide : Nil
     LibSDL3.SDL_HideWindow(@handle)
   end
@@ -120,6 +119,7 @@ pub class SdlWindow
     (LibSDL3.SDL_GetWindowFlags(@handle) & LibSDL3::WINDOW_HIDDEN) == 0
   end
 
+  # Waits for and handles events until closed, then closes.
   pub def run : Nil
     present
     until @quit

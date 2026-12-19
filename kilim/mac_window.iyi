@@ -284,7 +284,6 @@ pub class MacWindow
     LibMac.objc_autoreleasePoolPop(pool)
   end
 
-  # Waits for and handles events until closed, then closes.
   # Brings the window to the front, key, and activates the app.
   pub def show : Nil
     send(@handle, "makeKeyAndOrderFront:", null)
@@ -319,6 +318,7 @@ pub class MacWindow
     msg(Proc(Void*, Void*, Bool)).call(@handle, sel("isVisible"))
   end
 
+  # Waits for and handles events until closed, then closes.
   pub def run : Nil
     present
     until @quit
