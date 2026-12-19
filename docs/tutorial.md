@@ -260,7 +260,7 @@ exit main
 
 Everything but the dialog works without a window, so the app's behaviour can be
 tested without anyone clicking. kilim's check for it,
-[`examples/notes_test.iyi`](../examples/notes_test.iyi), drives the app through
+[`examples/notes_check.iyi`](../examples/notes_check.iyi), drives the app through
 the same methods the widgets call, and CI runs it with `iyi run`:
 
 ```iyi

@@ -436,7 +436,7 @@ jobs:
           sudo apt-get install -y xvfb x11-xserver-utils libx11-dev libcairo2-dev libfreetype-dev \
             libharfbuzz-dev python3-markdown python3-pygments
       - name: Notes app check
-        run: iyi run examples/notes_test.iyi
+        run: iyi run examples/notes_check.iyi
       - name: Screenshots
         run: >-
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"

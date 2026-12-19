@@ -8,7 +8,7 @@ from a clone of the repository with `iyi run examples/<name>.iyi`.
 [`notes.iyi`](../examples/notes.iyi) and [`notes_app.iyi`](../examples/notes_app.iyi):
 the app the [tutorial](tutorial.md) builds. A searchable list of notes, an
 editor, a confirmation before deleting, and a file that is saved as you type.
-[`notes_test.iyi`](../examples/notes_test.iyi) tests it without a window.
+[`notes_check.iyi`](../examples/notes_check.iyi) tests it without a window.
 
 <!-- shot: notes | The notes app with three notes, the first one open -->
 
