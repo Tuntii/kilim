@@ -4,13 +4,15 @@
 # top to bottom, so a backend uploads them as they are.
 #
 # An image never changes after it is made, so it is Share: one made on a worker
-# thread can be handed to the UI thread through an inbox. `from_png` cannot run
-# on another thread yet: iyi 0.22's std/png keeps tables in module state that a
-# parallel task may not reach, so decode PNGs on the UI thread.
+# thread can be handed to the UI thread through an inbox. `from_jpeg` runs on
+# any thread. `from_png` cannot run on another thread yet: iyi 0.22's std/png
+# keeps tables in module state that a parallel task may not reach, so decode
+# PNGs on the UI thread.
 
 module kilim/image
 
 import std/png::{Png, PngFile}
+import kilim/jpeg
 
 pub class Image
   getter width : Int32
@@ -46,6 +48,14 @@ pub class Image
     f = Png.decode(data)
     return nil unless f.is_a?(PngFile)
     from_rgba(f.image.width, f.image.height, f.image.to_rgba8)
+  end
+
+  # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
+  # sequential files; nil for progressive ones and anything it cannot read.
+  pub def self.from_jpeg(data : String) : Image?
+    p = Kilim::Jpeg.decode(data)
+    return nil if p.nil?
+    from_rgba(p.width, p.height, p.rgba)
   end
 
   # c * a / 255, rounded.
