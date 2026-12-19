@@ -216,6 +216,26 @@ def ink(s : String, font : Font) : Int32
   n
 end
 
+# The ink of s in the default font, drawn after a larger bold text and a clip in
+# which the default font was set: pop_clip must not leave the bold face set.
+def ink_after_clip(s : String) : Int32
+  surf = LibX11.cairo_image_surface_create(0, 240, 80)
+  c = X11Canvas.new(surf, 1.0_f32)
+  c.text(4_f32, 4_f32, s, Color.new(0_u8, 0_u8, 0_u8), Font.new(FONT_SIZE * 1.4_f32, true))
+  c.push_clip(Rect.new(0_f32, 0_f32, 240_f32, 80_f32))
+  c.text(4_f32, 4_f32, s, Color.new(0_u8, 0_u8, 0_u8))
+  c.pop_clip
+  c.fill_rect(Rect.new(0_f32, 0_f32, 240_f32, 80_f32), Color.new(0_u8, 0_u8, 0_u8))
+  c.text(4_f32, 4_f32, s, Color.new(255_u8, 255_u8, 255_u8))
+  LibX11.cairo_surface_flush(surf)
+  px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+  n = 0
+  (0...80).each { |y| (0...240).each { |x| n += 1 if (px[y * 240 + x] & 0xFF_u32) > 100_u32 } }
+  c.close
+  LibX11.cairo_surface_destroy(surf)
+  n
+end
+
 def main : Int32
   dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
   expect(dpy.address != 0, "XOpenDisplay failed (no X server?)")
@@ -296,6 +316,8 @@ def main : Int32
   large = ink("Merhaba", big)
   expect(heavy > regular + regular // 8, "bold ink #{heavy}, regular #{regular}")
   expect(large > regular * 3, "ink at twice the size #{large}, regular #{regular}")
+  after = ink_after_clip("Merhaba")
+  expect(after == regular, "regular text after a clip has ink #{after}, want #{regular} (a bold face left set)")
   puts "fonts: ok (ink #{regular}, bold #{heavy}, twice the size #{large})"
 
   # draw_image: a 4 x 4 image in quadrants of 2 x 2 (red, blue; clear, white) drawn

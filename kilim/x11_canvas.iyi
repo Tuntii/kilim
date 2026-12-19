@@ -78,6 +78,7 @@ pub class X11Canvas < Canvas
   def initialize(@surface : Void*, @density : Float32)
     @cr = LibX11.cairo_create(@surface)
     @clips = [] of Rect
+    @saved = [] of FtFont
     @sizes = {} of Tuple(String, Float32, Bool) => Size
     @images = ImageCache.new
 
@@ -295,6 +296,7 @@ pub class X11Canvas < Canvas
     @set = @font
     apply_font
     @clips = [] of Rect
+    @saved = [] of FtFont
   end
 
   # The font state of a new context: the face, its pixel size, and grayscale antialiasing
@@ -314,6 +316,7 @@ pub class X11Canvas < Canvas
     @clips << (@clips.empty? ? r : @clips.last.intersect(r))
     d = @density
     LibX11.cairo_save(@cr)
+    @saved << @set
     LibX11.cairo_rectangle(@cr, (r.x * d).to_f64, (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64)
     LibX11.cairo_clip(@cr)
   end
@@ -322,6 +325,8 @@ pub class X11Canvas < Canvas
     return if @clips.empty?
     @clips.pop
     LibX11.cairo_restore(@cr)
+    # cairo_restore also put back the font set at push_clip; text drawn inside may have changed it.
+    @set = @saved.pop
   end
 
   # Without a clip: the whole surface, which the canvas does not know the size of, so
@@ -368,6 +373,8 @@ pub class X11Canvas < Canvas
   @surface : Void*
   @cr : Void*
   @clips : Array(Rect)
+  # The font set on the context at each push_clip, for pop_clip.
+  @saved : Array(FtFont)
   @sizes : Hash(Tuple(String, Float32, Bool), Size)
   # Cairo surfaces of images, by image.
   @images : ImageCache
