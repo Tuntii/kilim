@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.1](https://github.com/Tuntii/kilim/compare/v0.8.0...v0.8.1) (2026-12-19)
+
+### Bug Fixes
+
+* **x11:** keep the canvas's font in step with Cairo's after pop_clip ([30dc0fe](https://github.com/Tuntii/kilim/commit/30dc0fea738e212d8895f6c702e3d71f19dd076d))
+
 ## [0.8.0](https://github.com/Tuntii/kilim/compare/v0.7.0...v0.8.0) (2026-12-19)
 
 ### Features
