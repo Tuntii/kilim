@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="https://kilim.rustapi.cloud">Documentation</a> ·
   <a href="docs/quick-start.md">Quick start</a> ·
   <a href="#widgets">Widgets</a> ·
   <a href="#installation">Installation</a> ·
@@ -46,6 +47,11 @@
   layout follows live while you drag-resize the window.
 - **Tested on three platforms.** Every commit runs the tests, a smoke test
   and a self-driving to-do app on Windows, Linux and macOS.
+
+## Documentation
+
+Guides and the API reference, generated from the source, are at
+**[kilim.rustapi.cloud](https://kilim.rustapi.cloud)**.
 
 ## Quick start
 
@@ -121,8 +127,8 @@ to hide instead of quit, `TaskbarCreated`. A window started hidden on Windows
 creates no Direct3D device until it is first shown.
 
 **Light and dark.** Widgets draw in the window's palette, light by default.
-`win.palette = Kilim::Theme::DARK` switches the window to the dark one (and
-`LIGHT` back): everything repaints in its colours, and on Windows and macOS the
+`win.palette = DARK` (with `import github.com/tuntii/kilim/kilim/theme::{DARK, LIGHT}`)
+switches the window to the dark one (and `LIGHT` back): everything repaints in its colours, and on Windows and macOS the
 title bar turns dark too. `win.system_dark?` says whether the system is set to
 dark mode (Windows, macOS and SDL; X11 has no such setting and answers `false`).
 kilim does not switch by itself; on Windows, an app that follows the system can

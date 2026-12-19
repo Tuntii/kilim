@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · kilim</title>
+<meta name="description" content="kilim, a retained-mode GUI library for the iyi language: native on Windows, macOS and Linux.">
+<link rel="icon" href="{{prefix}}logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{prefix}}style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="{{prefix}}index.html"><img src="{{prefix}}logo.svg" alt="" width="22" height="26"><span>kilim</span></a>
+  <span class="ver">{{version}}</span>
+  <nav class="links">
+    <a href="{{prefix}}quick-start.html">Quick start</a>
+    <a href="{{prefix}}api/index.html">API</a>
+    <a href="https://github.com/Tuntii/kilim">GitHub</a>
+  </nav>
+</header>
+<div class="layout">
+  <details class="side" open>
+    <summary>Menu</summary>
+    <nav aria-label="Documentation">{{nav}}</nav>
+  </details>
+  <script>if (matchMedia("(max-width: 46rem)").matches) document.querySelector(".side").open = false</script>
+  <main id="main">
+    <article>{{body}}</article>
+  </main>
+  <aside>{{toc}}</aside>
+</div>
+<footer>
+  kilim is licensed under the Apache License 2.0 ·
+  <a href="https://github.com/Tuntii/kilim/tree/master/docs">Edit these pages on GitHub</a>
+</footer>
+</body>
+</html>

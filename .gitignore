@@ -12,3 +12,4 @@ todo.log
 # local planning notes, not part of the package
 docs/superpowers/
 .superpowers/
+_site/

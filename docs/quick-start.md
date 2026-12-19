@@ -2,8 +2,8 @@
 
 From nothing to a window with a working button, in four steps.
 
-1. Install [iyi 0.22.0](../README.md#iyi-0220), and on Linux the
-   [X11, Cairo, FreeType and HarfBuzz](../README.md#linux-x11-cairo-freetype-and-harfbuzz)
+1. Install [iyi 0.22.0](installation.md#iyi-0220), and on Linux the
+   [X11, Cairo, FreeType and HarfBuzz](installation.md#linux-x11-cairo-freetype-and-harfbuzz)
    development packages. Windows and macOS need nothing else.
 2. Add kilim to your `iyi.mod`:
 
@@ -32,13 +32,13 @@ From nothing to a window with a working button, in four steps.
    ```
 4. Run it with `iyi run main.iyi`. To ship it, build an optimised binary:
    `iyi build --release main.iyi -o counter` (about five times faster;
-   numbers in the [README](../README.md#status)).
+   numbers in [Platforms and performance](platforms.md)).
 
 ## Next
 
 - [`examples/todo.iyi`](../examples/todo.iyi) is a bigger example: a to-do
   list with a textbox, buttons, checkboxes, scrolling and Turkish text.
-- The [widget list](../README.md#widgets) shows every builder, how sizing works
-  and which keys the widgets understand.
+- [Layout](layout.md) explains rows, columns and sizing, and
+  [Widgets](widgets.md) shows every builder.
 - To build against the SDL backend on any platform, add `-Dsdl`:
-  `iyi run -Dsdl main.iyi` (see [SDL3 and SDL3_ttf](../README.md#sdl3-and-sdl3_ttf)).
+  `iyi run -Dsdl main.iyi` (see [SDL3 and SDL3_ttf](installation.md#sdl3-and-sdl3_ttf-optional)).
