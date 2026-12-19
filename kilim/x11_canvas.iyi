@@ -8,7 +8,7 @@ import std/float
 import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
@@ -23,6 +23,54 @@ FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
 # the glyph rasterization Cairo already caches per (font, glyph).
 MEASURE_CACHE_MAX = 4096
 
+# One font: a FreeType face over the embedded data at one pixel size, Cairo's face
+# over it (drawing) and HarfBuzz's (shaping). Bold is synthesized: Cairo emboldens
+# the outlines, which FreeType widens by `extra` (26.6) per glyph, so the advances
+# HarfBuzz gives grow by that much too.
+class FtFont
+  getter size : Float32
+  getter bold : Bool
+  getter face : Void*
+  getter cairo_face : Void*
+  getter hb_font : Void*
+  property px : UInt32 = 0_u32
+  property ascent : Float64 = 0.0
+  property line_h : Float64 = 0.0
+
+  def initialize(ft : Void*, @size : Float32, @bold : Bool, density : Float32)
+    face = Pointer(Void).new(0_u64)
+    unless LibX11.FT_New_Memory_Face(ft, FONT_DATA.to_unsafe, FONT_DATA.bytesize.to_i64, 0_i64, pointerof(face)) == 0
+      STDERR.puts "kilim: FT_New_Memory_Face failed"
+      exit 1
+    end
+    @face = face
+    @px = (@size * density).round.to_u32
+    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
+    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
+    LibX11.cairo_ft_font_face_set_synthesize(@cairo_face, 1_u32) if @bold
+    @hb_font = LibX11.hb_ft_font_create_referenced(@face)
+  end
+
+  # How much wider each glyph is in 26.6, as FT_GlyphSlot_Embolden makes it: ppem / 24.
+  def extra : Int32
+    @bold ? (@px.to_i32 * 64) // 24 : 0
+  end
+
+  def resize(density : Float32) : Nil
+    @px = (@size * density).round.to_u32
+    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
+    # Without this HarfBuzz keeps shaping at the old size and the glyph advances drift.
+    LibX11.hb_ft_font_changed(@hb_font)
+  end
+
+  # Once no context uses the Cairo face.
+  def free : Nil
+    LibX11.hb_font_destroy(@hb_font)
+    LibX11.cairo_font_face_destroy(@cairo_face)
+    LibX11.FT_Done_Face(@face)
+  end
+end
+
 pub class X11Canvas < Canvas
   getter density : Float32
 
@@ -30,27 +78,18 @@ pub class X11Canvas < Canvas
   def initialize(@surface : Void*, @density : Float32)
     @cr = LibX11.cairo_create(@surface)
     @clips = [] of Rect
-    @sizes = {} of String => Size
+    @sizes = {} of Tuple(String, Float32, Bool) => Size
     @images = ImageCache.new
 
-    # FreeType face over the embedded font, shared by Cairo (drawing) and HarfBuzz (shaping).
     ftlib = Pointer(Void).new(0_u64)
     x11_fatal("FT_Init_FreeType") unless LibX11.FT_Init_FreeType(pointerof(ftlib)) == 0
     @ft = ftlib
-    face = Pointer(Void).new(0_u64)
-    x11_fatal("FT_New_Memory_Face") unless LibX11.FT_New_Memory_Face(@ft, FONT_DATA.to_unsafe, FONT_DATA.bytesize.to_i64, 0_i64, pointerof(face)) == 0
-    @face = face
-    px = (FONT_SIZE * @density).round.to_u32
-    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
-    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
+    @font = FtFont.new(@ft, FONT_SIZE, false, @density)
+    @fonts = {} of Tuple(Float32, Bool) => FtFont
+    @set = @font
     apply_font
-    @hb_font = LibX11.hb_ft_font_create_referenced(@face)
+    metrics(@font)
     @hb_buf = LibX11.hb_buffer_create
-    # cairo_font_extents_t: ascent, descent, height, max_x_advance, max_y_advance.
-    ext = Pointer(Float64).malloc(5_u64)
-    LibX11.cairo_font_extents(@cr, ext)
-    @ascent = ext[0].ceil
-    @line_h = (ext[0] + ext[1]).ceil
     @glyphs = Pointer(Float64).malloc(3_u64 * 64_u64)
     @glyph_cap = 64
   end
@@ -85,8 +124,13 @@ pub class X11Canvas < Canvas
   # (x, y) is the top-left of the line box, like SdlCanvas; the baseline is one ascent
   # below it. Rounded to whole pixels so the glyphs stay sharp.
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    text(x, y, s, c, Font.new)
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
-    n = shape(s)
+    f = ft(font)
+    n = shape(s, f)
     return if n == 0
     cnt = n.to_i32
     if cnt > @glyph_cap
@@ -97,17 +141,18 @@ pub class X11Canvas < Canvas
     pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
     idx = @glyphs.as(UInt64*)
     pen = (x * @density).round.to_f64
-    base = (y * @density).round.to_f64 + @ascent
+    base = (y * @density).round.to_f64 + f.ascent
     i = 0
     while i < cnt
       # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
       idx[i * 3] = infos[i * 5].to_u64
       @glyphs[i * 3 + 1] = pen + pos[i * 5 + 2] / 64.0
       @glyphs[i * 3 + 2] = base - pos[i * 5 + 3] / 64.0
-      pen += pos[i * 5] / 64.0
+      pen += (pos[i * 5] + f.extra) / 64.0
       i += 1
     end
     color(c)
+    use(f)
     LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
   end
 
@@ -160,27 +205,68 @@ pub class X11Canvas < Canvas
   end
 
   pub def measure(s : String) : Size
-    if m = @sizes[s]?
+    measure(s, Font.new)
+  end
+
+  pub def measure(s : String, font : Font) : Size
+    key = {s, font.size, font.bold}
+    if m = @sizes[key]?
       return m
     end
+    f = ft(font)
     w = 0.0
-    n = shape(s)
+    n = shape(s, f)
     if n > 0
       pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
       i = 0
       while i < n.to_i32
-        w += pos[i * 5] / 64.0
+        w += (pos[i * 5] + f.extra) / 64.0
         i += 1
       end
     end
-    m = Size.new((w.ceil / @density).to_f32, line_height)
+    m = Size.new((w.ceil / @density).to_f32, (f.line_h / @density).to_f32)
     @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
-    @sizes[s] = m
+    @sizes[key] = m
     m
   end
 
   pub def line_height : Float32
-    (@line_h / @density).to_f32
+    (@font.line_h / @density).to_f32
+  end
+
+  pub def line_height(font : Font) : Float32
+    (ft(font).line_h / @density).to_f32
+  end
+
+  # The FtFont for *font*, made on first use and kept until close.
+  def ft(font : Font) : FtFont
+    return @font if font.default?
+    key = {font.size, font.bold}
+    if f = @fonts[key]?
+      return f
+    end
+    f = FtFont.new(@ft, font.size, font.bold, @density)
+    metrics(f)
+    @fonts[key] = f
+    f
+  end
+
+  # Sets f on the context unless it is the one set.
+  def use(f : FtFont) : Nil
+    return if @set.object_id == f.object_id
+    LibX11.cairo_set_font_face(@cr, f.cairo_face)
+    LibX11.cairo_set_font_size(@cr, f.px.to_f64)
+    @set = f
+  end
+
+  # f's ascent and line height in pixels, from Cairo's extents.
+  def metrics(f : FtFont) : Nil
+    use(f)
+    # cairo_font_extents_t: ascent, descent, height, max_x_advance, max_y_advance.
+    ext = Pointer(Float64).malloc(5_u64)
+    LibX11.cairo_font_extents(@cr, ext)
+    f.ascent = ext[0].ceil
+    f.line_h = (ext[0] + ext[1]).ceil
   end
 
   # New pixel density (DPI change): resize the FreeType face and the Cairo font, resync
@@ -189,15 +275,13 @@ pub class X11Canvas < Canvas
   pub def set_density(d : Float32) : Nil
     return if d == @density
     @density = d
-    px = (FONT_SIZE * d).round.to_u32
-    LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, px)
-    LibX11.cairo_set_font_size(@cr, px.to_f64)
-    # Without this HarfBuzz keeps shaping at the old size and the glyph advances drift.
-    LibX11.hb_ft_font_changed(@hb_font)
-    ext = Pointer(Float64).malloc(5_u64)
-    LibX11.cairo_font_extents(@cr, ext)
-    @ascent = ext[0].ceil
-    @line_h = (ext[0] + ext[1]).ceil
+    @font.resize(d)
+    @fonts.each_value { |f| f.resize(d) }
+    # The context has the old size: set the fonts again.
+    @set = @font
+    apply_font
+    metrics(@font)
+    @fonts.each_value { |f| metrics(f) }
     @sizes.clear
   end
 
@@ -208,6 +292,7 @@ pub class X11Canvas < Canvas
     LibX11.cairo_destroy(@cr)
     @surface = surface
     @cr = LibX11.cairo_create(@surface)
+    @set = @font
     apply_font
     @clips = [] of Rect
   end
@@ -216,8 +301,8 @@ pub class X11Canvas < Canvas
   # (CAIRO_ANTIALIAS_GRAY = 2) for text, not subpixel, so glyphs have no colour fringes.
   # cairo_set_antialias would not do: it covers shapes, not text.
   def apply_font : Nil
-    LibX11.cairo_set_font_face(@cr, @cairo_face)
-    LibX11.cairo_set_font_size(@cr, (FONT_SIZE * @density).round.to_f64)
+    LibX11.cairo_set_font_face(@cr, @font.cairo_face)
+    LibX11.cairo_set_font_size(@cr, @font.px.to_f64)
     opts = LibX11.cairo_font_options_create
     LibX11.cairo_font_options_set_antialias(opts, 2)
     # The context keeps a copy.
@@ -254,18 +339,18 @@ pub class X11Canvas < Canvas
     @cr = Pointer(Void).new(0_u64)
     # The cr held the Cairo font face, which holds the FreeType face: free in that order.
     LibX11.hb_buffer_destroy(@hb_buf)
-    LibX11.hb_font_destroy(@hb_font)
-    LibX11.cairo_font_face_destroy(@cairo_face)
-    LibX11.FT_Done_Face(@face)
+    @fonts.each_value { |f| f.free }
+    @fonts.clear
+    @font.free
     LibX11.FT_Done_FreeType(@ft)
   end
 
   # Shapes s into @hb_buf and returns the glyph count.
-  def shape(s : String) : UInt32
+  def shape(s : String, f : FtFont) : UInt32
     LibX11.hb_buffer_clear_contents(@hb_buf)
     LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, 0_u32, s.bytesize.to_i32)
     LibX11.hb_buffer_guess_segment_properties(@hb_buf)
-    LibX11.hb_shape(@hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
+    LibX11.hb_shape(f.hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
     n = 0_u32
     LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
     n
@@ -283,16 +368,15 @@ pub class X11Canvas < Canvas
   @surface : Void*
   @cr : Void*
   @clips : Array(Rect)
-  @sizes : Hash(String, Size)
+  @sizes : Hash(Tuple(String, Float32, Bool), Size)
   # Cairo surfaces of images, by image.
   @images : ImageCache
   @ft : Void*
-  @face : Void*
-  @cairo_face : Void*
-  @hb_font : Void*
+  # The default font, the others by size and boldness, and the one set on the context.
+  @font : FtFont
+  @fonts : Hash(Tuple(Float32, Bool), FtFont)
+  @set : FtFont
   @hb_buf : Void*
-  @ascent : Float64
-  @line_h : Float64
   @glyphs : Float64*
   @glyph_cap : Int32
 end

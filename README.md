@@ -78,7 +78,7 @@ Built something with kilim? Open a pull request to add it here.
 | `window(title, width, height, child)` | The app window; `.run` starts the event loop. |
 | `column(children, padding:, spacing:, sizing:)` | Lays its children out top to bottom. |
 | `row(children, padding:, spacing:, sizing:)` | Lays its children out left to right. |
-| `label(text)` | Text; set `label.text = ...` to change it. |
+| `label(text, wrap:, size:, bold:)` | Text; set `label.text = ...` to change it. `size` (logical units, `FONT_SIZE` by default) and `bold` set its font; `label.font = Kilim::Canvas::Font.new(22_f32, true)` changes it later. |
 | `button(text, on_click:, sizing:)` | A clickable button. Space and Enter work when it has focus. |
 | `checkbox(text, checked:, on_change:, sizing:)` | A checkbox with a label. Checked items are drawn struck through. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field with copy and paste. From code: `text =`, `caret` / `caret =` (a character index), `select_all` and `selected_text`; none of them calls `on_change`. |
@@ -131,6 +131,14 @@ with `c.palette.fg`, `c.palette.bg` and the rest (see `Palette` in
 `kilim/canvas.iyi`) rather than fixed colours, so it follows too; a `Label`
 given its own colour keeps it. The old constants (`FG`, `BG`, ...) are the light
 palette's colours.
+
+**Font sizes and weights.** `Font.new(size, bold)` (in `kilim/canvas.iyi`) is a
+size in logical units and regular or bold. A widget of your own draws and
+measures in one with `c.text(x, y, s, colour, font)`, `c.measure(s, font)` and
+`c.line_height(font)`; without a font they use the default one. Every backend
+draws from the one embedded Noto Sans Regular face and makes bold itself:
+DirectWrite, SDL_ttf and Cairo embolden the glyphs, and CoreText strokes them,
+so on macOS bold measures as wide as regular.
 
 **Background work.** Slow work (a network sync, a file scan) runs in a
 task of its own (`g.spawn(unit: :new)`) and hands its result to the UI through

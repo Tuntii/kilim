@@ -5,6 +5,35 @@ module kilim/canvas
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 
+# The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
+pub DEFAULT_FONT_SIZE = 15_f32
+
+# How text is set: a size in logical units and regular or bold. Every backend
+# draws from one embedded face, Noto Sans Regular; bold is that face made
+# heavier by the platform (DirectWrite's, SDL_ttf's, Cairo's and HarfBuzz's
+# synthetic bold, a CoreText stroke).
+pub struct Font
+  getter size : Float32
+  getter bold : Bool
+
+  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false)
+  end
+
+  pub def default? : Bool
+    @size == DEFAULT_FONT_SIZE && !@bold
+  end
+
+  # The same font, bold.
+  pub def bolder : Font
+    Font.new(@size, true)
+  end
+
+  # How much larger than the default size.
+  pub def scale : Float32
+    @size / DEFAULT_FONT_SIZE
+  end
+end
+
 pub struct Color
   getter r : UInt8
   getter g : UInt8
@@ -104,6 +133,22 @@ pub abstract class Canvas
   pub abstract def draw_image(img : Image, r : Rect) : Nil
   pub abstract def measure(s : String) : Size
   pub abstract def line_height : Float32
+
+  # Text in a font. The backends set it in that font; a canvas that knows only
+  # one font draws it in that one, and measures it scaled by the font's size.
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    text(x, y, s, c)
+  end
+
+  pub def measure(s : String, font : Font) : Size
+    m = measure(s)
+    return m if font.default?
+    Size.new(m.w * font.scale, m.h * font.scale)
+  end
+
+  pub def line_height(font : Font) : Float32
+    font.default? ? line_height : line_height * font.scale
+  end
   pub abstract def push_clip(r : Rect) : Nil
   pub abstract def pop_clip : Nil
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?

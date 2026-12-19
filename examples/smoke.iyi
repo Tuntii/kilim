@@ -20,9 +20,10 @@ import kilim/window::{Window}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/geom::{Size}
+import kilim/canvas::{Font}
 import kilim/image::{Image}
 import kilim/image_view::{ImageView}
-import kilim/theme::{BG, DARK, LIGHT}
+import kilim/theme::{BG, DARK, LIGHT, FONT_SIZE}
 
 PAD = 12_f32
 
@@ -81,6 +82,30 @@ end
 
 def bytes(list : Array(Int32)) : String
   String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
+# Dark pixels in the title, read back from the renderer: the ink of its text.
+def title_ink(win : Window, title : Label) : Int32
+  win.ui.repaint_all
+  win.ui.frame
+  s = LibSDL3.SDL_RenderReadPixels(LibSDL3.SDL_GetRenderer(win.handle), Pointer(LibSDL3::Rect).new(0_u64))
+  fail("SDL_RenderReadPixels") if s.address == 0
+  pd = LibSDL3.SDL_GetWindowPixelDensity(win.handle)
+  b = title.bounds
+  n = 0
+  y = (b.y * pd).to_i
+  while y < ((b.y + b.h) * pd).to_i
+    x = (b.x * pd).to_i
+    while x < ((b.x + b.w) * pd).to_i
+      r = g = bl = a = 0_u8
+      LibSDL3.SDL_ReadSurfacePixel(s, x, y, pointerof(r), pointerof(g), pointerof(bl), pointerof(a))
+      n += 1 if r < 100_u8 && g < 100_u8
+      x += 1
+    end
+    y += 1
+  end
+  LibSDL3.SDL_DestroySurface(s)
+  n
 end
 
 def main : Int32
@@ -209,6 +234,24 @@ def main : Int32
   win.palette = LIGHT
   win.ui.frame
   puts "dark: ok"
+
+  # Fonts: the title bold has more ink; at twice the size it is about twice as
+  # large every way.
+  regular = title_ink(win, title)
+  rw = title.bounds.w
+  rh = title.bounds.h
+  title.font = Font.new(FONT_SIZE, true)
+  win.step
+  bold = title_ink(win, title)
+  fail("the bold title has #{bold} dark pixels, regular #{regular}") unless bold > regular + regular // 8
+  title.font = Font.new(FONT_SIZE * 2)
+  win.step
+  fail("the title at twice the size is #{title.bounds.w}x#{title.bounds.h}, regular #{rw}x#{rh}") unless title.bounds.w >= rw * 1.8 && title.bounds.h >= rh * 1.8
+  big = title_ink(win, title)
+  fail("the title at twice the size has #{big} dark pixels, regular #{regular}") unless big > regular * 3
+  title.font = Font.new
+  win.step
+  puts "fonts: ok (ink #{regular}, bold #{bold}, twice the size #{big})"
 
   # Drag and drop with real SDL events: the first row of a list dragged below the second.
   drops = [] of String

@@ -152,6 +152,8 @@ lib ::LibX11
   fun cairo_font_extents(cr : Void*, extents : Float64*) : Void
   fun cairo_show_glyphs(cr : Void*, glyphs : Float64*, n : Int32) : Void
   fun cairo_ft_font_face_create_for_ft_face(face : Void*, load_flags : Int32) : Void*
+  # CAIRO_FT_SYNTHESIZE_BOLD (1): Cairo emboldens the outlines (FT_GlyphSlot_Embolden).
+  fun cairo_ft_font_face_set_synthesize(face : Void*, flags : UInt32) : Void
   fun cairo_font_face_destroy(face : Void*) : Void
 
   # FreeType

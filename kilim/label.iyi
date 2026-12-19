@@ -4,7 +4,7 @@ module kilim/label
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/widget::*
 import kilim/wrap::{Line, wrap}
 import kilim/theme::*
@@ -15,9 +15,17 @@ pub class Label < Widget
   # as many lines as that takes. Give it its width: a column, or `fill` in a row. Asked
   # how wide it wants to be, it says at most TEXTBOX_MIN_W, so a `fit` slot stays narrow.
   getter wrap : Bool
+  # The font it is set in: the default size, regular, unless given.
+  getter font : Font
 
-  def initialize(@text : String, color : Color? = nil, @wrap : Bool = false)
+  def initialize(@text : String, color : Color? = nil, @wrap : Bool = false, @font : Font = Font.new)
     @color = color
+  end
+
+  pub def font=(f : Font) : Nil
+    @font = f
+    @wrap_w = -1_f32
+    invalidate
   end
 
   pub def text=(s : String) : Nil
@@ -33,12 +41,12 @@ pub class Label < Widget
   end
 
   pub def preferred(c : Canvas) : Size
-    m = c.measure(@text)
+    m = Size.new(c.measure(@text, @font).w, c.line_height(@font))
     return m unless @wrap
     w = m.w < TEXTBOX_MIN_W ? m.w : TEXTBOX_MIN_W
     # Until the first layout says how wide it is, one line.
     n = @wrap_w < 0 ? 1 : @lines.size
-    Size.new(w, n * c.line_height)
+    Size.new(w, n * c.line_height(@font))
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
@@ -47,9 +55,9 @@ pub class Label < Widget
     return if r.w == @wrap_w
     @wrap_w = r.w
     n = @lines.size
-    @lines = wrap(c, @text, r.w)
+    @lines = wrap(c, @text, r.w, @font)
     # More or fewer lines: the parent lays this out again with the new height.
-    invalidate if @lines.size != n || r.h < @lines.size * c.line_height
+    invalidate if @lines.size != n || r.h < @lines.size * c.line_height(@font)
   end
 
   # A new font measures differently at the same width.
@@ -60,17 +68,17 @@ pub class Label < Widget
 
   pub def draw(c : Canvas) : Nil
     unless @wrap
-      c.text(bounds.x, bounds.y, @text, @color || c.palette.fg)
+      c.text(bounds.x, bounds.y, @text, @color || c.palette.fg, @font)
       return
     end
-    lh = c.line_height
+    lh = c.line_height(@font)
     chars = [] of Char
     @text.each_char { |ch| chars << ch }
     y = bounds.y
     @lines.each do |l|
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
-        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, @color || c.palette.fg)
+        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, @color || c.palette.fg, @font)
       end
       y += lh
     end
