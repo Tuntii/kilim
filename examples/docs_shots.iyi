@@ -18,6 +18,8 @@ import kilim/geom::{Rect, Size}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
+import std/file::{File}
+import examples/notes_app::{NotesApp}
 
 # The custom widget from docs/custom-widgets.md.
 class Meter < Widget
@@ -152,6 +154,14 @@ def main : Int32
   meter.value = 0.62_f32
   shoot(dir, "custom", 300, 110, Kilim.column([Kilim.label("Disk use: 62 %"), meter] of Widget,
     padding: 16, spacing: 10)) { |_| nil }
+  # The tutorial's notes app, with a few notes in it.
+  path = "#{dir}/notes.txt"
+  File.write(path, "Shopping\nbread\nmilk\nolives\u{1E}" +
+                   "kilim tutorial\nBuild a notes app: a list, a search field and an editor.\u{1E}" +
+                   "Çarşamba\nDişçi saat 14:30\u{1E}")
+  notes = NotesApp.new(path)
+  shoot(dir, "notes", 760, 400, notes.root) { |win| notes.window = win; nil }
+  File.delete(path)
   0
 end
 

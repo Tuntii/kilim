@@ -1,0 +1,149 @@
+# The notes app docs/tutorial.md builds, step by step: a list of
+# notes with a search field on the left, the open note on the right, saved to a
+# file as you type. examples/notes.iyi opens it in a window.
+
+module examples/notes_app
+
+import kilim
+import std/file::{File}
+import std/text
+import std/unicode::{Unicode}
+import kilim/widget::{Widget}
+import kilim/window::{Window}
+import kilim/box::{Box}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/list_view::{ListView, ListRow}
+
+pub class Note
+  property title : String
+  property body : String
+
+  def initialize(@title : String = "", @body : String = "")
+  end
+
+  # The first line of the body, for the list.
+  def summary : String
+    @body.lines.first? || ""
+  end
+end
+
+pub class NotesApp
+  getter root : Box
+  getter list : ListView
+  getter search : Textbox
+  getter title : Textbox
+  getter body : TextArea
+  getter notes = [] of Note
+  # Set by main once the window exists: the delete dialog and focus need it.
+  property window : Window? = nil
+  # Indexes into @notes of the rows the list shows, in order.
+  @shown = [] of Int32
+  @current : Note? = nil
+
+  def initialize(@path : String)
+    # In a column, fill would mean height: the search field takes its own height, the list the rest.
+    @search = Kilim.textbox("Search", on_change: ->(_s : String) { refresh }, sizing: Kilim.fit)
+    @list = Kilim.list_view(on_select: ->(i : Int32) { open(@notes[@shown[i]]) })
+    new_btn = Kilim.button("New", -> { add })
+    del_btn = Kilim.button("Delete", -> { ask_delete })
+    side = Kilim.column([@search, Kilim.scroll(@list), Kilim.row([new_btn, del_btn] of Widget, spacing: 8)] of Widget,
+      spacing: 8, sizing: Kilim.fixed(240))
+
+    @title = Kilim.textbox("Title", on_change: ->(s : String) { edit_title(s) })
+    @body = Kilim.text_area("Write something...", on_change: ->(s : String) { edit_body(s) })
+    editor = Kilim.column([@title, @body] of Widget, spacing: 8, sizing: Kilim.fill)
+
+    @root = Kilim.row([side, editor] of Widget, padding: 12, spacing: 12)
+    load
+    refresh
+    open(@notes.first?)
+  end
+
+  # Shows the notes whose title or body has every word of the search.
+  def refresh : Nil
+    words = fold(@search.text).split(' ').reject(&.empty?)
+    @shown = (0...@notes.size).select do |i|
+      text = fold(@notes[i].title + " " + @notes[i].body)
+      words.all? { |w| text.includes?(w) }
+    end
+    @list.rows = @shown.map { |i| ListRow.new(title_of(@notes[i]), @notes[i].summary) }
+    sel = nil
+    if cur = @current
+      @shown.each_with_index { |i, row| sel = row if @notes[i].object_id == cur.object_id }
+    end
+    @list.selected = sel
+  end
+
+  def title_of(n : Note) : String
+    n.title.empty? ? "Untitled" : n.title
+  end
+
+  # Lowercase for comparing, every alphabet included (String#downcase is ASCII only).
+  def fold(s : String) : String
+    Unicode.downcase(s, Unicode::CaseOptions::Fold)
+  end
+
+  def open(n : Note?) : Nil
+    @current = n
+    @title.text = n ? n.title : ""
+    @body.text = n ? n.body : ""
+    refresh
+  end
+
+  def edit_title(s : String) : Nil
+    if n = @current
+      n.title = s
+      changed
+    end
+  end
+
+  def edit_body(s : String) : Nil
+    if n = @current
+      n.body = s
+      changed
+    end
+  end
+
+  def changed : Nil
+    refresh
+    save
+  end
+
+  def add : Nil
+    n = Note.new
+    @notes.unshift(n)
+    @search.text = ""
+    open(n)
+    if w = @window
+      w.ui.focus(@title)
+    end
+    save
+  end
+
+  def ask_delete : Nil
+    n = @current
+    w = @window
+    return unless n && w
+    Kilim.confirm(w.ui, "Delete note?", "“#{title_of(n)}” will be removed.", "Delete") do
+      @notes = @notes.reject { |m| m.object_id == n.object_id }
+      open(@notes.first?)
+      save
+    end
+  end
+
+  # One note per record: the title, a newline, the body; records end with RS (0x1E),
+  # which nobody types.
+  def save : Nil
+    File.write(@path, @notes.map { |n| "#{n.title}\n#{n.body}\u{1E}" }.join)
+  end
+
+  def load : Nil
+    return unless File.exists?(@path)
+    File.read(@path).split('\u{1E}').each do |rec|
+      next if rec.empty?
+      title, _, body = rec.partition('\n')
+      @notes << Note.new(title, body)
+    end
+  end
+end

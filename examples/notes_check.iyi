@@ -1,0 +1,48 @@
+# The tutorial's notes app: search, editing, and notes surviving a save and load.
+# Not a _test.iyi file: it uses the facade, so it links the window backend, which the
+# library's tests do without. CI's docs job runs it: iyi run examples/notes_check.iyi
+
+module examples/notes_check
+
+import std/file::{File}
+import kilim/testing::*
+import examples/notes_app::{NotesApp}
+
+def main : Int32
+  path = "notes_check.tmp"
+  File.delete(path) if File.exists?(path)
+
+  app = NotesApp.new(path)
+  expect_eq app.list.rows.size, 0, "no file, no notes"
+  app.add
+  app.edit_title("Shopping")
+  app.edit_body("bread\nmilk")
+  app.add
+  app.edit_title("Ideas")
+  app.edit_body("a GUI in iyi")
+  expect_eq app.list.rows.map(&.title), ["Ideas", "Shopping"], "newest first"
+  expect_eq app.list.rows[1].detail, "bread", "the body's first line is the detail"
+  expect_eq app.list.selected, 0, "the note being edited is selected"
+
+  app.search.text = "MILK"
+  app.refresh
+  expect_eq app.list.rows.map(&.title), ["Shopping"], "search ignores case and looks in the body"
+  expect_eq app.list.selected, nil, "the open note is filtered out, nothing selected"
+  app.edit_title("ÇARŞAMBA")
+  app.search.text = "çarşamba"
+  app.refresh
+  expect_eq app.list.rows.map(&.title), ["ÇARŞAMBA"], "case folding beyond ASCII"
+  app.search.text = ""
+  app.refresh
+
+  again = NotesApp.new(path)
+  expect_eq again.notes.map(&.title), ["ÇARŞAMBA", "Shopping"], "titles survive a reload"
+  expect_eq again.notes[1].body, "bread\nmilk", "bodies keep their newlines"
+  expect_eq again.title.text, "ÇARŞAMBA", "the first note is open after loading"
+
+  File.delete(path)
+  puts "notes_check OK"
+  0
+end
+
+exit main
