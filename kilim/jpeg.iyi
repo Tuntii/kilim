@@ -212,8 +212,9 @@ class Decoder
     @tmp = Array(Float32).new(64, 0_f32)
   end
 
+  # 0 past the end: a cut segment reads as zeros, which the checks after it refuse.
   def byte(at : Int32) : Int32
-    @data.byte_at(at).to_i32
+    at < @data.bytesize ? @data.byte_at(at).to_i32 : 0
   end
 
   def word(at : Int32) : Int32
@@ -262,7 +263,8 @@ class Decoder
   end
 
   def frame(at : Int32) : Bool
-    return false unless byte(at) == 8
+    # A second frame header would add components sized for another picture.
+    return false unless @comps.empty? && byte(at) == 8
     @height = word(at + 1)
     @width = word(at + 3)
     nc = byte(at + 5)
@@ -277,6 +279,8 @@ class Decoder
     end
     @hmax = @comps.max_of(&.h)
     @vmax = @comps.max_of(&.v)
+    # upsample scales by whole factors; 3:2 and the like would read past a plane.
+    return false if @comps.any? { |c| @hmax % c.h != 0 || @vmax % c.v != 0 }
     @mcux = (@width + 8 * @hmax - 1) // (8 * @hmax)
     @mcuy = (@height + 8 * @vmax - 1) // (8 * @vmax)
     @comps.each do |c|

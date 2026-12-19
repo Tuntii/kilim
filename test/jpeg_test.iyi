@@ -198,6 +198,12 @@ def main : Nil
   end
   Image.from_jpeg(damaged)
 
+  # Random cuts, insertions and byte changes must never panic. A run of 100k
+  # found reads past a cut segment, a second frame header and 3:2 sampling.
+  r = Rng.new(0x9E3779B97F4A7C15_u64)
+  srcs = [whole, bytes(RST), bytes(GRAY)]
+  N_FUZZ.times { |i| Image.from_jpeg(mutate(srcs[i % 3], r)) }
+
   # iyi 0.22 has no group/spawn on x86_64-darwin.
   {% unless flag?(:darwin) && flag?(:x86_64) %}
   # Unlike from_png, from_jpeg runs on another thread.
@@ -213,6 +219,43 @@ def main : Nil
   expect(got.is_a?(Image) && got.width == 17, "a jpeg read on another thread")
   {% end %}
   puts "jpeg_test ok"
+end
+
+N_FUZZ = 25000
+
+class Rng
+  def initialize(@s : UInt64)
+  end
+
+  def next(n : Int32) : Int32
+    @s ^= @s << 13
+    @s ^= @s >> 7
+    @s ^= @s << 17
+    (@s % n.to_u64).to_i32
+  end
+
+  @s : UInt64
+end
+
+# src cut short, with bytes put in, or as it is; then 1 to 8 (or 64) bytes changed.
+def mutate(src : String, r : Rng) : String
+  mode = r.next(4)
+  data = src
+  if mode == 1
+    data = src[0, 3 + r.next(src.bytesize - 3)]
+  elsif mode == 2
+    at = 2 + r.next(src.bytesize - 2)
+    n = 1 + r.next(16)
+    data = String.build do |io|
+      io << src[0, at]
+      n.times { io.write_byte(r.next(256).to_u8) }
+      io << src[at, src.bytesize - at]
+    end
+  end
+  k = mode == 3 ? 1 + r.next(64) : 1 + r.next(8)
+  b = Array(UInt8).new(data.bytesize) { |i| data.byte_at(i) }
+  k.times { b[2 + r.next(b.size - 2)] = r.next(256).to_u8 }
+  String.build { |io| b.each { |x| io.write_byte(x) } }
 end
 
 def check(name : String, w : Int32, h : Int32, jpeg_hex : String, rgb_hex : String) : Nil
