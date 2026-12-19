@@ -168,6 +168,11 @@ target through the `Widget` hooks (`drag_start`, `accepts_drop?`, `drag_over`,
 `drop`, ...); see `kilim/widget.iyi`. Dragging has no keyboard equivalent, so give
 the same action a shortcut too. Only drags inside one window are supported.
 
+**Hover.** A list marks the row under the pointer in the palette's `row_hover`
+(given to `Palette.new`, or else halfway between `bg` and `row_selected`). A widget
+of your own can do the same: Ui calls its `pointer_move(x, y)` while the pointer
+moves over it with no button held, and paints a frame when it answers `true`.
+
 **Keyboard.** Tab and Shift+Tab move focus. In a textbox, use the arrow keys,
 Home/End, Backspace/Delete and Enter. Click and drag, or hold Shift with the
 arrows, Home and End, to select. Ctrl+Left/Right (Option on macOS) moves by word,

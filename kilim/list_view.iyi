@@ -54,6 +54,7 @@ end
 pub class ListView < Widget
   getter rows : Array(ListRow) = [] of ListRow
   getter selected : Int32? = nil
+  @hover_row : Int32? = nil
   property on_select : (Int32 -> Nil)?
   # Rows can be dragged when set: the payload is DragData.new(drag_kind, [row.key], row.title).
   property drag_kind : String? = nil
@@ -77,6 +78,8 @@ pub class ListView < Widget
       key = @rows[i].key
     end
     @rows = rows
+    # Found again by the next frame (Ui#prepare calls pointer_move).
+    @hover_row = nil
     # A drag over the list may point past the new end until the pointer moves again.
     if (a = @drop_at) && a > rows.size
       @drop_at = rows.size
@@ -120,6 +123,20 @@ pub class ListView < Widget
       @tops << y
     end
     @dirty = false
+  end
+
+  # The row under the pointer while it is over the list (headers are not
+  # marked): drawn with the palette's row_hover unless it is the selected one.
+  pub def hover_row : Int32?
+    hovered ? @hover_row : nil
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    i = @dirty ? nil : row_at(y - @bounds.y)
+    i = nil if i && @rows[i].header
+    return false if i == @hover_row
+    @hover_row = i
+    true
   end
 
   # The row containing content-y y (0 = top of the list), or nil outside.
@@ -240,6 +257,8 @@ pub class ListView < Widget
     if @selected == i
       c.fill_rect(rr, c.palette.row_selected)
       c.stroke_rect(rr, c.palette.focus_ring) if focused
+    elsif hover_row == i
+      c.fill_rect(rr, c.palette.row_hover)
     end
     c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), c.palette.fg)
     c.text(rr.x + PADDING, rr.y + PADDING / 2 + c.line_height, ellipsize(c, r.detail, w), c.palette.muted) unless r.detail.empty?
