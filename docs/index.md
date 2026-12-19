@@ -46,10 +46,12 @@ what changed, and an idle window uses no CPU.
 ## Where to start
 
 1. [Quick start](quick-start.md): from nothing to a window in four steps.
-2. [Layout](layout.md): rows, columns, sizing and scrolling, the one idea
+2. [Tutorial](tutorial.md): a notes app with a list, search, an editor and a
+   file, built step by step.
+3. [Layout](layout.md): rows, columns, sizing and scrolling, the one idea
    everything else builds on.
-3. [Widgets](widgets.md): every builder and what it does.
-4. [API reference](api/index.html): every public module, type and method,
+4. [Widgets](widgets.md): every builder and what it does.
+5. [API reference](api/index.html): every public module, type and method,
    generated from the source.
 
 kilim is at **v0.x**: the API can still change between minor releases. The

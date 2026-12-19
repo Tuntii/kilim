@@ -36,8 +36,9 @@ From nothing to a window with a working button, in four steps.
 
 ## Next
 
-- [`examples/todo.iyi`](../examples/todo.iyi) is a bigger example: a to-do
-  list with a textbox, buttons, checkboxes, scrolling and Turkish text.
+- The [tutorial](tutorial.md) builds a whole app step by step: a notes app
+  with a searchable list, an editor and a file it saves to.
+- [Examples](examples.md) lists the programs in `examples/`.
 - [Layout](layout.md) explains rows, columns and sizing, and
   [Widgets](widgets.md) shows every builder.
 - To build against the SDL backend on any platform, add `-Dsdl`:

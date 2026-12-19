@@ -30,6 +30,8 @@ NAV = [
         ("docs/index.md", "index.html", "Overview"),
         ("docs/quick-start.md", "quick-start.html", "Quick start"),
         ("docs/installation.md", "installation.html", "Installation"),
+        ("docs/tutorial.md", "tutorial.html", "Tutorial: a notes app"),
+        ("docs/examples.md", "examples.html", "Examples"),
     ]),
     ("Guides", [
         ("docs/layout.md", "layout.html", "Layout"),
@@ -49,6 +51,10 @@ NAV = [
     ]),
 ]
 PAGES = {src: (out, title) for _, items in NAV for src, out, title in items}
+
+# Pages whose iyi code blocks are copied from these files: the build fails if one no
+# longer is. Import lines are left out of the comparison (inside the repo they differ).
+CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "test/notes_app_test.iyi"]}
 
 # The search index: {"t": title, "u": url, "x": text}, written as search.json.
 INDEX = []
@@ -122,6 +128,14 @@ def shot_html(m):
     return ('<figure class="shot"><picture><source srcset="shots/%s-dark.png" media="(prefers-color-scheme: dark)">'
             '<img src="shots/%s-light.png" alt="%s" width="%d" height="%d" loading="lazy"></picture>'
             '<figcaption>%s</figcaption></figure>' % (name, name, alt, w // 2, h // 2, alt))
+
+
+def check_code(src, text):
+    sources = "".join(open(os.path.join(ROOT, f), encoding="utf-8").read() for f in CODE_FROM[src])
+    for block in re.findall(r"^```iyi\n(.*?)^```", text, flags=re.M | re.S):
+        code = "".join(l for l in block.splitlines(True) if not l.startswith("import ")).strip("\n")
+        if code and code not in sources:
+            sys.exit("%s: a code block is not in %s any more:\n%s" % (src, ", ".join(CODE_FROM[src]), code[:300]))
 
 
 def md(text):
@@ -310,6 +324,8 @@ def main():
 
     for src, (out, title) in PAGES.items():
         text = open(os.path.join(ROOT, src), encoding="utf-8").read()
+        if src in CODE_FROM:
+            check_code(src, text)
         body, tokens = md(text)
         body = rewrite_links(body, src, "")
         index_page(title, out, body)

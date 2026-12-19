@@ -1,0 +1,19 @@
+# The tutorial's notes app (docs/tutorial.md). Notes are kept in the file given
+# as the first argument, notes.txt in the current folder by default.
+#
+#   iyi run examples/notes.iyi -- my-notes.txt
+
+module examples/notes
+
+import kilim
+import examples/notes_app::{NotesApp}
+
+def main : Int32
+  app = NotesApp.new(Program.args.first? || "notes.txt")
+  win = Kilim.window("Notes", 760, 480, app.root)
+  app.window = win
+  win.run
+  0
+end
+
+exit main
