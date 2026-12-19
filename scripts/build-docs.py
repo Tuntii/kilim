@@ -54,7 +54,7 @@ PAGES = {src: (out, title) for _, items in NAV for src, out, title in items}
 
 # Pages whose iyi code blocks are copied from these files: the build fails if one no
 # longer is. Import lines are left out of the comparison (inside the repo they differ).
-CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "test/notes_app_test.iyi"]}
+CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "examples/notes_test.iyi"]}
 
 # The search index: {"t": title, "u": url, "x": text}, written as search.json.
 INDEX = []

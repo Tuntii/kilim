@@ -1,13 +1,15 @@
 # The tutorial's notes app: search, editing, and notes surviving a save and load.
+# Not in test/: it uses the facade, so it links the window backend, which the
+# library's tests do without. CI's docs job runs it: iyi run examples/notes_test.iyi
 
-module test/notes_app_test
+module examples/notes_test
 
 import std/file::{File}
 import kilim/testing::*
 import examples/notes_app::{NotesApp}
 
 def main : Int32
-  path = "notes_app_test.tmp"
+  path = "notes_test.tmp"
   File.delete(path) if File.exists?(path)
 
   app = NotesApp.new(path)
@@ -39,7 +41,7 @@ def main : Int32
   expect_eq again.title.text, "ÇARŞAMBA", "the first note is open after loading"
 
   File.delete(path)
-  puts "notes_app_test OK"
+  puts "notes_test OK"
   0
 end
 

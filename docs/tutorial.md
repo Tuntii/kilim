@@ -259,9 +259,9 @@ exit main
 ## 9. A test without a window
 
 Everything but the dialog works without a window, so the app's behaviour can be
-tested with `iyi test` on any machine, CI included. kilim's own test,
-[`test/notes_app_test.iyi`](../test/notes_app_test.iyi), drives the app through
-the same methods the widgets call:
+tested without anyone clicking. kilim's check for it,
+[`examples/notes_test.iyi`](../examples/notes_test.iyi), drives the app through
+the same methods the widgets call, and CI runs it with `iyi run`:
 
 ```iyi
   app = NotesApp.new(path)
