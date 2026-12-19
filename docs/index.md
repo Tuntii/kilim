@@ -24,6 +24,8 @@ You build a tree of widgets once and change them directly
 (`label.text = "..."`, `list.rows = rows`). kilim lays out and repaints only
 what changed, and an idle window uses no CPU.
 
+<!-- shot: overview | A form in kilim: a bold title, a text field, a dropdown, a checkbox and two buttons -->
+
 ## What you get
 
 - **Widgets**: labels (wrapping, sizes, bold), buttons, checkboxes, text

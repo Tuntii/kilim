@@ -7,12 +7,18 @@
 <meta name="description" content="kilim, a retained-mode GUI library for the iyi language: native on Windows, macOS and Linux.">
 <link rel="icon" href="{{prefix}}logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{prefix}}style.css">
+<script src="{{prefix}}search.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="{{prefix}}index.html"><img src="{{prefix}}logo.svg" alt="" width="22" height="26"><span>kilim</span></a>
   <span class="ver">{{version}}</span>
+  <div class="search" role="search">
+    <input id="q" type="search" placeholder="Search  /" aria-label="Search the docs" autocomplete="off"
+           aria-controls="hits" aria-expanded="false" data-prefix="{{prefix}}">
+    <ul id="hits" hidden></ul>
+  </div>
   <nav class="links">
     <a href="{{prefix}}quick-start.html">Quick start</a>
     <a href="{{prefix}}api/index.html">API</a>

@@ -3,6 +3,8 @@
 `import github.com/tuntii/kilim` gives you these builders under `Kilim`. Each
 returns the widget, so you can keep it and change it later.
 
+<!-- shot: overview | Label, textbox, dropdown, checkbox and buttons together -->
+
 | Builder | What it is |
 |---|---|
 | `window(title, width, height, child, show:)` | The app window; `.run` starts the event loop. See [Windows, timers and threads](windows.md). |
@@ -76,6 +78,8 @@ overlay. Up and Down change the choice, Enter or a click picks, Escape or a
 click outside closes (that click does not reach the widget under it). A
 dropdown inside a modal opens above it.
 
+<!-- shot: dropdown | An open dropdown with three options -->
+
 ## List view
 
 ```iyi
@@ -98,6 +102,8 @@ selection in view. `rows =` keeps the selection on the row with the same `key`,
 so read `selected` after it. `selected = i` selects from code without calling
 `on_select`. Rows can be dragged between lists: see [Drag and drop](drag-and-drop.md).
 
+<!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
+
 ## Scroll
 
 `Kilim.scroll(child)` shows `child` in a vertically scrolling viewport with a
@@ -116,6 +122,8 @@ OK has the focus, so Enter confirms (Enter on a focused Cancel cancels) and
 Escape cancels. Input behind it is ignored, Tab stays inside, window shortcuts
 do not fire, and focus goes back to the previous widget on close. The block
 runs after the dialog closes.
+
+<!-- shot: dialog | A confirmation dialog over a dimmed window -->
 
 Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
 any widget as a modal.

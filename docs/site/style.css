@@ -152,3 +152,32 @@ footer { border-top: 1px solid var(--line); padding: 1.5rem 1.25rem 2.5rem; text
   html { scroll-behavior: smooth; }
 }
 h1 code, .import code { background: none; padding: 0; }
+
+/* Screenshots: made at 2x, shown at their logical size. */
+.shot { margin: 1.25rem 0 1.5rem; }
+.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.shot figcaption { margin-top: .45rem; color: var(--muted); font-size: .86rem; }
+
+/* Search */
+.search { position: relative; margin-left: 1rem; flex: 0 1 17rem; }
+.search input {
+  width: 100%; height: 2rem; padding: 0 .7rem;
+  font: .9rem var(--sans); color: var(--fg);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+}
+.search input::placeholder { color: var(--muted); }
+#hits {
+  position: absolute; top: 2.4rem; left: 0; width: min(30rem, 90vw); max-height: 70vh; overflow-y: auto;
+  margin: 0; padding: .3rem; list-style: none;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .18);
+}
+#hits a { display: block; padding: .45rem .6rem; border-radius: 5px; color: var(--fg); text-decoration: none; }
+#hits a.on, #hits a:hover { background: var(--panel); }
+#hits strong { display: block; font-weight: 600; font-size: .92rem; }
+#hits span { display: block; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hits .none { padding: .5rem .6rem; color: var(--muted); font-size: .9rem; }
+@media (max-width: 46rem) {
+  .search { margin-left: auto; flex-basis: 9rem; }
+  .ver { display: none; }
+}

@@ -1,0 +1,158 @@
+# Screenshots for the documentation site. Each scene is opened in a real window,
+# put in the state the docs describe, and written as <name>-light.bmp and
+# <name>-dark.bmp into the folder given as the first argument (default "shots").
+# CI runs it under Xvfb with Xft.dpi 192, so the pictures are 2x; the docs build
+# turns them into PNGs.
+#
+#   iyi run examples/docs_shots.iyi -- shots
+
+module examples/docs_shots
+
+import std/float
+import std/dir::{Dir}
+import kilim
+import kilim/widget::{Widget, Context}
+import kilim/window::{Window}
+import kilim/canvas::{Canvas, Color}
+import kilim/geom::{Rect, Size}
+import kilim/event::*
+import kilim/list_view::{ListRow}
+import kilim/theme::{DARK, LIGHT}
+
+# The custom widget from docs/custom-widgets.md.
+class Meter < Widget
+  getter value : Float32 = 0.5_f32
+
+  def value=(v : Float32) : Nil
+    @value = v.clamp(0_f32, 1_f32)
+    invalidate
+  end
+
+  def preferred(c : Canvas) : Size
+    Size.new(160_f32, 12_f32)
+  end
+
+  def draw(c : Canvas) : Nil
+    b = bounds
+    c.fill_rect(b, c.palette.button_bg)
+    c.fill_rect(Rect.new(b.x, b.y, b.w * @value, b.h), c.palette.accent)
+    c.stroke_rect(b, c.palette.border)
+  end
+end
+
+def rows : Array(ListRow)
+  [
+    ListRow.new("Today", header: true),
+    ListRow.new("Write the docs", "kilim · due 18:00", key: "1"),
+    ListRow.new("Review pull requests", "three open", key: "2"),
+    ListRow.new("Çiçekleri sula", "ev", key: "3"),
+    ListRow.new("Later", header: true),
+    ListRow.new("Plan the January release", key: "4"),
+  ]
+end
+
+def click(win : Window, w : Widget) : Nil
+  win.step
+  x = w.bounds.x + w.bounds.w / 2
+  y = w.bounds.y + w.bounds.h / 2
+  win.inject MouseDown.new(x, y, MouseButton::Left)
+  win.inject MouseUp.new(x, y, MouseButton::Left)
+  win.step
+end
+
+def hover(win : Window, x : Float32, y : Float32) : Nil
+  win.step
+  win.inject MouseMove.new(x, y)
+  win.step
+end
+
+# Opens the scene's window, lets *setup* put it in state, and writes both palettes.
+def shoot(dir : String, name : String, w : Int32, h : Int32, root : Widget, &setup : Window -> Nil) : Nil
+  win = Kilim.window("kilim", w, h, root)
+  win.step
+  setup.call(win)
+  {"light" => LIGHT, "dark" => DARK}.each do |theme, palette|
+    win.palette = palette
+    win.step
+    win.screenshot("#{dir}/#{name}-#{theme}.bmp")
+  end
+  win.close
+  puts "#{name}: ok"
+end
+
+def main : Int32
+  dir = Program.args.first? || "shots"
+  Dir.mkdir_p(dir)
+
+  # Overview: the everyday widgets together.
+  title = Kilim.label("New task", size: 20, bold: true)
+  name = Kilim.textbox("Title")
+  name.text = "Write the docs"
+  status = Kilim.dropdown(["Open", "In progress", "Done"], selected: 1)
+  urgent = Kilim.checkbox("Notify me when it is due")
+  save = Kilim.button("Save")
+  cancel = Kilim.button("Cancel")
+  form = Kilim.column([
+    title,
+    Kilim.row([name, status] of Widget, spacing: 8),
+    urgent,
+    Kilim.row([save, cancel] of Widget, spacing: 8),
+  ] of Widget, padding: 16, spacing: 10)
+  shoot(dir, "overview", 420, 190, form) { |win| win.ui.focus(name); nil }
+
+  # Layout: fit, fixed and fill along a row.
+  sizing = Kilim.column([
+    Kilim.row([Kilim.button("fit"), Kilim.button("fixed(120)", sizing: Kilim.fixed(120)),
+               Kilim.button("fill(1)", sizing: Kilim.fill), Kilim.button("fill(2)", sizing: Kilim.fill(2))] of Widget,
+      spacing: 8),
+    Kilim.label("Children of a row size themselves along it: fit takes the content's width, fixed a set width, " +
+                "and fill shares what is left by weight.", wrap: true),
+  ] of Widget, padding: 16, spacing: 12)
+  shoot(dir, "layout", 520, 130, sizing) { |_| nil }
+
+  # List view: headers, a selected row and the row under the pointer.
+  list = Kilim.list_view
+  list.rows = rows
+  list.selected = 1
+  shoot(dir, "list", 360, 250, Kilim.column([Kilim.scroll(list)] of Widget, padding: 12)) do |win|
+    r = list.row_rect(2)
+    hover(win, r.x + 40, r.y + r.h / 2)
+    nil
+  end
+
+  # Dropdown, opened.
+  dd = Kilim.dropdown(["Open", "In progress", "Done"], selected: 0)
+  shoot(dir, "dropdown", 300, 190, Kilim.column([Kilim.label("Status"), Kilim.row([dd] of Widget)] of Widget,
+    padding: 16, spacing: 8)) { |win| click(win, dd); nil }
+
+  # Text: fonts, a wrapping label and a text area with Turkish text.
+  area = Kilim.text_area("Notes")
+  area.text = "Bugün yapılacaklar: dokümanları bitir, ekran görüntülerini ekle, sürümü çıkar.\n\n" +
+              "Undo, word moves and selection work the same on every platform."
+  area.select_all
+  text = Kilim.column([
+    Kilim.label("Heading", size: 22, bold: true),
+    Kilim.label("Bold body text", bold: true),
+    Kilim.label("Regular body text in the embedded Noto Sans: çğıİöşü."),
+    area,
+  ] of Widget, padding: 16, spacing: 8)
+  shoot(dir, "text", 440, 280, text) { |win| win.ui.focus(area); nil }
+
+  # Confirmation dialog over a window.
+  behind = Kilim.column([Kilim.label("Tasks", size: 20, bold: true), Kilim.checkbox("Water the plants"),
+                         Kilim.checkbox("Write the docs", checked: true), Kilim.button("Delete")] of Widget,
+    padding: 16, spacing: 8)
+  shoot(dir, "dialog", 440, 260, behind) do |win|
+    Kilim.confirm(win.ui, "Delete task?", "This cannot be undone.", "Delete") { }
+    nil
+  end
+
+  # A custom widget.
+  meter = Meter.new
+  meter.value = 0.62_f32
+  shoot(dir, "custom", 300, 110, Kilim.column([Kilim.label("Disk use: 62 %"), meter] of Widget,
+    padding: 16, spacing: 10)) { |_| nil }
+  0
+end
+
+exit main
