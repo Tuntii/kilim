@@ -37,11 +37,21 @@ pub struct Palette
   getter row_selected : Color
   getter selection : Color
   getter scrim : Color
+  @row_hover : Color? = nil
 
   def initialize(@dark : Bool, @bg : Color, @fg : Color, @muted : Color, @border : Color, @accent : Color,
                  @on_accent : Color, @button_bg : Color, @button_hover : Color, @button_pressed : Color,
                  @focus_ring : Color, @scrollbar : Color, @popup_bg : Color, @row_selected : Color,
-                 @selection : Color, @scrim : Color)
+                 @selection : Color, @scrim : Color, @row_hover : Color? = nil)
+  end
+
+  # A row under the pointer: given, or halfway from bg to row_selected.
+  def row_hover : Color
+    if h = @row_hover
+      return h
+    end
+    Color.new(((@bg.r.to_i + @row_selected.r.to_i) // 2).to_u8, ((@bg.g.to_i + @row_selected.g.to_i) // 2).to_u8,
+      ((@bg.b.to_i + @row_selected.b.to_i) // 2).to_u8)
   end
 
   pub def self.light : Palette
