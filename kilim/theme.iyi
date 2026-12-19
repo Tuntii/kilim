@@ -2,9 +2,9 @@
 
 module kilim/theme
 
-import kilim/canvas::{Color, Palette}
+import kilim/canvas::{Color, Palette, DEFAULT_FONT_SIZE}
 
-pub FONT_SIZE = 15_f32
+pub FONT_SIZE = DEFAULT_FONT_SIZE
 pub PADDING = 8_f32
 pub CONTROL_H = 30_f32
 pub CHECK_BOX = 16_f32

@@ -14,7 +14,7 @@ import std/static_array
 import kilim/win32::*
 import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/theme::*
@@ -69,7 +69,9 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
-    @layouts = {} of String => TextLayout
+    @layouts = {} of Tuple(String, Float32, Bool) => TextLayout
+    @formats = {} of Tuple(Float32, Bool) => Void*
+    @heights = {} of Tuple(Float32, Bool) => Float32
     @images = ImageCache.new
     @lose_device = false
     # ID2D1Factory1: CreateDevice, for a device context on the swap chain.
@@ -83,14 +85,34 @@ pub class D2dCanvas < Canvas
       iid = guid(0xb859ee5a_u32, 0xd838_u16, 0x4b5b_u16, StaticArray[0xa2_u8, 0xe8_u8, 0x1a_u8, 0xdc_u8, 0x7d_u8, 0x93_u8, 0xdb_u8, 0x48_u8])
       hr_fatal(LibDWrite.DWriteCreateFactory(0_u32, pointerof(iid), pointerof(@dwrite)), "DWriteCreateFactory")
     end
+    @format = new_format(FONT_SIZE, false)
+    @line_h = layout(" ").size.h
+  end
+
+  # A text format in the family at *size*, regular or bold (weight 700). The
+  # embedded collection has only the regular face: DirectWrite simulates bold.
+  def new_format(size : Float32, bold : Bool) : Void*
     family = wide(@font_family)
     locale = wide("en-us")
+    made = null
     # IDWriteFactory::CreateTextFormat(family, collection, weight, style, stretch, size, locale, out)
     create = com(Proc(Void*, UInt16*, Void*, UInt32, UInt32, UInt32, Float32, UInt16*, Void**, Int32), slot(@dwrite, 15))
-    hr_fatal(create.call(@dwrite, family.to_unsafe, @fonts, 400_u32, 0_u32, 5_u32, FONT_SIZE, locale.to_unsafe, pointerof(@format)), "CreateTextFormat")
+    hr_fatal(create.call(@dwrite, family.to_unsafe, @fonts, bold ? 700_u32 : 400_u32, 0_u32, 5_u32, size, locale.to_unsafe, pointerof(made)), "CreateTextFormat")
     # IDWriteTextFormat::SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
-    com(Proc(Void*, UInt32, Int32), slot(@format, 5)).call(@format, 1_u32)
-    @line_h = layout(" ").size.h
+    com(Proc(Void*, UInt32, Int32), slot(made, 5)).call(made, 1_u32)
+    made
+  end
+
+  # The format for *font*, made on first use and kept until close.
+  def format(font : Font) : Void*
+    return @format if font.default?
+    key = {font.size, font.bold}
+    if f = @formats[key]?
+      return f
+    end
+    f = new_format(font.size, font.bold)
+    @formats[key] = f
+    f
   end
 
   # FONT_DATA as a one-font collection in @fonts. On any failure @fonts stays null
@@ -383,9 +405,13 @@ pub class D2dCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    text(x, y, s, c, Font.new)
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
     color(c)
-    t = layout(s)
+    t = layout(s, font)
     # Snapped to whole pixels so glyphs are not shifted by a fraction.
     ox = (x * @density).round / @density
     oy = (y * @density).round / @density
@@ -432,8 +458,23 @@ pub class D2dCanvas < Canvas
     layout(s).size
   end
 
+  pub def measure(s : String, font : Font) : Size
+    layout(s, font).size
+  end
+
   pub def line_height : Float32
     @line_h
+  end
+
+  pub def line_height(font : Font) : Float32
+    return @line_h if font.default?
+    key = {font.size, font.bold}
+    if h = @heights[key]?
+      return h
+    end
+    h = layout(" ", font).size.h
+    @heights[key] = h
+    h
   end
 
   pub def push_clip(r : Rect) : Nil
@@ -463,6 +504,8 @@ pub class D2dCanvas < Canvas
     @layouts.clear
     drop_target
     release(@format)
+    @formats.each_value { |f| release(f) }
+    @formats.clear
     release(@fonts)
     unless @font_loader.address == 0
       # IDWriteFactory::UnregisterFontFileLoader
@@ -499,8 +542,9 @@ pub class D2dCanvas < Canvas
     out
   end
 
-  def layout(s : String) : TextLayout
-    if t = @layouts[s]?
+  def layout(s : String, font : Font = Font.new) : TextLayout
+    key = {s, font.size, font.bold}
+    if t = @layouts[key]?
       return t
     end
     if @layouts.size >= LAYOUT_CACHE_MAX
@@ -511,13 +555,13 @@ pub class D2dCanvas < Canvas
     tl = null
     # IDWriteFactory::CreateTextLayout(text, length, format, max_w, max_h, out)
     create = com(Proc(Void*, UInt16*, UInt32, Void*, Float32, Float32, Void**, Int32), slot(@dwrite, 18))
-    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, @format, 100000_f32, 100000_f32, pointerof(tl)), "CreateTextLayout")
+    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), 100000_f32, 100000_f32, pointerof(tl)), "CreateTextLayout")
     m = LibDWrite::TextMetrics.new
     # IDWriteTextLayout::GetMetrics
     com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60)).call(tl, pointerof(m))
     # Trailing spaces count, as they do in SDL_ttf (the caret sits after them).
     t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
-    @layouts[s] = t
+    @layouts[key] = t
     t
   end
 
@@ -583,7 +627,10 @@ pub class D2dCanvas < Canvas
   @h : Float32
   @line_h : Float32
   @clips : Array(Rect)
-  @layouts : Hash(String, TextLayout)
+  @layouts : Hash(Tuple(String, Float32, Bool), TextLayout)
+  # Formats of fonts other than the default, and their line heights.
+  @formats : Hash(Tuple(Float32, Bool), Void*)
+  @heights : Hash(Tuple(Float32, Bool), Float32)
   # Bitmaps made on @target, by image.
   @images : ImageCache
   @lose_device : Bool

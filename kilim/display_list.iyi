@@ -5,7 +5,7 @@ module kilim/display_list
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 
 FILL   = 0_u8
@@ -31,8 +31,10 @@ struct Cmd
   getter ink : Rect
   # An image command's image; two are the same command only with the same Image.
   getter image : Image?
+  # A text command's font.
+  getter font : Font
 
-  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil)
+  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new)
   end
 end
 
@@ -94,7 +96,7 @@ pub class DisplayList < Canvas
             c.draw_image(img, Rect.new(m.a, m.b, m.c, m.d))
           end
         else
-          c.text(m.a, m.b, m.text, m.color)
+          c.text(m.a, m.b, m.text, m.color, m.font)
         end
       end
     end
@@ -118,8 +120,14 @@ pub class DisplayList < Canvas
 
   # Glyphs may reach a little past their advance and line height.
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    text(x, y, s, c, Font.new)
+  end
+
+  # Bold glyphs reach a little further: the ink is padded by more.
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
-    add(TEXT, x, y, 0_f32, 0_f32, c, s, Rect.new(x, y, measure(s).w, line_height).inset(-2_f32))
+    ink = Rect.new(x, y, measure(s, font).w, line_height(font)).inset(font.bold ? -3_f32 : -2_f32)
+    add(TEXT, x, y, 0_f32, 0_f32, c, s, ink, font)
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
@@ -132,8 +140,16 @@ pub class DisplayList < Canvas
     @real.measure(s)
   end
 
+  pub def measure(s : String, font : Font) : Size
+    @real.measure(s, font)
+  end
+
   pub def line_height : Float32
     @real.line_height
+  end
+
+  pub def line_height(font : Font) : Float32
+    @real.line_height(font)
   end
 
   pub def push_clip(r : Rect) : Nil
@@ -151,10 +167,10 @@ pub class DisplayList < Canvas
   end
 
   # Commands that cannot show (clipped away, or empty) are not kept.
-  def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect) : Nil
+  def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect, font : Font = Font.new) : Nil
     ink = extent.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0
-    @cmds << Cmd.new(kind, a, b, c, d, color, s, ink)
+    @cmds << Cmd.new(kind, a, b, c, d, color, s, ink, nil, font)
   end
 
   def join(acc : Rect?, cmds : Array(Cmd), from : Int32, to : Int32) : Rect?

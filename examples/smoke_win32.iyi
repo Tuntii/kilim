@@ -27,8 +27,8 @@ import kilim/dropdown::{Dropdown}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
-import kilim/canvas::{Color}
-import kilim/geom::{Size}
+import kilim/canvas::{Color, Font}
+import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
@@ -118,6 +118,22 @@ end
 
 def hex(p : UInt32) : String
   "#" + (p & 0xFFFFFF_u32).to_s(16).rjust(6, '0')
+end
+
+# Dark pixels inside r: the ink of dark text on the light background.
+def dark_ink(px : Array(UInt32), w : Int32, d : Float32, r : Rect) : Int32
+  n = 0
+  y = r.y
+  while y < r.y + r.h
+    x = r.x
+    while x < r.x + r.w
+      p = pixel(px, w, d, x, y)
+      n += 1 if (p & 0xFF_u32) < 100_u32 && ((p >> 8) & 0xFF_u32) < 100_u32
+      x += 1_f32 / d
+    end
+    y += 1_f32 / d
+  end
+  n
 end
 
 def main : Int32
@@ -335,6 +351,24 @@ def main : Int32
   lpx = win.screenshot("smoke_win32.bmp")
   fail("back to light, the background is #{hex(pixel(lpx, w, d, 2_f32, 2_f32))}") unless near?(pixel(lpx, w, d, 2_f32, 2_f32), BG)
   puts "dark: ok (label ink #{lit})"
+
+  # Fonts: the title bold has more ink; at twice the size it is about twice as
+  # large every way.
+  regular = dark_ink(lpx, w, d, title.bounds)
+  rw = title.bounds.w
+  rh = title.bounds.h
+  title.font = Font.new(FONT_SIZE, true)
+  win.step
+  bold = dark_ink(win.screenshot("smoke_win32_fonts.bmp"), w, d, title.bounds)
+  fail("the bold title has #{bold} dark pixels, regular #{regular}") unless bold > regular + regular // 8
+  title.font = Font.new(FONT_SIZE * 2)
+  win.step
+  fail("the title at twice the size is #{title.bounds.w}x#{title.bounds.h}, regular #{rw}x#{rh}") unless title.bounds.w >= rw * 1.8 && title.bounds.h >= rh * 1.8
+  big = dark_ink(win.screenshot("smoke_win32_fonts.bmp"), w, d, title.bounds)
+  fail("the title at twice the size has #{big} dark pixels, regular #{regular}") unless big > regular * 3
+  title.font = Font.new
+  win.step
+  puts "fonts: ok (ink #{regular}, bold #{bold}, twice the size #{big})"
 
   # A device made while the window is already at 150 % (here, after a lost
   # device) must draw at that scale too: a new device context starts at 96 DPI.

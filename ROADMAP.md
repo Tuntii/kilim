@@ -200,7 +200,8 @@ January and February and starts the text work of April.
 
 ### May 2027: v0.8.0, rich text
 
-1. feat: font sizes and weights in `Canvas` on every backend.
+1. feat: font sizes and weights in `Canvas` on every backend (came early, with
+   synthetic bold; item 7 still embeds real bold and italic faces).
 2. feat: styled text spans (bold, italic, colour, monospace).
 3. feat: a rich label that wraps styled spans.
 4. feat: links in rich text (click, hover cursor, keyboard).

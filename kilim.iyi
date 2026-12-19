@@ -20,6 +20,7 @@ pub import kilim/list_view
 pub import kilim/dropdown
 pub import kilim/dialog
 pub import kilim/image
+pub import kilim/canvas
 pub import kilim/image_view
 pub import kilim/geom
 pub import kilim/event
@@ -37,8 +38,9 @@ pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widge
   Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing)
 end
 
-pub def label(text : String, wrap : Bool = false) : Kilim::Label::Label
-  Kilim::Label::Label.new(text, nil, wrap)
+# size and bold set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
+pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false) : Kilim::Label::Label
+  Kilim::Label::Label.new(text, nil, wrap, Kilim::Canvas::Font.new(size, bold))
 end
 
 pub def button(text : String, on_click : (-> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Button::Button
