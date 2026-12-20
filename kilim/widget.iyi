@@ -6,6 +6,8 @@ import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
+import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
+import kilim/style::{Style}
 
 pub enum SizeMode
   Fit
@@ -48,16 +50,164 @@ end
 
 pub abstract class Widget
   property bounds : Rect = Rect.new(0, 0, 0, 0)
-  property parent : Widget? = nil
+  getter parent : Widget? = nil
   getter sizing : Sizing = Sizing.fit
-  # Only Ui writes this.
-  property hovered : Bool = false
-  property pressed : Bool = false
-  property focused : Bool = false
+  # Only Ui writes these.
+  getter hovered : Bool = false
+  getter pressed : Bool = false
+  getter focused : Bool = false
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
-  property owner : Widget? = nil
+  getter owner : Widget? = nil
+
+  # ---- Styling ----
+  # A widget's name for `#id` selectors, its `.class` names and its own declarations
+  # (the `style:` of a builder), above every rule.
+  getter id : String? = nil
+  getter classes : Array(String) = [] of String
+  getter inline_decls : Array(Decl) = [] of Decl
+
+  # The resolved style: what the window's stylesheets say this widget looks like.
+  # Ui resolves it before layout; until then it is Style.base.
+  pub def style : Style
+    @style
+  end
+
+  # The type a selector names (`button`, `label`, ...); "" matches only `*`, classes and ids.
+  pub def style_type : String
+    ""
+  end
+
+  # Whether `:checked` applies.
+  pub def checked_state? : Bool
+    false
+  end
+
+  # Where selectors look for ancestors: the parent, or for an overlay the widget that opened it.
+  pub def style_parent : Widget?
+    @parent || @owner
+  end
+
+  pub def state_bits : UInt8
+    b = 0_u8
+    b |= HOVER if @hovered
+    b |= ACTIVE if @pressed
+    b |= FOCUS if @focused
+    b |= CHECKED if checked_state?
+    b
+  end
+
+  # Attaching asks for no frame by itself: the container that attaches does.
+  pub def parent=(p : Widget?) : Nil
+    @parent = p
+    names_changed(false)
+  end
+
+  pub def owner=(o : Widget?) : Nil
+    @owner = o
+    names_changed(false)
+  end
+
+  pub def hovered=(v : Bool) : Nil
+    return if v == @hovered
+    @hovered = v
+    names_changed
+  end
+
+  pub def pressed=(v : Bool) : Nil
+    return if v == @pressed
+    @pressed = v
+    names_changed
+  end
+
+  pub def focused=(v : Bool) : Nil
+    return if v == @focused
+    @focused = v
+    names_changed
+  end
+
+  pub def id=(s : String?) : Nil
+    return if s == @id
+    @id = s
+    names_changed
+  end
+
+  pub def add_class(c : String) : Nil
+    return if @classes.includes?(c)
+    @classes << c
+    names_changed
+  end
+
+  pub def remove_class(c : String) : Nil
+    return unless @classes.includes?(c)
+    @classes.delete(c)
+    names_changed
+  end
+
+  pub def toggle_class(c : String) : Nil
+    has_class?(c) ? remove_class(c) : add_class(c)
+  end
+
+  pub def has_class?(c : String) : Bool
+    @classes.includes?(c)
+  end
+
+  # This widget's own declarations, as in CSS's style="...". A mistake in them is a
+  # mistake in the program: it prints where and exits (Kilim.css does the same).
+  pub def style=(text : String) : Nil
+    r = parse_inline(text)
+    if r.is_a?(StyleError)
+      puts "kilim: style \"#{text}\": #{r}"
+      exit 1
+    end
+    self.style_decls = r
+  end
+
+  pub def style_decls=(d : Array(Decl)) : Nil
+    @inline_decls = d
+    mark_style_stale
+  end
+
+  # Something selectors look at changed (state, classes, id, place in the tree).
+  def names_changed(frame : Bool = true) : Nil
+    @style_names_changed = true
+    mark_style_stale(frame)
+  end
+
+  # Asks for this widget's style to be resolved again before the next layout.
+  pub def mark_style_stale(frame : Bool = true) : Nil
+    @style_stale = true
+    w = self
+    while a = w.style_parent
+      a.style_below = true
+      w = a
+    end
+    w.needs_frame = true if frame
+  end
+
+  # Ui's styler uses these.
+  pub def style_stale? : Bool
+    @style_stale
+  end
+
+  pub def style_below? : Bool
+    @style_below
+  end
+
+  pub def style_below=(v : Bool) : Nil
+    @style_below = v
+  end
+
+  pub def style_names_changed? : Bool
+    @style_names_changed
+  end
+
+  pub def style_resolved(s : Style) : Nil
+    @style = s
+    @style_stale = false
+    @style_names_changed = false
+  end
 
   pub def children : Array(Widget)
     [] of Widget
@@ -229,6 +379,11 @@ pub abstract class Widget
     root == r
   end
 
+  @style : Style = Style.base
+  @style_stale : Bool = true
+  # Some descendant (or overlay owned below) has a stale style.
+  @style_below : Bool = true
+  @style_names_changed : Bool = false
   @preferred_cache : Size? = nil
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true

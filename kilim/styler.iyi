@@ -1,0 +1,289 @@
+# Applies stylesheets to widgets: matches rules, cascades them by specificity and
+# order, inherits text properties, resolves variables, and interns the results.
+# It works only on widgets marked stale, so a frame where nothing changed costs nothing.
+
+module kilim/styler
+
+import std/float
+import std/math::{Math}
+import kilim/canvas::{Color, Palette}
+import kilim/css::*
+import kilim/style::{Style, Insets}
+import kilim/widget::{Widget}
+
+# A rule and which sheet it came from (0 the default sheet, 1 the app's).
+class Entry
+  getter rule : Rule
+  getter sheet : Int32
+  getter key : Int64
+
+  def initialize(@rule : Rule, @sheet : Int32)
+    # Specificity first, then the app's sheet over the default one, then source order.
+    @key = (@rule.selector.specificity.to_i64 * 2 + @sheet) * 4294967296_i64 + @rule.order
+  end
+end
+
+pub class Styler
+  # How many widgets have been resolved (tests and benchmarks read it).
+  getter resolves : Int32 = 0
+
+  def initialize(@base_sheet : Stylesheet)
+    @app = nil
+    @palette = Palette.light
+    @vars = Vars.new
+    @index = {} of String => Array(Entry)
+    @universal = [] of Entry
+    @cache = {} of String => Style
+    @combinators = false
+    rebuild
+  end
+
+  pub def sheet : Stylesheet?
+    @app
+  end
+
+  # The app's sheet, over the default one; nil for none. Call stale_all on the trees after.
+  pub def sheet=(s : Stylesheet?) : Nil
+    @app = s
+    rebuild
+  end
+
+  # The palette whose colours the variables hold. Call stale_all on the trees after.
+  pub def palette=(p : Palette) : Nil
+    @palette = p
+    rebuild
+  end
+
+  # Marks every widget under root (overlays included through their own roots) stale.
+  pub def stale_all(root : Widget) : Nil
+    root.mark_style_stale
+    root.style_below = true
+    root.children.each { |k| stale_all(k) }
+  end
+
+  # Resolves the stale styles under root.
+  pub def resolve(root : Widget) : Nil
+    walk(root, false)
+  end
+
+  def walk(w : Widget, forced : Bool) : Nil
+    redo_kids = false
+    if forced || w.style_stale?
+      names = w.style_names_changed?
+      old = w.style
+      s = compute(w)
+      w.style_resolved(s)
+      @resolves += 1 if @resolves < 2147483647
+      unless s.same?(old)
+        if s.layout_same?(old)
+          w.root.needs_frame = true
+        else
+          w.invalidate
+        end
+      end
+      # Children inherit from this style; and with combinators, a change in what
+      # selectors see here can change which rules match below.
+      redo_kids = !s.inherit_same?(old) || (names && @combinators) || forced
+    end
+    return unless redo_kids || w.style_below?
+    w.style_below = false
+    w.children.each { |k| walk(k, redo_kids) }
+  end
+
+  def compute(w : Widget) : Style
+    parent = (p = w.style_parent) ? p.style : Style.base
+    dark = @palette.dark
+    matched = [] of Entry
+    collect(@universal, w, dark, matched)
+    t = w.style_type
+    collect(@index[t]?, w, dark, matched) unless t.empty?
+    if id = w.id
+      collect(@index["#" + id]?, w, dark, matched)
+    end
+    w.classes.each { |c| collect(@index["." + c]?, w, dark, matched) }
+    matched.sort_in_place_by { |e| e.key }
+    key = String.build do |b|
+      b << parent.object_id << '|'
+      matched.each { |m| b << m.rule.object_id << ',' }
+      b << '|' << w.inline_decls.object_id unless w.inline_decls.empty?
+    end
+    if s = @cache[key]?
+      return s
+    end
+    s = parent.inherit
+    matched.each { |m| m.rule.decls.each { |d| apply(s, d) } }
+    w.inline_decls.each { |d| apply(s, d) }
+    @cache[key] = s
+    s
+  end
+
+  def collect(list : Array(Entry)?, w : Widget, dark : Bool, into : Array(Entry)) : Nil
+    return if list.nil?
+    list.each do |e|
+      sc = e.rule.scheme
+      next if (sc == 1_u8 && dark) || (sc == 2_u8 && !dark)
+      into << e if matches?(e.rule.selector, w)
+    end
+  end
+
+  def matches?(sel : Selector, w : Widget) : Bool
+    i = sel.parts.size - 1
+    return false unless part?(sel.parts[i], w)
+    from(sel, i - 1, w)
+  end
+
+  # Do parts 0..i match ancestors of w, joined as the selector says?
+  def from(sel : Selector, i : Int32, w : Widget) : Bool
+    return true if i < 0
+    a = w.style_parent
+    if sel.joins[i] == '>'
+      return false if a.nil?
+      return part?(sel.parts[i], a) && from(sel, i - 1, a)
+    end
+    while x = a
+      return true if part?(sel.parts[i], x) && from(sel, i - 1, x)
+      a = x.style_parent
+    end
+    false
+  end
+
+  def part?(c : Compound, w : Widget) : Bool
+    if t = c.type
+      return false unless t == w.style_type
+    end
+    if id = c.id
+      return false unless w.id == id
+    end
+    c.classes.each { |k| return false unless w.has_class?(k) }
+    return false unless c.states & w.state_bits == c.states
+    true
+  end
+
+  # One declaration onto s. A value that does not work out (a missing variable, the
+  # wrong kind, a division by zero) leaves the property as it was.
+  def apply(s : Style, d : Decl) : Nil
+    v = d.values
+    case d.prop
+    when Prop::Background
+      if c = v[0].color(@vars)
+        s.background = c
+      end
+    when Prop::Color
+      if c = v[0].color(@vars)
+        s.color = c
+      end
+    when Prop::BorderColor
+      if c = v[0].color(@vars)
+        s.border_color = c
+      end
+    when Prop::AccentColor
+      if c = v[0].color(@vars)
+        s.accent = c
+      end
+    when Prop::MutedColor
+      if c = v[0].color(@vars)
+        s.muted = c
+      end
+    when Prop::Radius
+      if n = v[0].number(@vars)
+        s.radius = Math.max(n, 0_f32)
+      end
+    when Prop::Gap
+      if n = v[0].number(@vars)
+        s.gap = Math.max(n, 0_f32)
+      end
+    when Prop::FontSize
+      if n = v[0].number(@vars)
+        s.font_size = n.clamp(1_f32, 500_f32)
+      end
+    when Prop::FontWeight
+      if n = v[0].number(@vars)
+        s.bold = n >= 600
+      end
+    when Prop::Height
+      if n = v[0].number(@vars)
+        s.height = Math.max(n, 0_f32)
+      end
+    when Prop::MinWidth
+      if n = v[0].number(@vars)
+        s.min_width = Math.max(n, 0_f32)
+      end
+    when Prop::Padding
+      t = v[0].number(@vars)
+      r = v[1].number(@vars)
+      b = v[2].number(@vars)
+      l = v[3].number(@vars)
+      if t && r && b && l
+        s.padding = Insets.new(Math.max(t, 0_f32), Math.max(r, 0_f32), Math.max(b, 0_f32), Math.max(l, 0_f32))
+      end
+    end
+  end
+
+  # The rule index and the variables, after a new sheet or palette. Styles resolved
+  # before are dropped from the cache.
+  def rebuild : Nil
+    @index.clear
+    @universal.clear
+    @cache.clear
+    @combinators = false
+    add(@base_sheet, 0)
+    if a = @app
+      add(a, 1)
+    end
+    p = @palette
+    v = Vars.new
+    {"bg" => p.bg, "fg" => p.fg, "muted" => p.muted, "border" => p.border, "accent" => p.accent,
+     "on-accent" => p.on_accent, "button-bg" => p.button_bg, "button-hover" => p.button_hover,
+     "button-pressed" => p.button_pressed, "focus-ring" => p.focus_ring, "scrollbar" => p.scrollbar,
+     "popup-bg" => p.popup_bg, "row-selected" => p.row_selected, "row-hover" => p.row_hover,
+     "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set_color(k, c) }
+    v.set_num("radius", p.radius)
+    define(v, @base_sheet)
+    if a = @app
+      define(v, a)
+    end
+    @vars = v
+  end
+
+  def define(v : Vars, s : Stylesheet) : Nil
+    s.vars.each do |d|
+      next if (d.scheme == 1_u8 && @palette.dark) || (d.scheme == 2_u8 && !@palette.dark)
+      if c = d.value.color(v)
+        v.set_color(d.name, c)
+      elsif n = d.value.number(v)
+        v.set_num(d.name, n)
+      end
+    end
+  end
+
+  def add(s : Stylesheet, sheet : Int32) : Nil
+    s.rules.each do |r|
+      e = Entry.new(r, sheet)
+      @combinators = true if r.selector.parts.size > 1
+      last = r.selector.parts[r.selector.parts.size - 1]
+      key = if id = last.id
+              "#" + id
+            elsif last.classes.size > 0
+              "." + last.classes[0]
+            elsif t = last.type
+              t
+            else
+              ""
+            end
+      if key.empty?
+        @universal << e
+      else
+        (@index[key] ||= [] of Entry) << e
+      end
+    end
+  end
+
+  @base_sheet : Stylesheet
+  @app : Stylesheet?
+  @palette : Palette
+  @vars : Vars
+  @index : Hash(String, Array(Entry))
+  @universal : Array(Entry)
+  @cache : Hash(String, Style)
+  @combinators : Bool
+end

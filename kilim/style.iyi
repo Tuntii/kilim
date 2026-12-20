@@ -1,0 +1,73 @@
+# A widget's resolved style: what the stylesheets say it looks like, as plain values.
+
+module kilim/style
+
+import kilim/canvas::{Color, Font, DEFAULT_FONT_SIZE}
+
+pub struct Insets
+  getter t : Float32
+  getter r : Float32
+  getter b : Float32
+  getter l : Float32
+
+  def initialize(@t : Float32, @r : Float32, @b : Float32, @l : Float32)
+  end
+end
+
+CLEAR = Color.new(0_u8, 0_u8, 0_u8, 0_u8)
+
+# Equal styles are one shared object (the styler interns them): never change one
+# after the styler has handed it out.
+pub class Style
+  property background : Color = CLEAR
+  property color : Color = Color.new(0_u8, 0_u8, 0_u8)
+  property border_color : Color = CLEAR
+  property accent : Color = CLEAR
+  property muted : Color = CLEAR
+  property radius : Float32 = 0_f32
+  property gap : Float32 = 0_f32
+  property font_size : Float32 = DEFAULT_FONT_SIZE
+  property height : Float32 = 0_f32
+  property min_width : Float32 = 0_f32
+  property bold : Bool = false
+  property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
+
+  pub def font : Font
+    Font.new(@font_size, @bold)
+  end
+
+  # Nothing set: transparent, no sizes, the default font.
+  pub def self.base : Style
+    BASE
+  end
+
+  # A new style that starts from this one's inherited values (text colour and font)
+  # and the base's for everything else.
+  pub def inherit : Style
+    s = Style.new
+    s.color = @color
+    s.muted = @muted
+    s.accent = @accent
+    s.font_size = @font_size
+    s.bold = @bold
+    s
+  end
+
+  # Would a widget with o instead measure the same?
+  pub def layout_same?(o : Style) : Bool
+    @padding == o.padding && @gap == o.gap && @font_size == o.font_size && @bold == o.bold &&
+      @height == o.height && @min_width == o.min_width
+  end
+
+  # Would its children inherit the same?
+  pub def inherit_same?(o : Style) : Bool
+    @color == o.color && @muted == o.muted && @accent == o.accent && @font_size == o.font_size && @bold == o.bold
+  end
+
+  pub def same?(o : Style) : Bool
+    layout_same?(o) && inherit_same?(o) && @background == o.background && @border_color == o.border_color &&
+      @radius == o.radius
+  end
+end
+
+BASE = Style.new
