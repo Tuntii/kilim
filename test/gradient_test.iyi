@@ -56,8 +56,15 @@ def main : Nil
   sz = c.last_gradient_size
   expect sz[0] * sz[1] <= 4_194_304, "a huge area is rendered smaller, got #{sz}"
   expect_eq c.calls.last.ends_with?(" 0.0,0.0,8000.0,6000.0"), true, "and stretched over it: #{c.calls.last}"
-  40.times { |i| c.fill_gradient(Rect.new(0_f32, 0_f32, 10_f32 + i, 10_f32), 0_f32, g) }
-  expect c.gradient_cache_size <= 32, "the cache keeps at most 32"
+  c.fill_gradient(Rect.new(0_f32, 0_f32, 300_f32, 30000_f32), 0_f32, g)
+  sz = c.last_gradient_size
+  expect sz[0] <= 2048 && sz[1] <= 2048, "a very tall area is rendered within 2048 px a side, got #{sz}"
+
+  # test_paint_budget (review C1): old renders go, and the backend lets their copies go
+  c = RecordCanvas.new
+  20.times { |i| c.fill_gradient(Rect.new(0_f32, 0_f32, 1000_f32 + i, 1000_f32), 0_f32, g) }
+  expect c.paint_bytes <= 67_108_864, "renders stay within 64 MB, got #{c.paint_bytes}"
+  expect c.calls.count(&.starts_with?("forget")) >= 1, "and the backend is told which ones went"
 
   # test_rounded_draw_image
   c = RecordCanvas.new
@@ -73,6 +80,15 @@ def main : Nil
   n = c.calls.size
   c.draw_image(src, Rect.new(0_f32, 0_f32, 0_f32, 0_f32), 3_f32)
   expect_eq c.calls.size, n, "an empty rect draws nothing"
+
+  # test_rounded_at_drawn_size (review C2)
+  big = solid(400, 400, white)
+  c.draw_image(big, Rect.new(0_f32, 0_f32, 50_f32, 50_f32), 8_f32)
+  expect_eq({c.last_image.width, c.last_image.height}, {50, 50}, "a rounded copy is made at the size it is drawn")
+  c = RecordCanvas.new
+  covers = Array(Image).new(40) { solid(40, 40, white) }
+  2.times { covers.each_with_index { |img, i| c.draw_image(img, Rect.new(i * 20_f32, 0_f32, 20_f32, 20_f32), 4_f32) } }
+  expect_eq c.rounded_renders, 40, "40 rounded images drawn every frame are made once"
 
   # test_paint_background
   c = RecordCanvas.new

@@ -134,7 +134,6 @@ pub class SdlWindow
     (LibSDL3.SDL_GetWindowFlags(@handle) & LibSDL3::WINDOW_HIDDEN) == 0
   end
 
-  # Waits for and handles events until closed, then closes.
   # See-through windows are Windows-only for now: never here.
   pub def transparent? : Bool
     false
@@ -145,6 +144,7 @@ pub class SdlWindow
     -1
   end
 
+  # Waits for and handles events until closed, then closes.
   pub def run : Nil
     Report.notice_once
     present

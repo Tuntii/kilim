@@ -80,6 +80,7 @@ pub class Image
     w = 1 if w < 1
     h = 1 if h < 1
     return self if w == @width && h == @height
+    return Image.new(w, h, "\0" * (w * h * 4)) if @width == 0 || @height == 0
     sw = @width
     sh = @height
     src = @bgra
@@ -123,7 +124,7 @@ pub class Image
   # A blurred copy: a box blur of radius pixels across and then down, three times
   # (close to a Gaussian), with the edge pixels repeated outwards. radius <= 0: self.
   pub def blurred(radius : Int32) : Image
-    return self if radius <= 0
+    return self if radius <= 0 || @width == 0 || @height == 0
     n = @width * @height * 4
     a = Array(Int32).new(n) { |i| @bgra.byte_at(i).to_i32 }
     t = Array(Int32).new(n, 0)

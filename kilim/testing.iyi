@@ -71,6 +71,10 @@ pub class RecordCanvas < Canvas
     record("clear #{r.x},#{r.y},#{r.w},#{r.h}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
   end
 
+  pub def forget_image(img : Image) : Nil
+    record("forget #{img.width}x#{img.height}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
+  end
+
   # The last image drawn, to check which one it was.
   getter last_image : Image = Image.new(1, 1, "\0\0\0\0")
 

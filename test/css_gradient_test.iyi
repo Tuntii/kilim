@@ -107,6 +107,23 @@ def main : Int32
   b = styled("size = 4\nbutton\n  background linear-gradient(size, #fff)")
   expect b.style.gradient.nil?, "a stop that does not resolve leaves no gradient"
 
+  # test_gradient_variable (review I4)
+  b = styled("glow = linear-gradient(#000, #fff)\nbutton\n  background glow")
+  expect !b.style.gradient.nil?, "a variable can hold a gradient"
+  b = styled(":root { --glow: linear-gradient(#000, #fff) } button { background: var(--glow) }")
+  expect !b.style.gradient.nil?, "also in the CSS form"
+
+  # test_gradient_to_colour_no_flash (review M8)
+  b = TButton.new("b")
+  ui = Ui.new(Box.new(Axis::Column, [b] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(200_f32, 100_f32)
+  ui.stylesheet = sheet("button { transition: background 200ms; background: linear-gradient(#000, #fff) } " \
+                        "button.plain { background: #f00 }")
+  ui.frame
+  b.add_class("plain")
+  ui.frame
+  expect_eq b.style.background, red, "leaving a gradient shows the colour at once, not the first stop easing"
+
   # test_transition_snaps
   b = TButton.new("b")
   ui = Ui.new(Box.new(Axis::Column, [b] of Widget), RecordCanvas.new, MemoryClipboard.new)

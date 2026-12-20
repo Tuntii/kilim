@@ -391,6 +391,9 @@ pub class Styler
           s.gradient = g
           s.background = g.stops[0].color
         end
+      elsif (ve = v[0]).is_a?(VarExpr) && (g = @vars.gradient(ve.name))
+        s.gradient = g
+        s.background = g.stops[0].color
       elsif c = v[0].color(@vars)
         s.background = c
         s.gradient = nil
@@ -541,7 +544,11 @@ pub class Styler
   def define(v : Vars, s : Stylesheet) : Nil
     s.vars.each do |d|
       next if (d.scheme == 1_u8 && @palette.dark) || (d.scheme == 2_u8 && !@palette.dark)
-      if c = d.value.color(v)
+      if (ge = d.value).is_a?(GradientExpr)
+        if g = ge.gradient(v)
+          v.set_gradient(d.name, g)
+        end
+      elsif c = d.value.color(v)
         v.set_color(d.name, c)
       elsif n = d.value.number(v)
         v.set_num(d.name, n)

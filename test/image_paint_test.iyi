@@ -54,6 +54,9 @@ def main : Nil
   expect_eq({up.width, up.height}, {3, 2}, "upscale size")
   expect_eq px(up, 2, 1), red, "upscale copies the pixel"
   expect_eq solid(2, 2, red).scaled(0, -1).width, 1, "sizes clamp to 1"
+  empty = Image.new(0, 0, "")
+  expect_eq empty.scaled(3, 2).width, 3, "an empty image scales to a clear one"
+  expect_eq empty.blurred(2).width, 0, "and blurs to itself"
 
   # test_blurred
   dot = from_pixels(9, 1) { |x, _| x == 4 ? white : black }

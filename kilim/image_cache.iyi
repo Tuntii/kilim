@@ -30,6 +30,13 @@ pub class ImageCache
     @entries[img.object_id] = {img, native}
   end
 
+  # Hands img's native image, if there is one, to *drop* and files it no more.
+  pub def delete(img : Image, &drop : Void* -> Nil) : Nil
+    if e = @entries.delete(img.object_id)
+      drop.call(e[1])
+    end
+  end
+
   pub def clear(&drop : Void* -> Nil) : Nil
     @entries.each_value { |e| drop.call(e[1]) }
     @entries.clear

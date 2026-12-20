@@ -72,7 +72,8 @@ pub class Style
   # This style with its colours eased from `from` toward its own, `ms` milliseconds in
   # (ease-out); nil once every transition is over.
   pub def eased(from : Style, ms : Float32) : Style?
-    bg, d1 = ease(from.background, @background, @tr_background, ms)
+    # From a gradient there is no one colour to ease from: the new background shows at once.
+    bg, d1 = from.gradient ? {@background, true} : ease(from.background, @background, @tr_background, ms)
     fg, d2 = ease(from.color, @color, @tr_color, ms)
     bc, d3 = ease(from.border_color, @border_color, @tr_border, ms)
     ac, d4 = ease(from.accent, @accent, @tr_accent, ms)

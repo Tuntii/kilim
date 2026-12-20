@@ -379,7 +379,8 @@ pub class D2dCanvas < Canvas
     hr = com(Proc(Void*, UInt64*, UInt64*, Int32), slot(@target, 49)).call(@target, pointerof(t1), pointerof(t2))
     # Compare addresses: `==` on two Void* is not pointer equality in iyi.
     on_window = @target.address == @ctx.address
-    if @lose_device && on_window
+    on_layered = @layered && @target.address == @ltarget.address
+    if @lose_device && (on_window || on_layered)
       @lose_device = false
       hr = D2DERR_RECREATE_TARGET
     end
@@ -387,7 +388,7 @@ pub class D2dCanvas < Canvas
       drop_target
       return false
     end
-    if @layered && @target.address == @ltarget.address
+    if on_layered
       if hr == D2DERR_RECREATE_TARGET
         drop_layered
         return false
@@ -573,6 +574,10 @@ pub class D2dCanvas < Canvas
     oy = (y * @density).round / @density
     # ID2D1RenderTarget::DrawTextLayout
     com(Proc(Void*, UInt64, Void*, Void*, UInt32, Nil), slot(@target, 28)).call(@target, point(ox, oy), t.layout, @brush, 0_u32)
+  end
+
+  pub def forget_image(img : Image) : Nil
+    @images.delete(img) { |v| release(v) }
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil

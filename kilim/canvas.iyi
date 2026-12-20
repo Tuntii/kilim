@@ -285,70 +285,101 @@ pub abstract class Canvas
     1_f32
   end
 
-  # Most pixels one gradient is rendered at; a larger area gets a smaller render,
-  # stretched by draw_image.
-  GRADIENT_CAP = 4_194_304
-  # How many renders (and rounded copies) are kept.
-  PAINT_CACHE = 32
+  # Most pixels, and most pixels a side, one gradient is rendered at; a larger
+  # area gets a smaller render, stretched by draw_image (a linear gradient
+  # stretches without visible loss).
+  GRADIENT_CAP = 1_048_576
+  GRADIENT_SIDE = 2048
+  # Bytes of gradient renders and rounded copies kept; the least recently drawn go
+  # first. A frame that draws more than this makes some of them again each frame.
+  PAINT_BYTES = 67_108_864
 
-  @gradients = {} of String => Image
-  @gradient_keys = [] of String
-  @rounded = {} of String => Tuple(Image, Image)
-  @rounded_keys = [] of String
+  # key => {source image (nil for a gradient), what is drawn}. The source is kept so
+  # the object_id in the key is not reused while the entry lives.
+  # shortcut: a kept entry also keeps its source alive; fine while apps hold their
+  # images anyway, a weak reference if one day they do not.
+  @paint = {} of String => Tuple(Image?, Image)
+  # Keys, least recently drawn first.
+  @paint_order = [] of String
+  getter paint_bytes : Int32 = 0
   getter gradient_renders : Int32 = 0
+  getter rounded_renders : Int32 = 0
   getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
 
-  pub def gradient_cache_size : Int32
-    @gradients.size
+  # The native copy a backend made of img is no longer needed: kilim will not draw
+  # img again. Backends that keep one release it.
+  pub def forget_image(img : Image) : Nil
   end
 
   # g over r with its corners rounded by radius.
   pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
     return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
     return if g.stops.empty?
-    d = density
-    fw = r.w * d
-    fh = r.h * d
-    f = fw * fh > GRADIENT_CAP ? Math.sqrt(GRADIENT_CAP / (fw * fh)) : 1_f32
-    pw = Math.max(1, (fw * f).floor.to_i)
-    ph = Math.max(1, (fh * f).floor.to_i)
-    rp = Canvas.corner(r, radius) * d * f
+    pw, ph, f = paint_size(r, GRADIENT_CAP, GRADIENT_SIDE)
+    rp = Canvas.corner(r, radius) * density * f
     key = "#{g.key}|#{pw}x#{ph}|#{rp}"
-    img = @gradients[key]?
+    img = recall(key)
     unless img
       img = g.render(pw, ph, rp)
       @gradient_renders += 1
-      remember(@gradients, @gradient_keys, key, img)
+      remember(key, nil, img)
     end
     @last_gradient_size = {pw, ph}
     draw_image(img, r)
   end
 
-  # img scaled into r with its corners rounded by radius (logical units).
+  # img scaled into r with its corners rounded by radius (logical units). The
+  # rounded copy is made at the device size r is drawn at, and kept.
   pub def draw_image(img : Image, r : Rect, radius : Float32) : Nil
-    return unless r.w > 0 && r.h > 0
+    return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
     rad = Canvas.corner(r, radius)
     return draw_image(img, r) if rad <= 0
-    rx = rad * img.width / r.w
-    ry = rad * img.height / r.h
-    # The entry keeps its source, so the object_id it is filed under is not reused.
-    key = "#{img.object_id}|#{rx}|#{ry}"
-    if e = @rounded[key]?
-      return draw_image(e[1], r)
-    end
-    cut = img.rounded(rx, ry)
-    @rounded[key] = {img, cut}
-    @rounded_keys << key
-    if @rounded_keys.size > PAINT_CACHE
-      @rounded.delete(@rounded_keys.shift)
+    pw, ph, f = paint_size(r, GRADIENT_CAP * 4, 8192)
+    rp = rad * density * f
+    key = "#{img.object_id}|#{pw}x#{ph}|#{rp}"
+    cut = recall(key)
+    unless cut
+      cut = img.scaled(pw, ph).rounded(rp, rp)
+      @rounded_renders += 1
+      remember(key, img, cut)
     end
     draw_image(cut, r)
   end
 
-  def remember(h : Hash(String, Image), keys : Array(String), key : String, img : Image) : Nil
-    h[key] = img
-    keys << key
-    h.delete(keys.shift) if keys.size > PAINT_CACHE
+  # r's size in device pixels, shrunk to at most cap pixels and side a side, and the
+  # factor it was shrunk by.
+  def paint_size(r : Rect, cap : Int32, side : Int32) : Tuple(Int32, Int32, Float32)
+    d = density
+    fw = r.w * d
+    fh = r.h * d
+    f = 1_f32
+    f = Math.sqrt(cap / (fw * fh)).to_f32 if fw * fh > cap
+    f = Math.min(f, side / fw) if fw * f > side
+    f = Math.min(f, side / fh) if fh * f > side
+    {Math.max(1, (fw * f).round.to_i), Math.max(1, (fh * f).round.to_i), f}
+  end
+
+  def recall(key : String) : Image?
+    e = @paint[key]?
+    return nil unless e
+    if @paint_order.last? != key
+      @paint_order.delete(key)
+      @paint_order << key
+    end
+    e[1]
+  end
+
+  def remember(key : String, src : Image?, img : Image) : Nil
+    @paint[key] = {src, img}
+    @paint_order << key
+    @paint_bytes += img.width * img.height * 4
+    while @paint_bytes > PAINT_BYTES && @paint_order.size > 1
+      old = @paint_order.shift
+      if e = @paint.delete(old)
+        @paint_bytes -= e[1].width * e[1].height * 4
+        forget_image(e[1])
+      end
+    end
   end
 
 end

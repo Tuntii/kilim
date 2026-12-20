@@ -129,6 +129,10 @@ pub class SdlCanvas < Canvas
     LibSDL3.SDL_RenderTexture(@renderer, t.texture, Pointer(LibSDL3::FRect).new(0_u64), pointerof(dst))
   end
 
+  pub def forget_image(img : Image) : Nil
+    @images.delete(img) { |v| LibSDL3.SDL_DestroyTexture(v) }
+  end
+
   pub def draw_image(img : Image, r : Rect) : Nil
     t = image_texture(img)
     return if t.address == 0

@@ -48,14 +48,27 @@ pub class Vars
     @colors[name]?
   end
 
+  # A variable that holds a gradient (background takes it).
+  pub def gradient(name : String) : Gradient?
+    @gradients[name]?
+  end
+
   pub def set_num(name : String, v : Float32) : Nil
     @colors.delete(name)
+    @gradients.delete(name)
     @nums[name] = v
   end
 
   pub def set_color(name : String, v : Color) : Nil
     @nums.delete(name)
+    @gradients.delete(name)
     @colors[name] = v
+  end
+
+  pub def set_gradient(name : String, g : Gradient) : Nil
+    @nums.delete(name)
+    @colors.delete(name)
+    @gradients[name] = g
   end
 
   # A part rule's widget(<property>) reads these: the part's widget's resolved values.
@@ -69,6 +82,7 @@ pub class Vars
 
   @nums : Hash(String, Float32)
   @colors : Hash(String, Color)
+  @gradients = {} of String => Gradient
   @widget : Hash(Prop, Color | Float32)? = nil
 end
 

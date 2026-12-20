@@ -255,8 +255,6 @@ pub class X11Window
     @shown
   end
 
-  # Waits for and handles events until closed, then closes. A timer or inbox handler may
-  # quit (or close) the window, so @quit is checked before each step that touches it.
   # See-through windows are Windows-only for now: never here.
   pub def transparent? : Bool
     false
@@ -267,6 +265,8 @@ pub class X11Window
     -1
   end
 
+  # Waits for and handles events until closed, then closes. A timer or inbox handler may
+  # quit (or close) the window, so @quit is checked before each step that touches it.
   pub def run : Nil
     Report.notice_once
     present

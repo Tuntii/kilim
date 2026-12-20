@@ -124,6 +124,10 @@ pub class DisplayList < Canvas
     add(CLEAR, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8, 0_u8), "", r)
   end
 
+  pub def forget_image(img : Image) : Nil
+    @real.forget_image(img)
+  end
+
   # Gradients are rendered here (Canvas#fill_gradient), at the real canvas's pixels.
   pub def density : Float32
     @real.density
