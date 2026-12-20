@@ -25,8 +25,8 @@ def fresh : Nil
   Dir.mkdir_p(DIR)
   Report.dir = DIR
   Report.enabled = true
-  Report.record("misuse", "test.one", "one")
-  Report.record("misuse", "test.two", "two")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  Report.record("misuse", "tabs.titles_pages", "tabs: the number of titles and pages differ")
 end
 
 def ms : Int64
@@ -63,7 +63,7 @@ def main : Int32
     fresh
     ReportImpl.send_pending("#{url}/ok")
     expect_eq hits, 1, "one request"
-    expect bodies[0].starts_with?("[") && bodies[0].includes?("test.one") && bodies[0].includes?("test.two"), "both events in one array"
+    expect bodies[0].starts_with?("[") && bodies[0].includes?("canvas.bad_hex") && bodies[0].includes?("tabs.titles_pages"), "both events in one array"
     expect_eq queued, 0, "the queue is emptied"
     ReportImpl.send_pending("#{url}/ok")
     expect_eq hits, 1, "nothing queued, nothing sent"

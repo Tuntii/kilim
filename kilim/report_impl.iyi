@@ -15,6 +15,7 @@ import std/uuid::{UUID}
 import std/http::{HTTP, Response}
 import std/time::{Time}
 import kilim/report_text::{normalise, code_for}
+import kilim/report_catalogue::{known_code?}
 import kilim/version::{VERSION}
 
 pub URL = "https://bug.kilim.rustapi.cloud/v1/events"
@@ -65,11 +66,15 @@ pub class ReportImpl
   # Notes one error. kind: style_error, platform or misuse; code: a stable name, or ""
   # to name a stylesheet error from its message. Written to the queue at once, so an
   # exit or a panic right after it loses nothing.
-  pub def self.record(kind : String, code : String, message : String) : Nil
+  # check: false only in tests of the queue itself.
+  pub def self.record(kind : String, code : String, message : String, check : Bool = true) : Nil
     return unless enabled?
-    return unless d = usable(dir)
     msg = normalise(message)
     c = code.empty? ? code_for(kind, msg) : code
+    # The receiver refuses a batch with a code kilim's catalogue does not have
+    # (test/report_codes_test.iyi keeps the words of kilim's messages in it too).
+    return if check && !known_code?(kind, c)
+    return unless d = usable(dir)
     events = read_queue(d)
     hit = false
     events = events.map do |e|

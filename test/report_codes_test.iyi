@@ -1,0 +1,83 @@
+# Every report kilim's source can make is one the receiver takes: each fatal reason,
+# Report.platform and Report.misuse call in kilim/ names a catalogued code and words.
+
+module test/report_codes_test
+
+import std/file::{File}
+import std/dir::{Dir}
+import kilim/report_text::{normalise, slug}
+import kilim/report_catalogue::{known_code?, known_words?}
+import kilim/testing::*
+
+FATALS = {"mac_fatal(" => "mac", "hr_fatal(" => "d2d", "win_fatal(" => "win32", "sdl_fatal(" => "sdl", "x11_fatal(" => "x11"}
+
+# The string literals on a line, with #{...} as a number (what it is at every call).
+def literals(line : String) : Array(String)
+  found = [] of String
+  parts = line.split('"')
+  i = 1
+  while i < parts.size
+    found << parts[i]
+    i += 2
+  end
+  found.map do |t|
+    while (a = t.index("\#{")) && (b = t.index('}', a))
+      t = t[0, a] + "1" + t[b + 1, t.size - b - 1]
+    end
+    t
+  end
+end
+
+# The call at k has a literal second argument: `("a", "b"`.
+def literal_second?(l : String, k : Int32) : Bool
+  open = l.index('"', k) || return false
+  close = l.index('"', open + 1) || return false
+  rest = l[close + 1, l.size - close - 1].lstrip
+  rest.starts_with?(", \"")
+end
+
+def main : Int32
+  seen = 0
+  Dir.children("kilim").sorted.each do |name|
+    next unless name.ends_with?(".iyi") && !name.starts_with?("report")
+    text = File.read?("kilim/#{name}")
+    next unless text.is_a?(String)
+    text.split('\n').each do |line|
+      l = line.strip
+      next if l.starts_with?("#") || l.includes?("def ")
+      FATALS.each do |call, area|
+        next unless l.includes?(call)
+        lits = literals(l)
+        next if lits.empty?
+        why = lits[lits.size - 1]
+        code = "#{area}.#{slug(normalise(why))}"
+        expect known_code?("platform", code), "#{name}: #{code}"
+        expect known_words?(normalise(why)), "#{name}: words of #{why}"
+        seen += 1
+      end
+      # Only calls whose reason is written there; the fatal helpers pass theirs on.
+      if (k = l.index("Report.platform(\"")) && literal_second?(l, k)
+        lits = literals(l[k, l.size - k])
+        if lits.size >= 2
+          code = "#{lits[0]}.#{slug(normalise(lits[1]))}"
+          expect known_code?("platform", code), "#{name}: #{code}"
+          seen += 1
+        end
+      end
+      if (k = l.index("Report.misuse(\"")) && literal_second?(l, k)
+        lits = literals(l[k, l.size - k])
+        if lits.size >= 2
+          expect known_code?("misuse", lits[0]), "#{name}: #{lits[0]}"
+          expect known_words?(normalise(lits[1])), "#{name}: words of #{lits[1]}"
+          seen += 1
+        end
+      end
+    end
+  end
+  expect seen >= 45, "the scan found kilim's calls (#{seen})"
+
+  puts "report_codes_test OK"
+  0
+end
+
+exit main

@@ -7,6 +7,7 @@ import std/dir::{Dir}
 import std/file_utils::{FileUtils}
 import std/json::{JSON}
 import kilim/report::{Report}
+import kilim/report_impl::{ReportImpl}
 import kilim/testing::*
 
 DIR = "test_tmp_report"
@@ -46,52 +47,58 @@ def main : Int32
   expect_eq lines.size, 1, "the same error again is the same line"
   expect_eq JSON.parse(lines[0])["count"].as_i, 2, "count 2"
   install = j["install"].as_s
-  Report.record("platform", "d2d.create_target", "CreateDevice failed 0x887A0005")
+  Report.record("platform", "d2d.id2d1factory1_createdevice", "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005")
   expect_eq JSON.parse(lines[1])["install"].as_s, install, "the install id is kept"
+
+  # test_only_catalogue (what the receiver would refuse is not queued)
+  fresh
+  Report.record("misuse", "nope.code", "not a hex colour")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect_eq lines.size, 1, "an unknown code is not queued"
 
   # test_cap
   fresh
-  250.times { |i| Report.record("misuse", "test.code#{i}", "message") }
+  250.times { |i| ReportImpl.record("misuse", "test.code#{i}", "message", check: false) }
   expect_eq lines.size, 200, "at most 200 events"
   expect_eq JSON.parse(lines[0])["code"].as_s, "test.code50", "the oldest went first"
   fresh
   long = "x" * 290
-  300.times { |i| Report.record("misuse", "c#{i}", "#{long} #{i}") }
+  300.times { |i| ReportImpl.record("misuse", "c#{i}", "#{long} #{i}", check: false) }
   t = File.read?("#{DIR}/reports.jsonl")
   expect t.is_a?(String) && t.bytesize <= 65_536, "at most 64 KB"
 
   # test_off_switches
   fresh
   ENV["KILIM_TELEMETRY"] = "0"
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect lines.empty?, "KILIM_TELEMETRY=0"
   expect !Report.enabled?, "and says so"
   ENV.delete("KILIM_TELEMETRY")
   ENV["DO_NOT_TRACK"] = "1"
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect lines.empty?, "DO_NOT_TRACK=1"
   ENV.delete("DO_NOT_TRACK")
   ENV["CI"] = "true"
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect lines.empty?, "CI runs are not developers"
   ENV.delete("CI")
   Report.enabled = false
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect lines.empty?, "Report.enabled = false"
 
   # test_bad_queue_file
   fresh
   File.write("#{DIR}/reports.jsonl", "\u{1}\u{2}garbage{{{\n[1,2]\n")
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect_eq lines.size, 1, "a corrupt queue starts over"
   fresh
   File.write("#{DIR}/reports.jsonl", "y" * 1_000_000)
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect_eq lines.size, 1, "a huge queue starts over"
   FileUtils.rm_rf(DIR)
   File.write(DIR, "a file where the folder should be")
   Report.dir = "#{DIR}/sub"
-  Report.record("misuse", "a", "b")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
   expect true, "an unusable folder is no panic"
   File.delete(DIR)
 
