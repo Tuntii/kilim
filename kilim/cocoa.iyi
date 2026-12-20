@@ -9,6 +9,8 @@
 
 @[Unsafe("binds the Objective-C runtime, CoreFoundation, CoreGraphics and CoreText C APIs")]
 module kilim/cocoa
+import kilim/report::{Report}
+
 
 # shortcut: iyi 0.22.0 still does not accept `pub` on a `lib`; `::` puts it at the top level.
 @[Link(framework: "AppKit")]
@@ -315,6 +317,7 @@ pub def nsrange(location : UInt64, length : UInt64) : LibMac::NSRange
 end
 
 pub def mac_fatal(why : String) : NoReturn
+  Report.platform("mac", why)
   STDERR.puts "kilim: #{why}"
   exit 1
 end

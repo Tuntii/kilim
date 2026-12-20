@@ -19,6 +19,7 @@ import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/theme::*
+import kilim/report::{Report}
 
 # The same embedded font as SdlCanvas (Noto Sans Regular, OFL: assets/fonts/OFL.txt),
 # so both backends look alike. Characters it lacks (emoji, CJK) come from
@@ -683,11 +684,14 @@ end
 # unusable, so the program exits with the HRESULT (as sdl_fatal does for SDL).
 pub def hr_fatal(hr : Int32, why : String) : Nil
   return if hr >= 0
+  Report.platform("d2d", why, "HRESULT 0x#{hr.unsafe_to_u32.to_s(16)}")
   STDERR.puts "kilim: #{why}: HRESULT 0x#{hr.unsafe_to_u32.to_s(16)}"
   exit 1
 end
 
 pub def win_fatal(why : String) : NoReturn
-  STDERR.puts "kilim: #{why}: error #{LibWin.GetLastError}"
+  code = LibWin.GetLastError
+  Report.platform("win32", why, "error 0x#{code.to_s(16)}")
+  STDERR.puts "kilim: #{why}: error #{code}"
   exit 1
 end

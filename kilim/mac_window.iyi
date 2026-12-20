@@ -20,6 +20,7 @@ import kilim/ui::{Ui}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
+import kilim/report::{Report}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
@@ -330,6 +331,7 @@ pub class MacWindow
 
   # Waits for and handles events until closed, then closes.
   pub def run : Nil
+    Report.notice_once
     present
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
@@ -347,6 +349,8 @@ pub class MacWindow
       LibMac.objc_autoreleasePoolPop(pool)
     end
     close
+    # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
+    Report.send_pending
   end
 
   # Drains the queue without waiting and draws a frame if needed.

@@ -1,0 +1,63 @@
+# Developer-experience reports (docs/telemetry.md): the switch and the calls the rest of
+# kilim makes. The work is in kilim/report_impl, which a --release build leaves out
+# entirely (with std/http), as does x86_64 macOS, where iyi 0.22's std/file and task
+# groups do not build (iyilang/iyi#381).
+
+module kilim/report
+
+{% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %}
+import kilim/report_impl::{ReportImpl}
+import kilim/report_text::{normalise, slug}
+{% end %}
+
+pub class Report
+  pub def self.enabled? : Bool
+    {% if flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} false {% else %} ReportImpl.enabled? {% end %}
+  end
+
+  pub def self.enabled=(on : Bool) : Nil
+    {% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} ReportImpl.enabled = on {% end %}
+  end
+
+  pub def self.dir : String?
+    {% if flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} nil {% else %} ReportImpl.dir {% end %}
+  end
+
+  pub def self.dir=(d : String?) : Nil
+    {% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} ReportImpl.dir = d {% end %}
+  end
+
+  pub def self.record(kind : String, code : String, message : String) : Nil
+    {% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} ReportImpl.record(kind, code, message) {% end %}
+  end
+
+  pub def self.notice_once : Bool
+    {% if flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} false {% else %} ReportImpl.notice_once {% end %}
+  end
+
+  # Sends what is queued (Window#run calls it after the window closes).
+  pub def self.send_pending : Nil
+    {% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %} ReportImpl.send_pending {% end %}
+  end
+
+  # A stylesheet error, as StyleError#to_s gives it: Kilim.css and Widget#style= note it
+  # before they exit.
+  pub def self.style_error(text : String) : Nil
+    record("style_error", "", text)
+  end
+
+  # A failure of the OS, a driver or a library, just before kilim exits over it. why is
+  # kilim's own wording (it names the code); detail only a hex error code, never text
+  # the system wrote (it may name paths or hosts).
+  pub def self.platform(area : String, why : String, detail : String = "") : Nil
+    {% unless flag?(:release) || (flag?(:darwin) && flag?(:x86_64)) %}
+      code = "#{area}.#{slug(normalise(why))}"
+      record("platform", code, detail.empty? ? why : "#{why}: #{detail}")
+    {% end %}
+  end
+
+  # A misuse of kilim's API, just before kilim raises over it; message without the value.
+  pub def self.misuse(code : String, message : String) : Nil
+    record("misuse", code, message)
+  end
+end

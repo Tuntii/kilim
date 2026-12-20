@@ -8,6 +8,7 @@ import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
 import kilim/style::{Style}
+import kilim/report::{Report}
 
 pub enum SizeMode
   Fit
@@ -185,6 +186,7 @@ pub abstract class Widget
   pub def style=(text : String) : Nil
     r = parse_inline(text)
     if r.is_a?(StyleError)
+      Report.style_error(r.to_s)
       puts "kilim: style \"#{text}\": #{r}"
       exit 1
     end

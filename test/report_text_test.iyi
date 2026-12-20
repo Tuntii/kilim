@@ -5,6 +5,7 @@ module test/report_text_test
 import kilim/report_text::{normalise, code_for}
 import kilim/testing::*
 import kilim/css::*
+import kilim/version::{VERSION}
 
 def main : Int32
   # test_quotes
@@ -17,8 +18,9 @@ def main : Int32
 
   # test_numbers
   expect_eq normalise("line 12, col 3: gap 150ms"), "line N, col N: gap Nms", "numbers"
-  expect_eq normalise("0.25 and 1e5"), "N and Ne5", "decimals"
+  expect_eq normalise("0.25 and 1e5"), "N and NeN", "decimals"
   expect_eq normalise("d2d and x11 failed"), "d2d and x11 failed", "digits inside a word are part of it"
+  expect_eq normalise("bitmap 3840x2160 refused"), "bitmap NxN refused", "a word that starts with a digit is a value"
   expect_eq normalise("CreateDevice failed 0x887A0005"), "CreateDevice failed 0x887A0005", "hex error codes stay"
 
   # test_paths
@@ -68,6 +70,10 @@ def main : Int32
       expect false, "#{t.inspect} parsed"
     end
   end
+
+  # test_version
+  parts = VERSION.split('.')
+  expect parts.size == 3 && parts.all? { |p| !p.empty? && !p.to_i?.nil? }, "VERSION is x.y.z (#{VERSION})"
 
   puts "report_text_test OK"
   0

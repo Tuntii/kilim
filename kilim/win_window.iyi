@@ -18,6 +18,7 @@ import kilim/ui::{Ui}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
+import kilim/report::{Report}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
@@ -169,6 +170,7 @@ pub class WinWindow
 
   # Waits for and handles messages until closed, then closes.
   pub def run : Nil
+    Report.notice_once
     present
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
@@ -182,6 +184,8 @@ pub class WinWindow
       present
     end
     close
+    # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
+    Report.send_pending
   end
 
   # Drains the queue without waiting and draws a frame if needed.

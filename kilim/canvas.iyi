@@ -5,6 +5,7 @@ module kilim/canvas
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import kilim/report::{Report}
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
 pub DEFAULT_FONT_SIZE = 15_f32
@@ -52,7 +53,10 @@ pub struct Color
   # From "#rrggbb" or "#rrggbbaa" (the # is optional). Raises on anything else.
   pub def self.hex(s : String) : Color
     h = s.starts_with?('#') ? s[1, s.size - 1] : s
-    raise "not a hex colour: #{s}" unless h.size == 6 || h.size == 8
+    unless h.size == 6 || h.size == 8
+      Report.misuse("canvas.bad_hex", "not a hex colour")
+      raise "not a hex colour: #{s}"
+    end
     v = 0_u32
     h.each_char do |ch|
       o = ch.ord
@@ -60,7 +64,9 @@ pub struct Color
           when 48..57 then o - 48
           when 97..102 then o - 87
           when 65..70 then o - 55
-          else raise "not a hex colour: #{s}"
+          else
+            Report.misuse("canvas.bad_hex", "not a hex colour")
+            raise "not a hex colour: #{s}"
           end
       v = (v << 4) | d.to_u32
     end

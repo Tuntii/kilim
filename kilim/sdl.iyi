@@ -5,6 +5,8 @@
 
 @[Unsafe("binds the SDL3 and SDL3_ttf C libraries")]
 module kilim/sdl
+import kilim/report::{Report}
+
 
 # shortcut: iyi 0.22.0 still does not accept `pub` on a `lib`, and a `lib` inside a module
 # stays private to that module; `::` puts it at the top level, but still only
@@ -253,6 +255,8 @@ end
 # if SDL cannot be opened the program exits. If a recoverable startup is needed,
 # add `Window.open : Window | SdlError`.
 pub def sdl_fatal(why : String) : NoReturn
+  # SDL's own text is printed, not reported: it can name paths and displays.
+  Report.platform("sdl", why)
   STDERR.puts "kilim: #{why}: #{c_string(LibSDL3.SDL_GetError)}"
   exit 1
 end

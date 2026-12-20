@@ -49,13 +49,14 @@ export default {
       "@semantic-release/exec",
       {
         prepareCmd:
-          "sed -i -E 's#(github.com/tuntii/kilim[ @])v[0-9]+[.][0-9]+[.][0-9]+#\\1v${nextRelease.version}#g' docs/quick-start.md",
+          "sed -i -E 's#(github.com/tuntii/kilim[ @])v[0-9]+[.][0-9]+[.][0-9]+#\\1v${nextRelease.version}#g' docs/quick-start.md && " +
+          "sed -i -E 's#^pub VERSION = \"[^\"]*\"#pub VERSION = \"${nextRelease.version}\"#' kilim/version.iyi",
       },
     ],
     [
       "@semantic-release/git",
       {
-        assets: ["CHANGELOG.md", "docs/quick-start.md"],
+        assets: ["CHANGELOG.md", "docs/quick-start.md", "kilim/version.iyi"],
         message: "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
       },
     ],

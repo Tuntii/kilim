@@ -15,6 +15,7 @@ import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
+import kilim/report::{Report}
 
 # Font embedded in the program (Noto Sans Regular, OFL: assets/fonts/OFL.txt).
 FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
@@ -41,6 +42,7 @@ class FtFont
   def initialize(ft : Void*, @size : Float32, @bold : Bool, density : Float32)
     face = Pointer(Void).new(0_u64)
     unless LibX11.FT_New_Memory_Face(ft, FONT_DATA.to_unsafe, FONT_DATA.bytesize.to_i64, 0_i64, pointerof(face)) == 0
+      Report.platform("x11", "FT_New_Memory_Face")
       STDERR.puts "kilim: FT_New_Memory_Face failed"
       exit 1
     end
@@ -406,6 +408,7 @@ pub class X11Canvas < Canvas
   end
 
   def x11_fatal(why : String) : NoReturn
+    Report.platform("x11", why)
     STDERR.puts "kilim: #{why} failed"
     exit 1
   end
@@ -462,6 +465,7 @@ pub class X11Clipboard < Clipboard
     LibX11.XSetErrorHandler(->(dpy : Void*, ev : Void*) do
       code = ev.as(UInt8*)[32]
       return 0 if code == 3_u8 || code == 2_u8
+      Report.platform("x11", "X error", "0x#{code.to_s(16)}")
       STDERR.puts "kilim: X error #{code}"
       exit 1
     end)

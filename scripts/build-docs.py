@@ -44,6 +44,7 @@ NAV = [
         ("docs/images.md", "images.html", "Images"),
         ("docs/custom-widgets.md", "custom-widgets.html", "Custom widgets"),
         ("docs/platforms.md", "platforms.html", "Platforms and performance"),
+        ("docs/telemetry.md", "telemetry.html", "Error reports"),
     ]),
     ("Project", [
         ("ROADMAP.md", "roadmap.html", "Roadmap"),

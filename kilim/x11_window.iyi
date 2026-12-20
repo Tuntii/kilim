@@ -17,6 +17,7 @@ import kilim/ui::{Ui}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
+import kilim/report::{Report}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
@@ -253,6 +254,7 @@ pub class X11Window
   # Waits for and handles events until closed, then closes. A timer or inbox handler may
   # quit (or close) the window, so @quit is checked before each step that touches it.
   pub def run : Nil
+    Report.notice_once
     present
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
@@ -268,6 +270,8 @@ pub class X11Window
       present
     end
     close
+    # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
+    Report.send_pending
   end
 
   # Drains the queue without waiting and draws a frame if needed.
@@ -547,6 +551,7 @@ pub class X11Window
          v[3] == 0xff0000_u64 && v[4] == 0xff00_u64 && v[5] == 0xff_u64 &&
          (@depth == 24 || @depth == 32) && img[6] == 0 && img[12] == 32
     return if ok
+    Report.platform("x11", "unsupported X visual")
     STDERR.puts "kilim: unsupported X visual (need 24/32-bit TrueColor, LSBFirst); build with -Dsdl"
     exit 1
   end
@@ -689,6 +694,7 @@ pub class X11Window
   end
 
   def x11_fatal(why : String) : NoReturn
+    Report.platform("x11", why)
     STDERR.puts "kilim: #{why} failed"
     exit 1
   end

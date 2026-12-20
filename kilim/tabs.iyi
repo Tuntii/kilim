@@ -8,6 +8,7 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/report::{Report}
 
 # Only the shown page is attached (its parent is the Tabs): a widget on a hidden
 # page loses the focus, and Ui does not lay it out, draw it or send it events.
@@ -16,7 +17,10 @@ pub class Tabs < Widget
   getter selected : Int32
 
   def initialize(@titles : Array(String), pages : Array(Widget), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
-    raise "tabs: #{@titles.size} titles for #{pages.size} pages" if @titles.size != pages.size
+    if @titles.size != pages.size
+      Report.misuse("tabs.titles_pages", "tabs: the number of titles and pages differ")
+      raise "tabs: #{@titles.size} titles for #{pages.size} pages"
+    end
     @pages = pages
     @selected = 0 if @selected < 0 || @selected >= @pages.size
     @pages[@selected].parent = self unless @pages.empty?

@@ -1,0 +1,119 @@
+# Developer-experience reports: what kilim keeps on the developer's machine before sending.
+
+module test/report_test
+
+import std/file::{File}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import std/json::{JSON}
+import kilim/report::{Report}
+import kilim/report_impl::{ReportImpl}
+import kilim/testing::*
+
+DIR = "test_tmp_report"
+
+def lines : Array(String)
+  t = File.read?("#{DIR}/reports.jsonl")
+  return [] of String unless t.is_a?(String)
+  t.split('\n').reject(&.empty?)
+end
+
+def fresh : Nil
+  FileUtils.rm_rf(DIR)
+  Dir.mkdir_p(DIR)
+  Report.dir = DIR
+  Report.enabled = true
+end
+
+def main : Int32
+  ENV.delete("KILIM_TELEMETRY")
+  ENV.delete("DO_NOT_TRACK")
+  ENV.delete("CI")
+
+  # test_record
+  fresh
+  Report.record("style_error", "", "line 3, col 9: unknown variable 'acent'")
+  expect_eq lines.size, 1, "one line"
+  # test_recorded_before_exit: the line is on disk as record returns
+  j = JSON.parse(lines[0])
+  expect_eq j["count"].as_i, 1, "count 1"
+  expect_eq j["code"].as_s, "css.unknown_variable", "code from the message"
+  expect_eq j["message"].as_s, "line N, col N: unknown variable '…'", "normalised"
+  expect !lines[0].includes?("acent"), "the developer's word is gone"
+  expect_eq j["kilim"].as_s.split('.').size, 3, "kilim version"
+  expect !j["install"].as_s.empty?, "install id"
+  expect !j["os"].as_s.empty? && !j["arch"].as_s.empty? && !j["backend"].as_s.empty?, "os, arch, backend"
+  Report.record("style_error", "", "line 3, col 9: unknown variable 'other'")
+  expect_eq lines.size, 1, "the same error again is the same line"
+  expect_eq JSON.parse(lines[0])["count"].as_i, 2, "count 2"
+  install = j["install"].as_s
+  Report.record("platform", "d2d.id2d1factory1_createdevice", "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005")
+  expect_eq JSON.parse(lines[1])["install"].as_s, install, "the install id is kept"
+
+  # test_only_catalogue (what the receiver would refuse is not queued)
+  fresh
+  Report.record("misuse", "nope.code", "not a hex colour")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect_eq lines.size, 1, "an unknown code is not queued"
+
+  # test_cap
+  fresh
+  250.times { |i| ReportImpl.record("misuse", "test.code#{i}", "message", check: false) }
+  expect_eq lines.size, 200, "at most 200 events"
+  expect_eq JSON.parse(lines[0])["code"].as_s, "test.code50", "the oldest went first"
+  fresh
+  long = "x" * 290
+  300.times { |i| ReportImpl.record("misuse", "c#{i}", "#{long} #{i}", check: false) }
+  t = File.read?("#{DIR}/reports.jsonl")
+  expect t.is_a?(String) && t.bytesize <= 65_536, "at most 64 KB"
+
+  # test_off_switches
+  fresh
+  ENV["KILIM_TELEMETRY"] = "0"
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect lines.empty?, "KILIM_TELEMETRY=0"
+  expect !Report.enabled?, "and says so"
+  ENV.delete("KILIM_TELEMETRY")
+  ENV["DO_NOT_TRACK"] = "1"
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect lines.empty?, "DO_NOT_TRACK=1"
+  ENV.delete("DO_NOT_TRACK")
+  ENV["CI"] = "true"
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect lines.empty?, "CI runs are not developers"
+  ENV.delete("CI")
+  Report.enabled = false
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect lines.empty?, "Report.enabled = false"
+
+  # test_bad_queue_file
+  fresh
+  File.write("#{DIR}/reports.jsonl", "\u{1}\u{2}garbage{{{\n[1,2]\n")
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect_eq lines.size, 1, "a corrupt queue starts over"
+  fresh
+  File.write("#{DIR}/reports.jsonl", "y" * 1_000_000)
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect_eq lines.size, 1, "a huge queue starts over"
+  FileUtils.rm_rf(DIR)
+  File.write(DIR, "a file where the folder should be")
+  Report.dir = "#{DIR}/sub"
+  Report.record("misuse", "canvas.bad_hex", "not a hex colour")
+  expect true, "an unusable folder is no panic"
+  File.delete(DIR)
+
+  # test_notice_once
+  fresh
+  expect Report.notice_once, "the first time it prints"
+  expect File.exists?("#{DIR}/notice-1"), "and remembers"
+  expect !Report.notice_once, "never again"
+  Report.enabled = false
+  FileUtils.rm_rf("#{DIR}/notice-1")
+  expect !Report.notice_once, "nothing when off"
+
+  FileUtils.rm_rf(DIR)
+  puts "report_test OK"
+  0
+end
+
+exit main
