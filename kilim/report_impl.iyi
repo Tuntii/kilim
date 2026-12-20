@@ -1,7 +1,7 @@
 # Developer-experience reports (docs/telemetry.md). While a developer runs a kilim app
 # in a development build, kilim notes what went wrong inside it (a stylesheet mistake,
 # a failure of the OS or a driver, a misuse of its API) with the developer's own words
-# taken out, and sends the notes to bug.kilim.rustapi.cloud after the window closes.
+# taken out, and sends the notes to bug.kilim.tuntii.com after the window closes.
 # Release builds, CI jobs, KILIM_TELEMETRY=0, DO_NOT_TRACK=1 and `Kilim.telemetry =
 # false` turn it off. Nothing here may panic or print, but for the one notice. Used through
 # kilim/report, which leaves it out where iyi's std/file does not build.
@@ -18,8 +18,8 @@ import kilim/report_text::{normalise, code_for}
 import kilim/report_catalogue::{known_code?}
 import kilim/version::{VERSION}
 
-pub URL = "https://bug.kilim.rustapi.cloud/v1/events"
-pub PRIVACY_URL = "https://bug.kilim.rustapi.cloud/privacy"
+pub URL = "https://bug.kilim.tuntii.com/v1/events"
+pub PRIVACY_URL = "https://bug.kilim.tuntii.com/privacy"
 MAX_EVENTS = 200
 MAX_BYTES = 65_536
 MAX_COUNT = 1_000_000

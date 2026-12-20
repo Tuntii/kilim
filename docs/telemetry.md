@@ -11,7 +11,7 @@ It never runs in an app you ship: a build with `--release` contains none of it.
 ## What is sent
 
 One line per error, after your window closes, to
-`https://bug.kilim.rustapi.cloud`:
+`https://bug.kilim.tuntii.com`:
 
 | Field | Example |
 |---|---|
@@ -35,7 +35,7 @@ with the folder below.
 Your code, your stylesheets, file names or paths, screenshots, your name, user name
 or machine name. The server sees your IP address to limit how often it accepts
 reports and does not store it. Reports are kept 90 days.
-[bug.kilim.rustapi.cloud/privacy](https://bug.kilim.rustapi.cloud/privacy) says the
+[bug.kilim.tuntii.com/privacy](https://bug.kilim.tuntii.com/privacy) says the
 same.
 
 ## Turning it off
