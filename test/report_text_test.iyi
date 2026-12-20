@@ -5,6 +5,7 @@ module test/report_text_test
 import kilim/report_text::{normalise, code_for}
 import kilim/testing::*
 import kilim/css::*
+import kilim/version::{VERSION}
 
 def main : Int32
   # test_quotes
@@ -68,6 +69,10 @@ def main : Int32
       expect false, "#{t.inspect} parsed"
     end
   end
+
+  # test_version
+  parts = VERSION.split('.')
+  expect parts.size == 3 && parts.all? { |p| !p.empty? && !p.to_i?.nil? }, "VERSION is x.y.z (#{VERSION})"
 
   puts "report_text_test OK"
   0
