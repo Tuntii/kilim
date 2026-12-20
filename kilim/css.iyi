@@ -1,0 +1,620 @@
+# kilim's style language: a CSS subset, parsed once into typed values and rules.
+# Nothing here panics on any input: errors are StyleError values with a line and
+# a column, numbers are bounded, nesting is limited.
+
+module kilim/css
+
+import std/float
+import std/text
+import kilim/canvas::{Color}
+
+# The largest number a value can hold; anything beyond is clamped to it.
+pub NUM_MAX = 100000_f32
+# How deep calls (calc, mix, var, ...) may nest.
+MAX_DEPTH = 32
+
+# A mistake in a stylesheet, where it starts.
+pub class StyleError
+  getter line : Int32
+  getter col : Int32
+  getter message : String
+
+  def initialize(@line : Int32, @col : Int32, @message : String)
+  end
+
+  pub def to_s : String
+    "line #{@line}, col #{@col}: #{@message}"
+  end
+end
+
+# The variables a value is resolved against: numbers and colours by name (without "--").
+pub class Vars
+  def initialize(@nums : Hash(String, Float32) = {} of String => Float32, @colors : Hash(String, Color) = {} of String => Color)
+  end
+
+  pub def num(name : String) : Float32?
+    @nums[name]?
+  end
+
+  pub def color(name : String) : Color?
+    @colors[name]?
+  end
+
+  pub def set_num(name : String, v : Float32) : Nil
+    @colors.delete(name)
+    @nums[name] = v
+  end
+
+  pub def set_color(name : String, v : Color) : Nil
+    @nums.delete(name)
+    @colors[name] = v
+  end
+
+  @nums : Hash(String, Float32)
+  @colors : Hash(String, Color)
+end
+
+# What a literal is, so a property can refuse the wrong kind when the sheet is parsed.
+pub KIND_ANY = 0
+pub KIND_NUM = 1
+pub KIND_COLOR = 2
+pub KIND_IDENT = 3
+
+# A parsed value. number/color give nil when it is the other kind or cannot be worked out.
+pub abstract class Expr
+  pub abstract def number(v : Vars, depth : Int32 = 0) : Float32?
+  pub abstract def color(v : Vars, depth : Int32 = 0) : Color?
+
+  pub def kind : Int32
+    KIND_ANY
+  end
+end
+
+pub class NumExpr < Expr
+  getter value : Float32
+
+  def initialize(@value : Float32)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    @value
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    nil
+  end
+
+  pub def kind : Int32
+    KIND_NUM
+  end
+end
+
+pub class ColorExpr < Expr
+  getter value : Color
+
+  def initialize(@value : Color)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    nil
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    @value
+  end
+
+  pub def kind : Int32
+    KIND_COLOR
+  end
+end
+
+# A bare word (`bold`, `normal`): the property that takes it reads `name`.
+pub class IdentExpr < Expr
+  getter name : String
+
+  def initialize(@name : String)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    nil
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    nil
+  end
+
+  pub def kind : Int32
+    KIND_IDENT
+  end
+end
+
+pub class VarExpr < Expr
+  getter name : String
+  getter fallback : Expr?
+
+  def initialize(@name : String, @fallback : Expr?)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    if n = v.num(@name)
+      return n
+    end
+    return nil if v.color(@name)
+    if f = @fallback
+      return f.number(v, depth + 1)
+    end
+    nil
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    if c = v.color(@name)
+      return c
+    end
+    return nil if v.num(@name)
+    if f = @fallback
+      return f.color(v, depth + 1)
+    end
+    nil
+  end
+end
+
+pub class MixExpr < Expr
+  def initialize(@a : Expr, @b : Expr, @t : Expr)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    nil
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    a = @a.color(v, depth + 1)
+    b = @b.color(v, depth + 1)
+    t = @t.number(v, depth + 1)
+    return nil if a.nil? || b.nil? || t.nil?
+    a.mix(b, t)
+  end
+
+  @a : Expr
+  @b : Expr
+  @t : Expr
+end
+
+# A calc() operation: + - * /, or '<' for min and '>' for max.
+pub class CalcExpr < Expr
+  def initialize(@op : Char, @a : Expr, @b : Expr)
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    a = @a.number(v, depth + 1)
+    b = @b.number(v, depth + 1)
+    return nil if a.nil? || b.nil?
+    r = case @op
+        when '+' then a.to_f64 + b.to_f64
+        when '-' then a.to_f64 - b.to_f64
+        when '*' then a.to_f64 * b.to_f64
+        when '/'
+          return nil if b == 0
+          a.to_f64 / b.to_f64
+        when '<' then a < b ? a.to_f64 : b.to_f64
+        else          a > b ? a.to_f64 : b.to_f64
+        end
+    clamp_num(r)
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    nil
+  end
+
+  @op : Char
+  @a : Expr
+  @b : Expr
+end
+
+# A Float64 as a value: nil for NaN, clamped to ±NUM_MAX.
+pub def clamp_num(r : Float64) : Float32?
+  return nil if r != r
+  return NUM_MAX if r > NUM_MAX.to_f64
+  return -NUM_MAX if r < -NUM_MAX.to_f64
+  r.to_f32
+end
+
+# Walks a stylesheet's characters, keeping line and column. The first error sticks:
+# after it, every parse function returns a placeholder and callers stop at `failed?`.
+pub class Scanner
+  getter error : StyleError?
+
+  def initialize(text : String, @line : Int32 = 1, @col : Int32 = 1)
+    @chars = [] of Char
+    text.each_char { |c| @chars << c }
+    @i = 0
+  end
+
+  pub def failed? : Bool
+    !@error.nil?
+  end
+
+  pub def eof? : Bool
+    @i >= @chars.size
+  end
+
+  pub def peek(k : Int32 = 0) : Char
+    j = @i + k
+    j < @chars.size ? @chars[j] : '\0'
+  end
+
+  pub def line : Int32
+    @line
+  end
+
+  pub def col : Int32
+    @col
+  end
+
+  pub def advance : Char
+    return '\0' if eof?
+    c = @chars[@i]
+    @i += 1
+    if c == '\n'
+      @line += 1
+      @col = 1
+    else
+      @col += 1
+    end
+    c
+  end
+
+  # Records the first error, at (line, col).
+  pub def fail(line : Int32, col : Int32, msg : String) : Nil
+    @error = StyleError.new(line, col, msg) if @error.nil?
+    # Stop scanning: everything after the first error is noise.
+    @i = @chars.size
+  end
+
+  pub def fail(msg : String) : Nil
+    fail(@line, @col, msg)
+  end
+
+  # Skips spaces, line breaks and /* comments */.
+  pub def skip_space : Nil
+    loop do
+      c = peek
+      if c == ' ' || c == '\t' || c == '\n' || c == '\r'
+        advance
+      elsif c == '/' && peek(1) == '*'
+        l = @line
+        k = @col
+        advance
+        advance
+        until eof? || (peek == '*' && peek(1) == '/')
+          advance
+        end
+        if eof?
+          fail(l, k, "comment not closed")
+          return
+        end
+        advance
+        advance
+      else
+        return
+      end
+    end
+  end
+
+  pub def ident_char?(c : Char) : Bool
+    c.ascii_letter? || c.ascii_number? || c == '-' || c == '_' || c.ord > 127
+  end
+
+  # A name: letters, digits, '-', '_' and anything beyond ASCII.
+  pub def ident : String
+    String.build do |b|
+      while !eof? && ident_char?(peek)
+        b << advance
+      end
+    end
+  end
+
+  # One value: a number, a colour, a word or a function call.
+  pub def value(depth : Int32 = 0) : Expr
+    return placeholder if failed?
+    if depth > MAX_DEPTH
+      fail("too deeply nested")
+      return placeholder
+    end
+    skip_space
+    l = @line
+    k = @col
+    c = peek
+    if c == '#'
+      return hex(l, k)
+    end
+    if c.ascii_number? || c == '.' || ((c == '-' || c == '+') && (peek(1).ascii_number? || peek(1) == '.'))
+      return number(l, k)
+    end
+    unless ident_char?(c) && c != '-' || (c == '-' && peek(1) == '-')
+      fail(l, k, eof? ? "a value is missing" : "unexpected '#{c}'")
+      return placeholder
+    end
+    name = ident
+    if peek == '('
+      advance
+      return call(name.downcase, l, k, depth)
+    end
+    case name.downcase
+    when "transparent" then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8, 0_u8))
+    when "white"       then ColorExpr.new(Color.new(255_u8, 255_u8, 255_u8))
+    when "black"       then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8))
+    else                    IdentExpr.new(name.downcase)
+    end
+  end
+
+  def placeholder : Expr
+    NumExpr.new(0_f32)
+  end
+
+  def hex(l : Int32, k : Int32) : Expr
+    advance
+    digits = [] of Int32
+    while !eof? && ident_char?(peek)
+      d = hex_digit(advance)
+      digits << d
+    end
+    if digits.any? { |d| d < 0 } || !(digits.size == 3 || digits.size == 4 || digits.size == 6 || digits.size == 8)
+      fail(l, k, "bad colour '#{source(l, k)}'")
+      return placeholder
+    end
+    if digits.size <= 4
+      digits = digits.flat_map { |d| [d, d] }
+    end
+    ch = ->(i : Int32) { (digits[i] * 16 + digits[i + 1]).to_u8 }
+    a = digits.size == 8 ? ch.call(6) : 255_u8
+    ColorExpr.new(Color.new(ch.call(0), ch.call(2), ch.call(4), a))
+  end
+
+  def hex_digit(c : Char) : Int32
+    o = c.ord
+    case o
+    when 48..57  then o - 48
+    when 97..102 then o - 87
+    when 65..70  then o - 55
+    else              -1
+    end
+  end
+
+  # The text from (l, k) to here, for messages (the error is reported where it began).
+  def source(l : Int32, k : Int32) : String
+    # Columns count characters on one line; a value never spans lines.
+    n = @col - k
+    n = 0 if n < 0 || l != @line
+    String.build do |b|
+      j = @i - n
+      while j < @i
+        b << @chars[j]
+        j += 1
+      end
+    end
+  end
+
+  # Digits with an optional '.', exponent and unit (px). Built in Float64 with the
+  # digits and the exponent bounded, so no input overflows.
+  def number(l : Int32, k : Int32) : Expr
+    neg = false
+    if peek == '-' || peek == '+'
+      neg = advance == '-'
+    end
+    m = 0_f64
+    exp = 0
+    digits = 0
+    while peek.ascii_number?
+      d = advance.ord - 48
+      if digits < 15
+        m = m * 10 + d
+        digits += 1 if m > 0
+      else
+        exp += 1 if exp < 1000
+      end
+    end
+    if peek == '.'
+      advance
+      while peek.ascii_number?
+        d = advance.ord - 48
+        if digits < 15
+          m = m * 10 + d
+          digits += 1 if m > 0
+          exp -= 1 if exp > -1000
+        end
+      end
+    end
+    if (peek == 'e' || peek == 'E') && (peek(1).ascii_number? || ((peek(1) == '-' || peek(1) == '+') && peek(2).ascii_number?))
+      advance
+      eneg = false
+      if peek == '-' || peek == '+'
+        eneg = advance == '-'
+      end
+      e = 0
+      while peek.ascii_number?
+        d = advance.ord - 48
+        e = e * 10 + d if e < 1000
+      end
+      exp += eneg ? -e : e
+    end
+    unit = ident
+    unless unit.empty? || unit.downcase == "px"
+      fail(l, k, "unknown unit '#{unit}'")
+      return placeholder
+    end
+    # m has at most 15 digits; past ±20 powers of ten the result is 0 or clamped anyway.
+    exp = 20 if exp > 20
+    exp = -20 if exp < -20
+    p = 1_f64
+    exp.abs.times { p *= 10 }
+    r = exp < 0 ? m / p : m * p
+    NumExpr.new(clamp_num(neg ? -r : r) || 0_f32)
+  end
+
+  def call(name : String, l : Int32, k : Int32, depth : Int32) : Expr
+    case name
+    when "rgb", "rgba" then rgb(name, l, k, depth)
+    when "var"         then var(l, k, depth)
+    when "mix"
+      a = arg(depth)
+      comma(l, k, "mix() takes two colours and a number")
+      b = arg(depth)
+      comma(l, k, "mix() takes two colours and a number")
+      t = arg(depth)
+      close(l, k, "mix() takes two colours and a number")
+      MixExpr.new(a, b, t)
+    when "calc"
+      e = sum(depth + 1)
+      close(l, k, "calc() is not closed")
+      e
+    when "min", "max"
+      op = name == "min" ? '<' : '>'
+      e = sum(depth + 1)
+      while !failed? && (skip_space; peek == ',')
+        advance
+        e = CalcExpr.new(op, e, sum(depth + 1))
+      end
+      close(l, k, "#{name}() is not closed")
+      e
+    else
+      fail(l, k, "unknown function '#{name}()'")
+      placeholder
+    end
+  end
+
+  def arg(depth : Int32) : Expr
+    value(depth + 1)
+  end
+
+  def comma(l : Int32, k : Int32, msg : String) : Nil
+    return if failed?
+    skip_space
+    if peek == ','
+      advance
+    else
+      fail(l, k, msg)
+    end
+  end
+
+  def close(l : Int32, k : Int32, msg : String) : Nil
+    return if failed?
+    skip_space
+    if peek == ')'
+      advance
+    else
+      fail(l, k, msg)
+    end
+  end
+
+  # rgb(r, g, b) / rgba(r, g, b, a): plain numbers, channels clamped to 0-255, a to 0-1.
+  def rgb(name : String, l : Int32, k : Int32, depth : Int32) : Expr
+    n = [] of Float32
+    loop do
+      skip_space
+      break if peek == ')' || failed? || eof?
+      v = value(depth + 1)
+      break if failed?
+      unless v.is_a?(NumExpr)
+        fail(l, k, "#{name}() takes 3 numbers")
+        return placeholder
+      end
+      n << v.value
+      skip_space
+      advance if peek == ','
+    end
+    return placeholder if failed?
+    unless peek == ')' && (n.size == 3 || n.size == 4)
+      fail(l, k, "#{name}() takes 3 numbers")
+      return placeholder
+    end
+    advance
+    ch = ->(x : Float32) { x.clamp(0_f32, 255_f32).round.to_u8 }
+    a = n.size == 4 ? (n[3].clamp(0_f32, 1_f32) * 255).round.to_u8 : 255_u8
+    ColorExpr.new(Color.new(ch.call(n[0]), ch.call(n[1]), ch.call(n[2]), a))
+  end
+
+  # var(--name) or var(--name, fallback).
+  def var(l : Int32, k : Int32, depth : Int32) : Expr
+    skip_space
+    unless peek == '-' && peek(1) == '-'
+      fail(l, k, "var() takes a --name")
+      return placeholder
+    end
+    advance
+    advance
+    name = ident
+    if name.empty?
+      fail(l, k, "var() takes a --name")
+      return placeholder
+    end
+    skip_space
+    fb = nil
+    if peek == ','
+      advance
+      fb = value(depth + 1)
+    end
+    close(l, k, "var() is not closed")
+    VarExpr.new(name, fb)
+  end
+
+  # calc grammar: sum = product (('+' | '-') product)*, product = unit (('*' | '/') unit)*.
+  def sum(depth : Int32) : Expr
+    e = product(depth)
+    loop do
+      return e if failed?
+      skip_space
+      c = peek
+      break unless c == '+' || c == '-'
+      advance
+      e = CalcExpr.new(c, e, product(depth))
+    end
+    e
+  end
+
+  def product(depth : Int32) : Expr
+    e = term(depth)
+    loop do
+      return e if failed?
+      skip_space
+      c = peek
+      break unless c == '*' || c == '/'
+      advance
+      e = CalcExpr.new(c, e, term(depth))
+    end
+    e
+  end
+
+  def term(depth : Int32) : Expr
+    return placeholder if failed?
+    if depth > MAX_DEPTH
+      fail("too deeply nested")
+      return placeholder
+    end
+    skip_space
+    if peek == '('
+      l = @line
+      k = @col
+      advance
+      e = sum(depth + 1)
+      close(l, k, "a bracket is not closed")
+      return e
+    end
+    value(depth)
+  end
+end
+
+# Space-separated values, as written after a property's colon.
+pub def parse_value(text : String, line : Int32, col : Int32) : Array(Expr) | StyleError
+  s = Scanner.new(text, line, col)
+  out = [] of Expr
+  loop do
+    s.skip_space
+    break if s.eof? || s.failed?
+    out << s.value
+  end
+  if e = s.error
+    return e
+  end
+  return StyleError.new(line, col, "a value is missing") if out.empty?
+  out
+end
