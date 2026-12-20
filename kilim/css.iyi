@@ -64,6 +64,8 @@ pub PALETTE_VARS = ["bg", "fg", "muted", "border", "accent", "on-accent", "butto
                     "button-pressed", "focus-ring", "scrollbar", "popup-bg", "row-selected", "row-hover",
                     "selection", "scrim", "radius"]
 pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed"]
+# Words a value means by themselves: never variable names.
+pub KEYWORDS = ["black", "white", "transparent", "normal", "bold", "darker", "lighter"]
 
 # What a literal is, so a property can refuse the wrong kind when the sheet is parsed.
 pub KIND_ANY = 0
@@ -240,11 +242,28 @@ pub class Scanner
     @i = 0
     @terms = 0
     @fn = "calc"
-    @var_uses = [] of Tuple(String, Int32, Int32)
+    @var_uses = [] of Tuple(String, Int32, Int32, String)
+    @easy = false
+    @percent_ok = false
   end
 
-  # var() without a fallback: name, line, column; a sheet checks them against what it knows.
-  pub def var_uses : Array(Tuple(String, Int32, Int32))
+  # In the easy form a line ends a declaration: skip_space stops before a newline.
+  pub def easy=(v : Bool) : Nil
+    @easy = v
+  end
+
+  pub def easy? : Bool
+    @easy
+  end
+
+  # At a newline that ends something (easy form only).
+  pub def eol? : Bool
+    @easy && peek == '\n'
+  end
+
+  # var() without a fallback and bare names: name, line, column and the name as written
+  # ('--x' or 'x'); a sheet checks them against what it knows.
+  pub def var_uses : Array(Tuple(String, Int32, Int32, String))
     @var_uses
   end
 
@@ -302,8 +321,13 @@ pub class Scanner
   pub def skip_space : Nil
     loop do
       c = peek
-      if c == ' ' || c == '\t' || c == '\n' || c == '\r'
+      if c == ' ' || c == '\t' || c == '\r' || (c == '\n' && !@easy)
         advance
+      elsif c == '/' && peek(1) == '/'
+        # To the end of the line; the newline itself is left for the line's owner.
+        until eof? || peek == '\n'
+          advance
+        end
       elsif c == '/' && peek(1) == '*'
         l = @line
         k = @col
@@ -337,10 +361,53 @@ pub class Scanner
     end
   end
 
-  # One value: a number, a colour, a word or a function call.
+  # One value: a number, a colour, a word or a function call, then any number of
+  # `darker P%` / `lighter P%`.
   pub def value(depth : Int32 = 0) : Expr
     return placeholder if failed?
     @terms = 0 if depth == 0
+    e = atom(depth)
+    loop do
+      return e if failed?
+      skip_space
+      dark = word_ahead?("darker")
+      break unless dark || word_ahead?("lighter")
+      w = dark ? "darker" : "lighter"
+      w.size.times { advance }
+      skip_space
+      l = @line
+      k = @col
+      c = peek
+      unless c.ascii_number? || c == '.'
+        fail(l, k, "#{w} takes a percentage")
+        return placeholder
+      end
+      outer = @percent_ok
+      @percent_ok = true
+      t = number(l, k)
+      @percent_ok = outer
+      return placeholder if failed?
+      unless @chars[@i - 1] == '%'
+        fail(l, k, "#{w} takes a percentage")
+        return placeholder
+      end
+      chained
+      e = MixExpr.new(e, ColorExpr.new(dark ? Color.new(0_u8, 0_u8, 0_u8) : Color.new(255_u8, 255_u8, 255_u8)), t)
+    end
+    e
+  end
+
+  # Is the word w next, as a whole word?
+  def word_ahead?(w : String) : Bool
+    j = 0
+    w.each_char do |c|
+      return false unless peek(j) == c
+      j += 1
+    end
+    !ident_char?(peek(j))
+  end
+
+  def atom(depth : Int32) : Expr
     if depth > MAX_DEPTH
       fail("too deeply nested")
       return placeholder
@@ -362,13 +429,24 @@ pub class Scanner
     name = ident
     if peek == '('
       advance
-      return call(name.downcase, l, k, depth)
+      outer = @percent_ok
+      @percent_ok = false
+      e = call(name.downcase, l, k, depth)
+      @percent_ok = outer
+      return e
     end
     case name.downcase
     when "transparent" then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8, 0_u8))
     when "white"       then ColorExpr.new(Color.new(255_u8, 255_u8, 255_u8))
     when "black"       then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8))
-    else                    IdentExpr.new(name.downcase)
+    when "normal", "bold" then IdentExpr.new(name.downcase)
+    when "darker", "lighter"
+      fail(l, k, "#{name.downcase} goes after a colour")
+      placeholder
+    else
+      # A bare name is a variable: `brand` is var(--brand).
+      @var_uses << {name, l, k, name}
+      VarExpr.new(name, nil)
     end
   end
 
@@ -462,7 +540,16 @@ pub class Scanner
       end
       exp += eneg ? -e : e
     end
-    unit = ident
+    pct = false
+    if peek == '%'
+      unless @percent_ok
+        fail(l, k, "% goes only after darker, lighter or in mix()")
+        return placeholder
+      end
+      advance
+      pct = true
+    end
+    unit = pct ? "" : ident
     unless unit.empty? || unit.downcase == "px"
       fail(l, k, "unknown unit '#{unit}'")
       return placeholder
@@ -473,6 +560,7 @@ pub class Scanner
     p = 1_f64
     exp.abs.times { p *= 10 }
     r = exp < 0 ? m / p : m * p
+    r = r / 100 if pct
     NumExpr.new(clamp_num(neg ? -r : r) || 0_f32)
   end
 
@@ -485,7 +573,9 @@ pub class Scanner
       comma(l, k, "mix() takes two colours and a number")
       b = arg(depth)
       comma(l, k, "mix() takes two colours and a number")
+      @percent_ok = true
       t = arg(depth)
+      @percent_ok = false
       close(l, k, "mix() takes two colours and a number")
       MixExpr.new(a, b, t)
     when "calc"
@@ -586,7 +676,7 @@ pub class Scanner
       fb = value(depth + 1)
     end
     close(l, k, "var() is not closed")
-    @var_uses << {name, l, k} if fb.nil?
+    @var_uses << {name, l, k, "--#{name}"} if fb.nil?
     VarExpr.new(name, fb)
   end
 
@@ -794,7 +884,7 @@ pub class Stylesheet
     p.var_uses.each do |u|
       n = u[0]
       next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
-      return StyleError.new(u[1], u[2], "unknown variable '--#{n}'")
+      return StyleError.new(u[1], u[2], "unknown variable '#{u[3]}'")
     end
     Stylesheet.new(p.rules, p.vars)
   end
