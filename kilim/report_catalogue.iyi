@@ -12,6 +12,7 @@ import kilim/css::{PROPS, KNOWN_TYPES, KEYWORDS}
 import kilim/report_text::{normalise, slug, EXACT_CODES, PREFIX_CODES, SUFFIX_CODES}
 
 # The reasons each backend's fatal path names, as written at its call.
+@[SafeReach("set before the first parallel task starts, then only read")]
 pub PLATFORM_REASONS = {
   "d2d" => ["BindDC", "CreateBitmapFromDxgiSurface", "CreateDCRenderTarget", "CreateDeviceContext",
             "CreateSolidColorBrush", "CreateSwapChainForHwnd", "CreateTextFormat", "CreateTextLayout",
@@ -27,6 +28,7 @@ pub PLATFORM_REASONS = {
 }
 
 # kilim's own raise sites: code => message.
+@[SafeReach("set before the first parallel task starts, then only read")]
 pub MISUSE = {
   "canvas.bad_hex" => "not a hex colour",
   "tabs.titles_pages" => "tabs: the number of titles and pages differ",
