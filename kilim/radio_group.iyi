@@ -40,6 +40,10 @@ pub class RadioGroup < Widget
     "radio-group"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
     w = 0_f32
     @options.each { |o| m = c.measure(o, style.font).w; w = m if m > w }

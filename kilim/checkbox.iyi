@@ -27,6 +27,10 @@ pub class Checkbox < Widget
     "checkbox"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def checked_state? : Bool
     @checked
   end

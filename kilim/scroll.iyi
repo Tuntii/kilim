@@ -17,6 +17,10 @@ pub class Scroll < Widget
     "scroll"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   def initialize(@child : Widget)
     @child.parent = self
     self.sizing = Sizing.fill

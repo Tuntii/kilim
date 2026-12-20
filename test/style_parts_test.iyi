@@ -22,6 +22,10 @@ class FakeSlider < Label
   pub def style_type : String
     "slider"
   end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
 end
 
 # A widget typed as a list, whose rows are items with states of their own.
@@ -32,6 +36,10 @@ class FakeList < Label
 
   pub def style_type : String
     "list-view"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
   end
 
   pub def part_state_sets(part : String) : Array(UInt8)

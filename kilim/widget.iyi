@@ -82,8 +82,14 @@ pub abstract class Widget
     @shown || @style
   end
 
-  # The parts a stylesheet can reach on this widget (`slider::thumb`): its type's.
+  # The parts a stylesheet can reach on this widget (`slider::thumb`). None by default,
+  # so the many widgets without parts pay nothing; a type with parts returns type_parts.
   pub def style_parts : Array(String)
+    NO_PARTS
+  end
+
+  # The parts kilim/css lists for this widget's type.
+  def type_parts : Array(String)
     PARTS[style_type]? || NO_PARTS
   end
 

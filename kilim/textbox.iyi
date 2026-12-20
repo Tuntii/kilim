@@ -77,6 +77,10 @@ pub class Textbox < Widget
     "textbox"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(style.min_width, style.height)
   end

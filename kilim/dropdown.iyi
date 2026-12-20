@@ -37,6 +37,10 @@ class Popup < Scroll
     "dropdown-list"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def draw(c : Canvas) : Nil
     s = style
     draw_shadow(c, bounds, s.radius, s)
@@ -109,6 +113,10 @@ pub class Dropdown < Widget
 
   pub def style_type : String
     "dropdown"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
   end
 
   pub def preferred(c : Canvas) : Size

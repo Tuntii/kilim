@@ -41,6 +41,10 @@ pub class Slider < Widget
     "slider"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(SLIDER_W, style.height)
   end

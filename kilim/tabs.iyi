@@ -56,6 +56,10 @@ pub class Tabs < Widget
     "tabs"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   # The tab bar's width or the shown page's, whichever is wider.
   pub def preferred(c : Canvas) : Size
     w = 0_f32

@@ -113,6 +113,10 @@ pub class ListView < Widget
     "list-view"
   end
 
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   # Each row is drawn in its own state: hover, selected, focus.
   pub def part_state_sets(part : String) : Array(UInt8)
     part == "row" ? ROW_STATES : super

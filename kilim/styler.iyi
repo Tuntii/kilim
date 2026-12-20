@@ -182,8 +182,15 @@ pub class Styler
     simple = parts.none? { |p| @part_complex.includes?(p) }
     if simple
       # Type, style and states decide it: no rule needs matching against this widget.
+      # Siblings of one kind come in runs (a list of checkboxes): the last answer first.
       key = {w.style_type, ws.object_id, bits}
-      found = @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, match_parts(w, parts)))
+      if (lk = @last_key) && lk == key && (lf = @last_found)
+        found = lf
+      else
+        found = @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, match_parts(w, parts)))
+        @last_key = key
+        @last_found = found
+      end
     else
       found = shared_parts(w, ws, bits, match_parts(w, parts))
     end
@@ -478,6 +485,8 @@ pub class Styler
     @interned.clear
     @parts_cache.clear
     @bare_parts.clear
+    @last_key = nil
+    @last_found = nil
     @epoch = @epoch < 2147483647 ? @epoch + 1 : 0
     @combinators = false
     @ancestor_states = false
@@ -566,6 +575,8 @@ pub class Styler
   @part_complex = Set(String).new
   @parts_cache = {} of String => Hash({String, UInt8}, Style)
   @bare_parts = {} of {String, UInt64, UInt8} => Hash({String, UInt8}, Style)
+  @last_key : {String, UInt64, UInt8}? = nil
+  @last_found : Hash({String, UInt8}, Style)? = nil
   @universal : Array(Entry)
   @cache : Hash(String, Style)
   @interned : Hash(String, Style) = {} of String => Style
