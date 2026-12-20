@@ -89,7 +89,7 @@ pub class Scroll < Widget
     if range > 0
       th = @bounds.h * @bounds.h / @content_h
       ty = @bounds.y + @offset / range * (@bounds.h - th)
-      c.fill_rect(Rect.new(@bounds.x + @bounds.w - SCROLLBAR_W, ty, SCROLLBAR_W, th), c.palette.scrollbar)
+      c.fill_round_rect(Rect.new(@bounds.x + @bounds.w - SCROLLBAR_W, ty, SCROLLBAR_W, th), SCROLLBAR_W / 2, c.palette.scrollbar)
     end
   end
 

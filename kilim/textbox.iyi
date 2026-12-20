@@ -84,8 +84,8 @@ pub class Textbox < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, c.palette.button_bg)
-    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
+    c.fill_round_rect(bounds, c.palette.radius, c.palette.button_bg)
+    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
     ty = bounds.y + (bounds.h - c.line_height) / 2
     c.push_clip(bounds.inset(PADDING / 2))
     if sel = @edit.selection

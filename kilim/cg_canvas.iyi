@@ -143,6 +143,33 @@ pub class CgCanvas < Canvas
     LibMac.CGContextStrokeRect(@ctx, cgrect(r.x.to_f64 + px / 2, r.y.to_f64 + px / 2, r.w.to_f64 - px, r.h.to_f64 - px))
   end
 
+  pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    LibMac.CGContextSetRGBFillColor(@ctx, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
+    round_path(r.x.to_f64, r.y.to_f64, r.w.to_f64, r.h.to_f64, Canvas.corner(r, radius).to_f64)
+    LibMac.CGContextFillPath(@ctx)
+  end
+
+  # One device pixel wide, inside r, as stroke_rect.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    px = 1.0 / @density
+    LibMac.CGContextSetRGBStrokeColor(@ctx, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
+    LibMac.CGContextSetLineWidth(@ctx, px)
+    rad = Canvas.corner(r, radius).to_f64 - px / 2
+    round_path(r.x.to_f64 + px / 2, r.y.to_f64 + px / 2, r.w.to_f64 - px, r.h.to_f64 - px, rad < 0 ? 0.0 : rad)
+    LibMac.CGContextStrokePath(@ctx)
+  end
+
+  # A rect with quarter-circle corners, as the current path.
+  def round_path(x : Float64, y : Float64, w : Float64, h : Float64, k : Float64) : Nil
+    LibMac.CGContextBeginPath(@ctx)
+    LibMac.CGContextMoveToPoint(@ctx, x + k, y)
+    LibMac.CGContextAddArcToPoint(@ctx, x + w, y, x + w, y + h, k)
+    LibMac.CGContextAddArcToPoint(@ctx, x + w, y + h, x, y + h, k)
+    LibMac.CGContextAddArcToPoint(@ctx, x, y + h, x, y, k)
+    LibMac.CGContextAddArcToPoint(@ctx, x, y, x + w, y, k)
+    LibMac.CGContextClosePath(@ctx)
+  end
+
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
     px = 1.0 / @density
     LibMac.CGContextSetRGBStrokeColor(@ctx, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)

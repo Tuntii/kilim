@@ -81,7 +81,7 @@ def main : Int32
   i = rc.calls.index { |s| s.starts_with?("clip") }
   expect !i.nil?, "clip present"
   expect rc.calls.includes?("unclip"), "unclip present"
-  expect rc.calls.any? { |s| s.starts_with?("fill 294") }, "thumb drawn"
+  expect rc.calls.any? { |s| s.starts_with?("rfill 294") }, "thumb drawn"
 
   # test_offset_clamped_after_shrink
   col, scroll, ui, rc = setup

@@ -165,6 +165,16 @@ lib ::LibD2D
     bottom : Float32
   end
 
+  # D2D1_ROUNDED_RECT: a RectF and the corners' x and y radii.
+  struct RoundedRect
+    left : Float32
+    top : Float32
+    right : Float32
+    bottom : Float32
+    rx : Float32
+    ry : Float32
+  end
+
   struct SizeU
     width : UInt32
     height : UInt32

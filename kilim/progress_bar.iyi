@@ -28,8 +28,9 @@ pub class ProgressBar < Widget
 
   pub def draw(c : Canvas) : Nil
     b = Rect.new(bounds.x, bounds.y + (bounds.h - PROGRESS_H) / 2, bounds.w, PROGRESS_H)
-    c.fill_rect(b, c.palette.button_bg)
-    c.fill_rect(Rect.new(b.x, b.y, b.w * @value, b.h), c.palette.accent) if @value > 0
-    c.stroke_rect(b, c.palette.border)
+    k = c.palette.radius > 0 ? PROGRESS_H / 2 : 0_f32
+    c.fill_round_rect(b, k, c.palette.button_bg)
+    c.fill_round_rect(Rect.new(b.x, b.y, b.w * @value, b.h), k, c.palette.accent) if @value > 0
+    c.stroke_round_rect(b, k, c.palette.border)
   end
 end

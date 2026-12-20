@@ -32,8 +32,8 @@ pub class Checkbox < Widget
 
   pub def draw(c : Canvas) : Nil
     box = Rect.new(bounds.x, bounds.y + (bounds.h - CHECK_BOX) / 2, CHECK_BOX, CHECK_BOX)
-    c.fill_rect(box, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_rect(box, focused ? c.palette.focus_ring : c.palette.border)
+    c.fill_round_rect(box, c.palette.radius / 2, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
+    c.stroke_round_rect(box, c.palette.radius / 2, focused ? c.palette.focus_ring : c.palette.border)
     if @checked
       c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, c.palette.accent)
       c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, c.palette.accent)

@@ -13,8 +13,8 @@ pub WHEEL_STEP = 40_f32
 pub TEXTBOX_MIN_W = 120_f32
 # A slider's or progress bar's width when it fits, the slider's thumb and track, a progress bar's height.
 pub SLIDER_W = 160_f32
-pub SLIDER_THUMB_W = 10_f32
-pub SLIDER_THUMB_H = 18_f32
+pub SLIDER_THUMB_W = 16_f32
+pub SLIDER_THUMB_H = 16_f32
 pub SLIDER_TRACK_H = 4_f32
 pub PROGRESS_H = 8_f32
 pub BLINK_MS = 530

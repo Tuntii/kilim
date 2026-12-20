@@ -5,6 +5,7 @@ module test/damage_test
 
 import std/text
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/image::{Image}
@@ -86,12 +87,16 @@ class PixelCanvas < Canvas
     r.overlaps?(@clips.last)
   end
 
+  # Only the cells under r are looked at.
   def each_cell(r : Rect, & : Int32 -> Nil) : Nil
     clip = @clips.last
-    y = 0
-    while y < H
-      x = 0
-      while x < W
+    x0 = Math.max(0, r.x.floor.to_i)
+    x1 = Math.min(W, (r.x + r.w).ceil.to_i)
+    y = Math.max(0, r.y.floor.to_i)
+    y1 = Math.min(H, (r.y + r.h).ceil.to_i)
+    while y < y1
+      x = x0
+      while x < x1
         cx = x.to_f32 + 0.5_f32
         cy = y.to_f32 + 0.5_f32
         yield y * W + x if r.contains?(cx, cy) && clip.contains?(cx, cy)

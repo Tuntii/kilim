@@ -5,6 +5,7 @@
 module kilim/x11_canvas
 
 import std/float
+import std/math::{Math}
 import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
@@ -109,6 +110,38 @@ pub class X11Canvas < Canvas
     LibX11.cairo_set_line_width(@cr, 1.0)
     LibX11.cairo_rectangle(@cr, (r.x * d).to_f64 + 0.5, (r.y * d).to_f64 + 0.5, (r.w * d).to_f64 - 1.0, (r.h * d).to_f64 - 1.0)
     LibX11.cairo_stroke(@cr)
+  end
+
+  pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    color(c)
+    round_path(r, Canvas.corner(r, radius), 0.0)
+    LibX11.cairo_fill(@cr)
+  end
+
+  # One pixel wide, inside r, as stroke_rect.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    color(c)
+    LibX11.cairo_set_line_width(@cr, 1.0)
+    round_path(r, Canvas.corner(r, radius), 0.5)
+    LibX11.cairo_stroke(@cr)
+  end
+
+  # r in device pixels, moved in by `inset` on every side, its corners quarter circles.
+  def round_path(r : Rect, rad : Float32, inset : Float64) : Nil
+    d = @density
+    x = (r.x * d).to_f64 + inset
+    y = (r.y * d).to_f64 + inset
+    w = (r.w * d).to_f64 - 2 * inset
+    h = (r.h * d).to_f64 - 2 * inset
+    k = (rad * d).to_f64 - inset
+    k = 0.0 if k < 0
+    q = Math::PI / 2
+    LibX11.cairo_new_sub_path(@cr)
+    LibX11.cairo_arc(@cr, x + w - k, y + k, k, -q, 0.0)
+    LibX11.cairo_arc(@cr, x + w - k, y + h - k, k, 0.0, q)
+    LibX11.cairo_arc(@cr, x + k, y + h - k, k, q, 2 * q)
+    LibX11.cairo_arc(@cr, x + k, y + k, k, 2 * q, 3 * q)
+    LibX11.cairo_close_path(@cr)
   end
 
   # One pixel wide, through the centres of the pixels it names: on the pixel edge a

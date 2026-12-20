@@ -25,8 +25,8 @@ pub class Button < Widget
 
   pub def draw(c : Canvas) : Nil
     bg = pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg)
-    c.fill_rect(bounds, bg)
-    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
+    c.fill_round_rect(bounds, c.palette.radius, bg)
+    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
     c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, c.palette.fg)
   end
 
