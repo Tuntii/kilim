@@ -37,8 +37,10 @@ struct Cmd
   getter font : Font
   # A rounded rect's corner radius.
   getter radius : Float32
+  # A rounded outline's width (1: the one-pixel outline).
+  getter width : Float32
 
-  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new, @radius : Float32 = 0_f32)
+  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new, @radius : Float32 = 0_f32, @width : Float32 = 1_f32)
   end
 end
 
@@ -96,7 +98,11 @@ pub class DisplayList < Canvas
         when RFILL
           c.fill_round_rect(Rect.new(m.a, m.b, m.c, m.d), m.radius, m.color)
         when RSTROKE
-          c.stroke_round_rect(Rect.new(m.a, m.b, m.c, m.d), m.radius, m.color)
+          if m.width == 1
+            c.stroke_round_rect(Rect.new(m.a, m.b, m.c, m.d), m.radius, m.color)
+          else
+            c.stroke_round_rect(Rect.new(m.a, m.b, m.c, m.d), m.radius, m.color, m.width)
+          end
         when LINE
           c.line(m.a, m.b, m.c, m.d, m.color)
         when IMAGE
@@ -126,6 +132,11 @@ pub class DisplayList < Canvas
 
   pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     add(RSTROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32), Font.new, radius)
+  end
+
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
+    return unless width > 0
+    add(RSTROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32), Font.new, radius, width)
   end
 
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
@@ -183,10 +194,10 @@ pub class DisplayList < Canvas
   end
 
   # Commands that cannot show (clipped away, or empty) are not kept.
-  def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect, font : Font = Font.new, radius : Float32 = 0_f32) : Nil
+  def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect, font : Font = Font.new, radius : Float32 = 0_f32, width : Float32 = 1_f32) : Nil
     ink = extent.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0
-    @cmds << Cmd.new(kind, a, b, c, d, color, s, ink, nil, font, radius)
+    @cmds << Cmd.new(kind, a, b, c, d, color, s, ink, nil, font, radius, width)
   end
 
   def join(acc : Rect?, cmds : Array(Cmd), from : Int32, to : Int32) : Rect?

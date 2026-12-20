@@ -243,6 +243,50 @@ pub abstract class Canvas
     arc(x0 + rad, y0 + rad, rad, 1_f32, c)
   end
 
+  # An outline `width` units wide, inside r. 1 is the one-pixel outline above; this
+  # fallback nests one-unit outlines, the native canvases stroke it.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
+    return unless width > 0
+    return stroke_round_rect(r, radius, c) if width == 1
+    n = width >= 100 ? 100 : width.ceil.to_i
+    i = 0
+    while i < n
+      q = r.inset(i.to_f32)
+      break if q.w <= 0 || q.h <= 0
+      stroke_round_rect(q, Math.max(radius - i, 0_f32), c)
+      i += 1
+    end
+  end
+
+  # A soft outer shadow of the rounded rect r: moved by (x, y), grown by spread, and
+  # blurred over `blur` units. Drawn as up to 8 stacked translucent rounded rects, the
+  # outer ones larger, so every backend draws it the same way.
+  pub def shadow(r : Rect, radius : Float32, x : Float32, y : Float32, blur : Float32, spread : Float32, c : Color) : Nil
+    return if c.a == 0
+    return unless x.finite? && y.finite? && blur.finite? && spread.finite?
+    x = x.clamp(-1000_f32, 1000_f32)
+    y = y.clamp(-1000_f32, 1000_f32)
+    b = blur.clamp(0_f32, 200_f32)
+    s = spread.clamp(-1000_f32, 1000_f32)
+    base = Rect.new(r.x + x - s, r.y + y - s, r.w + 2 * s, r.h + 2 * s)
+    return if base.w <= 0 || base.h <= 0
+    rad = Math.max(radius + s, 0_f32)
+    if b < 1
+      return fill_round_rect(base, rad, c)
+    end
+    n = Math.min(8, (b / 2).ceil.to_i)
+    n = 2 if n < 2
+    # n layers over each other add up to the colour's alpha in the middle.
+    a = 1 - Math.pow(1 - c.a / 255_f32, 1_f32 / n.to_f32)
+    lc = Color.new(c.r, c.g, c.b, (a * 255).round.clamp(1_f32, 255_f32).to_u8)
+    i = 0
+    while i < n
+      g = b * (n - i).to_f32 / n.to_f32
+      fill_round_rect(base.inset(-g), rad + g, lc)
+      i += 1
+    end
+  end
+
   # A quarter circle around (cx, cy), from `from` half-turns (0 is +x, 0.5 is +y, down).
   def arc(cx : Float32, cy : Float32, rad : Float32, from : Float32, c : Color) : Nil
     n = 6

@@ -126,6 +126,17 @@ pub class X11Canvas < Canvas
     LibX11.cairo_stroke(@cr)
   end
 
+  # `width` units wide, inside r.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
+    return unless width > 0
+    return stroke_round_rect(r, radius, c) if width == 1
+    w = (Math.min(width, Math.min(r.w, r.h) / 2) * @density).to_f64
+    color(c)
+    LibX11.cairo_set_line_width(@cr, w)
+    round_path(r, Canvas.corner(r, radius), w / 2)
+    LibX11.cairo_stroke(@cr)
+  end
+
   # r in device pixels, moved in by `inset` on every side, its corners quarter circles.
   def round_path(r : Rect, rad : Float32, inset : Float64) : Nil
     d = @density
