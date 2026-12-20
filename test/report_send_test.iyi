@@ -1,0 +1,116 @@
+# Sending queued reports: once, capped in time, kept on failure and not retried for an hour.
+
+module test/report_send_test
+
+import std/file::{File}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import std/http::{Server, Request, Response}
+import std/socket::{IyiSocket}
+import std/time::{Time}
+import kilim/report::{Report}
+import kilim/report_impl::{ReportImpl}
+import kilim/testing::*
+
+DIR = "test_tmp_report_send"
+
+def queued : Int32
+  t = File.read?("#{DIR}/reports.jsonl")
+  return 0 unless t.is_a?(String)
+  t.split('\n').count { |l| !l.empty? }
+end
+
+def fresh : Nil
+  FileUtils.rm_rf(DIR)
+  Dir.mkdir_p(DIR)
+  Report.dir = DIR
+  Report.enabled = true
+  Report.record("misuse", "test.one", "one")
+  Report.record("misuse", "test.two", "two")
+end
+
+def ms : Int64
+  (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
+end
+
+def main : Int32
+  ENV.delete("KILIM_TELEMETRY")
+  ENV.delete("DO_NOT_TRACK")
+  ENV.delete("CI")
+  listener = IyiSocket.listen("127.0.0.1", 0)
+  port = listener.local_port
+  url = "http://127.0.0.1:#{port}"
+  bodies = [] of String
+  hits = 0
+  group do |g|
+    g.spawn do
+      Server.serve(listener, workers: 1) do |req|
+        hits += 1
+        bodies << req.body
+        case req.path
+        when "/ok" then Response.new(202, "ok")
+        when "/bad" then Response.new(400, "no")
+        when "/slow"
+          sleep(5000)
+          Response.new(202, "late")
+        else Response.new(500, "down")
+        end
+      end
+      nil
+    end
+
+    # test_sent_and_cleared
+    fresh
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq hits, 1, "one request"
+    expect bodies[0].starts_with?("[") && bodies[0].includes?("test.one") && bodies[0].includes?("test.two"), "both events in one array"
+    expect_eq queued, 0, "the queue is emptied"
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq hits, 1, "nothing queued, nothing sent"
+
+    # test_kept_on_failure and test_backoff_after_failure
+    fresh
+    ReportImpl.send_pending("#{url}/down")
+    expect_eq hits, 2, "tried"
+    expect_eq queued, 2, "kept for later"
+    expect File.exists?("#{DIR}/last-failure"), "the failure is remembered"
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq hits, 2, "not tried again within the hour"
+    File.write("#{DIR}/last-failure", "0\n")
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq hits, 3, "tried again after it"
+    expect_eq queued, 0, "and sent"
+
+    # test_refused_batch_is_dropped
+    fresh
+    ReportImpl.send_pending("#{url}/bad")
+    expect_eq queued, 0, "a batch the server refuses will not get better: dropped"
+
+    # test_capped
+    fresh
+    t0 = ms
+    ReportImpl.send_pending("#{url}/slow", 300)
+    took = ms - t0
+    expect took < 1500, "a slow server costs at most the budget (#{took} ms)"
+    expect_eq queued, 2, "and the events stay"
+    t0 = ms
+    File.write("#{DIR}/last-failure", "0\n")
+    ReportImpl.send_pending("http://127.0.0.1:1/ok")
+    expect ms - t0 < 1600, "nobody listening returns within the cap"
+
+    # test_off
+    fresh
+    File.write("#{DIR}/last-failure", "0\n")
+    Report.enabled = false
+    before = hits
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq hits, before, "off: nothing sent"
+
+    FileUtils.rm_rf(DIR)
+    puts "report_send_test OK"
+    exit 0
+  end
+  0
+end
+
+exit main

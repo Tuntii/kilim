@@ -27,6 +27,7 @@ end
 def main : Int32
   ENV.delete("KILIM_TELEMETRY")
   ENV.delete("DO_NOT_TRACK")
+  ENV.delete("CI")
 
   # test_record
   fresh
@@ -70,6 +71,10 @@ def main : Int32
   Report.record("misuse", "a", "b")
   expect lines.empty?, "DO_NOT_TRACK=1"
   ENV.delete("DO_NOT_TRACK")
+  ENV["CI"] = "true"
+  Report.record("misuse", "a", "b")
+  expect lines.empty?, "CI runs are not developers"
+  ENV.delete("CI")
   Report.enabled = false
   Report.record("misuse", "a", "b")
   expect lines.empty?, "Report.enabled = false"

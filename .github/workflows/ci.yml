@@ -277,11 +277,12 @@ jobs:
             programs: test/*_test.iyi examples/backend_name.iyi examples/smoke_x11.iyi examples/todo.iyi
           # inbox_test needs group/spawn, which iyi 0.22 lacks on x86_64-darwin; the report
           # receiver's tests need std/file, which does not build there (iyilang/iyi#381), and
-          # the receiver runs on Linux only.
+          # the receiver runs on Linux only. kilim's reports are off there (kilim/report.iyi),
+          # so their two tests, which need std/file and groups, are left out as well.
           - label: macos-intel
             os: macos-15
             target: x86_64-apple-darwin
-            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
+            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

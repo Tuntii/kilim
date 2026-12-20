@@ -17,6 +17,7 @@ import kilim/ui::{Ui}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
+import kilim/report::{Report}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
@@ -268,6 +269,8 @@ pub class X11Window
       present
     end
     close
+    # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
+    Report.send_pending
   end
 
   # Drains the queue without waiting and draws a frame if needed.
