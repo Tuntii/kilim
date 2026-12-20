@@ -1,0 +1,63 @@
+# The text a developer-experience report may carry: the developer's own words removed.
+
+module test/report_text_test
+
+import kilim/report_text::{normalise, code_for}
+import kilim/testing::*
+import kilim/css::*
+
+def main : Int32
+  # test_quotes
+  expect_eq normalise("unknown variable 'acent'"), "unknown variable '…'", "single quotes"
+  expect_eq normalise("unknown type \"meter\""), "unknown type '…'", "double quotes"
+  expect_eq normalise("'a' then 'b'"), "'…' then '…'", "two quoted parts"
+  expect_eq normalise("it's 'x"), "it's 'x", "an unclosed quote is left (no secret inside a pair)"
+  expect_eq normalise("'}' is missing"), "'}' is missing", "quoted punctuation is kilim's syntax, not the developer's"
+  expect_eq normalise("unexpected 'q'"), "unexpected '…'", "a quoted letter is the developer's"
+
+  # test_numbers
+  expect_eq normalise("line 12, col 3: gap 150ms"), "line N, col N: gap Nms", "numbers"
+  expect_eq normalise("0.25 and 1e5"), "N and NeN", "decimals"
+  expect_eq normalise("CreateDevice failed 0x887A0005"), "CreateDevice failed 0x887A0005", "hex error codes stay"
+
+  # test_paths
+  expect_eq normalise("cannot open /home/ali/fonts/x.ttf"), "cannot open <path>", "unix path"
+  expect_eq normalise("cannot open C:\\Users\\ali\\a.ttf now"), "cannot open <path> now", "windows path"
+  expect_eq normalise("see ~/x.css"), "see <path>", "home path"
+  expect_eq normalise("variables go at the top or in @light/@dark"), "variables go at the top or in @light/@dark", "not a path"
+
+  # test_limits
+  expect normalise("x" * 1000).size <= 300, "at most 300 characters"
+  expect_eq normalise(""), "", "empty"
+  expect_eq normalise("ğüş 'x'"), "ğüş '…'", "non-ASCII survives"
+  expect_eq normalise("a\nb\tc"), "a b c", "control characters become spaces"
+
+  # test_codes
+  expect_eq code_for("style_error", "line N, col N: unknown variable '…'"), "css.unknown_variable", "with the position"
+  expect_eq code_for("style_error", "unknown variable '…': write colours as #rrggbb or rgb()"), "css.unknown_variable", "with the hint"
+  expect_eq code_for("style_error", "background takes a colour"), "css.takes_colour", "a property's kind"
+  expect_eq code_for("style_error", "tabs and spaces are mixed"), "css.tabs_and_spaces_are_mixed", "a fixed message"
+  expect_eq code_for("style_error", "something new"), "other", "unmapped"
+  expect_eq code_for("platform", "unknown variable '…'"), "other", "codes for other kinds come from their callers"
+
+  # test_real_errors_have_codes
+  bad = ["label { color: acent }", "label { colour: #fff }", "lable { }", "label:hovr { }",
+         "label { gap: 5em }", "label { color: rgb(1, 2) }", "@media { }", "label { color: #ggg }",
+         "label { gap: #fff }", "label { color: 5 }", "label {", "label { gap 5 }", "label\n  gap 5\n\tcolor #fff\n",
+         "label { padding: 1 2 3 }", "label { font-weight: heavy }", "/* x", "label > { }", "x = 1 2",
+         "label { gap: 50% }", "label { color: red }"]
+  bad.each do |t|
+    r = Stylesheet.parse(t)
+    if r.is_a?(StyleError)
+      c = code_for("style_error", normalise(r.to_s))
+      expect c != "other", "#{t.inspect} -> #{normalise(r.to_s)}"
+    else
+      expect false, "#{t.inspect} parsed"
+    end
+  end
+
+  puts "report_text_test OK"
+  0
+end
+
+exit main
