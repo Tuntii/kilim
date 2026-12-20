@@ -50,25 +50,40 @@ pub class Slider < Widget
     @max > @min ? (@value - @min) / (@max - @min) : 0_f32
   end
 
+  # The thumb's size: its part's, or the theme's.
+  def thumb_w : Float32
+    part_size(part_style("thumb").width, SLIDER_THUMB_W)
+  end
+
+  def thumb_h : Float32
+    part_size(part_style("thumb").height, SLIDER_THUMB_H)
+  end
+
   # The thumb's centre runs from half a thumb in from each end.
   def thumb_rect : Rect
-    travel = bounds.w - SLIDER_THUMB_W
+    tw = thumb_w
+    th = thumb_h
+    travel = bounds.w - tw
     x = bounds.x + travel * fraction
-    Rect.new(x, bounds.y + (bounds.h - SLIDER_THUMB_H) / 2, SLIDER_THUMB_W, SLIDER_THUMB_H)
+    Rect.new(x, bounds.y + (bounds.h - th) / 2, tw, th)
   end
 
   pub def draw(c : Canvas) : Nil
-    track = Rect.new(bounds.x + SLIDER_THUMB_W / 2, bounds.y + (bounds.h - SLIDER_TRACK_H) / 2,
-      bounds.w - SLIDER_THUMB_W, SLIDER_TRACK_H)
-    s = style
-    c.fill_round_rect(track, SLIDER_TRACK_H / 2, s.background)
-    c.fill_round_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), SLIDER_TRACK_H / 2, s.accent)
+    tr = part_style("track")
+    tw = thumb_w
+    h = part_size(tr.height, SLIDER_TRACK_H)
+    k = part_radius(tr.radius, h / 2)
+    track = Rect.new(bounds.x + tw / 2, bounds.y + (bounds.h - h) / 2, bounds.w - tw, h)
+    c.fill_round_rect(track, k, tr.background)
+    fl = part_style("fill")
+    c.fill_round_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), part_radius(fl.radius, k), fl.background)
+    th = part_style("thumb")
     t = thumb_rect
     # The radius rounds the thumb, up to a circle.
-    k = s.radius < SLIDER_THUMB_W ? s.radius : SLIDER_THUMB_W
-    p = c.palette
-    c.fill_round_rect(t, k, pressed ? p.button_pressed : (hovered ? p.button_hover : p.button_bg))
-    draw_border(c, t, k, s.border_color, s)
+    r = part_radius(th.radius, t.w)
+    r = t.w if r > t.w
+    c.fill_round_rect(t, r, th.background)
+    draw_border(c, t, r, th.border_color, th)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
@@ -106,9 +121,10 @@ pub class Slider < Widget
   end
 
   def set_from_x(x : Float32) : Nil
-    travel = bounds.w - SLIDER_THUMB_W
+    tw = thumb_w
+    travel = bounds.w - tw
     return if travel <= 0
-    f = ((x - bounds.x - SLIDER_THUMB_W / 2) / travel).clamp(0_f32, 1_f32)
+    f = ((x - bounds.x - tw / 2) / travel).clamp(0_f32, 1_f32)
     change(@min + f * (@max - @min))
   end
 

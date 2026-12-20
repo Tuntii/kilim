@@ -36,20 +36,28 @@ pub class Checkbox < Widget
   end
 
   pub def preferred(c : Canvas) : Size
-    Size.new(CHECK_BOX + PADDING + c.measure(@text, style.font).w, style.height)
+    Size.new(part_size(part_style("box").width, CHECK_BOX) + PADDING + c.measure(@text, style.font).w, style.height)
   end
 
   pub def draw(c : Canvas) : Nil
     s = style
     f = s.font
-    box = Rect.new(bounds.x, bounds.y + (bounds.h - CHECK_BOX) / 2, CHECK_BOX, CHECK_BOX)
-    c.fill_round_rect(box, s.radius, s.background)
-    draw_border(c, box, s.radius, s.border_color, s)
+    bp = part_style("box")
+    bw = part_size(bp.width, CHECK_BOX)
+    bh = part_size(bp.height, CHECK_BOX)
+    box = Rect.new(bounds.x, bounds.y + (bounds.h - bh) / 2, bw, bh)
+    r = part_radius(bp.radius, s.radius)
+    c.fill_round_rect(box, r, bp.background)
+    draw_border(c, box, r, bp.border_color, bp)
     if @checked
-      c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, s.accent)
-      c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, s.accent)
+      # The tick, drawn for a 16-unit box and scaled to this one.
+      m = part_style("mark").color
+      sx = bw / 16
+      sy = bh / 16
+      c.line(box.x + 3 * sx, box.y + 8 * sy, box.x + 7 * sx, box.y + 12 * sy, m)
+      c.line(box.x + 7 * sx, box.y + 12 * sy, box.x + 13 * sx, box.y + 4 * sy, m)
     end
-    tx = box.x + CHECK_BOX + PADDING
+    tx = box.x + bw + PADDING
     ty = bounds.y + (bounds.h - c.line_height(f)) / 2
     c.text(tx, ty, @text, s.color, f)
     if @checked

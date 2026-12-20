@@ -258,6 +258,8 @@ pub class Styler
     end
     use.sort_in_place_by { |e| e.key }
     s = ws.inherit
+    # Unset: the widget derives it as before (a part's width and height unset are 0).
+    s.radius = -1_f32
     unless use.empty?
       @vars.widget = widget_values(ws)
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }

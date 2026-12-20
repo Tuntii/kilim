@@ -103,6 +103,15 @@ pub abstract class Widget
     style
   end
 
+  # A part's size or radius as set, or fallback when unset (a size 0, a radius below 0).
+  def part_size(v : Float32, fallback : Float32) : Float32
+    v > 0 ? v : fallback
+  end
+
+  def part_radius(v : Float32, fallback : Float32) : Float32
+    v < 0 ? fallback : v
+  end
+
   pub def part_styles : Hash({String, UInt8}, Style)?
     @part_styles
   end

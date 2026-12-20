@@ -1,0 +1,94 @@
+# Widgets draw their parts from part styles; old sheets still paint them.
+
+module test/parts_draw_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Color}
+import kilim/widget::*
+import kilim/box::*
+import kilim/slider::{Slider}
+import kilim/toggle::{Toggle}
+import kilim/checkbox::{Checkbox}
+import kilim/progress_bar::{ProgressBar}
+import kilim/ui::{Ui}
+import kilim/css::*
+import kilim/testing::*
+
+RED = Color.new(255_u8, 0_u8, 0_u8)
+GREY = Color.new(0xee_u8, 0xee_u8, 0xee_u8)
+
+def draw(w : Widget, css : String?) : RecordCanvas
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), rc, MemoryClipboard.new)
+  if t = css
+    r = Stylesheet.parse(t)
+    if r.is_a?(StyleError)
+      puts "FAIL: #{r}"
+      exit 1
+    end
+    ui.stylesheet = r
+  end
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  rc
+end
+
+# The first rounded fill of that size, as {index, call}; -1 when there is none.
+def rfill_sized(rc : RecordCanvas, w : Float32, h : Float32) : Int32
+  rc.calls.index { |c| c.starts_with?("rfill") && c.includes?(",#{w},#{h} ") } || -1
+end
+
+def main : Int32
+  # test_slider_thumb
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { width: 24; height: 24 }")
+  expect rfill_sized(rc, 24_f32, 24_f32) >= 0, "a 24x24 thumb (#{rc.calls})"
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { background: #f00 }")
+  i = rfill_sized(rc, 16_f32, 16_f32)
+  expect i >= 0 && rc.colors[i] == RED, "a red thumb"
+
+  # test_toggle_track_and_knob
+  t = Toggle.new("")
+  rc = draw(t, "toggle::track { width: 48; height: 26 }")
+  expect rfill_sized(rc, 48_f32, 26_f32) >= 0, "a 48x26 track"
+  expect rfill_sized(rc, 22_f32, 22_f32) >= 0, "the knob follows the track (26 - 4)"
+  expect_eq t.preferred(rc).w, 48_f32, "a wider toggle"
+  rc = draw(Toggle.new(""), "toggle::knob { background: #f00; width: 10; height: 10 }")
+  i = rfill_sized(rc, 10_f32, 10_f32)
+  expect i >= 0 && rc.colors[i] == RED, "a small red knob"
+
+  # test_checkbox_box
+  cb = Checkbox.new("x")
+  rc = draw(cb, "checkbox::box { width: 20; height: 20 }")
+  expect rfill_sized(rc, 20_f32, 20_f32) >= 0, "a 20x20 box"
+  rc = draw(Checkbox.new("x", true), "checkbox::mark { color: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("line") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "a red mark"
+
+  # test_progress_track
+  rc = draw(ProgressBar.new(0.5_f32), "progress-bar::track { height: 12 }")
+  expect rc.calls.any? { |c| c.starts_with?("rfill") && c.includes?(",12.0 ") }, "a 12-high track (#{rc.calls})"
+  rc = draw(ProgressBar.new(0.5_f32), "progress-bar::fill { background: #f00 }")
+  i = rc.calls.rindex { |c| c.starts_with?("rfill") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "a red fill"
+
+  # test_old_sheets_still_paint
+  on = Toggle.new("", true)
+  rc = draw(on, "toggle { accent-color: #f00; background: #eee }")
+  i = rfill_sized(rc, 36_f32, 20_f32)
+  expect i >= 0 && rc.colors[i] == RED, "the on track keeps the widget's accent"
+  rc = draw(Toggle.new(""), "toggle { accent-color: #f00; background: #eee }")
+  i = rfill_sized(rc, 36_f32, 20_f32)
+  expect i >= 0 && rc.colors[i] == GREY, "the off track keeps the widget's background"
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider { accent-color: #f00 }")
+  expect rc.colors.any? { |c| c == RED }, "the slider's fill keeps the accent"
+  rc = draw(Checkbox.new("x", true), "checkbox { accent-color: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("line") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "the mark keeps the accent"
+  rc = draw(ProgressBar.new(0.5_f32), "progress-bar { accent-color: #f00 }")
+  expect rc.colors.any? { |c| c == RED }, "the bar's fill keeps the accent"
+
+  puts "parts_draw_test OK"
+  0
+end
+
+exit main
