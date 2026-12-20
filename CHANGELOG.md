@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/Tuntii/kilim/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+### Features
+
+* **canvas:** gradients, rounded images and Style[#paint](https://github.com/Tuntii/kilim/issues/paint)_background ([92f23ee](https://github.com/Tuntii/kilim/commit/92f23eed9392ed50eff7e3eb2452903ddd66f12e))
+* **image:** scaled, blurred, average_color and rounded copies ([3dbfae6](https://github.com/Tuntii/kilim/commit/3dbfae60c88a1f2d1c021041448f4b755de36ffd))
+* **style:** linear-gradient() backgrounds ([454d86b](https://github.com/Tuntii/kilim/commit/454d86b83e5a184ada6a8f64b2efef1627085dce))
+* **widgets:** gradient backgrounds everywhere a background is drawn; rounded images ([533bef1](https://github.com/Tuntii/kilim/commit/533bef1be4a5cf44a430943d3c699ced39d86586))
+* **window:** see-through windows (layered on Windows) ([8c286b7](https://github.com/Tuntii/kilim/commit/8c286b751f791fdc15ad65316b40aea361a07720))
+
+### Bug Fixes
+
+* **paint:** bounded paint caches, gradient variables, layered device loss ([b0c6f39](https://github.com/Tuntii/kilim/commit/b0c6f39fe7bc970c1685becfc28656d1c46fc650))
+
 ## [0.11.0](https://github.com/Tuntii/kilim/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 ### Features
