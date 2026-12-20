@@ -1,0 +1,35 @@
+# Progress bar: how much of something is done, from 0 to 1.
+
+module kilim/progress_bar
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/widget::*
+import kilim/theme::*
+
+pub class ProgressBar < Widget
+  getter value : Float32
+
+  def initialize(value : Float32 = 0_f32)
+    @value = value.clamp(0_f32, 1_f32)
+  end
+
+  pub def value=(v : Float32) : Nil
+    v = v.clamp(0_f32, 1_f32)
+    return if v == @value
+    @value = v
+    invalidate
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(SLIDER_W, PROGRESS_H)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    b = Rect.new(bounds.x, bounds.y + (bounds.h - PROGRESS_H) / 2, bounds.w, PROGRESS_H)
+    c.fill_rect(b, c.palette.button_bg)
+    c.fill_rect(Rect.new(b.x, b.y, b.w * @value, b.h), c.palette.accent) if @value > 0
+    c.stroke_rect(b, c.palette.border)
+  end
+end

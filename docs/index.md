@@ -29,8 +29,8 @@ what changed, and an idle window uses no CPU.
 ## What you get
 
 - **Widgets**: labels (wrapping, sizes, bold), buttons, checkboxes, text
-  fields, multi-line text areas, lists with drag and drop, dropdowns, images,
-  modal dialogs, scrolling. See [Widgets](widgets.md).
+  fields, multi-line text areas, lists with drag and drop, dropdowns, sliders,
+  progress bars, images, modal dialogs, scrolling. See [Widgets](widgets.md).
 - **Text that works**: selection, word moves, undo and redo, copy and paste,
   Turkish and other non-ASCII text with an embedded Noto Sans, inline IME on
   macOS. See [Text and fonts](text.md).
