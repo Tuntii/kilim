@@ -10,9 +10,12 @@ MAX_BODY = 65_536
 MAX_EVENTS = 200
 MAX_COUNT = 1_000_000
 MAX_DEPTH = 4
+@[SafeReach("set before the first parallel task starts, then only read")]
 KINDS = ["style_error", "platform", "misuse", "panic"]
 # Short fields: a code, a version, an OS name; and how long each may be.
+@[SafeReach("set before the first parallel task starts, then only read")]
 SHORT = {"code" => 64, "kilim" => 32, "iyi" => 32, "os" => 16, "arch" => 16, "backend" => 16, "install" => 64}
+@[SafeReach("set before the first parallel task starts, then only read")]
 FIELDS = ["kind", "code", "message", "count", "kilim", "iyi", "os", "arch", "backend", "install"]
 
 pub struct Event

@@ -1,0 +1,46 @@
+# kilim's developer-experience report receiver (docs/telemetry.md), behind nginx at
+# bug.kilim.rustapi.cloud. Environment:
+#   BUG_DATA  where the day files go (default /data)
+#   BUG_PORT  the port to listen on (default 8787)
+#   BUG_USER, BUG_PASS  the page's basic-auth login (required)
+
+module tools/bug_server/main
+
+import std/http::{Server}
+import std/socket::{IyiSocket}
+import std/time::{Time}
+import tools/bug_server/store::*
+import tools/bug_server/app::*
+
+def now_ms : Int64
+  Time.utc.to_unix_ms
+end
+
+def main : Int32
+  user = ENV["BUG_USER"]? || ""
+  pass = ENV["BUG_PASS"]? || ""
+  if user.empty? || pass.empty?
+    STDERR.puts "bug-server: set BUG_USER and BUG_PASS"
+    return 2
+  end
+  port = (ENV["BUG_PORT"]? || "8787").to_i? || 8787
+  store = Store.new(ENV["BUG_DATA"]? || "/data")
+  app = App.new(store, user, pass)
+  pruned_at = now_ms
+  store.prune(pruned_at)
+  # All interfaces inside the container; the host publishes the port on 127.0.0.1 only.
+  listener = IyiSocket.listen("0.0.0.0", port)
+  puts "bug-server: listening on #{port}"
+  # One worker: App's rate limiter is plain state, not shared between threads.
+  Server.serve(listener, workers: 1, max_body: 70_000) do |req|
+    t = now_ms
+    if t - pruned_at > 86_400_000_i64
+      store.prune(t)
+      pruned_at = t
+    end
+    app.handle(req, t)
+  end
+  0
+end
+
+exit main

@@ -1,0 +1,100 @@
+# The report receiver's routes, rate limit and grouped page, without sockets.
+
+module test/bug_server_app_test
+
+import std/http::{Request, Response}
+import std/base64::{Base64}
+import std/file_utils::{FileUtils}
+import tools/bug_server/events::*
+import tools/bug_server/store::*
+import tools/bug_server/page::*
+import tools/bug_server/app::*
+import kilim/testing::*
+
+NOW = 1_766_188_800_000_i64
+HOUR = 3_600_000_i64
+AUTH = "Basic " + Base64.encode("admin:pw")
+
+def ev(kind : String = "style_error", code : String = "css.unknown_variable", message : String = "unknown variable '…'", install : String = "a", count : Int32 = 1) : String
+  %({"kind":"#{kind}","code":"#{code}","message":"#{message}","count":#{count},"kilim":"0.9.0","os":"linux","arch":"x86_64","backend":"x11","install":"#{install}"})
+end
+
+def req(method : String, path : String, body : String = "", headers : Hash(String, String) = {} of String => String, query : String? = nil, from : String = "203.0.113.7") : Request
+  Request.new(method, path, query, headers, body, "HTTP/1.1", from)
+end
+
+def main : Int32
+  dir = "test_tmp_bug_app"
+  FileUtils.rm_rf(dir)
+  store = Store.new(dir)
+  app = App.new(store, "admin", "pw")
+
+  # test_post
+  r = app.handle(req("POST", "/v1/events", "[#{ev}]"), NOW)
+  expect_eq r.status, 202, "accepted"
+  expect_eq store.load(1, NOW).size, 1, "stored"
+  expect_eq app.handle(req("POST", "/v1/events", "nope"), NOW).status, 400, "bad body"
+  expect_eq app.handle(req("GET", "/v1/events"), NOW).status, 405, "GET on the POST route"
+
+  # test_rate_limit
+  lim = App.new(Store.new(dir), "admin", "pw", 3)
+  3.times { lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW) }
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW).status, 429, "fourth in an hour"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.2"), NOW).status, 202, "another IP is fine"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW + HOUR + 1).status, 202, "an hour later"
+
+  # test_real_ip_only_from_proxy
+  lim = App.new(Store.new(dir), "admin", "pw", 1)
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "9.9.9.9"}, from: "127.0.0.1"), NOW)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "9.9.9.9"}, from: "127.0.0.1"), NOW).status, 429, "the proxy's X-Real-IP counts"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "8.8.8.8"}, from: "127.0.0.1"), NOW).status, 202, "another real IP behind the proxy"
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "7.7.7.7"}, from: "10.0.0.5"), NOW)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "6.6.6.6"}, from: "10.0.0.5"), NOW).status, 429, "a header from elsewhere is ignored"
+
+  # test_page_auth
+  r = app.handle(req("GET", "/"), NOW)
+  expect_eq r.status, 401, "no auth"
+  expect_eq r.headers["WWW-Authenticate"]?, "Basic realm=\"kilim reports\"", "asks for basic auth"
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => "Basic " + Base64.encode("admin:no")}), NOW).status, 401, "wrong password"
+
+  # test_page_groups
+  FileUtils.rm_rf(dir)
+  store = Store.new(dir)
+  app = App.new(store, "admin", "pw")
+  three = (1..3).map { |i| ev("platform", "d2d.create_target", "d2d CreateDevice failed 0x887A0005", "i#{i}") }
+  app.handle(req("POST", "/v1/events", "[#{three.join(",")}, #{ev(install: "z", count: 10)}, #{ev(message: "<script>x</script>", install: "q")}]"), NOW)
+  page = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW)
+  expect_eq page.status, 200, "with auth"
+  body = page.body
+  a = body.index("d2d.create_target") || -1
+  b = body.index("css.unknown_variable") || -1
+  expect a >= 0 && b >= 0 && a < b, "3 installs before 1 install with 10 counts"
+  expect !body.includes?("<script>x"), "messages are escaped"
+  expect body.includes?("&lt;script&gt;"), "shown as text"
+  only = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}, query: "kind=platform&days=7"), NOW).body
+  expect only.includes?("d2d.create_target") && !only.includes?("css.unknown_variable"), "kind filter"
+  v = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}, query: "version=0.1.0"), NOW).body
+  expect !v.includes?("d2d.create_target"), "version filter"
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => AUTH}, query: "days=99999"), NOW).status, 200, "days is clamped"
+
+  # test_group
+  evs = store.load(1, NOW)
+  gs = group_events(evs)
+  expect_eq gs[0].installs, 3, "distinct installs"
+  expect_eq gs[0].count, 3, "summed counts"
+  expect_eq gs[1].count, 10, "count of the second group"
+
+  # test_other_routes
+  pr = app.handle(req("GET", "/privacy"), NOW)
+  expect_eq pr.status, 200, "privacy without auth"
+  expect pr.body.includes?("KILIM_TELEMETRY=0"), "says how to turn it off"
+  hz = app.handle(req("GET", "/healthz"), NOW)
+  expect hz.status == 200 && hz.body == "ok", "health"
+  expect_eq app.handle(req("GET", "/nope"), NOW).status, 404, "unknown path"
+
+  FileUtils.rm_rf(dir)
+  puts "bug_server_app_test OK"
+  0
+end
+
+exit main

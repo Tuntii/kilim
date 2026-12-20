@@ -1,0 +1,153 @@
+# The receiver's routes: POST /v1/events (rate-limited), GET / (the page, basic auth),
+# GET /privacy, GET /healthz.
+
+module tools/bug_server/app
+
+import std/http::{Request, Response}
+import std/base64::{Base64, Base64Error}
+import tools/bug_server/events::*
+import tools/bug_server/store::*
+import tools/bug_server/page::*
+
+HOUR_MS = 3_600_000_i64
+# How many client IPs the limiter remembers before it forgets the quiet ones.
+MAX_TRACKED = 10_000
+
+pub class App
+  def initialize(@store : Store, @user : String, @pass : String, @per_hour : Int32 = 60)
+    @seen = {} of String => Array(Int64)
+  end
+
+  pub def handle(req : Request, now_ms : Int64) : Response
+    case req.path
+    when "/v1/events"
+      return text(405, "POST only") unless req.method == "POST"
+      return text(429, "too many reports; try again later") unless allow?(client_ip(req), now_ms)
+      r = parse_batch(req.body, now_ms)
+      return text(r.status, r.message) if r.is_a?(BatchError)
+      @store.append(r)
+      text(202, "ok")
+    when "/"
+      return text(405, "GET only") unless req.method == "GET"
+      return Response.new(401, "who are you?", {"WWW-Authenticate" => "Basic realm=\"kilim reports\"", "Content-Type" => "text/plain; charset=utf-8"}) unless authorised?(req)
+      q = query(req.query)
+      d = q["days"]?
+      days = ((d ? d.to_i? : nil) || 30).clamp(1, 90)
+      kind = q["kind"]?
+      version = q["version"]?
+      evs = @store.load(days, now_ms).select { |e| (kind.nil? || e.kind == kind) && (version.nil? || e.kilim == version) }
+      html(200, render(group_events(evs), days, kind, version))
+    when "/privacy"
+      html(200, PRIVACY)
+    when "/healthz"
+      text(200, "ok")
+    else
+      text(404, "not found")
+    end
+  end
+
+  # Room for one more request from ip in the hour before now_ms.
+  def allow?(ip : String, now_ms : Int64) : Bool
+    forget(now_ms) if @seen.size >= MAX_TRACKED
+    stamps = (@seen[ip]? || [] of Int64).select { |t| now_ms - t < HOUR_MS }
+    if stamps.size >= @per_hour
+      @seen[ip] = stamps
+      return false
+    end
+    stamps << now_ms
+    @seen[ip] = stamps
+    true
+  end
+
+  def forget(now_ms : Int64) : Nil
+    @seen = @seen.reject { |_, ts| ts.all? { |t| now_ms - t >= HOUR_MS } }
+    # Still full of busy addresses: start over rather than grow.
+    @seen = {} of String => Array(Int64) if @seen.size >= MAX_TRACKED
+  end
+
+  def authorised?(req : Request) : Bool
+    h = req.header("Authorization")
+    return false unless h && h.starts_with?("Basic ")
+    d = Base64.decode?(h[6, h.size - 6])
+    return false if d.is_a?(Base64Error)
+    same?(d, "#{@user}:#{@pass}")
+  end
+end
+
+# The address that sent it: nginx's X-Real-IP when the connection comes from nginx on
+# this machine, the connection's own address otherwise. Never stored.
+pub def client_ip(req : Request) : String
+  ip = host_of(req.remote_address || "")
+  if ip == "127.0.0.1" || ip == "::1"
+    if real = req.header("X-Real-IP")
+      return real.strip unless real.strip.empty?
+    end
+  end
+  ip
+end
+
+def host_of(addr : String) : String
+  if addr.starts_with?("[")
+    i = addr.index("]")
+    return i ? addr[1, i - 1] : addr
+  end
+  colons = addr.count(':')
+  return addr if colons != 1
+  addr[0, addr.index(":") || addr.size]
+end
+
+# Compares without stopping at the first difference.
+def same?(a : String, b : String) : Bool
+  return false unless a.bytesize == b.bytesize
+  d = 0
+  ab = a.bytes
+  bb = b.bytes
+  ab.size.times { |i| d |= (ab[i] ^ bb[i]).to_i }
+  d == 0
+end
+
+def query(q : String?) : Hash(String, String)
+  h = {} of String => String
+  return h unless q
+  q.split('&').each do |part|
+    kv = part.split('=', 2)
+    h[kv[0]] = kv.size == 2 ? kv[1] : "" unless kv[0].empty?
+  end
+  h
+end
+
+def text(status : Int32, body : String) : Response
+  Response.new(status, body, {"Content-Type" => "text/plain; charset=utf-8"})
+end
+
+def html(status : Int32, body : String) : Response
+  Response.new(status, body, {"Content-Type" => "text/html; charset=utf-8", "X-Content-Type-Options" => "nosniff", "Content-Security-Policy" => "default-src 'none'; style-src 'unsafe-inline'"})
+end
+
+PRIVACY = <<-HTML
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kilim error reports</title>
+  <style>body{font:15px/1.55 system-ui,sans-serif;max-width:680px;margin:32px auto;padding:0 16px;color:#1f2328;background:#fff}code{font-size:13px}
+  @media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}a{color:#58a6ff}}</style></head><body>
+  <h1>kilim error reports</h1>
+  <p>While you develop with <a href="https://github.com/Tuntii/kilim">kilim</a>, it sends an
+  anonymous note when something goes wrong inside it, so its authors can see where people
+  struggle and make it easier to use. Apps built with <code>--release</code> never send anything.</p>
+  <h2>What is sent</h2>
+  <ul>
+  <li>The kind of error (a stylesheet mistake, a failure of the OS or its drivers, a misuse of kilim's API) and a short code for it.</li>
+  <li>Its message with your own words taken out: quoted names become <code>'…'</code>, numbers <code>N</code>, file paths <code>&lt;path&gt;</code>.</li>
+  <li>How many times it happened in one run.</li>
+  <li>The kilim version, the operating system, the processor family and which of kilim's backends drew the window.</li>
+  <li>A random id made on your machine the first time, so that the same developer is counted once. It is tied to nothing and you can delete it with kilim's cache folder.</li>
+  </ul>
+  <h2>What is never sent</h2>
+  <p>Your code, your stylesheets, file names or paths, screenshots, your name, user name or machine name. The server sees your IP address to limit how often it accepts reports and does not store it.</p>
+  <h2>Turning it off</h2>
+  <p>Set <code>KILIM_TELEMETRY=0</code> (or <code>DO_NOT_TRACK=1</code>) in your environment, or call <code>Kilim.telemetry = false</code> before opening a window.</p>
+  <h2>How long it is kept</h2>
+  <p>90 days, then deleted.</p>
+  <p>Questions: <a href="https://github.com/Tuntii/kilim/issues">kilim's issues</a>.</p>
+  </body></html>
+  HTML
