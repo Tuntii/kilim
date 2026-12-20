@@ -10,6 +10,10 @@ import kilim/slider::{Slider}
 import kilim/toggle::{Toggle}
 import kilim/checkbox::{Checkbox}
 import kilim/progress_bar::{ProgressBar}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
+import kilim/label::{Label}
+import kilim/event::*
 import kilim/ui::{Ui}
 import kilim/css::*
 import kilim/testing::*
@@ -86,6 +90,37 @@ def main : Int32
   expect i >= 0 && rc.colors[i] == RED, "the mark keeps the accent"
   rc = draw(ProgressBar.new(0.5_f32), "progress-bar { accent-color: #f00 }")
   expect rc.colors.any? { |c| c == RED }, "the bar's fill keeps the accent"
+
+  # test_radio_options
+  rg = RadioGroup.new(["a", "b"], 1)
+  rc = draw(rg, "radio-group::option:checked { background: #f00 }")
+  opts = (0...rc.calls.size).select { |k| rc.calls[k].starts_with?("rfill") && rc.calls[k].includes?(",16.0,16.0 ") }
+  expect opts.size == 2 && rc.colors[opts[0]] != RED && rc.colors[opts[1]] == RED, "only the checked option is red"
+  rc = draw(RadioGroup.new(["a", "b"], 0), "radio-group::dot { background: #f00 }")
+  i = rfill_sized(rc, 8_f32, 8_f32)
+  expect i >= 0 && rc.colors[i] == RED, "a red dot, inside the option"
+  rc = draw(RadioGroup.new(["a", "b"], 0), "radio-group::option { width: 20; height: 20 }")
+  expect rfill_sized(rc, 20_f32, 20_f32) >= 0 && rfill_sized(rc, 12_f32, 12_f32) >= 0, "a bigger option and a dot that follows"
+
+  # test_tabs
+  tabs = Tabs.new(["One", "Two"], [Label.new("1"), Label.new("2")] of Widget)
+  rc = draw(tabs, "tabs::tab:selected { color: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("text") && c.ends_with?("One") } || -1
+  j = rc.calls.index { |c| c.starts_with?("text") && c.ends_with?("Two") } || -1
+  expect i >= 0 && rc.colors[i] == RED && rc.colors[j] != RED, "the selected title is red"
+  rc = draw(Tabs.new(["One", "Two"], [Label.new("1"), Label.new("2")] of Widget), "tabs::indicator { height: 4; background: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("rfill") && c.includes?(",4.0 ") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "a 4-high red indicator"
+  rc = draw(Tabs.new(["One", "Two"], [Label.new("1"), Label.new("2")] of Widget), "tabs::divider { background: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("fill ") && c.includes?(",1.0") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "a red divider"
+  tb = Tabs.new(["One"], [Label.new("1")] of Widget)
+  rc = draw(tb, "tabs::tab { height: 40 }")
+  page = rc.calls.find { |c| c.starts_with?("text ") && c.ends_with?(",1") } || "text 0,0,1"
+  expect (page.split(',')[1].to_f? || 0.0) >= 40.0, "the page starts under a taller bar (#{page})"
+  rc = draw(Tabs.new(["One", "Two"], [Label.new("1"), Label.new("2")] of Widget), "tabs { accent-color: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("rfill") && c.includes?(",2.0 ") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "an old sheet still colours the indicator"
 
   puts "parts_draw_test OK"
   0

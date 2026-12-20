@@ -72,6 +72,22 @@ pub DEFAULT_CSS = <<-CSS
   }
   progress-bar::fill { background: widget(accent-color); }
 
+  radio-group::option {
+    width: 16; height: 16; background: widget(background);
+    border-color: widget(border-color); border-width: widget(border-width);
+  }
+  radio-group::option:hover { background: var(--button-hover); }
+  radio-group::option:active { background: var(--button-pressed); }
+  radio-group::option:focus { border-color: var(--focus-ring); }
+  radio-group::dot { background: widget(accent-color); }
+
+  tabs::tab { height: 34; padding: 0 8; color: widget(muted-color); radius: var(--radius); }
+  tabs::tab:hover { background: var(--button-hover); }
+  tabs::tab:selected { color: widget(color); background: transparent; }
+  tabs::tab:focus { border-color: var(--focus-ring); }
+  tabs::indicator { height: 2; background: widget(accent-color); }
+  tabs::divider { height: 1; background: var(--border); }
+
   label.muted { color: var(--muted); }
 
   textbox, text-area {
