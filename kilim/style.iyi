@@ -64,6 +64,15 @@ pub class Style
     @color == o.color && @muted == o.muted && @accent == o.accent && @font_size == o.font_size && @bold == o.bold
   end
 
+  # Every value, as text: equal styles have equal keys.
+  pub def content_key : String
+    String.build do |b|
+      {@background, @color, @border_color, @accent, @muted}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
+      {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
+      b << @bold
+    end
+  end
+
   pub def same?(o : Style) : Bool
     layout_same?(o) && inherit_same?(o) && @background == o.background && @border_color == o.border_color &&
       @radius == o.radius

@@ -168,9 +168,12 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`,
 - `calc()` does `+ - * /` and brackets; `min()` and `max()` take any number
   of values: `radius: calc(var(--radius) * 2)`.
 
-A value that cannot be worked out (a missing variable, a colour where a number
-belongs, a division by zero) leaves the property as it was; numbers are clamped
-to ±100 000.
+A variable that neither the palette, the default sheet nor your sheet defines
+is an error when the sheet is parsed (`var(--acent)` is caught), unless
+`var()` gives a fallback. A value that cannot be worked out when it is applied
+(a colour variable where a number belongs, a division by zero) leaves the
+property as it was. Numbers are clamped to ±100 000, and one value chains at
+most 1000 terms.
 
 ## Variables and the palette
 

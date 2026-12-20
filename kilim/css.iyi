@@ -13,6 +13,9 @@ import kilim/canvas::{Color}
 pub NUM_MAX = 100000_f32
 # How deep calls (calc, mix, var, ...) may nest.
 MAX_DEPTH = 32
+# How many operators one value may chain (calc's + - * /, min's and max's commas):
+# evaluating a chain recurses once per term.
+MAX_TERMS = 1000
 
 # A mistake in a stylesheet, where it starts.
 pub class StyleError
@@ -54,6 +57,13 @@ pub class Vars
   @nums : Hash(String, Float32)
   @colors : Hash(String, Color)
 end
+
+# The variables the palette defines (see Styler) and the ones the default sheet
+# derives from them: a sheet may use these without defining them.
+pub PALETTE_VARS = ["bg", "fg", "muted", "border", "accent", "on-accent", "button-bg", "button-hover",
+                    "button-pressed", "focus-ring", "scrollbar", "popup-bg", "row-selected", "row-hover",
+                    "selection", "scrim", "radius"]
+pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed"]
 
 # What a literal is, so a property can refuse the wrong kind when the sheet is parsed.
 pub KIND_ANY = 0
@@ -228,6 +238,14 @@ pub class Scanner
     @chars = [] of Char
     text.each_char { |c| @chars << c }
     @i = 0
+    @terms = 0
+    @fn = "calc"
+    @var_uses = [] of Tuple(String, Int32, Int32)
+  end
+
+  # var() without a fallback: name, line, column; a sheet checks them against what it knows.
+  pub def var_uses : Array(Tuple(String, Int32, Int32))
+    @var_uses
   end
 
   pub def failed? : Bool
@@ -245,6 +263,11 @@ pub class Scanner
 
   pub def line : Int32
     @line
+  end
+
+  # How many characters have been read.
+  pub def pos : Int32
+    @i
   end
 
   pub def col : Int32
@@ -317,6 +340,7 @@ pub class Scanner
   # One value: a number, a colour, a word or a function call.
   pub def value(depth : Int32 = 0) : Expr
     return placeholder if failed?
+    @terms = 0 if depth == 0
     if depth > MAX_DEPTH
       fail("too deeply nested")
       return placeholder
@@ -465,16 +489,23 @@ pub class Scanner
       close(l, k, "mix() takes two colours and a number")
       MixExpr.new(a, b, t)
     when "calc"
+      outer = @fn
+      @fn = name
       e = sum(depth + 1)
+      @fn = outer
       close(l, k, "calc() is not closed")
       e
     when "min", "max"
+      outer = @fn
+      @fn = name
       op = name == "min" ? '<' : '>'
       e = sum(depth + 1)
       while !failed? && (skip_space; peek == ',')
         advance
+        chained
         e = CalcExpr.new(op, e, sum(depth + 1))
       end
+      @fn = outer
       close(l, k, "#{name}() is not closed")
       e
     else
@@ -555,10 +586,17 @@ pub class Scanner
       fb = value(depth + 1)
     end
     close(l, k, "var() is not closed")
+    @var_uses << {name, l, k} if fb.nil?
     VarExpr.new(name, fb)
   end
 
   # calc grammar: sum = product (('+' | '-') product)*, product = unit (('*' | '/') unit)*.
+  # One more operator in this value's chains.
+  def chained : Nil
+    @terms += 1
+    fail("too many values in #{@fn}()") if @terms > MAX_TERMS
+  end
+
   def sum(depth : Int32) : Expr
     e = product(depth)
     loop do
@@ -567,6 +605,7 @@ pub class Scanner
       c = peek
       break unless c == '+' || c == '-'
       advance
+      chained
       e = CalcExpr.new(c, e, product(depth))
     end
     e
@@ -580,6 +619,7 @@ pub class Scanner
       c = peek
       break unless c == '*' || c == '/'
       advance
+      chained
       e = CalcExpr.new(c, e, term(depth))
     end
     e
@@ -748,6 +788,14 @@ pub class Stylesheet
     if e = p.error
       return e
     end
+    # A variable nobody defines is a typo: the palette's, the default sheet's and this
+    # sheet's own are known (one used before its :root is fine).
+    own = p.vars.map { |d| d.name }
+    p.var_uses.each do |u|
+      n = u[0]
+      next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
+      return StyleError.new(u[1], u[2], "unknown variable '--#{n}'")
+    end
     Stylesheet.new(p.rules, p.vars)
   end
 end
@@ -870,9 +918,9 @@ class SheetParser < Scanner
     joins = [] of Char
     root = false
     loop do
-      before = col + line * 100000
+      before = pos
       skip_space
-      spaced = col + line * 100000 != before
+      spaced = pos != before
       return {nil, false} if failed?
       c = peek
       break if c == '{' || c == ',' || eof?

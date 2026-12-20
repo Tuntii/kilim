@@ -218,11 +218,18 @@ pub abstract class Widget
     @style_names_changed
   end
 
-  pub def style_resolved(s : Style) : Nil
+  pub def style_resolved(s : Style, epoch : Int32) : Nil
     @style = s
     @style_stale = false
     @style_names_changed = false
     @style_new = false
+    @style_epoch = epoch
+  end
+
+  # Which sheet and palette its style was resolved under (the styler counts them):
+  # a widget out of the tree when they changed resolves from scratch when it is back.
+  pub def style_epoch : Int32
+    @style_epoch
   end
 
   # Never resolved (or asked to start over): everything below resolves too.
@@ -424,6 +431,7 @@ pub abstract class Widget
   @style_below : Bool = true
   @style_names_changed : Bool = false
   @style_new : Bool = true
+  @style_epoch : Int32 = -1
   # In its style parent's list of children to walk.
   @style_queued : Bool = false
   @style_kids : Array(Widget)? = nil

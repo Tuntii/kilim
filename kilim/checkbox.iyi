@@ -82,6 +82,8 @@ pub class Checkbox < Widget
 
   def toggle : Nil
     @checked = !@checked
+    # :checked selectors see the change.
+    mark_style_stale
     invalidate
     if f = @on_change
       f.call(@checked)

@@ -5,6 +5,7 @@
 module kilim/styler
 
 import std/float
+import std/set
 import std/math::{Math}
 import kilim/canvas::{Color, Palette}
 import kilim/css::*
@@ -66,6 +67,11 @@ pub class Styler
     @changed
   end
 
+  # How many resolved styles are kept for reuse.
+  pub def cache_size : Int32
+    @cache.size
+  end
+
   # How many widgets the resolver looked at (resolved or passed through).
   getter visits : Int32 = 0
 
@@ -75,10 +81,10 @@ pub class Styler
     redo_kids = false
     if forced || w.style_stale?
       names = w.style_names_changed?
-      fresh = w.style_new?
+      fresh = w.style_new? || w.style_epoch != @epoch
       old = w.style
       s = compute(w)
-      w.style_resolved(s)
+      w.style_resolved(s, @epoch)
       @resolves += 1 if @resolves < 2147483647
       unless s.same?(old)
         @changed = true
@@ -117,15 +123,26 @@ pub class Styler
     key = String.build do |b|
       b << parent.object_id << '|'
       matched.each { |m| b << m.rule.object_id << ',' }
-      b << '|' << w.inline_decls.object_id unless w.inline_decls.empty?
     end
-    if s = @cache[key]?
-      return s
+    own = !w.inline_decls.empty?
+    unless own
+      if s = @cache[key]?
+        return s
+      end
     end
     s = parent.inherit
     matched.each { |m| m.rule.decls.each { |d| apply(s, d) } }
+    # A widget's own declarations make its style its own: not shared, not kept.
     w.inline_decls.each { |d| apply(s, d) }
-    @cache[key] = s
+    # One object per distinct style, kept until the next sheet or palette: so a parent's
+    # object_id in a key above always names a live style, and equal styles are shared.
+    ck = s.content_key
+    if c = @interned[ck]?
+      s = c
+    else
+      @interned[ck] = s
+    end
+    @cache[key] = s unless own
     s
   end
 
@@ -141,22 +158,39 @@ pub class Styler
   def matches?(sel : Selector, w : Widget) : Bool
     i = sel.parts.size - 1
     return false unless part?(sel.parts[i], w)
-    from(sel, i - 1, w)
+    return true if i == 0
+    # Two parts or fewer cannot backtrack; longer ones remember where they failed.
+    failed = i > 1 ? Set(Tuple(Int32, UInt64)).new : nil
+    from(sel, i - 1, w, failed)
   end
 
-  # Do parts 0..i match ancestors of w, joined as the selector says?
-  def from(sel : Selector, i : Int32, w : Widget) : Bool
+  # Do parts 0..i match ancestors of w, joined as the selector says? A part that failed
+  # from some widget fails from it again: remembering that keeps a long selector over a
+  # deep tree polynomial instead of trying every way to place its parts.
+  def from(sel : Selector, i : Int32, w : Widget, failed : Set(Tuple(Int32, UInt64))?) : Bool
     return true if i < 0
+    if f = failed
+      return false if f.includes?({i, w.object_id})
+    end
+    ok = false
     a = w.style_parent
     if sel.joins[i] == '>'
-      return false if a.nil?
-      return part?(sel.parts[i], a) && from(sel, i - 1, a)
+      if x = a
+        ok = part?(sel.parts[i], x) && from(sel, i - 1, x, failed)
+      end
+    else
+      while x = a
+        if part?(sel.parts[i], x) && from(sel, i - 1, x, failed)
+          ok = true
+          break
+        end
+        a = x.style_parent
+      end
     end
-    while x = a
-      return true if part?(sel.parts[i], x) && from(sel, i - 1, x)
-      a = x.style_parent
+    if f = failed
+      f << {i, w.object_id} unless ok
     end
-    false
+    ok
   end
 
   def part?(c : Compound, w : Widget) : Bool
@@ -237,6 +271,8 @@ pub class Styler
     @index.clear
     @universal.clear
     @cache.clear
+    @interned.clear
+    @epoch = @epoch < 2147483647 ? @epoch + 1 : 0
     @combinators = false
     add(@base_sheet, 0)
     if a = @app
@@ -256,6 +292,12 @@ pub class Styler
     top.muted = p.muted
     top.accent = p.accent
     @top = top
+    # The app's variables first, so the default sheet's derived ones (--accent-hover,
+    # --pill, ...) follow an app that sets --accent or --radius; then the app's again,
+    # so its own can build on the derived ones.
+    if a = @app
+      define(v, a)
+    end
     define(v, @base_sheet)
     if a = @app
       define(v, a)
@@ -303,6 +345,8 @@ pub class Styler
   @index : Hash(String, Array(Entry))
   @universal : Array(Entry)
   @cache : Hash(String, Style)
+  @interned : Hash(String, Style) = {} of String => Style
+  @epoch : Int32 = 0
   @combinators : Bool
   @changed : Bool = false
   @top : Style = Style.new

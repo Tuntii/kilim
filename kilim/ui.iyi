@@ -148,6 +148,8 @@ pub class Ui < Context
     cancel_drag
     @modal_prev = @focused
     @modal = w
+    # It may have been shown before, under another sheet or palette.
+    w.mark_style_stale
     # Nothing behind the modal keeps input: a drag in progress ends, hover and focus move into the modal.
     if c = @captured
       c.pressed = false
@@ -180,6 +182,7 @@ pub class Ui < Context
   pub def show_overlay(w : Widget, below : Rect) : Nil
     hide_overlay
     @overlay = w
+    w.mark_style_stale
     @anchor = below
     @root.needs_frame = true
   end
