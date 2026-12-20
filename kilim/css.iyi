@@ -67,6 +67,10 @@ pub PALETTE_VARS = ["bg", "fg", "muted", "border", "accent", "on-accent", "butto
                     "button-pressed", "focus-ring", "scrollbar", "popup-bg", "row-selected", "row-hover",
                     "selection", "scrim", "radius"]
 pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed"]
+# CSS colour names kilim does not have: a bare one gets a hint in its error.
+CSS_COLOUR_NAMES = ["red", "green", "blue", "yellow", "orange", "purple", "pink", "brown", "gray", "grey",
+                    "cyan", "magenta", "aqua", "fuchsia", "lime", "maroon", "navy", "olive", "silver", "teal"]
+
 # Words a value means by themselves: never variable names.
 pub KEYWORDS = ["black", "white", "transparent", "normal", "bold", "darker", "lighter"]
 
@@ -426,7 +430,7 @@ pub class Scanner
       return number(l, k)
     end
     unless ident_char?(c) && c != '-' || (c == '-' && peek(1) == '-')
-      fail(l, k, eof? ? "a value is missing" : "unexpected '#{c}'")
+      fail(l, k, eof? ? "a value is missing" : c == '\n' ? "a value goes on one line" : "unexpected '#{c}'")
       return placeholder
     end
     name = ident
@@ -887,7 +891,8 @@ pub class Stylesheet
     p.var_uses.each do |u|
       n = u[0]
       next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
-      return StyleError.new(u[1], u[2], "unknown variable '#{u[3]}'")
+      hint = u[3] == n && CSS_COLOUR_NAMES.includes?(n.downcase) ? ": write colours as #rrggbb or rgb()" : ""
+      return StyleError.new(u[1], u[2], "unknown variable '#{u[3]}'#{hint}")
     end
     Stylesheet.new(p.rules, p.vars)
   end
@@ -941,7 +946,7 @@ class SheetParser < Scanner
         return unless indent_ok
         blk = n if blk < 0
         if n != blk
-          fail(line, 1, "inconsistent indentation")
+          fail(line, col, "inconsistent indentation")
           return
         end
       end
@@ -1190,7 +1195,7 @@ class SheetParser < Scanner
       break unless indent_ok
       blk = m if blk < 0
       if m != blk
-        fail(line, 1, "inconsistent indentation")
+        fail(line, col, "inconsistent indentation")
         break
       end
       c = peek
@@ -1230,6 +1235,7 @@ class SheetParser < Scanner
       end
       l = line
       k = col
+      st = pos
       c = peek
       var = c == '-' && peek(1) == '-'
       if var
@@ -1239,6 +1245,10 @@ class SheetParser < Scanner
       name = ident
       if name.empty?
         fail("unexpected '#{c}'")
+        return
+      end
+      if !var && (KNOWN_TYPES.includes?(name) || @types.includes?(name))
+        fail(l, k, "'#{line_text(st)}' has no indented block")
         return
       end
       if var && !root
@@ -1254,8 +1264,7 @@ class SheetParser < Scanner
       values = line_values
       return if failed?
       if values.empty?
-        type = KNOWN_TYPES.includes?(name) || @types.includes?(name)
-        fail(l, k, type ? "'#{name}' has no indented block" : "a value is missing")
+        fail(l, k, "a value is missing")
         return
       end
       if var
@@ -1346,7 +1355,7 @@ class SheetParser < Scanner
   def indent_ok : Bool
     f = @indent_first
     if @indent_mixed || (f != '\0' && @indent_char != '\0' && f != @indent_char)
-      fail(line, 1, "tabs and spaces are mixed")
+      fail(line, col, "tabs and spaces are mixed")
       return false
     end
     @indent_char = f if @indent_char == '\0'
@@ -1363,6 +1372,22 @@ class SheetParser < Scanner
         n += 1
       end
       k = j + n
+      # A /* */ comment with nothing after it on its last line is blank too.
+      while k + 1 < @chars.size && @chars[k] == '/' && @chars[k + 1] == '*'
+        e = k + 2
+        while e + 1 < @chars.size && !(@chars[e] == '*' && @chars[e + 1] == '/')
+          e += 1
+        end
+        if e + 1 >= @chars.size
+          # Not closed: the line is content, and the parser reports it.
+          @content_at = j
+          return n
+        end
+        k = e + 2
+        while k < @chars.size && (@chars[k] == ' ' || @chars[k] == '\t')
+          k += 1
+        end
+      end
       return -1 if k >= @chars.size
       c = @chars[k]
       unless c == '\n' || c == '\r' || (c == '/' && k + 1 < @chars.size && @chars[k + 1] == '/')
@@ -1405,6 +1430,17 @@ class SheetParser < Scanner
     end
     return false if j >= @chars.size
     peek_indent(j + 1) > m
+  end
+
+  # The line from st to its end or a // comment, trimmed (for messages).
+  def line_text(st : Int32) : String
+    j = st
+    String.build do |b|
+      while j < @chars.size && @chars[j] != '\n' && !(@chars[j] == '/' && j + 1 < @chars.size && @chars[j + 1] == '/')
+        b << @chars[j]
+        j += 1
+      end
+    end.strip
   end
 
   # Does this line end with '>' (a CSS selector going on below)?

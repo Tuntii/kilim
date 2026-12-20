@@ -174,6 +174,18 @@ def main : Int32
   big = sheet("button { gap: 1 }" + "\n" * 60000 + "label\n" + "\n" * 60000 + "  gap 2\n")
   expect_eq selectors(big).sorted, ["button", "label"], "blank lines"
 
+  # test_deferred_minors
+  # A /* */ comment line does not end a block, at any indent.
+  expect_eq rule(sheet("button\n  gap 1\n/* note */\n  radius 2\n"), "button").decls.size, 2, "a /* */ line"
+  expect_eq rule(sheet("button\n  gap 1\n/* a\nb */\n  radius 2\n"), "button").decls.size, 2, "a /* */ over lines"
+  # Messages say what is wrong.
+  expect_eq err("#side\n  label.title\n").message, "'label.title' has no indented block", "a selector with no block"
+  expect_eq err("button\n  radius calc(1 +\n 2)\n").message, "a value goes on one line", "a value over two lines"
+  e = err("button\n  gap 2\n    radius 3\n")
+  expect_eq e.col, 5, "an indentation error points at the text"
+  expect_eq err("button { color: red }").message, "unknown variable 'red': write colours as #rrggbb or rgb()", "a CSS colour name"
+  expect_eq err("button\n  color brnd\n").message, "unknown variable 'brnd'", "a typo keeps the short message"
+
   puts "easy_sheet_test OK"
   0
 end

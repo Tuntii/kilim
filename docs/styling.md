@@ -112,6 +112,8 @@ button.primary
   `#sidebar label`). A line starting with `.`, `#`, `*` or `:` is always a
   selector.
 - Several selectors can share a block: `button, dropdown`.
+- A state line must be indented under its rule: `:hover` at the start of a
+  line is a rule of its own, for every widget under the pointer.
 - Indent with spaces or with tabs, not both in one sheet; the lines of one
   block line up.
 - Comments are `// to the end of the line` or `/* ... */`.
@@ -141,7 +143,12 @@ braces can also sit inside an indented block (`label { color: muted }` under
 | `column#sidebar button` | a button anywhere inside `#sidebar` |
 | `row > button` | a button that is a direct child of a row |
 
-Parts combine: `button.primary#save:hover:focus`. A dropdown's open list is
+Parts combine: `button.primary#save:hover:focus`.
+
+`:hover` and `:active` are on the widget under the pointer only, and `:focus`
+on the focused widget only, not on the containers around them: with the
+pointer on a button inside a row, `row:hover` does not match (the button is
+hovered, not the row). A dropdown's open list is
 inside the dropdown for selectors, so `#toolbar dropdown-option` reaches its
 rows.
 
@@ -236,8 +243,8 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`,
 - `calc()` does `+ - * /` and brackets; `min()` and `max()` take any number
   of values: `radius calc(radius * 2)`.
 
-A percentage goes only after `darker`/`lighter` or in `mix()`, so `width 50%`
-is an error rather than half a pixel. `black`, `white`, `transparent`,
+A percentage goes only after `darker`/`lighter` or in `mix()`, so `gap 50%`
+is an error rather than half a unit. `black`, `white`, `transparent`,
 `normal`, `bold`, `darker` and `lighter` are words, not variables.
 
 A variable that neither the palette, the default sheet nor your sheet defines
