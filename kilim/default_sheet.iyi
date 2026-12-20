@@ -45,6 +45,60 @@ pub DEFAULT_CSS = <<-CSS
 
   progress-bar { background: var(--button-bg); border-color: var(--border); radius: var(--pill); }
 
+  /* Parts. What a widget's own properties painted before v0.11 they still paint:
+     each part takes them with widget(). Sizes are today's; unset ones are derived. */
+  slider::track { height: 4; background: widget(background); }
+  slider::fill { background: widget(accent-color); }
+  slider::thumb {
+    width: 16; height: 16; background: var(--button-bg);
+    border-color: widget(border-color); border-width: widget(border-width); radius: widget(radius);
+  }
+  slider:hover::thumb { background: var(--button-hover); }
+  slider:active::thumb { background: var(--button-pressed); }
+
+  toggle::track { width: 36; height: 20; background: widget(background); radius: widget(radius); }
+  toggle:checked::track { background: widget(accent-color); }
+  toggle::knob { background: var(--on-accent); }
+
+  checkbox::box {
+    width: 16; height: 16; background: widget(background);
+    border-color: widget(border-color); border-width: widget(border-width); radius: widget(radius);
+  }
+  checkbox::mark { color: widget(accent-color); }
+
+  progress-bar::track {
+    height: 8; background: widget(background);
+    border-color: widget(border-color); border-width: widget(border-width); radius: widget(radius);
+  }
+  progress-bar::fill { background: widget(accent-color); }
+
+  radio-group::option {
+    width: 16; height: 16; background: widget(background);
+    border-color: widget(border-color); border-width: widget(border-width);
+  }
+  radio-group::option:hover { background: var(--button-hover); }
+  radio-group::option:active { background: var(--button-pressed); }
+  radio-group::option:focus { border-color: var(--focus-ring); }
+  radio-group::dot { background: widget(accent-color); }
+
+  tabs::tab { height: 34; padding: 0 8; color: widget(muted-color); radius: var(--radius); }
+  tabs::tab:hover { background: var(--button-hover); }
+  tabs::tab:selected { color: widget(color); background: transparent; }
+  tabs::tab:focus { border-color: var(--focus-ring); }
+  tabs::indicator { height: 2; background: widget(accent-color); }
+  tabs::divider { height: 1; background: var(--border); }
+
+  list-view:focus { border-color: var(--focus-ring); }
+  list-view::row:hover { background: var(--row-hover); }
+  list-view::row:selected { background: var(--row-selected); }
+  list-view::row:focus { border-color: var(--focus-ring); }
+  list-view::header { color: widget(muted-color); }
+
+  *::scrollbar { width: 6; background: var(--scrollbar); }
+  textbox::selection, text-area::selection { background: var(--selection); }
+  textbox::caret, text-area::caret { background: widget(color); }
+  dropdown::arrow { color: var(--muted); }
+
   label.muted { color: var(--muted); }
 
   textbox, text-area {

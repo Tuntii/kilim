@@ -4,12 +4,15 @@
 module kilim/list_view
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
+import kilim/css::{HOVER, FOCUS, SELECTED}
+import kilim/style::{Insets}
 
 pub struct ListRow
   getter title : String
@@ -50,6 +53,10 @@ def join_chars(chars : Array(Char), n : Int32) : String
     end
   end
 end
+
+# The states a row is drawn in.
+@[SafeReach("set before the first parallel task starts, then only read")]
+ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
 
 pub class ListView < Widget
   getter rows : Array(ListRow) = [] of ListRow
@@ -106,6 +113,24 @@ pub class ListView < Widget
     "list-view"
   end
 
+  pub def part_type : String
+    "list-view"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
+  # Each row is drawn in its own state: hover, selected, focus.
+  pub def part_state_sets(part : String) : Array(UInt8)
+    part == "row" ? ROW_STATES : super
+  end
+
+  # A row's (or header's) padding: its part's, or the list's own as before parts.
+  def part_padding(part : String) : Insets
+    part_padding_or(part_style(part).padding, style.padding)
+  end
+
   pub def preferred(c : Canvas) : Size
     measure_rows(c)
     Size.new(TEXTBOX_MIN_W, @tops.last)
@@ -118,15 +143,22 @@ pub class ListView < Widget
   end
 
   def measure_rows(c : Canvas) : Nil
-    p = style.padding
-    vpad = p.t + p.b
-    return unless @dirty || c.line_height != @lh || vpad != @vpad
+    rp = part_padding("row")
+    hp = part_padding("header")
+    # A row or header is at least its part's height.
+    key = {rp.t + rp.b, hp.t + hp.b, part_style("row").height, part_style("header").height}
+    return unless @dirty || c.line_height != @lh || key != @row_key
     @lh = c.line_height
-    @vpad = vpad
+    @row_key = key
     @tops = [0_f32]
     y = 0_f32
     @rows.each do |r|
-      y += (r.header || r.detail.empty?) ? @lh + vpad : 2 * @lh + vpad
+      h = if r.header
+            Math.max(@lh + key[1], key[3])
+          else
+            Math.max((r.detail.empty? ? @lh : 2 * @lh) + key[0], key[2])
+          end
+      y += h
       @tops << y
     end
     @dirty = false
@@ -189,7 +221,8 @@ pub class ListView < Widget
 
   pub def draw(c : Canvas) : Nil
     # With no selected row to carry the ring, the visible part of the list shows the focus.
-    c.stroke_rect(@bounds.intersect(viewport), c.palette.focus_ring) if focused && @selected.nil?
+    s = style
+    c.stroke_rect(@bounds.intersect(viewport), s.border_color) if focused && @selected.nil? && s.border_color.a > 0
     draw_drop_mark(c)
     return if @rows.empty?
     measure_rows(c)
@@ -256,21 +289,29 @@ pub class ListView < Widget
 
   def draw_row(c : Canvas, i : Int32, rr : Rect) : Nil
     r = @rows[i]
-    s = style
-    p = s.padding
-    w = rr.w - p.l - p.r
     if r.header
-      c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), s.muted)
+      p = part_padding("header")
+      c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, rr.w - p.l - p.r), part_style("header").color)
       return
     end
-    if @selected == i
-      c.fill_rect(rr, c.palette.row_selected)
-      c.stroke_rect(rr, c.palette.focus_ring) if focused
-    elsif hover_row == i
-      c.fill_rect(rr, c.palette.row_hover)
+    p = part_padding("row")
+    w = rr.w - p.l - p.r
+    on = @selected == i
+    st = 0_u8
+    st |= SELECTED if on
+    st |= HOVER if hover_row == i
+    st |= FOCUS if on && focused
+    rs = part_style("row", st)
+    if rs.background.a > 0
+      if rs.radius < 0
+        c.fill_rect(rr, rs.background)
+      else
+        c.fill_round_rect(rr, rs.radius, rs.background)
+      end
     end
-    c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), s.color)
-    c.text(rr.x + p.l, rr.y + p.t + c.line_height, ellipsize(c, r.detail, w), s.muted) unless r.detail.empty?
+    c.stroke_rect(rr, rs.border_color) if on && focused && rs.border_color.a > 0
+    c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), rs.color)
+    c.text(rr.x + p.l, rr.y + p.t + c.line_height, ellipsize(c, r.detail, w), rs.muted) unless r.detail.empty?
   end
 
   pub def handle(e : Event, ui : Context) : Bool
@@ -338,7 +379,8 @@ pub class ListView < Widget
 
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
-  @vpad : Float32 = -1_f32
+  # What row heights were measured with: row and header padding, row and header minimums.
+  @row_key : {Float32, Float32, Float32, Float32} = {-1_f32, -1_f32, -1_f32, -1_f32}
   @dirty : Bool = true
   # The insertion index the drag over this list points at.
   @drop_at : Int32? = nil

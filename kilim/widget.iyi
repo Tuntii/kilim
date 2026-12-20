@@ -4,10 +4,11 @@ module kilim/widget
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/theme::{SCROLLBAR_W}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
-import kilim/style::{Style}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
+import kilim/style::{Style, Insets}
 import kilim/report::{Report}
 
 pub enum SizeMode
@@ -49,6 +50,18 @@ pub class DragData
   end
 end
 
+# The parts of a widget type without any; the one state set of a plain part.
+@[SafeReach("set before the first parallel task starts, then only read")]
+NO_PARTS = [] of String
+@[SafeReach("set before the first parallel task starts, then only read")]
+PLAIN_PART = [0_u8]
+
+# A widget's part styles, kept apart so a widget without parts carries one nil.
+class PartSlot
+  property resolved : Hash({String, UInt8}, Style)? = nil
+  property shown : Hash({String, UInt8}, Style)? = nil
+end
+
 pub abstract class Widget
   property bounds : Rect = Rect.new(0, 0, 0, 0)
   getter parent : Widget? = nil
@@ -73,6 +86,107 @@ pub abstract class Widget
   # Ui resolves it before layout; until then it is Style.base.
   pub def style : Style
     @shown || @style
+  end
+
+  # The parts a stylesheet can reach on this widget (`slider::thumb`). None by default,
+  # so the many widgets without parts pay nothing; a type with parts returns type_parts.
+  pub def style_parts : Array(String)
+    NO_PARTS
+  end
+
+  # The type whose parts this widget has: its style_type, but a built-in widget's own
+  # type when a subclass names a type of its own.
+  pub def part_type : String
+    style_type
+  end
+
+  # The parts kilim/css lists for this widget's part type.
+  def type_parts : Array(String)
+    PARTS[part_type]? || NO_PARTS
+  end
+
+  # The state sets an item part is drawn in (a list row: plain, hover, selected, ...);
+  # [0] for a plain part, whose states are the widget's.
+  pub def part_state_sets(part : String) : Array(UInt8)
+    PLAIN_PART
+  end
+
+  # A part's resolved style in that state set (0 for a plain part); the widget's own
+  # style for a part it does not have or before the first resolve.
+  pub def part_style(part : String, states : UInt8 = 0_u8) : Style
+    if slot = @parts
+      if sp = slot.shown
+        if s = sp[{part, states}]?
+          return s
+        end
+      end
+      if ps = slot.resolved
+        if s = ps[{part, states}]?
+          return s
+        end
+      end
+    end
+    style
+  end
+
+  # The scroll thumb in r's right edge: its part's width, colour and radius, or the
+  # theme's for a widget type without the part.
+  def scrollbar_w : Float32
+    style_parts.includes?("scrollbar") ? part_size(part_style("scrollbar").width, SCROLLBAR_W) : SCROLLBAR_W
+  end
+
+  def draw_scroll_thumb(c : Canvas, x_right : Float32, y : Float32, h : Float32) : Nil
+    w = scrollbar_w
+    if style_parts.includes?("scrollbar")
+      sb = part_style("scrollbar")
+      c.fill_round_rect(Rect.new(x_right - w, y, w, h), part_radius(sb.radius, w / 2), sb.background)
+    else
+      c.fill_round_rect(Rect.new(x_right - w, y, w, h), w / 2, c.palette.scrollbar)
+    end
+  end
+
+  # A text field's caret in r: one line in the caret part's colour, or a bar as wide as
+  # its width.
+  def draw_caret(c : Canvas, r : Rect) : Nil
+    cp = part_style("caret")
+    col = cp.background.a > 0 ? cp.background : style.color
+    if cp.width > 1
+      c.fill_rect(Rect.new(r.x, r.y, cp.width, r.h), col)
+    else
+      c.line(r.x, r.y, r.x, r.y + r.h, col)
+    end
+  end
+
+  # A part's size or radius as set, or fallback when unset (a size 0, a radius below 0).
+  def part_size(v : Float32, fallback : Float32) : Float32
+    v > 0 ? v : fallback
+  end
+
+  def part_radius(v : Float32, fallback : Float32) : Float32
+    v < 0 ? fallback : v
+  end
+
+  # A part's padding as set, or fallback when it sets none (0 is a padding it set).
+  def part_padding_or(p : Insets, fallback : Insets) : Insets
+    p.t < 0 ? fallback : p
+  end
+
+  pub def part_styles : Hash({String, UInt8}, Style)?
+    (slot = @parts) ? slot.resolved : nil
+  end
+
+  pub def has_part_styles? : Bool
+    !part_styles.nil?
+  end
+
+  # Part styles worked out from the shown style while a transition runs (Ui sets it).
+  pub def shown_parts=(h : Hash({String, UInt8}, Style)?) : Nil
+    return if h.nil? && @parts.nil?
+    (@parts ||= PartSlot.new).shown = h
+  end
+
+  pub def parts_resolved(h : Hash({String, UInt8}, Style)) : Nil
+    (@parts ||= PartSlot.new).resolved = h
   end
 
   # The style the stylesheets resolved, which a running transition eases toward.
@@ -507,6 +621,8 @@ pub abstract class Widget
 
   @style : Style = Style.base
   @shown : Style? = nil
+  # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
+  @parts : PartSlot? = nil
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.

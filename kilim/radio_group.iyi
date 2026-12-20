@@ -8,8 +8,13 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/css::{HOVER, ACTIVE, FOCUS, CHECKED, SELECTED}
 
 # One widget for the whole group, focused as one: the arrow keys move the choice.
+# The states an option is drawn in: hover (and press), checked, focus.
+@[SafeReach("set before the first parallel task starts, then only read")]
+OPTION_STATES = [0_u8, HOVER, HOVER | ACTIVE].flat_map { |h| [h, h | CHECKED, h | FOCUS, h | CHECKED | FOCUS] }
+
 pub class RadioGroup < Widget
   getter options : Array(String)
   # The chosen option's index; -1 for none.
@@ -35,27 +40,59 @@ pub class RadioGroup < Widget
     "radio-group"
   end
 
+  pub def part_type : String
+    "radio-group"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
     w = 0_f32
     @options.each { |o| m = c.measure(o, style.font).w; w = m if m > w }
-    Size.new(RADIO + PADDING + w, @options.size * style.height)
+    Size.new(option_w + PADDING + w, @options.size * style.height)
+  end
+
+  # Each option is drawn in its own state: hover, press, checked and focus belong to one
+  # row, which the widget's state cannot say.
+  pub def part_state_sets(part : String) : Array(UInt8)
+    part == "option" ? OPTION_STATES : super
+  end
+
+  def option_w : Float32
+    part_size(part_style("option").width, RADIO)
   end
 
   pub def draw(c : Canvas) : Nil
     s = style
     f = s.font
-    p = c.palette
     rh = s.height
+    plain = part_style("option")
+    ow = option_w
+    oh = part_size(plain.height, RADIO)
+    dp = part_style("dot")
     @options.each_with_index do |o, i|
       y = bounds.y + i * rh
-      dot = Rect.new(bounds.x, y + (rh - RADIO) / 2, RADIO, RADIO)
-      # Hover, press and focus belong to one row, which a widget's state cannot say.
+      opt = Rect.new(bounds.x, y + (rh - oh) / 2, ow, oh)
       under = hovered && i == @hover
-      c.fill_round_rect(dot, RADIO / 2, pressed && under ? p.button_pressed : (under ? p.button_hover : s.background))
       mark = i == (@selected < 0 ? 0 : @selected)
-      draw_border(c, dot, RADIO / 2, focused && mark ? p.focus_ring : s.border_color, s)
-      c.fill_round_rect(dot.inset(4_f32), RADIO / 2, s.accent) if i == @selected
-      c.text(dot.x + RADIO + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
+      st = 0_u8
+      st |= HOVER if under
+      st |= ACTIVE if under && pressed
+      st |= CHECKED if i == @selected
+      st |= FOCUS if focused && mark
+      os = part_style("option", st)
+      k = part_radius(os.radius, ow / 2)
+      c.fill_round_rect(opt, k, os.background)
+      draw_border(c, opt, k, os.border_color, os)
+      if i == @selected
+        dw = part_size(dp.width, ow - 8).clamp(0_f32, ow)
+        dh = part_size(dp.height, oh - 8).clamp(0_f32, oh)
+        dot = Rect.new(opt.x + (ow - dw) / 2, opt.y + (oh - dh) / 2, dw, dh)
+        c.fill_round_rect(dot, part_radius(dp.radius, k), dp.background)
+      end
+      c.text(opt.x + ow + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
     end
   end
 

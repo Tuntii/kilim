@@ -22,33 +22,40 @@ end
 # Every character is 8 px, line height 16. Writes draw calls to calls.
 pub class RecordCanvas < Canvas
   getter calls : Array(String) = [] of String
+  # The colour of each call in calls, in the same order (transparent for clips and images).
+  getter colors : Array(Color) = [] of Color
+
+  def record(call : String, c : Color) : Nil
+    @calls << call
+    @colors << c
+  end
 
   pub def fill_rect(r : Rect, c : Color) : Nil
-    @calls << "fill #{r.x},#{r.y},#{r.w},#{r.h}"
+    record("fill #{r.x},#{r.y},#{r.w},#{r.h}", c)
   end
 
   pub def stroke_rect(r : Rect, c : Color) : Nil
-    @calls << "stroke #{r.x},#{r.y},#{r.w},#{r.h}"
+    record("stroke #{r.x},#{r.y},#{r.w},#{r.h}", c)
   end
 
   pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
-    @calls << "rfill #{r.x},#{r.y},#{r.w},#{r.h} r#{radius}"
+    record("rfill #{r.x},#{r.y},#{r.w},#{r.h} r#{radius}", c)
   end
 
   pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
-    @calls << "rstroke #{r.x},#{r.y},#{r.w},#{r.h} r#{radius}"
+    record("rstroke #{r.x},#{r.y},#{r.w},#{r.h} r#{radius}", c)
   end
 
   pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
-    @calls << "rstroke #{r.x},#{r.y},#{r.w},#{r.h} r#{radius} w#{width}"
+    record("rstroke #{r.x},#{r.y},#{r.w},#{r.h} r#{radius} w#{width}", c)
   end
 
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
-    @calls << "line #{x1},#{y1},#{x2},#{y2}"
+    record("line #{x1},#{y1},#{x2},#{y2}", c)
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
-    @calls << "text #{x},#{y},#{s}"
+    record("text #{x},#{y},#{s}", c)
   end
 
   # Text in another font is recorded with its size, and "bold".
@@ -56,12 +63,12 @@ pub class RecordCanvas < Canvas
     if font.default?
       text(x, y, s, c)
     else
-      @calls << "text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}"
+      record("text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}", c)
     end
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    @calls << "image #{img.width}x#{img.height} #{r.x},#{r.y},#{r.w},#{r.h}"
+    record("image #{img.width}x#{img.height} #{r.x},#{r.y},#{r.w},#{r.h}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
   end
 
   pub def measure(s : String) : Size
@@ -73,12 +80,12 @@ pub class RecordCanvas < Canvas
   end
 
   pub def push_clip(r : Rect) : Nil
-    @calls << "clip #{r.x},#{r.y},#{r.w},#{r.h}"
+    record("clip #{r.x},#{r.y},#{r.w},#{r.h}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
     @clips << (@clips.empty? ? r : @clips.last.intersect(r))
   end
 
   pub def pop_clip : Nil
-    @calls << "unclip"
+    record("unclip", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
     @clips.pop unless @clips.empty?
   end
 

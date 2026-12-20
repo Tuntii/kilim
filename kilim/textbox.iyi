@@ -77,6 +77,14 @@ pub class Textbox < Widget
     "textbox"
   end
 
+  pub def part_type : String
+    "textbox"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(style.min_width, style.height)
   end
@@ -98,7 +106,7 @@ pub class Textbox < Widget
       x0 = bounds.x + style.padding.l - @scroll_x
       xa = x0 + c.measure(@edit.prefix(sel[0])).w
       xb = x0 + c.measure(@edit.prefix(sel[1])).w
-      c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), c.palette.selection)
+      c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), part_style("selection").background)
     end
     if @edit.size == 0
       c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)
@@ -106,8 +114,7 @@ pub class Textbox < Widget
       c.text(bounds.x + style.padding.l - @scroll_x, ty, @edit.text, s.color)
     end
     if focused && @caret_visible
-      r = caret_at(c)
-      c.line(r.x, r.y, r.x, r.y + r.h, s.color)
+      draw_caret(c, caret_at(c))
     end
     c.pop_clip
   end

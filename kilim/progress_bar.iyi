@@ -26,16 +26,27 @@ pub class ProgressBar < Widget
     "progress-bar"
   end
 
+  pub def part_type : String
+    "progress-bar"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
   pub def preferred(c : Canvas) : Size
-    Size.new(SLIDER_W, PROGRESS_H)
+    Size.new(SLIDER_W, part_size(part_style("track").height, PROGRESS_H))
   end
 
   pub def draw(c : Canvas) : Nil
-    b = Rect.new(bounds.x, bounds.y + (bounds.h - PROGRESS_H) / 2, bounds.w, PROGRESS_H)
-    s = style
-    k = s.radius < PROGRESS_H / 2 ? s.radius : PROGRESS_H / 2
-    c.fill_round_rect(b, k, s.background)
-    c.fill_round_rect(Rect.new(b.x, b.y, b.w * @value, b.h), k, s.accent) if @value > 0
-    draw_border(c, b, k, s.border_color, s)
+    tp = part_style("track")
+    h = part_size(tp.height, PROGRESS_H)
+    b = Rect.new(bounds.x, bounds.y + (bounds.h - h) / 2, bounds.w, h)
+    k = part_radius(tp.radius, h / 2)
+    k = h / 2 if k > h / 2
+    c.fill_round_rect(b, k, tp.background)
+    fp = part_style("fill")
+    c.fill_round_rect(Rect.new(b.x, b.y, b.w * @value, b.h), part_radius(fp.radius, k), fp.background) if @value > 0
+    draw_border(c, b, k, tp.border_color, tp)
   end
 end

@@ -159,9 +159,11 @@ month whose items run out early starts the next one.
 2. feat: minimum and maximum sizes.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
-5. feat: follow the system's light or dark setting by itself (today an app
+5. feat: stylesheets, stage 3: outlines and corners per side, letter spacing,
+   line height, text alignment, opacity and the pointer's cursor.
+6. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?`).
-6. docs: a theming guide.
+7. docs: a theming guide.
 
 ### May 2027: widgets
 

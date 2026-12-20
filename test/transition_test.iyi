@@ -9,6 +9,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
 import kilim/label::{Label}
 import kilim/ui::{Ui}
 import kilim/css::*
@@ -196,6 +197,24 @@ def main : Int32
   ui.now_ms = 60_i64
   ui.frame
   expect !ui.animating?, "a closed popup stops, even half way"
+
+  # test_parts_ease_with_their_widget (parts review I4): a v0.10 sheet's transition still
+  # reaches what the widget's properties paint through parts.
+  cb = Checkbox.new("x")
+  ui = Ui.new(Box.new(Axis::Column, [cb] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = sheet("checkbox\n  background #000000\n  transition background 100ms\n  :hover\n    background #ffffff\n")
+  ui.now_ms = 0_i64
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.dispatch(MouseMove.new(5_f32, 15_f32))
+  ui.frame
+  ui.now_ms = 50_i64
+  ui.frame
+  g = cb.part_style("box").background.r
+  expect g > 0_u8 && g < 255_u8, "the box eases with its checkbox (#{g})"
+  ui.now_ms = 200_i64
+  ui.frame
+  expect_eq cb.part_style("box").background, white, "and ends at the target"
 
   puts "transition_test OK"
   0

@@ -57,8 +57,18 @@ pub class Vars
     @colors[name] = v
   end
 
+  # A part rule's widget(<property>) reads these: the part's widget's resolved values.
+  pub def widget_value(p : Prop) : (Color | Float32)?
+    (w = @widget) ? w[p]? : nil
+  end
+
+  pub def widget=(w : Hash(Prop, Color | Float32)?) : Nil
+    @widget = w
+  end
+
   @nums : Hash(String, Float32)
   @colors : Hash(String, Color)
+  @widget : Hash(Prop, Color | Float32)? = nil
 end
 
 # The variables the palette defines (see Styler) and the ones the default sheet
@@ -89,6 +99,11 @@ pub abstract class Expr
   pub def kind : Int32
     KIND_ANY
   end
+
+  # The widget() in this value, if any.
+  pub def widget_expr : WidgetExpr?
+    nil
+  end
 end
 
 pub class NumExpr < Expr
@@ -112,6 +127,34 @@ end
 
 # A duration in milliseconds (`150ms`, `0.2s`), only in transition.
 pub class DurExpr < NumExpr
+end
+
+# widget(<property>): in a part's rule, that property's value on the part's widget.
+pub class WidgetExpr < Expr
+  getter property : Prop
+  getter line : Int32
+  getter col : Int32
+
+  def initialize(@property : Prop, @colour : Bool, @line : Int32, @col : Int32)
+  end
+
+  pub def kind : Int32
+    @colour ? KIND_COLOR : KIND_NUM
+  end
+
+  pub def widget_expr : WidgetExpr?
+    self
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    x = v.widget_value(@property)
+    x.is_a?(Float32) ? x : nil
+  end
+
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    x = v.widget_value(@property)
+    x.is_a?(Color) ? x : nil
+  end
 end
 
 pub class ColorExpr < Expr
@@ -160,6 +203,10 @@ pub class VarExpr < Expr
   def initialize(@name : String, @fallback : Expr?)
   end
 
+  pub def widget_expr : WidgetExpr?
+    (f = @fallback) ? f.widget_expr : nil
+  end
+
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
     if n = v.num(@name)
       return n
@@ -184,6 +231,10 @@ pub class VarExpr < Expr
 end
 
 pub class MixExpr < Expr
+  pub def widget_expr : WidgetExpr?
+    @a.widget_expr || @b.widget_expr || @t.widget_expr
+  end
+
   def initialize(@a : Expr, @b : Expr, @t : Expr)
   end
 
@@ -206,6 +257,10 @@ end
 
 # A calc() operation: + - * /, or '<' for min and '>' for max.
 pub class CalcExpr < Expr
+  pub def widget_expr : WidgetExpr?
+    @a.widget_expr || @b.widget_expr
+  end
+
   def initialize(@op : Char, @a : Expr, @b : Expr)
   end
 
@@ -258,6 +313,26 @@ pub class Scanner
     @easy = false
     @percent_ok = false
     @in_transition = false
+  end
+
+  # Fails if a declaration reads widget() and a selector has no part (nil: inline).
+  def widget_only_in_parts(sels : Array(Selector)?, decls : Array(Decl)) : Nil
+    return unless sels.nil? || sels.any? { |x| x.part.nil? }
+    decls.each do |d|
+      d.values.each do |v|
+        if w = v.widget_expr
+          fail(w.line, w.col, "widget() goes only in a part's rule")
+          return
+        end
+      end
+    end
+  end
+
+  # A variable cannot read a widget: it has none.
+  def no_widget_in_variable(v : Expr) : Nil
+    if w = v.widget_expr
+      fail(w.line, w.col, "widget() goes only in a part's rule")
+    end
   end
 
   # Parsing a transition's values: durations and property names are allowed.
@@ -598,6 +673,7 @@ pub class Scanner
     case name
     when "rgb", "rgba" then rgb(name, l, k, depth)
     when "var"         then var(l, k, depth)
+    when "widget"      then widget_call(l, k)
     when "mix"
       a = arg(depth)
       comma(l, k, "mix() takes two colours and a number")
@@ -632,6 +708,24 @@ pub class Scanner
       fail(l, k, "unknown function '#{name}()'")
       placeholder
     end
+  end
+
+  def widget_call(l : Int32, k : Int32) : Expr
+    skip_space
+    pl = line
+    pk = col
+    name = ident
+    prop = PROPS[name]?
+    unless prop
+      fail(pl, pk, name.empty? ? "widget() takes a property" : "unknown property '#{name}'")
+      return placeholder
+    end
+    unless WIDGET_READABLE.includes?(prop)
+      fail(pl, pk, "widget() cannot read '#{name}'")
+      return placeholder
+    end
+    close(l, k, "widget() takes a property")
+    WidgetExpr.new(prop, COLOUR_PROPS.includes?(prop), l, k)
   end
 
   def arg(depth : Int32) : Expr
@@ -800,7 +894,17 @@ pub enum Prop
   Border
   Shadow
   Transition
+  Width
 end
+
+# What widget() can read: a widget's colours and single numbers.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub WIDGET_READABLE = [Prop::Background, Prop::Color, Prop::BorderColor, Prop::AccentColor, Prop::MutedColor,
+                       Prop::Radius, Prop::Gap, Prop::FontSize, Prop::Height, Prop::MinWidth, Prop::BorderWidth, Prop::Width]
+
+# The properties that take a colour.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub COLOUR_PROPS = [Prop::Background, Prop::Color, Prop::BorderColor, Prop::AccentColor, Prop::MutedColor]
 
 # Property names, aliases included.
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -811,7 +915,23 @@ pub PROPS = {
   "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
   "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
+  "width" => Prop::Width,
 }
+
+# The parts each widget type has (`slider::thumb`); the rest have none.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub PARTS = {
+  "slider" => ["track", "fill", "thumb"], "toggle" => ["track", "knob"], "checkbox" => ["box", "mark"],
+  "radio-group" => ["option", "dot"], "progress-bar" => ["track", "fill"],
+  "tabs" => ["tab", "indicator", "divider"], "scroll" => ["scrollbar"],
+  "text-area" => ["scrollbar", "selection", "caret"], "textbox" => ["selection", "caret"],
+  "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
+}
+
+# A part some widget type has.
+def any_part?(name : String) : Bool
+  PARTS.any? { |_, ps| ps.includes?(name) }
+end
 
 # What transition can animate, as written: background, color, border-color, accent-color.
 TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color"]
@@ -827,6 +947,7 @@ pub HOVER = 1_u8
 pub ACTIVE = 2_u8
 pub FOCUS = 4_u8
 pub CHECKED = 8_u8
+pub SELECTED = 16_u8
 
 # One declaration. Padding always holds four values (top right bottom left);
 # font-weight holds a number (400 regular, 700 bold).
@@ -844,8 +965,11 @@ pub class Compound
   getter id : String?
   getter classes : Array(String)
   getter states : UInt8
+  # `::part` and the states written after it.
+  getter part : String?
+  getter part_states : UInt8
 
-  def initialize(@type : String?, @id : String?, @classes : Array(String), @states : UInt8)
+  def initialize(@type : String?, @id : String?, @classes : Array(String), @states : UInt8, @part : String? = nil, @part_states : UInt8 = 0_u8)
   end
 end
 
@@ -861,10 +985,20 @@ pub class Selector
     types = 0
     @parts.each do |p|
       ids += 1 unless p.id.nil?
-      cls += p.classes.size + bits(p.states)
+      cls += p.classes.size + bits(p.states) + bits(p.part_states)
       types += 1 unless p.type.nil?
+      types += 1 unless p.part.nil?
     end
     @specificity = Math.min(ids, 99) * 10000 + Math.min(cls, 99) * 100 + Math.min(types, 99)
+  end
+
+  # The part this selector styles, if any: always on its last compound.
+  pub def part : String?
+    @parts[@parts.size - 1].part
+  end
+
+  pub def part_states : UInt8
+    @parts[@parts.size - 1].part_states
   end
 
   def bits(s : UInt8) : Int32
@@ -937,6 +1071,7 @@ pub def parse_inline(text : String) : Array(Decl) | StyleError
   p = SheetParser.new(text, [] of String)
   p.easy = true
   d = p.inline_decls
+  p.widget_only_in_parts(nil, d) unless p.error
   if e = p.error
     return e
   end
@@ -1087,6 +1222,8 @@ class SheetParser < Scanner
       fail(l, k, values.empty? ? "a value is missing" : "a variable takes one value")
       return
     end
+    no_widget_in_variable(values[0])
+    return if failed?
     @vars << VarDecl.new(name, values[0], scheme, @order)
     end_line
   end
@@ -1169,16 +1306,39 @@ class SheetParser < Scanner
   end
 
   def nest(p : Selector, s : Selector, lead : Char, merge : Bool, l : Int32, k : Int32) : Selector?
+    last = p.parts[p.parts.size - 1]
     if merge
-      last = p.parts[p.parts.size - 1]
       first = s.parts[0]
       if !last.id.nil? && !first.id.nil?
         fail(l, k, "one id per part")
         return nil
       end
-      m = Compound.new(last.type, last.id || first.id, last.classes + first.classes, last.states | first.states)
+      if last.part && first.part
+        fail(l, k, "one part per selector")
+        return nil
+      end
+      m = if lp = last.part
+            # Under `::part`, a state line is the part's state.
+            Compound.new(last.type, last.id || first.id, last.classes + first.classes, last.states,
+              lp, last.part_states | first.states | first.part_states)
+          else
+            Compound.new(last.type, last.id || first.id, last.classes + first.classes, last.states | first.states,
+              first.part, first.part_states)
+          end
+      if (pt = m.part) && (t = m.type) && !((ps = PARTS[t]?) && ps.includes?(pt))
+        fail(l, k, "'#{t}' has no part '#{pt}'")
+        return nil
+      end
+      if s.parts.size > 1 && m.part
+        fail(l, k, "a part ends a selector")
+        return nil
+      end
       parts = p.parts[0...(p.parts.size - 1)] + [m] + s.parts[1..]
       return Selector.new(parts, p.joins + s.joins)
+    end
+    unless last.part.nil?
+      fail(l, k, "a part ends a selector")
+      return nil
     end
     Selector.new(p.parts + s.parts, p.joins + [lead] + s.joins)
   end
@@ -1190,7 +1350,8 @@ class SheetParser < Scanner
     else
       decls = decls_until(false, true, scheme)
       unless failed?
-        sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) }
+        widget_only_in_parts(sels, decls)
+        sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) } unless failed?
         @order += 1 if @order < 2147483647
       end
     end
@@ -1253,6 +1414,8 @@ class SheetParser < Scanner
       end
     end
     return if failed? || root || decls.empty?
+    widget_only_in_parts(sels, decls)
+    return if failed?
     sels.each { |s| @rules << Rule.new(s, decls, order, scheme) }
   end
 
@@ -1307,6 +1470,8 @@ class SheetParser < Scanner
           fail(l, k, "a variable takes one value")
           return
         end
+        no_widget_in_variable(values[0])
+        return if failed?
         @vars << VarDecl.new(name, values[0], scheme, @order)
         next
       end
@@ -1614,6 +1779,8 @@ class SheetParser < Scanner
     end
     decls = decls_until(false, true, scheme)
     return if failed?
+    widget_only_in_parts(sels, decls)
+    return if failed?
     sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) }
     @order += 1 if @order < 2147483647
   end
@@ -1669,6 +1836,10 @@ class SheetParser < Scanner
       fail("a selector is missing")
       return {nil, false}
     end
+    if parts[0...(parts.size - 1)].any? { |x| !x.part.nil? }
+      fail("a part ends a selector")
+      return {nil, false}
+    end
     {Selector.new(parts, joins), false}
   end
 
@@ -1680,6 +1851,8 @@ class SheetParser < Scanner
     classes = [] of String
     states = 0_u8
     root = false
+    part = nil
+    pstates = 0_u8
     c = peek
     if c == '*'
       advance
@@ -1711,17 +1884,48 @@ class SheetParser < Scanner
           fail("one id per part")
           return {nil, false}
         end
+      elsif c == ':' && peek(1) == ':'
+        pl = line
+        pk = col
+        advance
+        advance
+        name = ident
+        unless part.nil?
+          fail(pl, pk, "one part per selector")
+          return {nil, false}
+        end
+        if t = type
+          unless (ps = PARTS[t]?) && ps.includes?(name)
+            fail(pl, pk, "'#{t}' has no part '#{name}'")
+            return {nil, false}
+          end
+        elsif !any_part?(name)
+          fail(pl, pk, "no widget has a part '#{name}'")
+          return {nil, false}
+        end
+        part = name
       elsif c == ':'
         pl = line
         pk = col
         advance
         name = ident
-        case name
-        when "hover"   then states |= HOVER
-        when "active"  then states |= ACTIVE
-        when "focus"   then states |= FOCUS
-        when "checked" then states |= CHECKED
-        when "root"    then root = true
+        bit = case name
+              when "hover"    then HOVER
+              when "active"   then ACTIVE
+              when "focus"    then FOCUS
+              when "checked"  then CHECKED
+              when "selected" then SELECTED
+              else                 0_u8
+              end
+        if bit != 0_u8
+          # Written after `::part`, a state is the part's own.
+          if part
+            pstates |= bit
+          else
+            states |= bit
+          end
+        elsif name == "root" && part.nil?
+          root = true
         else
           fail(pl, pk, "unknown state ':#{name}'")
           return {nil, false}
@@ -1737,7 +1941,7 @@ class SheetParser < Scanner
       end
       return {nil, true}
     end
-    {Compound.new(type, id, classes, states), false}
+    {Compound.new(type, id, classes, states, part, pstates), false}
   end
 
   # Declarations up to '}' (a block) or the end (inline). In :root only variables.
@@ -1812,6 +2016,8 @@ class SheetParser < Scanner
           fail(l, k, "a variable takes one value")
           return acc
         end
+        no_widget_in_variable(values[0])
+        return acc if failed?
         @vars << VarDecl.new(name, values[0], scheme, @order)
         next
       end
@@ -1915,8 +2121,7 @@ class SheetParser < Scanner
         fail(l, k, "#{name} takes one value")
         return nil
       end
-      colour = prop == Prop::Background || prop == Prop::Color || prop == Prop::BorderColor ||
-               prop == Prop::AccentColor || prop == Prop::MutedColor
+      colour = COLOUR_PROPS.includes?(prop)
       kind = values[0].kind
       if colour && (kind == KIND_NUM || kind == KIND_IDENT)
         fail(l, k, "#{name} takes a colour")
