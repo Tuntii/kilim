@@ -291,7 +291,9 @@ Rules and variables indented under `@light` or `@dark` (or in
 ## Mistakes
 
 `Kilim.css` and `w.style =` treat a mistake in a sheet as a mistake in the
-program: they print where it is and exit.
+program: they print where it is and exit. While you develop, the kind of mistake
+(not your sheet) goes to kilim's [error reports](telemetry.md), so the messages
+people meet most can be made clearer.
 
 ```
 kilim: stylesheet line 3, col 3: unknown property 'colour'

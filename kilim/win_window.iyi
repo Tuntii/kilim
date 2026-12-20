@@ -170,6 +170,7 @@ pub class WinWindow
 
   # Waits for and handles messages until closed, then closes.
   pub def run : Nil
+    Report.notice_once
     present
     until @quit
       wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)

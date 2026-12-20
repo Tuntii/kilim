@@ -33,7 +33,19 @@ pub import kilim/event
 pub import kilim/window
 pub import kilim/css
 pub import kilim/style
+import kilim/report
 
+
+# Whether kilim sends anonymous reports of the errors inside it while you develop
+# (docs/telemetry.md). On in development builds, never in --release builds or CI;
+# `Kilim.telemetry = false`, KILIM_TELEMETRY=0 or DO_NOT_TRACK=1 turn it off.
+pub def telemetry? : Bool
+  Kilim::Report::Report.enabled?
+end
+
+pub def telemetry=(on : Bool) : Nil
+  Kilim::Report::Report.enabled = on
+end
 
 # A stylesheet for `window.stylesheet =`: CSS-like rules over kilim's default look
 # (see docs/styling.md). `types` names your own widgets' style_type. A mistake in it
@@ -41,6 +53,7 @@ pub import kilim/style
 pub def css(text : String, types : Array(String) = [] of String) : Kilim::Css::Stylesheet
   r = Kilim::Css::Stylesheet.parse(text, types)
   if r.is_a?(Kilim::Css::StyleError)
+    Kilim::Report::Report.style_error(r.to_s)
     puts "kilim: stylesheet #{r}"
     exit 1
   end

@@ -331,6 +331,7 @@ pub class MacWindow
 
   # Waits for and handles events until closed, then closes.
   pub def run : Nil
+    Report.notice_once
     present
     until @quit
       pool = LibMac.objc_autoreleasePoolPush

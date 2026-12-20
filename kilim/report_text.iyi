@@ -24,7 +24,7 @@ pub def normalise(message : String) : String
         out << cs[i]
         i += 1
       end
-    elsif digit?(c) && (i == 0 || !letter?(cs[i - 1]))
+    elsif digit?(c) && !in_name?(cs, i)
       out << 'N'
       while i < n && (digit?(cs[i]) || (cs[i] == '.' && i + 1 < n && digit?(cs[i + 1])))
         i += 1
@@ -110,6 +110,17 @@ def at_rules?(word : String) : Bool
     part.each_char { |c| ok = false unless letter?(c) || c == '@' || c == ',' || c == '.' || c == ':' || c == ')' }
   end
   ok
+end
+
+# A digit at i belongs to a name (d2d, x11) when its word starts with a letter; in
+# 3840x2160 every run is a value.
+def in_name?(cs : Array(Char), i : Int32) : Bool
+  return false if i == 0 || !letter?(cs[i - 1])
+  k = i - 1
+  while k > 0 && (letter?(cs[k - 1]) || digit?(cs[k - 1]))
+    k -= 1
+  end
+  letter?(cs[k])
 end
 
 def digit?(c : Char) : Bool
@@ -222,4 +233,22 @@ pub def code_for(kind : String, message : String) : String
   PREFIX_CODES.each { |p| return p[1] if m.starts_with?(p[0]) }
   SUFFIX_CODES.each { |p| return p[1] if m.ends_with?(p[0]) }
   "other"
+end
+
+# A code's tail made from kilim's own wording: lower case, runs of letters and digits
+# joined by _, at most 48 characters ("ID2D1Factory1::CreateDevice" ->
+# "id2d1factory1_createdevice").
+pub def slug(text : String) : String
+  parts = [] of String
+  cur = [] of Char
+  (text.downcase + " ").each_char do |c|
+    if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+      cur << c
+    elsif !cur.empty?
+      parts << String.build { |b| cur.each { |x| b << x } }
+      cur.clear
+    end
+  end
+  s = parts.join("_")
+  s.bytesize > 48 ? s[0, 48] : s
 end

@@ -6,6 +6,7 @@ module kilim/report
 
 {% unless flag?(:darwin) && flag?(:x86_64) %}
 import kilim/report_impl::{ReportImpl}
+import kilim/report_text::{normalise, slug}
 {% end %}
 
 pub class Report
@@ -36,5 +37,26 @@ pub class Report
   # Sends what is queued (Window#run calls it after the window closes).
   pub def self.send_pending : Nil
     {% unless flag?(:darwin) && flag?(:x86_64) %} ReportImpl.send_pending {% end %}
+  end
+
+  # A stylesheet error, as StyleError#to_s gives it: Kilim.css and Widget#style= note it
+  # before they exit.
+  pub def self.style_error(text : String) : Nil
+    record("style_error", "", text)
+  end
+
+  # A failure of the OS, a driver or a library, just before kilim exits over it. why is
+  # kilim's own wording (it names the code); detail only a hex error code, never text
+  # the system wrote (it may name paths or hosts).
+  pub def self.platform(area : String, why : String, detail : String = "") : Nil
+    {% unless flag?(:darwin) && flag?(:x86_64) %}
+      code = "#{area}.#{slug(normalise(why))}"
+      record("platform", code, detail.empty? ? why : "#{why}: #{detail}")
+    {% end %}
+  end
+
+  # A misuse of kilim's API, just before kilim raises over it; message without the value.
+  pub def self.misuse(code : String, message : String) : Nil
+    record("misuse", code, message)
   end
 end

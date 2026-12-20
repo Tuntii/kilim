@@ -1,0 +1,70 @@
+# kilim's error sites report what they print, without the developer's values.
+
+module test/report_sites_test
+
+import std/file::{File}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import std/json::{JSON, Any}
+import kilim/css::*
+import kilim/report::{Report}
+import kilim/report_text::{slug}
+import kilim/testing::*
+
+DIR = "test_tmp_report_sites"
+
+def last : Any
+  t = File.read?("#{DIR}/reports.jsonl")
+  if t.is_a?(String)
+    l = t.split('\n').reject(&.empty?)
+    return JSON.parse(l[l.size - 1]) unless l.empty?
+  end
+  JSON.parse("{}")
+end
+
+def main : Int32
+  ENV.delete("KILIM_TELEMETRY")
+  ENV.delete("DO_NOT_TRACK")
+  ENV.delete("CI")
+  FileUtils.rm_rf(DIR)
+  Dir.mkdir_p(DIR)
+  Report.dir = DIR
+  Report.enabled = true
+
+  # test_style_error (what Kilim.css and Widget#style= record before they exit)
+  r = Stylesheet.parse("label { color: acent }")
+  if r.is_a?(StyleError)
+    Report.style_error(r.to_s)
+  end
+  expect_eq last["kind"].as_s, "style_error", "kind"
+  expect_eq last["code"].as_s, "css.unknown_variable", "code"
+  expect !last.to_json.includes?("acent"), "no developer word"
+
+  # test_platform
+  Report.platform("d2d", "ID2D1Factory1::CreateDevice", "HRESULT 0x887a0005")
+  expect_eq last["code"].as_s, "d2d.id2d1factory1_createdevice", "a code from the reason"
+  expect_eq last["message"].as_s, "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005", "reason and hex code"
+  Report.platform("mac", "CGBitmapContextCreate 3840x2160")
+  expect_eq last["code"].as_s, "mac.cgbitmapcontextcreate_nxn", "numbers are out of the code too"
+
+  # test_misuse
+  Report.misuse("canvas.bad_hex", "not a hex colour")
+  expect_eq last["kind"].as_s, "misuse", "kind"
+  expect_eq last["message"].as_s, "not a hex colour", "no value"
+
+  # test_slug
+  expect_eq slug("ID2D1Factory1::CreateDevice"), "id2d1factory1_createdevice", "slug"
+  expect slug("x" * 200).size <= 48, "short"
+
+  # test_off
+  Report.enabled = false
+  before = File.read?("#{DIR}/reports.jsonl")
+  Report.misuse("a.b", "c")
+  expect_eq File.read?("#{DIR}/reports.jsonl"), before, "Kilim.telemetry = false stops it"
+
+  FileUtils.rm_rf(DIR)
+  puts "report_sites_test OK"
+  0
+end
+
+exit main

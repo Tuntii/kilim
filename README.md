@@ -57,6 +57,10 @@
 Guides and the API reference, generated from the source, are at
 **[kilim.rustapi.cloud](https://kilim.rustapi.cloud)**.
 
+While you develop (never in `--release` builds), kilim sends anonymous reports of
+errors inside it, so its authors can see where it is hard to use:
+[what is sent and how to turn it off](docs/telemetry.md) (`KILIM_TELEMETRY=0`).
+
 ## Quick start
 
 Install iyi, add one line to your `iyi.mod`, and a counter app is about ten

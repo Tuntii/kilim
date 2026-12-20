@@ -34,6 +34,9 @@ From nothing to a window with a working button, in four steps.
    `iyi build --release main.iyi -o counter` (about five times faster;
    numbers in [Platforms and performance](platforms.md)).
 
+The first run prints one line: while you develop, kilim sends anonymous reports
+of errors inside it ([what and how to turn it off](telemetry.md)).
+
 ## Next
 
 - The [tutorial](tutorial.md) builds a whole app step by step: a notes app
