@@ -87,6 +87,10 @@ pub class TextArea < Widget
     "text-area"
   end
 
+  pub def part_type : String
+    "text-area"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

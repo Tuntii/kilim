@@ -47,6 +47,17 @@ class FakeList < Label
   end
 end
 
+# An app's list type built on the list (review I3): it keeps the list's parts.
+class FilesList < FakeList
+  pub def style_type : String
+    "files"
+  end
+
+  pub def part_type : String
+    "list-view"
+  end
+end
+
 def sheet(text : String) : Stylesheet
   r = Stylesheet.parse(text)
   if r.is_a?(StyleError)
@@ -142,6 +153,31 @@ def main : Int32
   lab = Label.new("x")
   resolve("label { color: #f00 }", lab)
   expect !lab.has_part_styles?, "a widget without parts keeps none"
+
+  # test_ancestor_part_rules (review I1)
+  l = FakeList.new
+  holder = Box.new(Axis::Column, [l] of Widget)
+  root = Box.new(Axis::Column, [holder] of Widget)
+  st = Styler.new(sheet(".compact list-view::row { padding: 2 }"))
+  st.resolve(root)
+  holder.add_class("compact")
+  st.resolve(root)
+  expect_eq l.part_style("row").padding.l, 2_f32, "a class added on an ancestor reaches the rows"
+
+  # test_widget_states_on_items (review I2)
+  l = FakeList.new
+  l.focused = true
+  resolve("list-view:focus::row { background: #f00 }", l)
+  expect_eq l.part_style("row", 0_u8).background, RED, "the list's focus reaches every row"
+  expect l.part_style("row", HOVER).background == RED, "hovered rows too"
+  l = FakeList.new
+  resolve("list-view:focus::row { background: #f00 }", l)
+  expect l.part_style("row", 0_u8).background != RED, "not when the list is not focused"
+
+  # test_subclass_keeps_parts (review I3)
+  f = FilesList.new
+  resolve("list-view::row:selected { background: #f00 }", f)
+  expect_eq f.part_style("row", SELECTED).background, RED, "a subclass with its own type keeps the list's parts"
 
   puts "style_parts_test OK"
   0

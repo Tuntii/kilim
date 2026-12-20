@@ -41,6 +41,10 @@ pub class Slider < Widget
     "slider"
   end
 
+  pub def part_type : String
+    "slider"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

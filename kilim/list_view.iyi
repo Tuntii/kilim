@@ -113,6 +113,10 @@ pub class ListView < Widget
     "list-view"
   end
 
+  pub def part_type : String
+    "list-view"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

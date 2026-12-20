@@ -26,6 +26,10 @@ pub class ProgressBar < Widget
     "progress-bar"
   end
 
+  pub def part_type : String
+    "progress-bar"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

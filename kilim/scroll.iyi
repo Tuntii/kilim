@@ -17,6 +17,10 @@ pub class Scroll < Widget
     "scroll"
   end
 
+  pub def part_type : String
+    "scroll"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

@@ -56,6 +56,10 @@ pub class Tabs < Widget
     "tabs"
   end
 
+  pub def part_type : String
+    "tabs"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end

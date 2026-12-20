@@ -37,6 +37,10 @@ class Popup < Scroll
     "dropdown-list"
   end
 
+  pub def part_type : String
+    "dropdown-list"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end
@@ -112,6 +116,10 @@ pub class Dropdown < Widget
   end
 
   pub def style_type : String
+    "dropdown"
+  end
+
+  pub def part_type : String
     "dropdown"
   end
 

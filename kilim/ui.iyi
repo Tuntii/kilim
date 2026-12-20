@@ -129,7 +129,7 @@ pub class Ui < Context
       @transitions << {w, from, now}
       # Until the next frame it shows where it starts, so a resolve before then
       # eases from what was drawn, not from a target never shown.
-      w.shown_style = w.resolved_style.eased(from, 0_f32)
+      show(w, w.resolved_style.eased(from, 0_f32))
       s = w.resolved_style
       d = Math.max(Math.max(s.tr_background, s.tr_color), Math.max(s.tr_border, s.tr_accent))
       @transitions_end = Math.max(@transitions_end, now + d.to_i64)
@@ -144,15 +144,22 @@ pub class Ui < Context
     @transitions = @transitions.reject do |t|
       w, from, at = t
       s = attached?(w) ? w.resolved_style.eased(from, (now - at).clamp(0_i64, 100_000_i64).to_f32) : nil
-      w.shown_style = s
+      show(w, s)
       s.nil?
     end
     @paint_pending = true
   end
 
+  # w shows s while it eases (nil: its resolved style again), and so do its parts: they
+  # are worked out from s, not kept, so an animation leaves nothing behind.
+  def show(w : Widget, s : Style?) : Nil
+    w.shown_style = s
+    w.shown_parts = s && !w.style_parts.empty? ? @styler.parts_for(w, s) : nil
+  end
+
   def stop_transitions : Nil
     @paint_pending = true unless @transitions.empty?
-    @transitions.each { |t| t[0].shown_style = nil }
+    @transitions.each { |t| show(t[0], nil) }
     @transitions.clear
     @styler.take_started
   end

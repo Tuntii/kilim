@@ -213,7 +213,7 @@ pub class Styler
       list.each do |e|
         sc = e.rule.scheme
         next if (sc == 1_u8 && dark) || (sc == 2_u8 && !dark)
-        m << e if matches?(e.rule.selector, w)
+        m << e if matches?(e.rule.selector, w, true)
       end
       matched[part] = m unless m.empty?
     end
@@ -238,16 +238,24 @@ pub class Styler
     found
   end
 
-  def build_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry))) : Hash({String, UInt8}, Style)
+  # w's parts worked out from ws (a style a transition shows), neither cached nor
+  # interned: each frame of an animation makes new ones.
+  pub def parts_for(w : Widget, ws : Style) : Hash({String, UInt8}, Style)
+    build_parts(w, ws, w.state_bits, match_parts(w, w.style_parts), false)
+  end
+
+  def build_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry)), keep : Bool = true) : Hash({String, UInt8}, Style)
     found = {} of {String, UInt8} => Style
     w.style_parts.each do |part|
       m = matched[part]? || [] of Entry
-      plain = compute_part(m, ws, part, 0_u8, true)
+      plain = compute_part(m, ws, part, 0_u8, 0_u8, true, keep)
       sets = w.part_state_sets(part)
       item = sets.size > 1 || sets[0] != 0_u8
       sets.each do |st|
-        full = compute_part(m, ws, part, item ? st : bits, false)
-        found[{part, st}] = sized(full, plain)
+        # States before `::` are the widget's; after it, the item's (or, for a plain
+        # part, the widget's again).
+        full = compute_part(m, ws, part, bits, item ? st : bits, false, keep)
+        found[{part, st}] = sized(full, plain, keep)
       end
     end
     found
@@ -259,26 +267,26 @@ pub class Styler
   end
 
   # full, with plain's sizes and padding.
-  def sized(full : Style, plain : Style) : Style
+  def sized(full : Style, plain : Style, keep : Bool = true) : Style
     return full if full.width == plain.width && full.height == plain.height && full.padding == plain.padding
     s = full.copy
     s.width = plain.width
     s.height = plain.height
     s.padding = plain.padding
-    intern(s)
+    keep ? intern(s) : s
   end
 
   # A part's style from the rules matched for it: those whose states (the widget's,
   # before `::`, and the part's, after it) are within bits; with stateless, only rules
   # with no state at all.
-  def compute_part(m : Array(Entry), ws : Style, part : String, bits : UInt8, stateless : Bool) : Style
+  def compute_part(m : Array(Entry), ws : Style, part : String, wbits : UInt8, pbits : UInt8, stateless : Bool, keep : Bool = true) : Style
     use = m.select do |e|
       sel = e.rule.selector
       last = sel.parts[sel.parts.size - 1]
       if stateless
         last.states == 0_u8 && sel.part_states == 0_u8
       else
-        last.states & bits == last.states && sel.part_states & bits == sel.part_states
+        last.states & wbits == last.states && sel.part_states & pbits == sel.part_states
       end
     end
     use.sort_in_place_by { |e| e.key }
@@ -290,7 +298,7 @@ pub class Styler
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }
       @vars.widget = nil
     end
-    intern(s)
+    keep ? intern(s) : s
   end
 
   # What widget(<property>) reads: the widget's resolved values.
@@ -319,9 +327,11 @@ pub class Styler
     end
   end
 
-  def matches?(sel : Selector, w : Widget) : Bool
+  # part_rule: the last compound's type may also name w's part type (a subclass with
+  # a type of its own keeps the parts and rules of the widget it is built on).
+  def matches?(sel : Selector, w : Widget, part_rule : Bool = false) : Bool
     i = sel.parts.size - 1
-    return false unless part?(sel.parts[i], w)
+    return false unless part?(sel.parts[i], w, part_rule)
     return true if i == 0
     # Two parts or fewer cannot backtrack; longer ones remember where they failed.
     failed = i > 1 ? Set(Tuple(Int32, UInt64)).new : nil
@@ -357,9 +367,9 @@ pub class Styler
     ok
   end
 
-  def part?(c : Compound, w : Widget) : Bool
+  def part?(c : Compound, w : Widget, part_rule : Bool = false) : Bool
     if t = c.type
-      return false unless t == w.style_type
+      return false unless t == w.style_type || (part_rule && t == w.part_type)
     end
     if id = c.id
       return false unless w.id == id
@@ -535,17 +545,16 @@ pub class Styler
   def add(s : Stylesheet, sheet : Int32) : Nil
     s.rules.each do |r|
       e = Entry.new(r, sheet)
+      ps = r.selector.parts
+      @combinators = true if ps.size > 1
+      (ps.size - 1).times { |i| @ancestor_states = true if ps[i].states != 0_u8 }
       # Part rules are kept apart: a widget's own style never sees them.
       if pt = r.selector.part
         (@part_by_name[pt] ||= [] of Entry) << e
         # A rule with only a type (or *) and states matches by type and states alone.
-        ps = r.selector.parts
         @part_complex << pt unless ps.size == 1 && ps[0].id.nil? && ps[0].classes.empty?
         next
       end
-      ps = r.selector.parts
-      @combinators = true if ps.size > 1
-      (ps.size - 1).times { |i| @ancestor_states = true if ps[i].states != 0_u8 }
       last = r.selector.parts[r.selector.parts.size - 1]
       key = if id = last.id
               "#" + id

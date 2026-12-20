@@ -40,6 +40,10 @@ pub class RadioGroup < Widget
     "radio-group"
   end
 
+  pub def part_type : String
+    "radio-group"
+  end
+
   pub def style_parts : Array(String)
     type_parts
   end
