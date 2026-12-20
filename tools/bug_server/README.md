@@ -1,7 +1,7 @@
 # bug_server
 
 The receiver for kilim's developer-experience reports ([docs/telemetry.md](../../docs/telemetry.md)),
-at https://bug.kilim.rustapi.cloud. It accepts `POST /v1/events`, keeps events as one
+at https://bug.kilim.tuntii.com. It accepts `POST /v1/events`, keeps events as one
 JSON line each in a file per UTC day for 90 days, and shows them grouped at `/`
 (basic auth). `/privacy` says what is collected; `/healthz` answers `ok`.
 
@@ -27,7 +27,7 @@ password long and random, the page has no lockout); it is not in the repository.
 
 1. Link a plain `listen 80` server for the name that serves
    `/.well-known/acme-challenge/` from `/var/www/html`; `nginx -t`, reload.
-2. `certbot certonly --webroot -w /var/www/html -d bug.kilim.rustapi.cloud`
+2. `certbot certonly --webroot -w /var/www/html -d bug.kilim.tuntii.com`
    (renewals then run on their own).
 3. Replace it with `nginx.conf`; `nginx -t`, reload.
 

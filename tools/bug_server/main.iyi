@@ -1,5 +1,5 @@
 # kilim's developer-experience report receiver (docs/telemetry.md), behind nginx at
-# bug.kilim.rustapi.cloud. Environment:
+# bug.kilim.tuntii.com. Environment:
 #   BUG_DATA  where the day files go (default /data)
 #   BUG_PORT  the port to listen on (default 8787)
 #   BUG_USER, BUG_PASS  the page's basic-auth login (required)
