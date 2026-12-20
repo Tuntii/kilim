@@ -56,6 +56,9 @@ it, in logical pixels.
 | `text(x, y, s, colour, font)` | Text, its top-left at x, y; the font may be left out. |
 | `measure(s, font)`, `line_height(font)` | Text size, to lay text out. |
 | `draw_image(img, r)` | An image scaled to fill r. |
+| `draw_image(img, r, radius)` | The same with its corners rounded (smoothly, on every backend); the rounded copy is kept for the next frames. |
+| `fill_gradient(r, radius, gradient)` | A `Kilim::Gradient::Gradient` (an angle and `Stop`s) over r; drawn once per size and kept. |
+| `style.paint_background(c, r, radius)` | The style's background, gradient or colour, as kilim's own widgets paint it. |
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
 | `palette` | The window's colours: see [Theming](theming.md). |

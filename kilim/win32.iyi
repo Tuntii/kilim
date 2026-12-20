@@ -46,6 +46,19 @@ lib ::LibWin
     y : Int32
   end
 
+  struct SizeI
+    cx : Int32
+    cy : Int32
+  end
+
+  # BLENDFUNCTION: AC_SRC_OVER, 0, constant alpha, AC_SRC_ALPHA.
+  struct BlendFunction
+    op : UInt8
+    flags : UInt8
+    alpha : UInt8
+    format : UInt8
+  end
+
   struct RectI
     left : Int32
     top : Int32
@@ -114,6 +127,7 @@ lib ::LibWin
   fun CreateDIBSection(dc : Void*, bmi : BitmapInfoHeader*, usage : UInt32, bits : Void**, section : Void*, offset : UInt32) : Void*
   fun SelectObject(dc : Void*, obj : Void*) : Void*
   fun DeleteObject(obj : Void*) : Int32
+  fun UpdateLayeredWindow(hwnd : Void*, dst_dc : Void*, dst : Point*, size : SizeI*, src_dc : Void*, src : Point*, key : UInt32, blend : BlendFunction*, flags : UInt32) : Int32
 end
 
 @[Link("imm32")]
@@ -328,6 +342,9 @@ pub VK_Z       = 0x5A_u64
 
 pub GWLP_USERDATA       = -21
 pub WS_OVERLAPPEDWINDOW = 0x00CF0000_u32
+pub WS_POPUP = 0x80000000_u32
+pub WS_EX_LAYERED = 0x00080000_u32
+pub ULW_ALPHA = 2_u32
 pub CW_USEDEFAULT       = -2147483648
 pub SW_HIDE             = 0
 pub SW_SHOWNORMAL       = 1

@@ -2,7 +2,9 @@
 
 module kilim/style
 
-import kilim/canvas::{Color, Font, DEFAULT_FONT_SIZE}
+import kilim/geom::{Rect}
+import kilim/canvas::{Canvas, Color, Font, DEFAULT_FONT_SIZE}
+import kilim/gradient::{Gradient}
 
 pub struct Insets
   getter t : Float32
@@ -46,6 +48,17 @@ pub class Style
   property tr_color : Float32 = 0_f32
   property tr_border : Float32 = 0_f32
   property tr_accent : Float32 = 0_f32
+  # A gradient drawn instead of background; nil: none. It does not animate.
+  property gradient : Gradient? = nil
+
+  # The background, gradient or colour, over r with corners rounded by radius.
+  pub def paint_background(c : Canvas, r : Rect, radius : Float32) : Nil
+    if g = @gradient
+      c.fill_gradient(r, radius, g)
+    elsif @background.a > 0
+      c.fill_round_rect(r, radius, @background)
+    end
+  end
 
   pub def font : Font
     Font.new(@font_size, @bold)
@@ -59,7 +72,8 @@ pub class Style
   # This style with its colours eased from `from` toward its own, `ms` milliseconds in
   # (ease-out); nil once every transition is over.
   pub def eased(from : Style, ms : Float32) : Style?
-    bg, d1 = ease(from.background, @background, @tr_background, ms)
+    # From a gradient there is no one colour to ease from: the new background shows at once.
+    bg, d1 = from.gradient ? {@background, true} : ease(from.background, @background, @tr_background, ms)
     fg, d2 = ease(from.color, @color, @tr_color, ms)
     bc, d3 = ease(from.border_color, @border_color, @tr_border, ms)
     ac, d4 = ease(from.accent, @accent, @tr_accent, ms)
@@ -98,6 +112,7 @@ pub class Style
     s.tr_color = @tr_color
     s.tr_border = @tr_border
     s.tr_accent = @tr_accent
+    s.gradient = @gradient
     s
   end
 
@@ -147,6 +162,9 @@ pub class Style
       {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
       {@width, @border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
       b << @bold
+      if g = @gradient
+        b << ';' << g.key
+      end
     end
   end
 
@@ -155,7 +173,14 @@ pub class Style
       @radius == o.radius && @border_width == o.border_width && @shadow_color == o.shadow_color &&
       @shadow_x == o.shadow_x && @shadow_y == o.shadow_y && @shadow_blur == o.shadow_blur &&
       @shadow_spread == o.shadow_spread && @tr_background == o.tr_background && @tr_color == o.tr_color &&
-      @tr_border == o.tr_border && @tr_accent == o.tr_accent
+      @tr_border == o.tr_border && @tr_accent == o.tr_accent && same_gradient?(o)
+  end
+
+  def same_gradient?(o : Style) : Bool
+    a = @gradient
+    b = o.gradient
+    return b.nil? if a.nil?
+    !b.nil? && a.key == b.key
   end
 end
 

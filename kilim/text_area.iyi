@@ -236,7 +236,7 @@ pub class TextArea < Widget
   pub def draw(c : Canvas) : Nil
     st = style
     draw_shadow(c, bounds, st.radius, st)
-    c.fill_round_rect(bounds, st.radius, st.background)
+    st.paint_background(c, bounds, st.radius)
     draw_border(c, bounds, st.radius, st.border_color, st)
     clip = bounds.inset(style.padding.l / 2)
     c.push_clip(clip)

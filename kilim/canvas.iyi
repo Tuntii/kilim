@@ -4,7 +4,11 @@ module kilim/canvas
 
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
+pub import kilim/color
+# Color lives in kilim/color (Image needs it too); the name stays here for importers.
+pub alias Color = Kilim::Color::Color
 import kilim/image::{Image}
+import kilim/gradient::{Gradient}
 import kilim/report::{Report}
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
@@ -33,55 +37,6 @@ pub struct Font
   # How much larger than the default size.
   pub def scale : Float32
     @size / DEFAULT_FONT_SIZE
-  end
-end
-
-pub struct Color
-  getter r : UInt8
-  getter g : UInt8
-  getter b : UInt8
-  getter a : UInt8
-
-  def initialize(@r : UInt8, @g : UInt8, @b : UInt8, @a : UInt8 = 255_u8)
-  end
-
-  # From 0-255 channels; out-of-range values are clamped.
-  pub def self.rgb(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Color
-    Color.new(r.clamp(0, 255).to_u8, g.clamp(0, 255).to_u8, b.clamp(0, 255).to_u8, a.clamp(0, 255).to_u8)
-  end
-
-  # From "#rrggbb" or "#rrggbbaa" (the # is optional). Raises on anything else.
-  pub def self.hex(s : String) : Color
-    h = s.starts_with?('#') ? s[1, s.size - 1] : s
-    unless h.size == 6 || h.size == 8
-      Report.misuse("canvas.bad_hex", "not a hex colour")
-      raise "not a hex colour: #{s}"
-    end
-    v = 0_u32
-    h.each_char do |ch|
-      o = ch.ord
-      d = case o
-          when 48..57 then o - 48
-          when 97..102 then o - 87
-          when 65..70 then o - 55
-          else
-            Report.misuse("canvas.bad_hex", "not a hex colour")
-            raise "not a hex colour: #{s}"
-          end
-      v = (v << 4) | d.to_u32
-    end
-    v = (v << 8) | 0xff_u32 if h.size == 6
-    Color.new((v >> 24).to_u8, ((v >> 16) & 0xff_u32).to_u8, ((v >> 8) & 0xff_u32).to_u8, (v & 0xff_u32).to_u8)
-  end
-
-  # t of the way from this colour to o (0 is this one, 1 is o).
-  pub def mix(o : Color, t : Float32) : Color
-    t = t.clamp(0_f32, 1_f32)
-    Color.new(channel(@r, o.r, t), channel(@g, o.g, t), channel(@b, o.b, t), channel(@a, o.a, t))
-  end
-
-  def channel(a : UInt8, b : UInt8, t : Float32) : UInt8
-    (a.to_f32 + (b.to_f32 - a.to_f32) * t).round.to_u8
   end
 end
 
@@ -317,4 +272,114 @@ pub abstract class Canvas
   pub abstract def pop_clip : Nil
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?
   pub abstract def visible?(r : Rect) : Bool
+
+  # --- gradients and rounded images: rendered once per size, then drawn as images ---
+
+  # Makes r fully transparent (a see-through window's frame starts so). Only a
+  # canvas that draws into a window with an alpha channel does anything.
+  pub def clear_transparent(r : Rect) : Nil
+  end
+
+  # Device pixels per logical unit; the backends that scale answer their own.
+  pub def density : Float32
+    1_f32
+  end
+
+  # Most pixels, and most pixels a side, one gradient is rendered at; a larger
+  # area gets a smaller render, stretched by draw_image (a linear gradient
+  # stretches without visible loss).
+  GRADIENT_CAP = 1_048_576
+  GRADIENT_SIDE = 2048
+  # Bytes of gradient renders and rounded copies kept; the least recently drawn go
+  # first. A frame that draws more than this makes some of them again each frame.
+  PAINT_BYTES = 67_108_864
+
+  # key => {source image (nil for a gradient), what is drawn}. The source is kept so
+  # the object_id in the key is not reused while the entry lives.
+  # shortcut: a kept entry also keeps its source alive; fine while apps hold their
+  # images anyway, a weak reference if one day they do not.
+  @paint = {} of String => Tuple(Image?, Image)
+  # Keys, least recently drawn first.
+  @paint_order = [] of String
+  getter paint_bytes : Int32 = 0
+  getter gradient_renders : Int32 = 0
+  getter rounded_renders : Int32 = 0
+  getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
+
+  # The native copy a backend made of img is no longer needed: kilim will not draw
+  # img again. Backends that keep one release it.
+  pub def forget_image(img : Image) : Nil
+  end
+
+  # g over r with its corners rounded by radius.
+  pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
+    return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
+    return if g.stops.empty?
+    pw, ph, f = paint_size(r, GRADIENT_CAP, GRADIENT_SIDE)
+    rp = Canvas.corner(r, radius) * density * f
+    key = "#{g.key}|#{pw}x#{ph}|#{rp}"
+    img = recall(key)
+    unless img
+      img = g.render(pw, ph, rp)
+      @gradient_renders += 1
+      remember(key, nil, img)
+    end
+    @last_gradient_size = {pw, ph}
+    draw_image(img, r)
+  end
+
+  # img scaled into r with its corners rounded by radius (logical units). The
+  # rounded copy is made at the device size r is drawn at, and kept.
+  pub def draw_image(img : Image, r : Rect, radius : Float32) : Nil
+    return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
+    rad = Canvas.corner(r, radius)
+    return draw_image(img, r) if rad <= 0
+    pw, ph, f = paint_size(r, GRADIENT_CAP * 4, 8192)
+    rp = rad * density * f
+    key = "#{img.object_id}|#{pw}x#{ph}|#{rp}"
+    cut = recall(key)
+    unless cut
+      cut = img.scaled(pw, ph).rounded(rp, rp)
+      @rounded_renders += 1
+      remember(key, img, cut)
+    end
+    draw_image(cut, r)
+  end
+
+  # r's size in device pixels, shrunk to at most cap pixels and side a side, and the
+  # factor it was shrunk by.
+  def paint_size(r : Rect, cap : Int32, side : Int32) : Tuple(Int32, Int32, Float32)
+    d = density
+    fw = r.w * d
+    fh = r.h * d
+    f = 1_f32
+    f = Math.sqrt(cap / (fw * fh)).to_f32 if fw * fh > cap
+    f = Math.min(f, side / fw) if fw * f > side
+    f = Math.min(f, side / fh) if fh * f > side
+    {Math.max(1, (fw * f).round.to_i), Math.max(1, (fh * f).round.to_i), f}
+  end
+
+  def recall(key : String) : Image?
+    e = @paint[key]?
+    return nil unless e
+    if @paint_order.last? != key
+      @paint_order.delete(key)
+      @paint_order << key
+    end
+    e[1]
+  end
+
+  def remember(key : String, src : Image?, img : Image) : Nil
+    @paint[key] = {src, img}
+    @paint_order << key
+    @paint_bytes += img.width * img.height * 4
+    while @paint_bytes > PAINT_BYTES && @paint_order.size > 1
+      old = @paint_order.shift
+      if e = @paint.delete(old)
+        @paint_bytes -= e[1].width * e[1].height * 4
+        forget_image(e[1])
+      end
+    end
+  end
+
 end
