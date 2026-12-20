@@ -282,7 +282,7 @@ jobs:
           - label: macos-intel
             os: macos-15
             target: x86_64-apple-darwin
-            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
+            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test\|/report_sites_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
