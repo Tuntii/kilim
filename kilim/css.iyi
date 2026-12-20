@@ -16,6 +16,9 @@ MAX_DEPTH = 32
 # How many operators one value may chain (calc's + - * /, min's and max's commas):
 # evaluating a chain recurses once per term.
 MAX_TERMS = 1000
+# How many selectors one rule may have once nested lists are multiplied out
+# (`a, b` under `c, d` is four): each level would otherwise double them.
+MAX_SELECTORS = 1000
 
 # A mistake in a stylesheet, where it starts.
 pub class StyleError
@@ -927,14 +930,15 @@ class SheetParser < Scanner
       return if failed?
       ind = peek_indent(@i)
       return if ind < 0 || ind <= header
+      skip_blank_lines
       n = indent
       skip_space
       if eol? || eof?
         advance
         next
       end
-      return unless indent_ok
       if header >= 0
+        return unless indent_ok
         blk = n if blk < 0
         if n != blk
           fail(line, 1, "inconsistent indentation")
@@ -968,6 +972,14 @@ class SheetParser < Scanner
       var_line(scheme)
       return false
     end
+    unless brace_on_line? || (child_follows?(n) && !ends_with_child?)
+      # No '{' on the line and nothing indented under it: CSS whose selector or brace
+      # goes on to later lines (`#side` then `label { ... }` is `#side label`).
+      self.easy = false
+      rule(scheme)
+      self.easy = true
+      return true
+    end
     rule_item(n, scheme, nil)
   end
 
@@ -996,6 +1008,10 @@ class SheetParser < Scanner
     end
     unless eol? || eof?
       fail("unexpected '#{peek}'")
+      return false
+    end
+    unless child_follows?(n)
+      fail(l, k, "nothing is indented under @#{name}")
       return false
     end
     advance
@@ -1082,6 +1098,10 @@ class SheetParser < Scanner
               end
             end
             return false if failed?
+            if sels.size > MAX_SELECTORS
+              fail(l, k, "too many selectors")
+              return false
+            end
           else
             sels << s
           end
@@ -1160,6 +1180,7 @@ class SheetParser < Scanner
       break if failed?
       ind = peek_indent(@i)
       break if ind < 0 || ind <= n
+      skip_blank_lines
       m = indent
       skip_space
       if eol? || eof?
@@ -1315,15 +1336,21 @@ class SheetParser < Scanner
       mixed = true if c != first
       n += 1
     end
-    @indent_mixed = mixed || (n > 0 && @indent_char != '\0' && first != @indent_char)
-    @indent_char = first if n > 0 && @indent_char == '\0'
+    @indent_mixed = mixed
+    @indent_first = n > 0 ? first : '\0'
     n
   end
 
+  # Called once the line has content, in a block: its indent may not mix tabs and
+  # spaces, and every block line indents with the same character.
   def indent_ok : Bool
-    return true unless @indent_mixed
-    fail(line, 1, "tabs and spaces are mixed")
-    false
+    f = @indent_first
+    if @indent_mixed || (f != '\0' && @indent_char != '\0' && f != @indent_char)
+      fail(line, 1, "tabs and spaces are mixed")
+      return false
+    end
+    @indent_char = f if @indent_char == '\0'
+    true
   end
 
   # The indent of the next line with content, from j (a line start); -1 at the end.
@@ -1339,6 +1366,7 @@ class SheetParser < Scanner
       return -1 if k >= @chars.size
       c = @chars[k]
       unless c == '\n' || c == '\r' || (c == '/' && k + 1 < @chars.size && @chars[k + 1] == '/')
+        @content_at = j
         return n
       end
       while k < @chars.size && @chars[k] != '\n'
@@ -1361,6 +1389,14 @@ class SheetParser < Scanner
     PROPS.has_key?(b)
   end
 
+  # Moves to the line peek_indent last found, past the blank ones before it: each
+  # blank line is read once, not once per peek.
+  def skip_blank_lines : Nil
+    while @i < @content_at && !eof?
+      advance
+    end
+  end
+
   # Is the next line with content indented deeper than m?
   def child_follows?(m : Int32) : Bool
     j = @i
@@ -1369,6 +1405,19 @@ class SheetParser < Scanner
     end
     return false if j >= @chars.size
     peek_indent(j + 1) > m
+  end
+
+  # Does this line end with '>' (a CSS selector going on below)?
+  def ends_with_child? : Bool
+    j = @i
+    last = ' '
+    while j < @chars.size && @chars[j] != '\n'
+      break if @chars[j] == '/' && j + 1 < @chars.size && @chars[j + 1] == '/'
+      c = @chars[j]
+      last = c unless c == ' ' || c == '\t' || c == '\r'
+      j += 1
+    end
+    last == '>'
   end
 
   # Does this line hold a '{' (a CSS block) before any // comment?
@@ -1740,5 +1789,7 @@ class SheetParser < Scanner
   @order : Int32
   @indent_char : Char = '\0'
   @indent_mixed : Bool = false
+  @indent_first : Char = '\0'
+  @content_at : Int32 = 0
   @nesting : Int32 = 0
 end

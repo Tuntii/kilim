@@ -117,7 +117,7 @@ def main : Int32
   expect_eq selectors(s).sorted, ["button", "label"], "a list across lines"
   s = sheet("@dark { button { gap: 1 } }\n@light\n  label\n    gap 1\n")
   expect_eq s.rules.map { |r| r.scheme }.sorted, [1_u8, 2_u8], "braced and indented schemes"
-  expect_eq sheet("button").rules.size, 0, "a selector with no block sets nothing"
+  expect_eq err("button").message, "'{' is missing", "a selector with no block is unfinished CSS"
 
   # test_declarations
   s = sheet("button\n  color: white;\n  gap 2; radius 3\n")
@@ -149,6 +149,30 @@ def main : Int32
   expect d.is_a?(Array(Decl)) && d.size == 2, "inline on lines"
   d = parse_inline("color: var(--x); gap: 1")
   expect d.is_a?(Array(Decl)) && d.size == 2, "inline CSS"
+
+  # test_review_fixes
+  # Nested lists multiply: a short sheet must not make millions of rules.
+  wide = String.build do |b|
+    b << "button, label\n"
+    12.times { |i| b << "  " * (i + 1) << ":hover, :focus\n" }
+    b << "  " * 13 << "gap 1\n"
+  end
+  e2 = Stylesheet.parse(wide)
+  expect e2.is_a?(StyleError) && e2.message == "too many selectors", "a nested list blow-up is an error (#{e2.is_a?(Stylesheet) ? e2.rules.size : e2})"
+  # A selector whose block is on a later line is CSS, as before.
+  expect_eq selectors(sheet("#side\nlabel { gap: 1 }")), ["#side label"], "a descendant across lines"
+  expect_eq selectors(sheet("button\n.primary { gap: 1 }")), ["button .primary"], "a class across lines"
+  expect_eq selectors(sheet("row >\n  label { gap: 1 }")), ["row > label"], "a child across lines"
+  expect_eq selectors(sheet("button\n/* c */\n{ gap: 1 }")), ["button"], "a comment before the brace"
+  # Whitespace on blank lines and top-level CSS do not fix the indent character.
+  expect Stylesheet.parse("brand = #000\n\t\nbutton\n  gap 1\n").is_a?(Stylesheet), "a tab on a blank line"
+  expect Stylesheet.parse("  \nbutton\n\tgap 1\n").is_a?(Stylesheet), "spaces on a blank line"
+  expect Stylesheet.parse("\tbutton { gap: 1 }\n  label { gap: 2 }").is_a?(Stylesheet), "top-level CSS indented both ways"
+  # @light/@dark need something indented under them.
+  expect_eq err("@dark\nbrand = #000\n").message, "nothing is indented under @dark", "an empty @dark"
+  # Many blank lines parse in linear time (this took minutes before).
+  big = sheet("button { gap: 1 }" + "\n" * 60000 + "label\n" + "\n" * 60000 + "  gap 2\n")
+  expect_eq selectors(big).sorted, ["button", "label"], "blank lines"
 
   puts "easy_sheet_test OK"
   0
