@@ -14,6 +14,10 @@ import kilim/radio_group::{RadioGroup}
 import kilim/tabs::{Tabs}
 import kilim/label::{Label}
 import kilim/event::*
+import kilim/list_view::{ListView, ListRow}
+import kilim/scroll::{Scroll}
+import kilim/textbox::{Textbox}
+import kilim/dropdown::{Dropdown}
 import kilim/ui::{Ui}
 import kilim/css::*
 import kilim/testing::*
@@ -121,6 +125,48 @@ def main : Int32
   rc = draw(Tabs.new(["One", "Two"], [Label.new("1"), Label.new("2")] of Widget), "tabs { accent-color: #f00 }")
   i = rc.calls.index { |c| c.starts_with?("rfill") && c.includes?(",2.0 ") } || -1
   expect i >= 0 && rc.colors[i] == RED, "an old sheet still colours the indicator"
+
+  # test_list_rows
+  lv = ListView.new
+  lv.rows = [ListRow.new("Head", header: true), ListRow.new("a"), ListRow.new("b", "detail")]
+  lv.selected = 1
+  rc = draw(lv, "list-view::row:selected { background: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("fill ") && rc.colors[rc.calls.index(c) || 0] == RED } || -1
+  expect i >= 0, "the selected row is red (#{rc.calls})"
+  hl = ListView.new
+  hl.rows = [ListRow.new("Head", header: true), ListRow.new("a")]
+  rc = draw(hl, "list-view::header { color: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("text") && c.ends_with?("Head") } || -1
+  expect i >= 0 && rc.colors[i] == RED, "a red header"
+  tall = ListView.new
+  tall.rows = [ListRow.new("a"), ListRow.new("b", "two lines")]
+  draw(tall, "list-view::row { height: 40 }")
+  expect_eq tall.row_rect(0).h, 40_f32, "a one-line row grows to the minimum"
+  expect tall.row_rect(1).h >= 40_f32, "a two-line row is at least that"
+  pad = ListView.new
+  pad.rows = [ListRow.new("a")]
+  draw(pad, "list-view { padding: 10 }")
+  expect_eq pad.row_rect(0).h, 36_f32, "an old sheet's padding still pads rows (16 + 2 x 10)"
+
+  # test_scrollbar
+  long = ListView.new
+  long.rows = (0...100).map { |k| ListRow.new("row #{k}") }
+  sc = Scroll.new(long)
+  rc = draw(sc, "scroll::scrollbar { width: 10; background: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("rfill") && rc.colors[rc.calls.index(c) || 0] == RED } || -1
+  expect i >= 0 && rc.calls[i].includes?(",10.0,"), "a 10-wide red scroll thumb (#{rc.calls.last(3)})"
+
+  # test_text_parts
+  tb = Textbox.new("", "hello")
+  tb.select_all
+  rc = draw(tb, "textbox::selection { background: #f00 }")
+  i = rc.calls.index { |c| c.starts_with?("fill ") && rc.colors[rc.calls.index(c) || 0] == RED } || -1
+  expect i >= 0, "a red selection"
+
+  # test_dropdown_arrow
+  rc = draw(Dropdown.new(["a", "b"]), "dropdown::arrow { color: #f00 }")
+  lines = (0...rc.calls.size).select { |k| rc.calls[k].starts_with?("line") }
+  expect lines.size == 2 && lines.all? { |k| rc.colors[k] == RED }, "a red arrow"
 
   puts "parts_draw_test OK"
   0

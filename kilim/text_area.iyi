@@ -254,7 +254,7 @@ pub class TextArea < Widget
             xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
             xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
-            c.fill_rect(Rect.new(xa, y, xb - xa, @lh), c.palette.selection) if xb > xa
+            c.fill_rect(Rect.new(xa, y, xb - xa, @lh), part_style("selection").background) if xb > xa
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)
@@ -263,7 +263,7 @@ pub class TextArea < Widget
     end
     if focused && @caret_visible
       if r = caret_rect
-        c.line(r.x, r.y, r.x, r.y + r.h, st.color)
+        draw_caret(c, r)
       end
     end
     c.pop_clip
@@ -272,7 +272,7 @@ pub class TextArea < Widget
     if range > 0
       th = @bounds.h * view_h / total
       ty = @bounds.y + @offset / range * (@bounds.h - th)
-      c.fill_round_rect(Rect.new(@bounds.x + @bounds.w - SCROLLBAR_W, ty, SCROLLBAR_W, th), SCROLLBAR_W / 2, c.palette.scrollbar)
+      draw_scroll_thumb(c, @bounds.x + @bounds.w, ty, th)
     end
   end
 

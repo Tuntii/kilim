@@ -887,7 +887,7 @@ pub PARTS = {
   "radio-group" => ["option", "dot"], "progress-bar" => ["track", "fill"],
   "tabs" => ["tab", "indicator", "divider"], "scroll" => ["scrollbar"],
   "text-area" => ["scrollbar", "selection", "caret"], "textbox" => ["selection", "caret"],
-  "list-view" => ["row", "header"], "dropdown" => ["arrow"],
+  "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
 }
 
 # A part some widget type has.

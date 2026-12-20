@@ -4,6 +4,7 @@ module kilim/widget
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
+import kilim/theme::{SCROLLBAR_W}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
@@ -101,6 +102,34 @@ pub abstract class Widget
       end
     end
     style
+  end
+
+  # The scroll thumb in r's right edge: its part's width, colour and radius, or the
+  # theme's for a widget type without the part.
+  def scrollbar_w : Float32
+    style_parts.includes?("scrollbar") ? part_size(part_style("scrollbar").width, SCROLLBAR_W) : SCROLLBAR_W
+  end
+
+  def draw_scroll_thumb(c : Canvas, x_right : Float32, y : Float32, h : Float32) : Nil
+    w = scrollbar_w
+    if style_parts.includes?("scrollbar")
+      sb = part_style("scrollbar")
+      c.fill_round_rect(Rect.new(x_right - w, y, w, h), part_radius(sb.radius, w / 2), sb.background)
+    else
+      c.fill_round_rect(Rect.new(x_right - w, y, w, h), w / 2, c.palette.scrollbar)
+    end
+  end
+
+  # A text field's caret in r: one line in the caret part's colour, or a bar as wide as
+  # its width.
+  def draw_caret(c : Canvas, r : Rect) : Nil
+    cp = part_style("caret")
+    col = cp.background.a > 0 ? cp.background : style.color
+    if cp.width > 1
+      c.fill_rect(Rect.new(r.x, r.y, cp.width, r.h), col)
+    else
+      c.line(r.x, r.y, r.x, r.y + r.h, col)
+    end
   end
 
   # A part's size or radius as set, or fallback when unset (a size 0, a radius below 0).

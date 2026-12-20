@@ -27,7 +27,7 @@ pub class Scroll < Widget
   end
 
   pub def preferred(c : Canvas) : Size
-    Size.new(@child.cached_preferred(c).w + SCROLLBAR_W, CONTROL_H)
+    Size.new(@child.cached_preferred(c).w + scrollbar_w, CONTROL_H)
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
@@ -40,7 +40,8 @@ pub class Scroll < Widget
 
   def place_child(c : Canvas) : Nil
     r = @bounds
-    @child.place(Rect.new(r.x, r.y - @offset, (r.w > SCROLLBAR_W ? r.w - SCROLLBAR_W : 0_f32), @content_h), c)
+    sw = scrollbar_w
+    @child.place(Rect.new(r.x, r.y - @offset, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
   end
 
   # Scrolls the least amount that makes r (screen coordinates) fully visible; the top wins if r is taller.
@@ -93,7 +94,7 @@ pub class Scroll < Widget
     if range > 0
       th = @bounds.h * @bounds.h / @content_h
       ty = @bounds.y + @offset / range * (@bounds.h - th)
-      c.fill_round_rect(Rect.new(@bounds.x + @bounds.w - SCROLLBAR_W, ty, SCROLLBAR_W, th), SCROLLBAR_W / 2, c.palette.scrollbar)
+      draw_scroll_thumb(c, @bounds.x + @bounds.w, ty, th)
     end
   end
 

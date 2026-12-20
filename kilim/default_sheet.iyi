@@ -88,6 +88,17 @@ pub DEFAULT_CSS = <<-CSS
   tabs::indicator { height: 2; background: widget(accent-color); }
   tabs::divider { height: 1; background: var(--border); }
 
+  list-view:focus { border-color: var(--focus-ring); }
+  list-view::row:hover { background: var(--row-hover); }
+  list-view::row:selected { background: var(--row-selected); }
+  list-view::row:focus { border-color: var(--focus-ring); }
+  list-view::header { color: widget(muted-color); }
+
+  *::scrollbar { width: 6; background: var(--scrollbar); }
+  textbox::selection, text-area::selection { background: var(--selection); }
+  textbox::caret, text-area::caret { background: widget(color); }
+  dropdown::arrow { color: var(--muted); }
+
   label.muted { color: var(--muted); }
 
   textbox, text-area {

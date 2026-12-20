@@ -178,8 +178,27 @@ pub class Styler
   # that resolve alike (type, style, states, matched rules) share one map.
   def resolve_parts(w : Widget, ws : Style) : Nil
     bits = w.state_bits
-    dark = @palette.dark
     parts = w.style_parts
+    simple = parts.none? { |p| @part_complex.includes?(p) }
+    if simple
+      # Type, style and states decide it: no rule needs matching against this widget.
+      key = {w.style_type, ws.object_id, bits}
+      found = @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, match_parts(w, parts)))
+    else
+      found = shared_parts(w, ws, bits, match_parts(w, parts))
+    end
+    old = w.part_styles
+    return if old && old.object_id == found.object_id
+    @changed = true
+    if o = old
+      w.invalidate if parts.any? { |p| layout_changed?(o[{p, 0_u8}]?, found[{p, 0_u8}]?) }
+    end
+    w.parts_resolved(found)
+  end
+
+  # The part rules that match w, by part.
+  def match_parts(w : Widget, parts : Array(String)) : Hash(String, Array(Entry))
+    dark = @palette.dark
     matched = {} of String => Array(Entry)
     parts.each do |part|
       next unless list = @part_by_name[part]?
@@ -191,6 +210,11 @@ pub class Styler
       end
       matched[part] = m unless m.empty?
     end
+    matched
+  end
+
+  # The map for widgets matched by the same rules.
+  def shared_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry))) : Hash({String, UInt8}, Style)
     found = if matched.empty?
               key = {w.style_type, ws.object_id, bits}
               @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, matched))
@@ -204,13 +228,7 @@ pub class Styler
               end
               @parts_cache[sig]? || (@parts_cache[sig] = build_parts(w, ws, bits, matched))
             end
-    old = w.part_styles
-    return if old && old.object_id == found.object_id
-    @changed = true
-    if o = old
-      w.invalidate if parts.any? { |p| layout_changed?(o[{p, 0_u8}]?, found[{p, 0_u8}]?) }
-    end
-    w.parts_resolved(found)
+    found
   end
 
   def build_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry))) : Hash({String, UInt8}, Style)
@@ -455,6 +473,7 @@ pub class Styler
     @index.clear
     @universal.clear
     @part_by_name.clear
+    @part_complex = Set(String).new
     @cache.clear
     @interned.clear
     @parts_cache.clear
@@ -510,6 +529,9 @@ pub class Styler
       # Part rules are kept apart: a widget's own style never sees them.
       if pt = r.selector.part
         (@part_by_name[pt] ||= [] of Entry) << e
+        # A rule with only a type (or *) and states matches by type and states alone.
+        ps = r.selector.parts
+        @part_complex << pt unless ps.size == 1 && ps[0].id.nil? && ps[0].classes.empty?
         next
       end
       ps = r.selector.parts
@@ -540,6 +562,8 @@ pub class Styler
   @index : Hash(String, Array(Entry))
   # Part rules by part name; the part maps shared by widgets that resolve alike.
   @part_by_name = {} of String => Array(Entry)
+  # Parts some rule reaches through an id, a class or an ancestor.
+  @part_complex = Set(String).new
   @parts_cache = {} of String => Hash({String, UInt8}, Style)
   @bare_parts = {} of {String, UInt64, UInt8} => Hash({String, UInt8}, Style)
   @universal : Array(Entry)

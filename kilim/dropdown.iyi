@@ -8,6 +8,7 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
+import kilim/css::{SELECTED}
 import kilim/scroll::{Scroll}
 import kilim/theme::*
 
@@ -65,6 +66,11 @@ class OptionRow < Widget
     f = s.font
     c.fill_round_rect(bounds.inset(2_f32), s.radius, s.background) if hovered || @owner_dd.highlight == @index
     c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, @owner_dd.selected == @index ? s.accent : s.color, f)
+  end
+
+  # `:selected` is the chosen option.
+  pub def state_bits : UInt8
+    @owner_dd.selected == @index ? super | SELECTED : super
   end
 
   # Picks on release, like a button click.
@@ -127,8 +133,9 @@ pub class Dropdown < Widget
     # Down arrow.
     ax = bounds.x + bounds.w - PADDING - CHECK_BOX / 2
     ay = bounds.y + bounds.h / 2
-    c.line(ax - 4, ay - 2, ax, ay + 2, c.palette.muted)
-    c.line(ax, ay + 2, ax + 4, ay - 2, c.palette.muted)
+    ac = part_style("arrow").color
+    c.line(ax - 4, ay - 2, ax, ay + 2, ac)
+    c.line(ax, ay + 2, ax + 4, ay - 2, ac)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
