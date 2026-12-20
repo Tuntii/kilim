@@ -1,0 +1,114 @@
+# What a developer-experience report may say (docs/telemetry.md): the codes kilim makes
+# and the words its own messages use. The receiver refuses anything else, so a report
+# typed by hand (curl, Postman) can say nothing kilim would not.
+#
+# A new fatal reason or misuse in kilim goes here too; test/report_catalogue_test.iyi
+# finds the ones that do not.
+
+module kilim/report_catalogue
+
+import std/set
+import kilim/css::{PROPS, KNOWN_TYPES, KEYWORDS}
+import kilim/report_text::{normalise, slug, EXACT_CODES, PREFIX_CODES, SUFFIX_CODES}
+
+# The reasons each backend's fatal path names, as written at its call.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub PLATFORM_REASONS = {
+  "d2d" => ["BindDC", "CreateBitmapFromDxgiSurface", "CreateDCRenderTarget", "CreateDeviceContext",
+            "CreateSolidColorBrush", "CreateSwapChainForHwnd", "CreateTextFormat", "CreateTextLayout",
+            "D2D1CreateFactory", "D3D11CreateDevice", "DWriteCreateFactory", "EndDraw", "GetAdapter",
+            "GetBuffer", "ID2D1Factory1::CreateDevice", "IDXGIFactory2", "Present1", "ResizeBuffers"],
+  "win32" => ["CreateDIBSection", "CreateWindowExW", "RegisterClassExW"],
+  "mac" => ["CGBitmapContextCreate NxN", "KilimView initWithFrame", "KilimView methods",
+            "NSWindow initWithContentRect", "no font", "objc_allocateClassPair"],
+  "sdl" => ["SDL_AddEventWatch", "SDL_CreateRenderer", "SDL_CreateWindow", "SDL_IOFromConstMem", "SDL_Init",
+            "SDL_RegisterEvents", "SDL_RenderReadPixels", "SDL_SaveBMP", "TTF_Init", "TTF_OpenFontIO"],
+  "x11" => ["FT_Init_FreeType", "FT_New_Memory_Face", "XOpenDisplay (no X server?)", "pipe2", "X error",
+            "unsupported X visual"],
+}
+
+# kilim's own raise sites: code => message.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub MISUSE = {
+  "canvas.bad_hex" => "not a hex colour",
+  "tabs.titles_pages" => "tabs: the number of titles and pages differ",
+}
+
+# Words of messages that are not in the tables above: what the fatal paths add, the
+# stylesheet's own vocabulary, and stage-2 properties.
+EXTRA_WORDS = "line col error hresult path id write colours as rrggbb or rgb rgba mix calc var min max " \
+              "hover active focus checked root light dark px ms s none transition duration animates " \
+              "background color border accent shadow takes x y blur spread colour width and a an the in " \
+              "goes only after darker lighter percentage number numbers value values one two three four is missing not closed bracket"
+
+pub def known_code?(kind : String, code : String) : Bool
+  case kind
+  when "style_error"
+    code == "other" || EXACT_CODES.values.includes?(code) || PREFIX_CODES.any? { |p| p[1] == code } ||
+      SUFFIX_CODES.any? { |p| p[1] == code }
+  when "platform"
+    PLATFORM_REASONS.any? { |area, reasons| reasons.any? { |r| "#{area}.#{slug(normalise(r))}" == code } }
+  when "misuse"
+    MISUSE.has_key?(code)
+  else
+    false
+  end
+end
+
+# Every word of message is one kilim's messages use, a hex error code or a placeholder
+# (N, NxN, '…', <path>, <id>).
+pub def known_words?(message : String) : Bool
+  vocab = vocabulary
+  words(message).all? { |w| vocab.includes?(w.downcase) || number_word?(w) || hex_word?(w) }
+end
+
+def vocabulary : Set(String)
+  v = Set(String).new
+  texts = [EXTRA_WORDS]
+  EXACT_CODES.each_key { |k| texts << k }
+  PREFIX_CODES.each { |p| texts << p[0] }
+  SUFFIX_CODES.each { |p| texts << p[0] }
+  PLATFORM_REASONS.each { |area, reasons| texts << area; reasons.each { |r| texts << r } }
+  MISUSE.each_value { |m| texts << m }
+  PROPS.each_key { |k| texts << k }
+  KNOWN_TYPES.each { |t| texts << t }
+  KEYWORDS.each { |k| texts << k }
+  texts.each { |t| words(t).each { |w| v << w.downcase } }
+  v
+end
+
+# Runs of letters, digits, _ and - (font-weight, SDL_Init and ID2D1Factory1 are one word).
+def words(text : String) : Array(String)
+  found = [] of String
+  cur = String::Builder.new
+  n = 0
+  (text + " ").each_char do |c|
+    if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+      cur << c
+      n += 1
+    elsif n > 0
+      found << cur.to_s
+      cur = String::Builder.new
+      n = 0
+    end
+  end
+  found
+end
+
+# N, NxN, NeN: numbers the normaliser left as N.
+def number_word?(w : String) : Bool
+  return false unless w.starts_with?("N")
+  w.each_char { |c| return false unless c == 'N' || c == 'x' || c == 'e' }
+  true
+end
+
+def hex_word?(w : String) : Bool
+  return false unless w.size > 2 && w.starts_with?("0x")
+  i = 0
+  w.each_char do |c|
+    i += 1
+    next if i <= 2
+    return false unless (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+  end
+  true
+end
