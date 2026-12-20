@@ -6,28 +6,43 @@ import std/file::{File, IOError}
 import std/dir::{Dir}
 import std/time::{Time}
 import tools/bug_server/events::*
+import tools/bug_server/unlink::{delete_quietly}
 
 DAY_MS = 86_400_000_i64
 
 pub class Store
-  def initialize(@dir : String)
+  # max_day_bytes: a day file stops growing there, so one busy sender cannot fill the disk
+  # or make the page load more than 90 of these.
+  def initialize(@dir : String, @max_day_bytes : Int64 = 2_000_000_i64)
     Dir.mkdir_p(@dir) unless Dir.exists?(@dir)
   end
 
-  # Appends each event to its day's file. A write the system refuses loses those events
-  # and is said on standard error; it never stops the server.
-  pub def append(events : Array(Event)) : Nil
+  # Appends each event to its day's file; false when some were dropped (the day is full,
+  # or the system refused the write, which is said on standard error). Never stops the server.
+  pub def append(events : Array(Event)) : Bool
     by_day = {} of String => Array(String)
     events.each { |e| (by_day[day_name(e.at)] ||= [] of String) << e.to_json }
+    all = true
     by_day.each do |day, lines|
+      text = lines.join("\n") + "\n"
+      have = (info = File.info?(path(day))) ? info.size : 0_i64
+      if have + text.bytesize > @max_day_bytes
+        all = false
+        next
+      end
       f = File.open?(path(day), "a")
       if f.is_a?(IOError)
         STDERR.puts "bug-server: cannot open #{path(day)}"
+        all = false
         next
       end
-      f.write?(lines.join("\n") + "\n")
+      if f.write?(text).is_a?(IOError)
+        STDERR.puts "bug-server: cannot write #{path(day)}"
+        all = false
+      end
       f.close?
     end
+    all
   end
 
   # The events of the last `days` days up to now_ms, oldest first; lines that are not
@@ -57,9 +72,11 @@ pub class Store
       next unless name.size == 16 && name.ends_with?(".jsonl")
       # Day names sort as dates do.
       next unless name[0, 10] < oldest
-      # shortcut: File.delete panics on a refusal; the files are the server's own, in its own volume.
-      File.delete(path(name[0, 10]))
-      n += 1
+      if delete_quietly(path(name[0, 10]))
+        n += 1
+      else
+        STDERR.puts "bug-server: cannot delete #{name}"
+      end
     end
     n
   end

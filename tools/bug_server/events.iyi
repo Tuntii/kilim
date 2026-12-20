@@ -145,9 +145,24 @@ def check(item : Any, now_ms : Int64) : Event | BatchError
     v = str(h, name)
     next if v.nil? && name == "iyi"
     return BatchError.new(400, "#{name} is empty or too long") if v.nil? || v.empty? || v.bytesize > max
+    return BatchError.new(400, "#{name} has characters it may not") unless word?(v, name == "install")
   end
   # The client already took out the developer's words; do it again, in case it did not.
   Event.new(e.kind, e.code, normalise(e.message), e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
+end
+
+# Only what a version, an OS name or a code is made of (install: hex and dashes, a UUID):
+# no free text in the short fields.
+def word?(v : String, hex : Bool) : Bool
+  v.each_char do |c|
+    ok = if hex
+           (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-'
+         else
+           (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-'
+         end
+    return false unless ok
+  end
+  true
 end
 
 def chars(s : String) : Int32

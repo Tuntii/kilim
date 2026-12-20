@@ -3,6 +3,7 @@
 module test/bug_server_events_test
 
 import std/file::{File}
+import std/dir::{Dir}
 import std/file_utils::{FileUtils}
 import tools/bug_server/events::*
 import tools/bug_server/store::*
@@ -11,8 +12,8 @@ import kilim/testing::*
 NOW = 1_766_188_800_000_i64 # 2025-12-20T00:00:00Z
 DAY = 86_400_000_i64
 
-def event_json(kind : String = "style_error", message : String = "unknown variable '…'", count : Int32 = 1, extra : String = "") : String
-  %({"kind":"#{kind}","code":"css.unknown_variable","message":"#{message}","count":#{count},"kilim":"0.9.0","os":"linux","arch":"x86_64","backend":"x11","install":"6f1c2a"#{extra}})
+def event_json(kind : String = "style_error", message : String = "unknown variable '…'", count : Int32 = 1, extra : String = "", code : String = "css.unknown_variable", os : String = "linux", install : String = "6f1c2a") : String
+  %({"kind":"#{kind}","code":"#{code}","message":"#{message}","count":#{count},"kilim":"0.9.0","os":"#{os}","arch":"x86_64","backend":"x11","install":"#{install}"#{extra}})
 end
 
 def ok(body : String) : Array(Event)
@@ -55,6 +56,11 @@ def main : Int32
   expect_eq status("[#{event_json(message: "x" * 400)}]"), 400, "message over 300"
   expect_eq status(%([{"kind":"style_error","code":"c","message":"m","count":1,"kilim":"","os":"linux","arch":"x","backend":"x","install":"i"}])), 400, "empty version"
 
+  # test_short_fields_are_words (review I5)
+  expect_eq status("[#{event_json(os: "ali@laptop")}]"), 400, "os is a word"
+  expect_eq status("[#{event_json(install: "ali")}]"), 400, "install is hex"
+  expect_eq status("[#{event_json(code: "Ali Veli")}]"), 400, "code is a word"
+
   # test_renormalised
   expect_eq ok("[#{event_json(message: "unknown variable 'secret' at /home/ali/x.css")}]")[0].message, "unknown variable '…' at <path>", "the server normalises again"
 
@@ -78,6 +84,20 @@ def main : Int32
   expect !File.exists?("#{dir}/2025-09-20.jsonl"), "the 91-day file is gone"
   expect File.exists?("#{dir}/2025-09-22.jsonl"), "the 89-day file stays"
   expect File.exists?("#{dir}/notes.txt"), "other files stay"
+  # test_day_cap (review I1)
+  FileUtils.rm_rf(dir)
+  small = Store.new(dir, 600)
+  expect small.append(evs), "the first batch fits"
+  expect !small.append(evs + evs + evs), "a batch past the day's cap is dropped"
+  expect_eq small.load(1, NOW).size, 2, "only the first batch is kept"
+
+  # test_prune_survives_a_refusal (review I3)
+  FileUtils.rm_rf(dir)
+  st = Store.new(dir)
+  Dir.mkdir_p("#{dir}/2025-01-01.jsonl")
+  File.write("#{dir}/2025-01-02.jsonl", "x\n")
+  expect_eq st.prune(NOW), 1, "a day name that cannot be deleted is skipped, the next goes"
+  expect Dir.exists?("#{dir}/2025-01-01.jsonl"), "still there"
   FileUtils.rm_rf(dir)
 
   puts "bug_server_events_test OK"

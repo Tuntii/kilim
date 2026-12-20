@@ -7,27 +7,19 @@ module kilim/report_text
 # The longest message a report carries, in characters.
 MAX_MESSAGE = 300
 
-# The message without what is the developer's: quoted text becomes '…', a number N, a
-# file path <path>. Hex error codes (0x887A0005) stay: they say what the OS refused.
+# The message without what is the developer's: quoted text becomes '…', a file path or
+# URL <path>, an address with @ <id>, a number N. Hex error codes (0x887A0005) stay:
+# they say what the OS refused. In that order, so a quoted path is one '…'.
 pub def normalise(message : String) : String
   cs = [] of Char
   message.each_char { |c| cs << (c.ord < 32 || c.ord == 127 ? ' ' : c) }
+  cs = words(unquote(cs))
   out = [] of Char
   i = 0
   n = cs.size
   while i < n
     c = cs[i]
-    if (c == '\'' || c == '"') && (j = close_quote(cs, i)) && !syntax_quote?(cs, i, j)
-      out << '\''
-      out << '…'
-      out << '\''
-      i = j + 1
-    elsif path_at?(cs, i)
-      "<path>".each_char { |p| out << p }
-      while i < n && cs[i] != ' ' && cs[i] != ',' && cs[i] != ';' && cs[i] != ')'
-        i += 1
-      end
-    elsif c == '0' && i + 2 < n && (cs[i + 1] == 'x' || cs[i + 1] == 'X') && hex_digit?(cs[i + 2])
+    if c == '0' && i + 2 < n && (cs[i + 1] == 'x' || cs[i + 1] == 'X') && hex_digit?(cs[i + 2])
       while i < n && (hex_digit?(cs[i]) || cs[i] == 'x' || cs[i] == 'X')
         out << cs[i]
         i += 1
@@ -52,6 +44,74 @@ pub def normalise(message : String) : String
   String.build { |b| out.each { |c| b << c } }
 end
 
+# Every quoted part ('', "", ``, ‘’, “”, «») becomes '…', but for one punctuation mark.
+def unquote(cs : Array(Char)) : Array(Char)
+  out = [] of Char
+  i = 0
+  while i < cs.size
+    c = cs[i]
+    if (close = closer(c)) && (j = close_quote(cs, i, close)) && !syntax_quote?(cs, i, j)
+      out << '\''
+      out << '…'
+      out << '\''
+      i = j + 1
+    else
+      out << c
+      i += 1
+    end
+  end
+  out
+end
+
+def closer(c : Char) : Char?
+  case c
+  when '\'', '"', '`' then c
+  when '‘' then '’'
+  when '“' then '”'
+  when '«' then '»'
+  else nil
+  end
+end
+
+# Word by word: one with / or \ (a path, a URL) is <path>, one with @ inside (an
+# address) is <id>; kilim's own @light/@dark stays.
+def words(cs : Array(Char)) : Array(Char)
+  out = [] of Char
+  w = [] of Char
+  (cs + [' ']).each do |c|
+    if c == ' '
+      word = String.build { |b| w.each { |x| b << x } }
+      repl = if at_rules?(word)
+               word
+             elsif word.includes?("/") || word.includes?("\\")
+               "<path>"
+             elsif (k = word.index('@')) && k > 0
+               "<id>"
+             else
+               word
+             end
+      repl.each_char { |x| out << x }
+      out << ' '
+      w.clear
+    else
+      w << c
+    end
+  end
+  out.pop
+  out
+end
+
+# @light/@dark and the like, with what may follow a word in a sentence.
+def at_rules?(word : String) : Bool
+  return false unless word.starts_with?("@")
+  ok = true
+  word.split('/').each do |part|
+    ok = false unless part.starts_with?("@")
+    part.each_char { |c| ok = false unless letter?(c) || c == '@' || c == ',' || c == '.' || c == ':' || c == ')' }
+  end
+  ok
+end
+
 def digit?(c : Char) : Bool
   c >= '0' && c <= '9'
 end
@@ -72,25 +132,16 @@ end
 
 # Where the quote opened at i closes, on the same message; nil when it does not.
 # An apostrophe inside a word (it's) opens nothing.
-def close_quote(cs : Array(Char), i : Int32) : Int32?
-  return nil if i > 0 && letter?(cs[i - 1])
+def close_quote(cs : Array(Char), i : Int32, close : Char) : Int32?
+  return nil if cs[i] == '\'' && i > 0 && letter?(cs[i - 1])
   j = i + 1
   while j < cs.size
-    return j if cs[j] == cs[i]
+    return j if cs[j] == close
     j += 1
   end
   nil
 end
 
-# A path starts here: /x, ~/x, ./x, \x or a drive (C:\ or C:/), at the start of a word.
-def path_at?(cs : Array(Char), i : Int32) : Bool
-  return false if i > 0 && cs[i - 1] != ' ' && cs[i - 1] != '(' && cs[i - 1] != '='
-  c = cs[i]
-  nxt = i + 1 < cs.size ? cs[i + 1] : ' '
-  return nxt != ' ' if c == '/' || c == '\\'
-  return nxt == '/' || nxt == '\\' if c == '~' || c == '.'
-  letter?(c) && c.ord < 0x80 && nxt == ':' && i + 2 < cs.size && (cs[i + 2] == '\\' || cs[i + 2] == '/')
-end
 
 # Stylesheet error templates, after normalise and without "line N, col N: ".
 EXACT_CODES = {

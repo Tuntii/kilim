@@ -10,11 +10,11 @@ import tools/bug_server/store::*
 import tools/bug_server/page::*
 
 HOUR_MS = 3_600_000_i64
-# How many client IPs the limiter remembers before it forgets the quiet ones.
-MAX_TRACKED = 10_000
 
 pub class App
-  def initialize(@store : Store, @user : String, @pass : String, @per_hour : Int32 = 60)
+  # max_tracked: how many senders the limiter remembers; when that many are busy, a new
+  # one is turned away rather than everyone's count reset.
+  def initialize(@store : Store, @user : String, @pass : String, @per_hour : Int32 = 60, @max_tracked : Int32 = 10_000)
     @seen = {} of String => Array(Int64)
   end
 
@@ -22,9 +22,10 @@ pub class App
     case req.path
     when "/v1/events"
       return text(405, "POST only") unless req.method == "POST"
-      return text(429, "too many reports; try again later") unless allow?(client_ip(req), now_ms)
+      return text(429, "too many reports; try again later") unless allow?(limit_key(client_ip(req)), now_ms)
       r = parse_batch(req.body, now_ms)
       return text(r.status, r.message) if r.is_a?(BatchError)
+      # A full day drops them quietly: the sender has nothing to do about it.
       @store.append(r)
       text(202, "ok")
     when "/"
@@ -48,7 +49,10 @@ pub class App
 
   # Room for one more request from ip in the hour before now_ms.
   def allow?(ip : String, now_ms : Int64) : Bool
-    forget(now_ms) if @seen.size >= MAX_TRACKED
+    unless @seen.has_key?(ip)
+      forget(now_ms) if @seen.size >= @max_tracked
+      return false if @seen.size >= @max_tracked
+    end
     stamps = (@seen[ip]? || [] of Int64).select { |t| now_ms - t < HOUR_MS }
     if stamps.size >= @per_hour
       @seen[ip] = stamps
@@ -61,8 +65,6 @@ pub class App
 
   def forget(now_ms : Int64) : Nil
     @seen = @seen.reject { |_, ts| ts.all? { |t| now_ms - t >= HOUR_MS } }
-    # Still full of busy addresses: start over rather than grow.
-    @seen = {} of String => Array(Int64) if @seen.size >= MAX_TRACKED
   end
 
   def authorised?(req : Request) : Bool
@@ -74,16 +76,35 @@ pub class App
   end
 end
 
-# The address that sent it: nginx's X-Real-IP when the connection comes from nginx on
-# this machine, the connection's own address otherwise. Never stored.
+# The address that sent it: nginx's X-Real-IP when the connection comes from this
+# machine or a private network (nginx reaches the container through Docker's bridge,
+# 172.17.0.1), the connection's own address otherwise. Never stored.
 pub def client_ip(req : Request) : String
   ip = host_of(req.remote_address || "")
-  if ip == "127.0.0.1" || ip == "::1"
+  if private?(ip)
     if real = req.header("X-Real-IP")
       return real.strip unless real.strip.empty?
     end
   end
   ip
+end
+
+# Loopback or a private range: only nginx and Docker's proxy connect from there.
+def private?(ip : String) : Bool
+  return true if ip == "::1" || ip.starts_with?("127.") || ip.starts_with?("10.") || ip.starts_with?("192.168.")
+  if ip.starts_with?("172.")
+    second = ip.split('.')[1]?
+    n = second ? second.to_i? : nil
+    return true if n && n >= 16 && n <= 31
+  end
+  low = ip.downcase
+  low.starts_with?("fc") || low.starts_with?("fd")
+end
+
+# Who the limiter counts: an IPv4 address, or an IPv6 /64 (one sender has a whole one).
+def limit_key(ip : String) : String
+  return ip unless ip.includes?(":")
+  ip.downcase.split(':')[0, 4].join(':')
 end
 
 def host_of(addr : String) : String

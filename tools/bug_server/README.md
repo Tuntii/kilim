@@ -14,11 +14,21 @@ docker run -d --name kilim-bugs --restart unless-stopped \
   -p 127.0.0.1:8790:8787 -v kilim-bugs:/data --env-file /root/kilim-bugs.env kilim-bugs
 ```
 
-`/root/kilim-bugs.env` holds `BUG_USER=` and `BUG_PASS=` (the page's login); it is not
-in the repository. `nginx.conf` is the site file; after linking it, run `nginx -t`,
-reload nginx, then `certbot --nginx -d bug.kilim.rustapi.cloud`.
+`/root/kilim-bugs.env` holds `BUG_USER=` and `BUG_PASS=` (the page's login: make the
+password long and random, the page has no lockout); it is not in the repository.
 
-The access log is off: nginx would otherwise keep every reporter's IP address.
+## First install of the site
+
+`nginx.conf` names a certificate that does not exist yet, so the first time:
+
+1. Link a plain `listen 80` server for the name that serves
+   `/.well-known/acme-challenge/` from `/var/www/html`; `nginx -t`, reload.
+2. `certbot certonly --webroot -w /var/www/html -d bug.kilim.rustapi.cloud`
+   (renewals then run on their own).
+3. Replace it with `nginx.conf`; `nginx -t`, reload.
+
+Both servers keep no access log and the error log takes only critical lines, so no
+reporter's IP address is written.
 
 ## Test
 

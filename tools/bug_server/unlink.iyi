@@ -1,0 +1,19 @@
+# Deleting a file without a panic: iyi's File.delete raises when the system refuses, and
+# std has no File.delete? yet, so this calls the runtime's unlink as File.delete does.
+
+@[Unsafe("builds the NUL-terminated path File.delete builds, and calls the same __iyi_unlink")]
+module tools/bug_server/unlink
+
+import std/file::{File}
+
+# File.delete without its panic (iyi's std has no File.delete?): false when refused.
+pub def delete_quietly(path : String) : Bool
+  return false if path.byte_index("\u0000")
+  return false unless (info = File.info?(path, follow_symlinks: false)) && info.file?
+  n = path.bytesize
+  buffer = Pointer(UInt8).malloc((n + 1).to_u64)
+  buffer.copy_from(path.to_unsafe, n)
+  buffer[n] = 0_u8
+  __iyi_unlink(buffer) >= 0
+end
+

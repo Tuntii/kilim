@@ -48,8 +48,26 @@ def main : Int32
   lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "9.9.9.9"}, from: "127.0.0.1"), NOW)
   expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "9.9.9.9"}, from: "127.0.0.1"), NOW).status, 429, "the proxy's X-Real-IP counts"
   expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "8.8.8.8"}, from: "127.0.0.1"), NOW).status, 202, "another real IP behind the proxy"
-  lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "7.7.7.7"}, from: "10.0.0.5"), NOW)
-  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "6.6.6.6"}, from: "10.0.0.5"), NOW).status, 429, "a header from elsewhere is ignored"
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "7.7.7.7"}, from: "198.51.100.9"), NOW)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "6.6.6.6"}, from: "198.51.100.9"), NOW).status, 429, "a header from a public address is ignored"
+
+  # test_real_ip_from_docker_bridge (review C1)
+  lim = App.new(Store.new(dir), "admin", "pw", 1)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "1.2.3.4"}, from: "172.17.0.1"), NOW).status, 202, "first reporter through docker"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "5.6.7.8"}, from: "172.17.0.1"), NOW).status, 202, "a second reporter has their own quota"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "1.2.3.4"}, from: "172.17.0.1"), NOW).status, 429, "the first is limited"
+
+  # test_ipv6_by_prefix (review I2)
+  lim = App.new(Store.new(dir), "admin", "pw", 1)
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "2001:db8:1:2::a"}, from: "127.0.0.1"), NOW)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "2001:db8:1:2::b"}, from: "127.0.0.1"), NOW).status, 429, "the same /64 shares a quota"
+
+  # test_full_limiter_does_not_reset (review I2)
+  lim = App.new(Store.new(dir), "admin", "pw", 1, 2)
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW)
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.2"), NOW)
+  lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.3"), NOW)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW).status, 429, "a busy address keeps its count when the table is full"
 
   # test_page_auth
   r = app.handle(req("GET", "/"), NOW)
@@ -61,16 +79,17 @@ def main : Int32
   FileUtils.rm_rf(dir)
   store = Store.new(dir)
   app = App.new(store, "admin", "pw")
-  three = (1..3).map { |i| ev("platform", "d2d.create_target", "d2d CreateDevice failed 0x887A0005", "i#{i}") }
-  app.handle(req("POST", "/v1/events", "[#{three.join(",")}, #{ev(install: "z", count: 10)}, #{ev(message: "<script>x</script>", install: "q")}]"), NOW)
+  three = (1..3).map { |i| ev("platform", "d2d.create_target", "d2d CreateDevice failed 0x887A0005", "b#{i}") }
+  app.handle(req("POST", "/v1/events", "[#{three.join(",")}, #{ev(install: "c0", count: 10)}, #{ev(message: "<b onclick=x>hi", install: "d0")}]"), NOW)
   page = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW)
   expect_eq page.status, 200, "with auth"
   body = page.body
   a = body.index("d2d.create_target") || -1
   b = body.index("css.unknown_variable") || -1
   expect a >= 0 && b >= 0 && a < b, "3 installs before 1 install with 10 counts"
-  expect !body.includes?("<script>x"), "messages are escaped"
-  expect body.includes?("&lt;script&gt;"), "shown as text"
+  expect !body.includes?("<b onclick"), "messages are escaped"
+  expect body.includes?("&lt;b onclick=x&gt;hi"), "shown as text"
+  expect body.includes?("2025-12-20"), "first and last seen (review I7)"
   only = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}, query: "kind=platform&days=7"), NOW).body
   expect only.includes?("d2d.create_target") && !only.includes?("css.unknown_variable"), "kind filter"
   v = app.handle(req("GET", "/", headers: {"Authorization" => AUTH}, query: "version=0.1.0"), NOW).body

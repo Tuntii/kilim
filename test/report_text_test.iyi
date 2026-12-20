@@ -27,6 +27,18 @@ def main : Int32
   expect_eq normalise("see ~/x.css"), "see <path>", "home path"
   expect_eq normalise("variables go at the top or in @light/@dark"), "variables go at the top or in @light/@dark", "not a path"
 
+  # test_review_paths_and_ids (review I4)
+  expect_eq normalise("cannot open fonts/ali.ttf"), "cannot open <path>", "relative path"
+  expect_eq normalise("C:\\Users\\Ali Veli\\proj\\a.css"), "<path> <path>", "a path with a space"
+  expect_eq normalise("/home/ali/my project/x.css"), "<path> <path>", "unix path with a space"
+  expect_eq normalise("open:/home/ali/x"), "<path>", "a path inside a word"
+  expect_eq normalise("[/home/ali/x]"), "<path>", "a path in brackets"
+  expect_eq normalise("see file:///home/ali/x.css"), "see <path>", "file URL"
+  expect_eq normalise("https://ali.example.com/x"), "<path>", "a URL"
+  expect_eq normalise("mail ali.veli@gmail.com now"), "mail <id> now", "an e-mail address"
+  expect_eq normalise("bad `secret_token` and ‘a’ and “b” and «c»"), "bad '…' and '…' and '…' and '…'", "other quote marks"
+  expect_eq normalise("variables go at the top or in @light/@dark"), "variables go at the top or in @light/@dark", "kilim's at-rules stay"
+
   # test_limits
   expect normalise("x" * 1000).size <= 300, "at most 300 characters"
   expect_eq normalise(""), "", "empty"

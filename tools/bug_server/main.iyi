@@ -35,8 +35,9 @@ def main : Int32
   Server.serve(listener, workers: 1, max_body: 70_000) do |req|
     t = now_ms
     if t - pruned_at > 86_400_000_i64
-      store.prune(t)
+      # Moved first: a prune that fails is not tried again on every request.
       pruned_at = t
+      store.prune(t)
     end
     app.handle(req, t)
   end
