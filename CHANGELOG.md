@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.10.0](https://github.com/Tuntii/kilim/compare/v0.9.0...v0.10.0) (2026-12-20)
+
+### Features
+
+* **canvas:** stroke width and soft shadows ([cb21215](https://github.com/Tuntii/kilim/commit/cb2121523160235d4f084589186266992940942f))
+* **css:** border-width, border, shadow and transition ([f46c7b4](https://github.com/Tuntii/kilim/commit/f46c7b48d259495c9993796b31d93d673f0f26b2))
+* **report:** queue only what the receiver takes ([221b144](https://github.com/Tuntii/kilim/commit/221b144aac7dd5ebd67b9861086352ee808a636f))
+* **report:** record development errors in a local queue ([45ecc24](https://github.com/Tuntii/kilim/commit/45ecc242d75202031b1887a8d055e0565b8d3413))
+* **report:** report stylesheet errors, platform failures and misuse ([c52e2b3](https://github.com/Tuntii/kilim/commit/c52e2b36cec7bc92030e64d41854abb2c6fe19c3))
+* **report:** send queued reports after the window closes ([ffb9abb](https://github.com/Tuntii/kilim/commit/ffb9abb47ab24225ca50bb98b8323f750d34421b))
+* **report:** send to bug.kilim.tuntii.com ([421a3a5](https://github.com/Tuntii/kilim/commit/421a3a5ef6c10e9e499ec9ee560820eef71385da))
+* **style:** colour transitions ([a337420](https://github.com/Tuntii/kilim/commit/a3374200062595cb260d047d495ba2a0be344e50))
+* **style:** widgets draw border widths and shadows ([325b7e1](https://github.com/Tuntii/kilim/commit/325b7e18c5d4b0ceb54f1be702cb8717e0c5de7b))
+
+### Bug Fixes
+
+* **report:** no panic from the send, parallel tasks still compile, nothing in release builds ([381f557](https://github.com/Tuntii/kilim/commit/381f557759eb246f3ce9984862127b6642624429))
+* **style:** no fade for moved or reshown widgets, end transitions while hidden, accept transition all ([b315f15](https://github.com/Tuntii/kilim/commit/b315f15d6a04b30805208ab1967b954316771a20))
+
 ## [0.9.0](https://github.com/Tuntii/kilim/compare/v0.8.1...v0.9.0) (2026-12-20)
 
 ### Features
