@@ -776,7 +776,7 @@ pub enum Prop
 end
 
 # Property names, aliases included.
-PROPS = {
+pub PROPS = {
   "background" => Prop::Background, "background-color" => Prop::Background, "color" => Prop::Color,
   "border-color" => Prop::BorderColor, "radius" => Prop::Radius, "border-radius" => Prop::Radius,
   "padding" => Prop::Padding, "gap" => Prop::Gap, "font-size" => Prop::FontSize, "font-weight" => Prop::FontWeight,

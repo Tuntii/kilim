@@ -5,6 +5,10 @@ at https://bug.kilim.rustapi.cloud. It accepts `POST /v1/events`, keeps events a
 JSON line each in a file per UTC day for 90 days, and shows them grouped at `/`
 (basic auth). `/privacy` says what is collected; `/healthz` answers `ok`.
 
+It takes only what kilim itself can say: a code from `kilim/report_catalogue.iyi`,
+a message whose every word kilim's own messages use, and fixed values for the OS,
+processor and backend. A report typed by hand (curl, Postman) can carry nothing else.
+
 ## Run
 
 ```sh

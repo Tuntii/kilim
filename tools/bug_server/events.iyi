@@ -5,6 +5,7 @@ module tools/bug_server/events
 
 import std/json::{JSON, Any}
 import kilim/report_text::{normalise}
+import kilim/report_catalogue::{known_code?, known_words?}
 
 MAX_BODY = 65_536
 MAX_EVENTS = 200
@@ -12,6 +13,12 @@ MAX_COUNT = 1_000_000
 MAX_DEPTH = 4
 @[SafeReach("set before the first parallel task starts, then only read")]
 KINDS = ["style_error", "platform", "misuse", "panic"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+OSES = ["windows", "macos", "linux", "other"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+ARCHES = ["x86_64", "aarch64", "other"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+BACKENDS = ["win32", "macos", "x11", "sdl", "other"]
 # Short fields: a code, a version, an OS name; and how long each may be.
 @[SafeReach("set before the first parallel task starts, then only read")]
 SHORT = {"code" => 64, "kilim" => 32, "iyi" => 32, "os" => 16, "arch" => 16, "backend" => 16, "install" => 64}
@@ -147,8 +154,15 @@ def check(item : Any, now_ms : Int64) : Event | BatchError
     return BatchError.new(400, "#{name} is empty or too long") if v.nil? || v.empty? || v.bytesize > max
     return BatchError.new(400, "#{name} has characters it may not") unless word?(v, name == "install")
   end
+  return BatchError.new(400, "os, arch or backend kilim does not name") unless OSES.includes?(e.os) && ARCHES.includes?(e.arch) && BACKENDS.includes?(e.backend)
+  return BatchError.new(400, "a version is x.y.z") unless version?(e.kilim) && ((v = e.iyi).nil? || version?(v))
+  return BatchError.new(400, "install is a UUID") unless uuid?(e.install)
   # The client already took out the developer's words; do it again, in case it did not.
-  Event.new(e.kind, e.code, normalise(e.message), e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
+  message = normalise(e.message)
+  # Only what kilim itself says: a report typed by hand can carry nothing else.
+  return BatchError.new(400, "not a code kilim makes") unless known_code?(e.kind, e.code)
+  return BatchError.new(400, "not words kilim's messages use") unless known_words?(message)
+  Event.new(e.kind, e.code, message, e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
 end
 
 # Only what a version, an OS name or a code is made of (install: hex and dashes, a UUID):
@@ -161,6 +175,25 @@ def word?(v : String, hex : Bool) : Bool
            (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-'
          end
     return false unless ok
+  end
+  true
+end
+
+# x.y.z, each part 1 to 4 digits.
+def version?(v : String) : Bool
+  parts = v.split('.')
+  parts.size == 3 && parts.all? { |p| !p.empty? && p.bytesize <= 4 && !p.to_i?.nil? && !p.starts_with?("-") && !p.starts_with?("+") }
+end
+
+# 8-4-4-4-12 hex digits.
+def uuid?(v : String) : Bool
+  return false unless v.bytesize == 36
+  i = 0
+  v.each_char do |c|
+    dash = i == 8 || i == 13 || i == 18 || i == 23
+    return false if dash != (c == '-')
+    return false unless dash || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+    i += 1
   end
   true
 end

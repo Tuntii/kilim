@@ -144,7 +144,7 @@ end
 
 
 # Stylesheet error templates, after normalise and without "line N, col N: ".
-EXACT_CODES = {
+pub EXACT_CODES = {
   "% goes only after darker, lighter or in mix()" => "css.percent_misplaced",
   "':' is missing" => "css.colon_missing",
   "'{' is missing" => "css.brace_open_missing",
@@ -182,7 +182,7 @@ EXACT_CODES = {
 
 # Templates that start with something of the developer's or kilim's (a quoted name, a
 # property): matched by how they begin or end.
-PREFIX_CODES = [
+pub PREFIX_CODES = [
   {"unexpected '", "css.unexpected"},
   {"unknown variable '…'", "css.unknown_variable"},
   {"unknown property '…'", "css.unknown_property"},
@@ -198,7 +198,7 @@ PREFIX_CODES = [
   {"'…' is a keyword", "css.keyword_as_variable"},
 ]
 
-SUFFIX_CODES = [
+pub SUFFIX_CODES = [
   {" goes after a colour", "css.darker_lighter_without_colour"},
   {" takes a colour", "css.takes_colour"},
   {" takes a number", "css.takes_number"},
@@ -223,3 +223,22 @@ pub def code_for(kind : String, message : String) : String
   SUFFIX_CODES.each { |p| return p[1] if m.ends_with?(p[0]) }
   "other"
 end
+
+# A code's tail made from kilim's own wording: lower case, runs of letters and digits
+# joined by _, at most 48 characters ("ID2D1Factory1::CreateDevice" ->
+# "id2d1factory1_createdevice").
+pub def slug(text : String) : String
+  parts = [] of String
+  cur = [] of Char
+  (text.downcase + " ").each_char do |c|
+    if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+      cur << c
+    elsif !cur.empty?
+      parts << String.build { |b| cur.each { |x| b << x } }
+      cur.clear
+    end
+  end
+  s = parts.join("_")
+  s.bytesize > 48 ? s[0, 48] : s
+end
+
