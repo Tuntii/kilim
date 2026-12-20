@@ -70,8 +70,8 @@ def styled(w : Kilim::Widget::Widget, id : String?, classes : String, style : St
   end
 end
 
-pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
-  Kilim::Window::Window.new(title, width, height, child, show)
+pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true, transparent : Bool = false) : Kilim::Window::Window
+  Kilim::Window::Window.new(title, width, height, child, show, transparent)
 end
 
 pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box

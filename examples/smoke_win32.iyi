@@ -20,6 +20,7 @@ import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
 import kilim/label::{Label}
+import kilim/panel::{Panel}
 import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
@@ -539,6 +540,27 @@ def main : Int32
   hw.run
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
+
+  # A see-through window: outside a rounded panel stays transparent, the panel shows,
+  # and both hold after a resize (the DIB is made again at the new size).
+  see = Panel.new([Label.new("see-through")] of Widget, padding: 12_f32, background: Color.new(0_u8, 0_u8, 0_u8, 204_u8),
+    radius: 24_f32, sizing: Sizing.fill)
+  tw = Window.new("smoke transparent", 200, 120, see, transparent: true)
+  fail("transparent? is false") unless tw.transparent?
+  tw.step
+  2.times do |round|
+    LibWin.GetClientRect(tw.handle, pointerof(r))
+    corner = tw.layered_alpha(2, 2)
+    middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+    fail("see-through corner alpha is #{corner}, expected 0 (#{r.right}x#{r.bottom} px)") unless corner == 0
+    fail("see-through middle alpha is #{middle}, expected about 204") unless middle >= 200
+    if round == 0
+      LibWin.SetWindowPos(tw.handle, null, 0, 0, 260, 140, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+      tw.step
+    end
+  end
+  tw.close
+  puts "transparent window ok"
   puts "smoke ok"
   0
 end

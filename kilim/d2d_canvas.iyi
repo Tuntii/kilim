@@ -76,6 +76,14 @@ pub class D2dCanvas < Canvas
     @heights = {} of Tuple(Float32, Bool) => Float32
     @images = ImageCache.new
     @lose_device = false
+    # A see-through window's drawing: a DIB with alpha, shown by UpdateLayeredWindow.
+    @layered = false
+    @ltarget = null
+    @lhwnd = null
+    @lmem = null
+    @ldib = null
+    @lold = null
+    @lbits = null
     # ID2D1Factory1: CreateDevice, for a device context on the swap chain.
     iid = guid(0xbb12d362_u32, 0xdaee_u16, 0x4b9a_u16, StaticArray[0xaa_u8, 0x1d_u8, 0x14_u8, 0xba_u8, 0x40_u8, 0x1c_u8, 0xfa_u8, 0x1f_u8])
     hr_fatal(LibD2D.D2D1CreateFactory(0_u32, pointerof(iid), null, pointerof(@factory)), "D2D1CreateFactory")
@@ -157,7 +165,7 @@ pub class D2dCanvas < Canvas
   end
 
   pub def attached? : Bool
-    @ctx.address != 0
+    @ctx.address != 0 || @ltarget.address != 0
   end
 
   # Creates the device, the window's swap chain and the context drawing into it;
@@ -233,6 +241,94 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * @density, 96_f32 * @density)
   end
 
+  # For a see-through window: draws into a pw x ph DIB with premultiplied alpha
+  # through a DC render target; end_frame hands it to UpdateLayeredWindow.
+  pub def attach_layered(hwnd : Void*, pw : Int32, ph : Int32) : Nil
+    @layered = true
+    @lhwnd = hwnd
+    @pw = pw < 1 ? 1 : pw
+    @ph = ph < 1 ? 1 : ph
+    # DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED
+    props = target_props(87_u32, 1_u32)
+    dc_target = null
+    # ID2D1Factory::CreateDCRenderTarget
+    create = com(Proc(Void*, LibD2D::RenderTargetProps*, Void**, Int32), slot(@factory, 16))
+    hr_fatal(create.call(@factory, pointerof(props), pointerof(dc_target)), "CreateDCRenderTarget")
+    @ltarget = dc_target
+    @target = dc_target
+    @brush = new_brush(dc_target)
+    bind_layered
+  end
+
+  # A new DIB of the current size, bound to the layered target.
+  def bind_layered : Nil
+    free_dib
+    screen = LibWin.GetDC(null)
+    @lmem = LibWin.CreateCompatibleDC(screen)
+    LibWin.ReleaseDC(null, screen)
+    bmi = LibWin::BitmapInfoHeader.new
+    bmi.size = 40_u32
+    bmi.width = @pw
+    bmi.height = -@ph
+    bmi.planes = 1_u16
+    bmi.bit_count = 32_u16
+    bits = null
+    @ldib = LibWin.CreateDIBSection(@lmem, pointerof(bmi), 0_u32, pointerof(bits), null, 0_u32)
+    win_fatal("CreateDIBSection") if @ldib.address == 0
+    @lbits = bits
+    @lold = LibWin.SelectObject(@lmem, @ldib)
+    r = LibWin::RectI.new
+    r.right = @pw
+    r.bottom = @ph
+    # ID2D1DCRenderTarget::BindDC
+    hr_fatal(com(Proc(Void*, Void*, LibWin::RectI*, Int32), slot(@ltarget, 57)).call(@ltarget, @lmem, pointerof(r)), "BindDC")
+  end
+
+  def free_dib : Nil
+    return if @lmem.address == 0
+    LibWin.SelectObject(@lmem, @lold)
+    LibWin.DeleteObject(@ldib)
+    LibWin.DeleteDC(@lmem)
+    @lmem = @ldib = @lold = @lbits = null
+  end
+
+  # Hands the DIB to Windows: its alpha decides what shows through, and where the
+  # pointer passes through (alpha 0).
+  def update_layered : Nil
+    size = LibWin::SizeI.new
+    size.cx = @pw
+    size.cy = @ph
+    src = LibWin::Point.new
+    blend = LibWin::BlendFunction.new
+    blend.alpha = 255_u8
+    blend.format = 1_u8
+    LibWin.UpdateLayeredWindow(@lhwnd, null, Pointer(LibWin::Point).new(0_u64), pointerof(size), @lmem, pointerof(src), 0_u32, pointerof(blend), ULW_ALPHA)
+  end
+
+  # Alpha of the last presented pixel at device x, y; -1 when not see-through.
+  pub def layered_alpha(x : Int32, y : Int32) : Int32
+    return -1 if @lbits.address == 0
+    return -1 if x < 0 || y < 0 || x >= @pw || y >= @ph
+    (@lbits.as(UInt32*)[y * @pw + x] >> 24).to_i32
+  end
+
+  def drop_layered : Nil
+    return if @ltarget.address == 0
+    drop_images
+    free_dib
+    release(@brush)
+    release(@ltarget)
+    @brush = @target = @ltarget = null
+  end
+
+  pub def clear_transparent(r : Rect) : Nil
+    push_clip(r)
+    cf = LibD2D::ColorF.new
+    # ID2D1RenderTarget::Clear
+    com(Proc(Void*, LibD2D::ColorF*, Nil), slot(@target, 47)).call(@target, pointerof(cf))
+    pop_clip
+  end
+
   # Physical pixel size of the window's client area.
   pub def resize(pw : Int32, ph : Int32) : Nil
     @w = pw / @density
@@ -243,6 +339,10 @@ pub class D2dCanvas < Canvas
     return if pw == @pw && ph == @ph
     @pw = pw
     @ph = ph
+    if @layered
+      bind_layered
+      return
+    end
     # The buffers can be resized only once nothing refers to them.
     com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, null)
     release(@bitmap)
@@ -258,7 +358,8 @@ pub class D2dCanvas < Canvas
     @density = d
     return unless attached?
     # ID2D1RenderTarget::SetDpi
-    com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * d, 96_f32 * d)
+    t = @layered ? @ltarget : @ctx
+    com(Proc(Void*, Float32, Float32, Nil), slot(t, 51)).call(t, 96_f32 * d, 96_f32 * d)
   end
 
   pub def begin_frame : Nil
@@ -285,6 +386,15 @@ pub class D2dCanvas < Canvas
     if hr == D2DERR_RECREATE_TARGET && on_window
       drop_target
       return false
+    end
+    if @layered && @target.address == @ltarget.address
+      if hr == D2DERR_RECREATE_TARGET
+        drop_layered
+        return false
+      end
+      hr_fatal(hr, "EndDraw")
+      update_layered
+      return true
     end
     hr_fatal(hr, "EndDraw")
     return true unless on_window
@@ -357,6 +467,8 @@ pub class D2dCanvas < Canvas
     r.bottom = ph
     # ID2D1DCRenderTarget::BindDC
     hr_fatal(com(Proc(Void*, Void*, LibWin::RectI*, Int32), slot(dc_target, 57)).call(dc_target, mem, pointerof(r)), "BindDC")
+    prev_target = @target
+    prev_brush = @brush
     @target = dc_target
     @brush = new_brush(dc_target)
     # A bitmap belongs to the target that made it: the window's stay for later.
@@ -372,8 +484,8 @@ pub class D2dCanvas < Canvas
     pixels = Array(UInt32).new(pw * ph) { |i| px[i] }
     release(@brush)
     release(dc_target)
-    @target = @ctx
-    @brush = @ctx_brush
+    @target = prev_target
+    @brush = prev_brush
     LibWin.SelectObject(mem, old)
     LibWin.DeleteObject(dib)
     LibWin.DeleteDC(mem)
@@ -546,6 +658,7 @@ pub class D2dCanvas < Canvas
   pub def close : Nil
     @layouts.each_value { |t| release(t.layout) }
     @layouts.clear
+    drop_layered
     drop_target
     release(@format)
     @formats.each_value { |f| release(f) }
@@ -678,6 +791,13 @@ pub class D2dCanvas < Canvas
   # Bitmaps made on @target, by image.
   @images : ImageCache
   @lose_device : Bool
+  @layered : Bool
+  @ltarget : Void*
+  @lhwnd : Void*
+  @lmem : Void*
+  @ldib : Void*
+  @lold : Void*
+  @lbits : Void*
 end
 
 # shortcut: iyi has no rescue; a failed COM call at this level means the platform is

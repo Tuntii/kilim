@@ -431,8 +431,15 @@ pub class Ui < Context
     Rect.new(0_f32, 0_f32, @w, @h)
   end
 
+  # A see-through window: each frame starts transparent, not in the palette's bg.
+  property transparent : Bool = false
+
   def draw(c : Canvas) : Nil
-    c.fill_rect(surface, c.palette.bg)
+    if @transparent
+      c.clear_transparent(surface)
+    else
+      c.fill_rect(surface, c.palette.bg)
+    end
     @root.draw(c)
     if m = @modal
       c.fill_rect(surface, c.palette.scrim)

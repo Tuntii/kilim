@@ -242,7 +242,11 @@ pub class MacWindow
   getter canvas : CgCanvas
 
   # show false: the window starts hidden (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+    # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
+    {% unless flag?(:release) %}
+      STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
+    {% end %}
     pool = LibMac.objc_autoreleasePoolPush
     setup_app
     @canvas = CgCanvas.new
@@ -330,6 +334,16 @@ pub class MacWindow
   end
 
   # Waits for and handles events until closed, then closes.
+  # See-through windows are Windows-only for now: never here.
+  pub def transparent? : Bool
+    false
+  end
+
+  # Test hook, as on Windows: -1, the window is never see-through here.
+  pub def layered_alpha(x : Int32, y : Int32) : Int32
+    -1
+  end
+
   pub def run : Nil
     Report.notice_once
     present

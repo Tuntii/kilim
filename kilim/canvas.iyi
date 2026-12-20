@@ -275,6 +275,11 @@ pub abstract class Canvas
 
   # --- gradients and rounded images: rendered once per size, then drawn as images ---
 
+  # Makes r fully transparent (a see-through window's frame starts so). Only a
+  # canvas that draws into a window with an alpha channel does anything.
+  pub def clear_transparent(r : Rect) : Nil
+  end
+
   # Device pixels per logical unit; the backends that scale answer their own.
   pub def density : Float32
     1_f32

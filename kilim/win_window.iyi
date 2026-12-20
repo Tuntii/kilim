@@ -60,12 +60,19 @@ pub class WinWindow
 
   # show false: the window starts hidden (see `show`) and makes no Direct3D device
   # until it is shown.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true)
+  #
+  # transparent: a see-through window. It has no frame (the app moves it, as a popup),
+  # each frame starts fully transparent, and what is drawn blends with what is behind
+  # it, anti-aliased edges and shadows included. The pointer passes through pixels
+  # nothing painted.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+    @transparent = transparent
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     @canvas = D2dCanvas.new
     @clipboard = WinClipboard.new
     @ui = Ui.new(root, @canvas, @clipboard)
+    @ui.transparent = transparent
     @handle = null
     @msg = LibWin::Msg.new
     @quit = false
@@ -106,7 +113,9 @@ pub class WinWindow
       win_fatal("RegisterClassExW")
     end
     t = wide(title)
-    @handle = LibWin.CreateWindowExW(0_u32, CLASS_NAME.to_unsafe, t.to_unsafe, WS_OVERLAPPEDWINDOW,
+    ex = transparent ? WS_EX_LAYERED : 0_u32
+    style = transparent ? WS_POPUP : WS_OVERLAPPEDWINDOW
+    @handle = LibWin.CreateWindowExW(ex, CLASS_NAME.to_unsafe, t.to_unsafe, style,
       CW_USEDEFAULT, CW_USEDEFAULT, width, height, null, null, inst, @box)
     win_fatal("CreateWindowExW") if @handle.address == 0
     @clipboard.hwnd = @handle
@@ -118,7 +127,7 @@ pub class WinWindow
     r = LibWin::RectI.new
     r.right = (width * d).round.to_i
     r.bottom = (height * d).round.to_i
-    LibWin.AdjustWindowRectExForDpi(pointerof(r), WS_OVERLAPPEDWINDOW, 0, 0_u32, dpi)
+    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, ex, dpi)
     @canvas.set_density(d)
     LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
     LibWin.ShowWindow(@handle, SW_SHOWNORMAL) if show
@@ -366,6 +375,17 @@ pub class WinWindow
     present
   end
 
+  # Made with transparent: true?
+  pub def transparent? : Bool
+    @transparent
+  end
+
+  # Test hook: the alpha of the last frame's pixel at device x, y; -1 when the
+  # window is not see-through.
+  pub def layered_alpha(x : Int32, y : Int32) : Int32
+    @canvas.layered_alpha(x, y)
+  end
+
   # Pixels per logical unit.
   pub def density : Float32
     @canvas.density
@@ -379,7 +399,11 @@ pub class WinWindow
     return unless visible?
     unless @canvas.attached?
       pw, ph = client_size
-      @canvas.attach(@handle, pw, ph)
+      if @transparent
+        @canvas.attach_layered(@handle, pw, ph)
+      else
+        @canvas.attach(@handle, pw, ph)
+      end
       @ui.repaint_all
     end
     # Only what changed is drawn and presented; the swap chain keeps the rest.

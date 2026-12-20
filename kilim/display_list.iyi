@@ -17,6 +17,7 @@ UNCLIP = 5_u8
 IMAGE  = 6_u8
 RFILL  = 7_u8
 RSTROKE = 8_u8
+CLEAR  = 9_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
@@ -105,6 +106,8 @@ pub class DisplayList < Canvas
           end
         when LINE
           c.line(m.a, m.b, m.c, m.d, m.color)
+        when CLEAR
+          c.clear_transparent(Rect.new(m.a, m.b, m.c, m.d).intersect(r))
         when IMAGE
           if img = m.image
             c.draw_image(img, Rect.new(m.a, m.b, m.c, m.d))
@@ -115,6 +118,15 @@ pub class DisplayList < Canvas
       end
     end
     c.pop_clip if clip
+  end
+
+  pub def clear_transparent(r : Rect) : Nil
+    add(CLEAR, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8, 0_u8), "", r)
+  end
+
+  # Gradients are rendered here (Canvas#fill_gradient), at the real canvas's pixels.
+  pub def density : Float32
+    @real.density
   end
 
   pub def fill_rect(r : Rect, c : Color) : Nil
