@@ -259,7 +259,7 @@ pub abstract class Canvas
   end
 
   # A soft outer shadow of the rounded rect r: moved by (x, y), grown by spread, and
-  # blurred over `blur` units. Drawn as up to 8 stacked translucent rounded rects, the
+  # blurred over `blur` units. Drawn as up to 12 stacked translucent rounded rects, the
   # outer ones larger, so every backend draws it the same way.
   pub def shadow(r : Rect, radius : Float32, x : Float32, y : Float32, blur : Float32, spread : Float32, c : Color) : Nil
     return if c.a == 0
@@ -274,15 +274,18 @@ pub abstract class Canvas
     if b < 1
       return fill_round_rect(base, rad, c)
     end
-    n = Math.min(8, (b / 2).ceil.to_i)
+    n = Math.min(12, b.ceil.to_i)
     n = 2 if n < 2
     # n layers over each other add up to the colour's alpha in the middle.
     a = 1 - Math.pow(1 - c.a / 255_f32, 1_f32 / n.to_f32)
     lc = Color.new(c.r, c.g, c.b, (a * 255).round.clamp(1_f32, 255_f32).to_u8)
+    # From `blur` outside the box to half of it inside, as CSS's blur fades across
+    # the edge rather than starting at full strength there.
     i = 0
     while i < n
-      g = b * (n - i).to_f32 / n.to_f32
-      fill_round_rect(base.inset(-g), rad + g, lc)
+      g = b - 1.5_f32 * b * i.to_f32 / n.to_f32
+      q = base.inset(-g)
+      fill_round_rect(q, Math.max(rad + g, 0_f32), lc) if q.w > 0 && q.h > 0
       i += 1
     end
   end

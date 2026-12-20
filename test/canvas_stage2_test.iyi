@@ -47,10 +47,10 @@ def main : Int32
   rc = RecordCanvas.new
   rc.shadow(r, 6_f32, 0_f32, 4_f32, 12_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8, 60_u8))
   fills = calls_like(rc, "rfill")
-  expect fills.size >= 2 && fills.size <= 8, "a blurred shadow is a few layers (#{fills.size})"
+  expect fills.size >= 2 && fills.size <= 12, "a blurred shadow is a few layers (#{fills.size})"
   expect_eq fills[0], "rfill -2.0,2.0,124.0,64.0 r18.0", "the outer layer: moved down 4, grown by the blur"
-  expect_eq fills.size, 6, "blur 12: six layers"
-  expect_eq fills[5], "rfill 8.0,12.0,104.0,44.0 r8.0", "the inner layer: grown by blur / layers"
+  expect_eq fills.size, 12, "blur 12: a layer per unit"
+  expect_eq fills[11], "rfill 14.5,18.5,91.0,31.0 r1.5", "the inner layer: half the blur inside the box, so its edge is not at full strength"
   rc = RecordCanvas.new
   rc.shadow(r, 6_f32, 0_f32, 2_f32, 0_f32, 3_f32, RED)
   expect_eq rc.calls, ["rfill 7.0,9.0,106.0,46.0 r9.0"], "no blur: one fill, grown by the spread"
@@ -59,7 +59,7 @@ def main : Int32
   expect rc.calls.empty?, "a transparent shadow draws nothing"
   rc = RecordCanvas.new
   rc.shadow(r, 6_f32, 1.0e9_f32, -1.0e9_f32, 1.0e9_f32, 1.0e9_f32, RED)
-  expect calls_like(rc, "rfill").size <= 8, "huge values are bounded"
+  expect calls_like(rc, "rfill").size <= 12, "huge values are bounded"
   rc = RecordCanvas.new
   rc.shadow(r, 6_f32, 0_f32, 0_f32, 0_f32, -100_f32, RED)
   expect rc.calls.empty?, "a spread that eats the box draws nothing"

@@ -80,6 +80,11 @@ def main : Int32
   c = styled("label\n  shadow 1 2 6 3 #0003\n  border 2 #f00\n  transition 150ms\n  padding 1 2 3 4\n")
   expect_eq c.copy.content_key, c.content_key, "copy keeps every value"
 
+  # test_docs_example
+  doc = "brand = #4f46e5\npanel.card\n  border 2 #e2e8f0\n  shadow 0 4 16 #0f172a22\n\nbutton\n  transition background 150ms, color 150ms\n  :hover\n    background brand darker 10%\n"
+  r = Stylesheet.parse(doc)
+  expect !r.is_a?(StyleError), "the docs example parses (#{r})"
+
   puts "css_stage2_test OK"
   0
 end
