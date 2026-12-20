@@ -3,6 +3,8 @@
 module kilim/ui
 
 import std/float
+import std/time::{Time}
+import kilim/style::{Style}
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Palette}
 import kilim/display_list::{DisplayList}
@@ -24,6 +26,9 @@ class Shortcut
   end
 end
 
+# A frame every 16 ms (about 60 a second) while a transition runs.
+FRAME_MS = 16
+
 pub class Ui < Context
   getter hovered : Widget? = nil
   getter captured : Widget? = nil
@@ -36,6 +41,9 @@ pub class Ui < Context
   getter preedit : String = ""
   # The drag in progress, if any.
   getter dragging : DragData? = nil
+
+  @now : Int64? = nil
+  @transitions = [] of {Widget, Style, Int64}
 
   def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
     @shortcuts = [] of Shortcut
@@ -75,7 +83,75 @@ pub class Ui < Context
   end
 
   pub def needs_frame? : Bool
-    @paint_pending || needs_layout? || styles_pending?
+    @paint_pending || needs_layout? || styles_pending? || animating?
+  end
+
+  # Whether state changes ease their colours (false: at once, for tests or reduced motion).
+  getter animations : Bool = true
+
+  pub def animations=(on : Bool) : Nil
+    @animations = on
+    stop_transitions unless on
+  end
+
+  # The clock transitions run on, in ms; the monotonic clock unless set (tests set it).
+  pub def now_ms : Int64
+    @now || (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
+  end
+
+  pub def now_ms=(t : Int64) : Nil
+    @now = t
+  end
+
+  # Is a colour transition running? Then the window draws a frame every FRAME_MS.
+  pub def animating? : Bool
+    !@transitions.empty?
+  end
+
+  # How long the event loop may wait: wait (-1: until an event) or less while animating.
+  pub def frame_wait(wait : Int32) : Int32
+    return wait unless animating?
+    wait < 0 || wait > FRAME_MS ? FRAME_MS : wait
+  end
+
+  # Starts the transitions the styler noted, from the colours each widget showed.
+  def start_transitions : Nil
+    started = @styler.take_started
+    return unless @animations
+    now = now_ms
+    started.each do |w, from|
+      @transitions = @transitions.reject { |t| t[0] == w }
+      @transitions << {w, from, now}
+    end
+  end
+
+  # Sets each running transition's shown colours for now; drops the finished ones and
+  # those whose widget left the window.
+  def step_transitions : Nil
+    return if @transitions.empty?
+    now = now_ms
+    @transitions = @transitions.reject do |t|
+      w, from, at = t
+      s = attached?(w) ? w.resolved_style.eased(from, (now - at).clamp(0_i64, 100_000_i64).to_f32) : nil
+      w.shown_style = s
+      s.nil?
+    end
+    @paint_pending = true
+  end
+
+  def stop_transitions : Nil
+    @transitions.each { |t| t[0].shown_style = nil }
+    @transitions.clear
+    @styler.take_started
+  end
+
+  # Under the root, the modal or the overlay (overlays hang from their owner).
+  def attached?(w : Widget) : Bool
+    top = w
+    while p = top.style_parent
+      top = p
+    end
+    top == @root || top == @modal || top == @overlay
   end
 
   # Resolves the styles that went stale (a state, class, id or parent changed); a
@@ -90,6 +166,7 @@ pub class Ui < Context
       changed = @styler.resolve(o) || changed
     end
     @paint_pending = true if changed
+    start_transitions
   end
 
   def styles_pending? : Bool
@@ -119,6 +196,7 @@ pub class Ui < Context
   end
 
   def restyle_all : Nil
+    stop_transitions
     @styler.stale_all(@root)
     if m = @modal
       @styler.stale_all(m)
@@ -279,6 +357,7 @@ pub class Ui < Context
         h.pointer_move(@mx, @my) unless @dragging || @captured
       end
     end
+    step_transitions
     @paint_pending = false
     whole = surface
     @list.begin(whole)

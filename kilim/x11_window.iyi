@@ -255,7 +255,7 @@ pub class X11Window
   pub def run : Nil
     present
     until @quit
-      wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       woke = block(wait)
       now = clock_ms
       @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)

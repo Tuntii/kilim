@@ -49,6 +49,66 @@ pub class Style
     Font.new(@font_size, @bold)
   end
 
+  # Any colour transition?
+  pub def transitions? : Bool
+    @tr_background > 0 || @tr_color > 0 || @tr_border > 0 || @tr_accent > 0
+  end
+
+  # This style with its colours eased from `from` toward its own, `ms` milliseconds in
+  # (ease-out); nil once every transition is over.
+  pub def eased(from : Style, ms : Float32) : Style?
+    bg, d1 = ease(from.background, @background, @tr_background, ms)
+    fg, d2 = ease(from.color, @color, @tr_color, ms)
+    bc, d3 = ease(from.border_color, @border_color, @tr_border, ms)
+    ac, d4 = ease(from.accent, @accent, @tr_accent, ms)
+    return nil if d1 && d2 && d3 && d4
+    s = copy
+    s.background = bg
+    s.color = fg
+    s.border_color = bc
+    s.accent = ac
+    s
+  end
+
+  # A new style with every value of this one (styles are shared: never change one in place).
+  pub def copy : Style
+    s = Style.new
+    s.background = @background
+    s.color = @color
+    s.border_color = @border_color
+    s.accent = @accent
+    s.muted = @muted
+    s.radius = @radius
+    s.gap = @gap
+    s.font_size = @font_size
+    s.height = @height
+    s.min_width = @min_width
+    s.bold = @bold
+    s.padding = @padding
+    s.border_width = @border_width
+    s.shadow_x = @shadow_x
+    s.shadow_y = @shadow_y
+    s.shadow_blur = @shadow_blur
+    s.shadow_spread = @shadow_spread
+    s.shadow_color = @shadow_color
+    s.tr_background = @tr_background
+    s.tr_color = @tr_color
+    s.tr_border = @tr_border
+    s.tr_accent = @tr_accent
+    s
+  end
+
+  def ease(a : Color, b : Color, dur : Float32, ms : Float32) : {Color, Bool}
+    return {b, true} if dur <= 0 || ms >= dur || a == b
+    t = ms <= 0 ? 0_f32 : ms / dur
+    k = 1 - (1 - t) * (1 - t) * (1 - t)
+    {Color.new(mix(a.r, b.r, k), mix(a.g, b.g, k), mix(a.b, b.b, k), mix(a.a, b.a, k)), false}
+  end
+
+  def mix(x : UInt8, y : UInt8, k : Float32) : UInt8
+    (x.to_f32 + (y.to_f32 - x.to_f32) * k).round.clamp(0_f32, 255_f32).to_u8
+  end
+
   # Nothing set: transparent, no sizes, the default font.
   pub def self.base : Style
     BASE

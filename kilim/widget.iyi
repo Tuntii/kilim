@@ -71,7 +71,17 @@ pub abstract class Widget
   # The resolved style: what the window's stylesheets say this widget looks like.
   # Ui resolves it before layout; until then it is Style.base.
   pub def style : Style
+    @shown || @style
+  end
+
+  # The style the stylesheets resolved, which a running transition eases toward.
+  pub def resolved_style : Style
     @style
+  end
+
+  # What a running colour transition shows instead of the resolved style (Ui sets it).
+  pub def shown_style=(s : Style?) : Nil
+    @shown = s
   end
 
   # The type a selector names (`button`, `label`, ...); "" matches only `*`, classes and ids.
@@ -480,6 +490,7 @@ pub abstract class Widget
   end
 
   @style : Style = Style.base
+  @shown : Style? = nil
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
   @style_below : Bool = true

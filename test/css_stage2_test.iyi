@@ -77,6 +77,8 @@ def main : Int32
   expect a.content_key != b.content_key, "shadows are part of the key"
   expect !a.same?(b), "a different shadow is a change"
   expect a.layout_same?(b), "but not a layout change"
+  c = styled("label\n  shadow 1 2 6 3 #0003\n  border 2 #f00\n  transition 150ms\n  padding 1 2 3 4\n")
+  expect_eq c.copy.content_key, c.content_key, "copy keeps every value"
 
   puts "css_stage2_test OK"
   0

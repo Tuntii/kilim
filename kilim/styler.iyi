@@ -74,6 +74,14 @@ pub class Styler
     @cache.size
   end
 
+  # The widgets whose style changed with a transition since the last call, each with
+  # the style it showed before.
+  pub def take_started : Array({Widget, Style})
+    s = @started
+    @started = [] of {Widget, Style}
+    s
+  end
+
   # How many widgets the resolver looked at (resolved or passed through).
   getter visits : Int32 = 0
 
@@ -85,9 +93,12 @@ pub class Styler
       names = w.style_names_changed?
       states = w.style_state_changed?
       fresh = w.style_new? || w.style_epoch != @epoch
-      old = w.style
+      old = w.resolved_style
+      shown = w.style
       s = compute(w)
       w.style_resolved(s, @epoch, inherited(w).object_id)
+      # A change of state or names eases its colours; a new widget, sheet or palette does not.
+      @started << {w, shown} if !fresh && s.transitions? && !s.same?(old)
       @resolves += 1 if @resolves < 2147483647
       unless s.same?(old)
         @changed = true
@@ -114,7 +125,7 @@ pub class Styler
 
   # The style w inherits from.
   def inherited(w : Widget) : Style
-    (p = w.style_parent) ? p.style : @top
+    (p = w.style_parent) ? p.resolved_style : @top
   end
 
   def compute(w : Widget) : Style
@@ -405,4 +416,5 @@ pub class Styler
   @ancestor_states : Bool = false
   @changed : Bool = false
   @top : Style = Style.new
+  @started = [] of {Widget, Style}
 end

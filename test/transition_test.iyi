@@ -1,0 +1,126 @@
+# Colour transitions: a state change eases colours over the stylesheet's duration,
+# asks for frames only while it runs, and can be turned off.
+
+module test/transition_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Color, Palette}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/label::{Label}
+import kilim/ui::{Ui}
+import kilim/css::*
+import kilim/testing::*
+
+SHEET = <<-CSS
+  button
+    background #000000
+    transition background 100ms
+    :hover
+      background #ffffff
+  CSS
+
+def make(btn : Button, root : Box) : Ui
+  ui = Ui.new(root, RecordCanvas.new, MemoryClipboard.new)
+  r = Stylesheet.parse(SHEET)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}"
+    exit 1
+  end
+  ui.stylesheet = r
+  ui.now_ms = 0_i64
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui
+end
+
+def main : Int32
+  black = Color.new(0_u8, 0_u8, 0_u8)
+  white = Color.new(255_u8, 255_u8, 255_u8)
+
+  # test_hover_eases_in
+  btn = Button.new("Go")
+  root = Box.new(Axis::Column, [btn] of Widget)
+  ui = make(btn, root)
+  expect_eq btn.style.background, black, "starts black"
+  expect !ui.needs_frame?, "idle after the first frame"
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect_eq btn.style.background, black, "the first frame shows the start"
+  expect ui.animating?, "a transition runs"
+  expect_eq ui.frame_wait(-1), 16, "it asks for frames"
+  ui.now_ms = 50_i64
+  expect ui.needs_frame?, "a running transition needs frames"
+  ui.frame
+  g = btn.style.background.r
+  expect g > 128_u8 && g < 255_u8, "half way, eased out (#{g})"
+  ui.now_ms = 100_i64
+  ui.frame
+  expect_eq btn.style.background, white, "done at 100 ms"
+  expect !ui.animating?, "and over"
+  expect !ui.needs_frame?, "no frames after it"
+  expect_eq ui.frame_wait(-1), -1, "the loop sleeps again"
+  expect_eq ui.frame_wait(500), 500, "timers keep their wait"
+
+  # test_interrupted_starts_from_shown
+  ui.dispatch(MouseMove.new(290_f32, 190_f32))
+  ui.now_ms = 150_i64
+  ui.frame
+  ui.now_ms = 200_i64
+  ui.frame
+  mid = btn.style.background.r
+  expect mid < 255_u8 && mid > 0_u8, "leaving: half way back (#{mid})"
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect_eq btn.style.background.r, mid, "hovering again starts from the shown colour"
+  ui.now_ms = 300_i64
+  ui.frame
+  expect_eq btn.style.background, white, "and ends at the target"
+
+  # test_animations_off
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.animations = false
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect_eq btn.style.background, white, "animations off: at once"
+  expect !ui.animating?, "nothing runs"
+
+  # test_palette_does_not_animate
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  ui.palette = Palette.dark
+  ui.frame
+  expect !ui.animating?, "a new palette ends transitions"
+  expect_eq btn.style.background, white, "and shows the target"
+
+  # test_removed_widget_stops
+  btn = Button.new("Go")
+  root = Box.new(Axis::Column, [btn, Label.new("x")] of Widget)
+  ui = make(btn, root)
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect ui.animating?, "runs"
+  root.remove(btn)
+  ui.now_ms = 10_i64
+  ui.frame
+  expect !ui.animating?, "a removed widget's transition ends"
+
+  # test_no_transition_no_frames
+  b2 = Button.new("Go")
+  ui = Ui.new(Box.new(Axis::Column, [b2] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect !ui.animating?, "the default sheet has no transitions"
+
+  puts "transition_test OK"
+  0
+end
+
+exit main

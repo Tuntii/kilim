@@ -133,7 +133,7 @@ pub class SdlWindow
   pub def run : Nil
     present
     until @quit
-      wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       got = wait < 0 ? LibSDL3.SDL_WaitEvent(pointerof(@event)) : LibSDL3.SDL_WaitEventTimeout(pointerof(@event), wait)
       handle_event if got
       now = clock_ms

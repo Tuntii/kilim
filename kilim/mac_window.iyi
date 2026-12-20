@@ -333,7 +333,7 @@ pub class MacWindow
     present
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
-      wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
       idle = e.address == 0
