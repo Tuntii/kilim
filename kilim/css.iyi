@@ -874,7 +874,7 @@ pub class Stylesheet
   # The sheet, or its first error. `types` names the app's own widget types.
   pub def self.parse(text : String, types : Array(String) = [] of String) : Stylesheet | StyleError
     p = SheetParser.new(text, types)
-    p.rules_until(0_u8, false)
+    p.sheet
     if e = p.error
       return e
     end
@@ -890,10 +890,12 @@ pub class Stylesheet
   end
 end
 
-# Declarations without braces, as in a widget's `style:` (no variables).
+# Declarations without braces, as in a widget's `style:`: separated by ';' or lines,
+# the ':' optional. Variables are not checked (the app's sheet may define them).
 pub def parse_inline(text : String) : Array(Decl) | StyleError
   p = SheetParser.new(text, [] of String)
-  d = p.decls_until(false, false, 0_u8)
+  p.easy = true
+  d = p.inline_decls
   if e = p.error
     return e
   end
@@ -907,6 +909,495 @@ class SheetParser < Scanner
   def initialize(text : String, @types : Array(String))
     super(text)
     @order = 0
+  end
+
+  # ---- The sheet, line by line ----
+  # Each line holds an easy item (a selector opening an indented block, `name = value`,
+  # `@light`/`@dark` opening one) or CSS rules with braces, parsed with newlines off.
+
+  pub def sheet : Nil
+    self.easy = true
+    items(-1, 0_u8)
+  end
+
+  # Items on the lines indented deeper than `header` (-1: the top level).
+  def items(header : Int32, scheme : UInt8) : Nil
+    blk = -1
+    loop do
+      return if failed?
+      ind = peek_indent(@i)
+      return if ind < 0 || ind <= header
+      n = indent
+      skip_space
+      if eol? || eof?
+        advance
+        next
+      end
+      return unless indent_ok
+      if header >= 0
+        blk = n if blk < 0
+        if n != blk
+          fail(line, 1, "inconsistent indentation")
+          return
+        end
+      end
+      loop do
+        braced = item(n, scheme)
+        return if failed?
+        break unless braced
+        skip_space
+        if eol? || eof?
+          advance
+          break
+        end
+      end
+    end
+  end
+
+  # One item at indent n; true when it ended with '}' (more may follow on the line).
+  def item(n : Int32, scheme : UInt8) : Bool
+    c = peek
+    if c == '@'
+      return at_item(n, scheme)
+    end
+    if c == '}'
+      fail("unexpected '}'")
+      return false
+    end
+    if var_ahead?
+      var_line(scheme)
+      return false
+    end
+    rule_item(n, scheme, nil)
+  end
+
+  def at_item(n : Int32, scheme : UInt8) : Bool
+    l = line
+    k = col
+    advance
+    name = ident
+    unless name == "light" || name == "dark"
+      fail(l, k, "unknown rule '@#{name}'")
+      return false
+    end
+    if scheme != 0_u8
+      fail(l, k, "@light and @dark do not nest")
+      return false
+    end
+    sc = name == "light" ? 1_u8 : 2_u8
+    skip_space
+    if peek == '{' || ((eol? || eof?) && brace_next?)
+      skip_space_all
+      advance
+      self.easy = false
+      rules_until(sc, true)
+      self.easy = true
+      return true
+    end
+    unless eol? || eof?
+      fail("unexpected '#{peek}'")
+      return false
+    end
+    advance
+    items(n, sc)
+    false
+  end
+
+  # `name = value` next on this line?
+  def var_ahead? : Bool
+    c = peek
+    return false unless c.ascii_letter? || c == '_' || c.ord > 127
+    j = 0
+    while ident_char?(peek(j))
+      j += 1
+    end
+    while peek(j) == ' ' || peek(j) == '\t'
+      j += 1
+    end
+    peek(j) == '='
+  end
+
+  def var_line(scheme : UInt8) : Nil
+    l = line
+    k = col
+    name = ident
+    if KEYWORDS.includes?(name.downcase)
+      fail(l, k, "'#{name}' is a keyword")
+      return
+    end
+    skip_space
+    advance
+    values = line_values
+    return if failed?
+    if values.size != 1
+      fail(l, k, values.empty? ? "a value is missing" : "a variable takes one value")
+      return
+    end
+    @vars << VarDecl.new(name, values[0], scheme, @order)
+    end_line
+  end
+
+  # A selector list, then its CSS block or its indented block. With parents, each
+  # selector nests in each parent: `:state` adds to the parent's last part, `> x` is a
+  # child, anything else a descendant.
+  def rule_item(n : Int32, scheme : UInt8, parents : Array(Selector)?) : Bool
+    sels = [] of Selector
+    root = false
+    loop do
+      l = line
+      k = col
+      lead = ' '
+      merge = false
+      if parents
+        if peek == '>'
+          advance
+          skip_space
+          lead = '>'
+        elsif peek == ':'
+          merge = true
+        end
+      end
+      sel, is_root = selector
+      return false if failed?
+      if is_root
+        unless parents.nil?
+          fail(l, k, ":root goes at the top")
+          return false
+        end
+        if sels.size > 0 || root
+          fail(l, k, ":root stands alone")
+          return false
+        end
+        root = true
+      else
+        if root
+          fail(l, k, ":root stands alone")
+          return false
+        end
+        if s = sel
+          if ps = parents
+            ps.each do |p|
+              if j = nest(p, s, lead, merge, l, k)
+                sels << j
+              end
+            end
+            return false if failed?
+          else
+            sels << s
+          end
+        end
+      end
+      skip_space
+      if peek == ','
+        advance
+        skip_space_all
+        next
+      end
+      break
+    end
+    if peek == '{' || ((eol? || eof?) && brace_next?)
+      skip_space_all
+      advance
+      css_block(root, scheme, sels)
+      return true
+    end
+    unless eol? || eof?
+      fail("unexpected '#{peek}'")
+      return false
+    end
+    advance
+    block(n, scheme, sels, root)
+    false
+  end
+
+  def nest(p : Selector, s : Selector, lead : Char, merge : Bool, l : Int32, k : Int32) : Selector?
+    if merge
+      last = p.parts[p.parts.size - 1]
+      first = s.parts[0]
+      if !last.id.nil? && !first.id.nil?
+        fail(l, k, "one id per part")
+        return nil
+      end
+      m = Compound.new(last.type, last.id || first.id, last.classes + first.classes, last.states | first.states)
+      parts = p.parts[0...(p.parts.size - 1)] + [m] + s.parts[1..]
+      return Selector.new(parts, p.joins + s.joins)
+    end
+    Selector.new(p.parts + s.parts, p.joins + [lead] + s.joins)
+  end
+
+  def css_block(root : Bool, scheme : UInt8, sels : Array(Selector)) : Nil
+    self.easy = false
+    if root
+      decls_until(true, true, scheme)
+    else
+      decls = decls_until(false, true, scheme)
+      unless failed?
+        sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) }
+        @order += 1 if @order < 2147483647
+      end
+    end
+    self.easy = true
+  end
+
+  # The lines indented under a selector at indent n: declarations and nested rules.
+  # The selector's own rule is ordered before the nested ones.
+  def block(n : Int32, scheme : UInt8, sels : Array(Selector), root : Bool) : Nil
+    @nesting += 1
+    if @nesting > MAX_DEPTH
+      fail("too deeply nested")
+      return
+    end
+    block_lines(n, scheme, sels, root)
+    @nesting -= 1
+  end
+
+  def block_lines(n : Int32, scheme : UInt8, sels : Array(Selector), root : Bool) : Nil
+    order = @order
+    @order += 1 if @order < 2147483647
+    decls = [] of Decl
+    blk = -1
+    loop do
+      break if failed?
+      ind = peek_indent(@i)
+      break if ind < 0 || ind <= n
+      m = indent
+      skip_space
+      if eol? || eof?
+        advance
+        next
+      end
+      break unless indent_ok
+      blk = m if blk < 0
+      if m != blk
+        fail(line, 1, "inconsistent indentation")
+        break
+      end
+      c = peek
+      if root
+        decl_line(true, scheme, decls)
+      elsif c == '@'
+        fail("@light and @dark go at the top")
+      elsif c == ':' || c == '>' || c == '.' || c == '#' || c == '*' || brace_on_line? || (child_follows?(m) && !prop_ahead?)
+        loop do
+          braced = rule_item(m, scheme, sels)
+          break if failed? || !braced
+          skip_space
+          if eol? || eof?
+            advance
+            break
+          end
+        end
+      elsif var_ahead?
+        fail("variables go at the top or in @light/@dark")
+      else
+        decl_line(false, scheme, decls)
+      end
+    end
+    return if failed? || root || decls.empty?
+    sels.each { |s| @rules << Rule.new(s, decls, order, scheme) }
+  end
+
+  # Declarations on one line, separated by ';', the ':' optional.
+  def decl_line(root : Bool, scheme : UInt8, into : Array(Decl)) : Nil
+    loop do
+      skip_space
+      return if failed?
+      break if eol? || eof?
+      if peek == ';'
+        advance
+        next
+      end
+      l = line
+      k = col
+      c = peek
+      var = c == '-' && peek(1) == '-'
+      if var
+        advance
+        advance
+      end
+      name = ident
+      if name.empty?
+        fail("unexpected '#{c}'")
+        return
+      end
+      if var && !root
+        fail(l, k, "variables go at the top or in @light/@dark")
+        return
+      end
+      if !var && root
+        fail(l, k, ":root holds only variables")
+        return
+      end
+      skip_space
+      advance if peek == ':'
+      values = line_values
+      return if failed?
+      if values.empty?
+        type = KNOWN_TYPES.includes?(name) || @types.includes?(name)
+        fail(l, k, type ? "'#{name}' has no indented block" : "a value is missing")
+        return
+      end
+      if var
+        if values.size != 1
+          fail(l, k, "a variable takes one value")
+          return
+        end
+        @vars << VarDecl.new(name, values[0], scheme, @order)
+        next
+      end
+      prop = PROPS[name]?
+      if prop.nil?
+        fail(l, k, "unknown property '#{name}'")
+        return
+      end
+      if d = decl(prop, name, values, l, k)
+        into << d
+      end
+    end
+    advance
+  end
+
+  # A widget's `style:` text.
+  pub def inline_decls : Array(Decl)
+    acc = [] of Decl
+    loop do
+      skip_space
+      return acc if failed? || eof?
+      if eol?
+        advance
+        next
+      end
+      decl_line(false, 0_u8, acc)
+    end
+  end
+
+  # Values up to the end of the line, a ';' or a '}'.
+  def line_values : Array(Expr)
+    values = [] of Expr
+    loop do
+      skip_space
+      break if failed? || eof? || eol? || peek == ';' || peek == '}'
+      values << value
+    end
+    values
+  end
+
+  # Nothing but a ';' may follow on the line.
+  def end_line : Nil
+    skip_space
+    if peek == ';'
+      advance
+      skip_space
+    end
+    unless eol? || eof?
+      fail("unexpected '#{peek}'")
+      return
+    end
+    advance
+  end
+
+  def skip_space_all : Nil
+    e = easy?
+    self.easy = false
+    skip_space
+    self.easy = e
+  end
+
+  # Reads a line's indent (spaces or tabs), noting whether it mixes them or differs
+  # from the sheet's first indent; indent_ok reports that once the line has content.
+  def indent : Int32
+    n = 0
+    first = ' '
+    mixed = false
+    while peek == ' ' || peek == '\t'
+      c = advance
+      first = c if n == 0
+      mixed = true if c != first
+      n += 1
+    end
+    @indent_mixed = mixed || (n > 0 && @indent_char != '\0' && first != @indent_char)
+    @indent_char = first if n > 0 && @indent_char == '\0'
+    n
+  end
+
+  def indent_ok : Bool
+    return true unless @indent_mixed
+    fail(line, 1, "tabs and spaces are mixed")
+    false
+  end
+
+  # The indent of the next line with content, from j (a line start); -1 at the end.
+  # Blank lines and lines holding only a // comment do not count.
+  def peek_indent(from : Int32) : Int32
+    j = from
+    loop do
+      n = 0
+      while j + n < @chars.size && (@chars[j + n] == ' ' || @chars[j + n] == '\t')
+        n += 1
+      end
+      k = j + n
+      return -1 if k >= @chars.size
+      c = @chars[k]
+      unless c == '\n' || c == '\r' || (c == '/' && k + 1 < @chars.size && @chars[k + 1] == '/')
+        return n
+      end
+      while k < @chars.size && @chars[k] != '\n'
+        k += 1
+      end
+      return -1 if k >= @chars.size
+      j = k + 1
+    end
+  end
+
+  # Does the line start with a property name (so a deeper line below is a mistake)?
+  def prop_ahead? : Bool
+    j = 0
+    b = String.build do |sb|
+      while ident_char?(peek(j))
+        sb << peek(j)
+        j += 1
+      end
+    end
+    PROPS.has_key?(b)
+  end
+
+  # Is the next line with content indented deeper than m?
+  def child_follows?(m : Int32) : Bool
+    j = @i
+    while j < @chars.size && @chars[j] != '\n'
+      j += 1
+    end
+    return false if j >= @chars.size
+    peek_indent(j + 1) > m
+  end
+
+  # Does this line hold a '{' (a CSS block) before any // comment?
+  def brace_on_line? : Bool
+    j = @i
+    while j < @chars.size && @chars[j] != '\n'
+      return true if @chars[j] == '{'
+      return false if @chars[j] == '/' && j + 1 < @chars.size && @chars[j + 1] == '/'
+      j += 1
+    end
+    false
+  end
+
+  # Is the next thing past spaces, newlines and // comments a '{'?
+  def brace_next? : Bool
+    j = @i
+    loop do
+      return false if j >= @chars.size
+      c = @chars[j]
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n'
+        j += 1
+      elsif c == '/' && j + 1 < @chars.size && @chars[j + 1] == '/'
+        while j < @chars.size && @chars[j] != '\n'
+          j += 1
+        end
+      else
+        return c == '{'
+      end
+    end
   end
 
   # Rules up to the end, or up to the '}' closing an @light/@dark block.
@@ -1013,7 +1504,7 @@ class SheetParser < Scanner
       spaced = pos != before
       return {nil, false} if failed?
       c = peek
-      break if c == '{' || c == ',' || eof?
+      break if c == '{' || c == ',' || eof? || eol?
       join = ' '
       if c == '>'
         if parts.empty?
@@ -1022,7 +1513,7 @@ class SheetParser < Scanner
         end
         advance
         skip_space
-        if peek == '{' || peek == ',' || peek == '>' || eof?
+        if peek == '{' || peek == ',' || peek == '>' || eof? || eol?
           fail("a selector is missing after '>'")
           return {nil, false}
         end
@@ -1247,4 +1738,7 @@ class SheetParser < Scanner
 
   @types : Array(String)
   @order : Int32
+  @indent_char : Char = '\0'
+  @indent_mixed : Bool = false
+  @nesting : Int32 = 0
 end
