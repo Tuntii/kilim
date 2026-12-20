@@ -6,6 +6,7 @@ module kilim/css
 
 import std/float
 import std/text
+import std/math::{Math}
 import kilim/canvas::{Color}
 
 # The largest number a value can hold; anything beyond is clamped to it.
@@ -60,7 +61,7 @@ pub KIND_NUM = 1
 pub KIND_COLOR = 2
 pub KIND_IDENT = 3
 
-# A parsed value. number/color give nil when it is the other kind or cannot be worked out.
+# A parsed value. number/color give nil when it is the other kind or cannot be worked acc.
 pub abstract class Expr
   pub abstract def number(v : Vars, depth : Int32 = 0) : Float32?
   pub abstract def color(v : Vars, depth : Int32 = 0) : Color?
@@ -606,15 +607,506 @@ end
 # Space-separated values, as written after a property's colon.
 pub def parse_value(text : String, line : Int32, col : Int32) : Array(Expr) | StyleError
   s = Scanner.new(text, line, col)
-  out = [] of Expr
+  acc = [] of Expr
   loop do
     s.skip_space
     break if s.eof? || s.failed?
-    out << s.value
+    acc << s.value
   end
   if e = s.error
     return e
   end
-  return StyleError.new(line, col, "a value is missing") if out.empty?
-  out
+  return StyleError.new(line, col, "a value is missing") if acc.empty?
+  acc
+end
+
+# ---- Rules ----
+
+# What a declaration sets.
+pub enum Prop
+  Background
+  Color
+  BorderColor
+  Radius
+  Padding
+  Gap
+  FontSize
+  FontWeight
+  Height
+  MinWidth
+  AccentColor
+  MutedColor
+end
+
+# Property names, aliases included.
+PROPS = {
+  "background" => Prop::Background, "background-color" => Prop::Background, "color" => Prop::Color,
+  "border-color" => Prop::BorderColor, "radius" => Prop::Radius, "border-radius" => Prop::Radius,
+  "padding" => Prop::Padding, "gap" => Prop::Gap, "font-size" => Prop::FontSize, "font-weight" => Prop::FontWeight,
+  "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
+  "muted-color" => Prop::MutedColor,
+}
+
+# The types a selector may name; an app adds its own widgets' through `types`.
+pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "text-area", "dropdown",
+                   "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
+                   "column", "panel", "tabs", "image", "dialog"]
+
+# State bits a compound selector can ask for.
+pub HOVER = 1_u8
+pub ACTIVE = 2_u8
+pub FOCUS = 4_u8
+pub CHECKED = 8_u8
+
+# One declaration. Padding always holds four values (top right bottom left);
+# font-weight holds a number (400 regular, 700 bold).
+pub class Decl
+  getter prop : Prop
+  getter values : Array(Expr)
+
+  def initialize(@prop : Prop, @values : Array(Expr))
+  end
+end
+
+# `button.primary#save:hover`: each part optional, nil type for `*` or none.
+pub class Compound
+  getter type : String?
+  getter id : String?
+  getter classes : Array(String)
+  getter states : UInt8
+
+  def initialize(@type : String?, @id : String?, @classes : Array(String), @states : UInt8)
+  end
+end
+
+# Compounds left to right, joined by ' ' (descendant) or '>' (child).
+pub class Selector
+  getter parts : Array(Compound)
+  getter joins : Array(Char)
+  getter specificity : Int32
+
+  def initialize(@parts : Array(Compound), @joins : Array(Char))
+    ids = 0
+    cls = 0
+    types = 0
+    @parts.each do |p|
+      ids += 1 unless p.id.nil?
+      cls += p.classes.size + bits(p.states)
+      types += 1 unless p.type.nil?
+    end
+    @specificity = Math.min(ids, 99) * 10000 + Math.min(cls, 99) * 100 + Math.min(types, 99)
+  end
+
+  def bits(s : UInt8) : Int32
+    n = 0
+    v = s
+    while v > 0
+      n += 1 if v & 1_u8 == 1_u8
+      v >>= 1
+    end
+    n
+  end
+end
+
+# A selector with its declarations. scheme: 0 any palette, 1 light only, 2 dark only.
+pub class Rule
+  getter selector : Selector
+  getter decls : Array(Decl)
+  getter order : Int32
+  getter scheme : UInt8
+
+  def initialize(@selector : Selector, @decls : Array(Decl), @order : Int32, @scheme : UInt8)
+  end
+end
+
+# `--name: value` from a :root block (name without the dashes).
+pub class VarDecl
+  getter name : String
+  getter value : Expr
+  getter scheme : UInt8
+  getter order : Int32
+
+  def initialize(@name : String, @value : Expr, @scheme : UInt8, @order : Int32)
+  end
+end
+
+pub class Stylesheet
+  getter rules : Array(Rule)
+  getter vars : Array(VarDecl)
+
+  def initialize(@rules : Array(Rule), @vars : Array(VarDecl))
+  end
+
+  pub def self.empty : Stylesheet
+    Stylesheet.new([] of Rule, [] of VarDecl)
+  end
+
+  # The sheet, or its first error. `types` names the app's own widget types.
+  pub def self.parse(text : String, types : Array(String) = [] of String) : Stylesheet | StyleError
+    p = SheetParser.new(text, types)
+    p.rules_until(0_u8, false)
+    if e = p.error
+      return e
+    end
+    Stylesheet.new(p.rules, p.vars)
+  end
+end
+
+# Declarations without braces, as in a widget's `style:` (no variables).
+pub def parse_inline(text : String) : Array(Decl) | StyleError
+  p = SheetParser.new(text, [] of String)
+  d = p.decls_until(false, false, 0_u8)
+  if e = p.error
+    return e
+  end
+  d
+end
+
+class SheetParser < Scanner
+  getter rules : Array(Rule) = [] of Rule
+  getter vars : Array(VarDecl) = [] of VarDecl
+
+  def initialize(text : String, @types : Array(String))
+    super(text)
+    @order = 0
+  end
+
+  # Rules up to the end, or up to the '}' closing an @light/@dark block.
+  def rules_until(scheme : UInt8, closing : Bool) : Nil
+    loop do
+      skip_space
+      return if failed?
+      if eof?
+        fail("'}' is missing") if closing
+        return
+      end
+      c = peek
+      if c == '}'
+        unless closing
+          fail("unexpected '}'")
+          return
+        end
+        advance
+        return
+      end
+      if c == '@'
+        at_rule(scheme)
+      else
+        rule(scheme)
+      end
+    end
+  end
+
+  def at_rule(scheme : UInt8) : Nil
+    l = line
+    k = col
+    advance
+    name = ident
+    unless name == "light" || name == "dark"
+      fail(l, k, "unknown rule '@#{name}'")
+      return
+    end
+    if scheme != 0_u8
+      fail(l, k, "@light and @dark do not nest")
+      return
+    end
+    skip_space
+    unless peek == '{'
+      fail("'{' is missing")
+      return
+    end
+    advance
+    rules_until(name == "light" ? 1_u8 : 2_u8, true)
+  end
+
+  def rule(scheme : UInt8) : Nil
+    sels = [] of Selector
+    root = false
+    loop do
+      l = line
+      k = col
+      sel, is_root = selector
+      return if failed?
+      if is_root
+        if sels.size > 0 || root
+          fail(l, k, ":root stands alone")
+          return
+        end
+        root = true
+      else
+        if root
+          fail(l, k, ":root stands alone")
+          return
+        end
+        if s = sel
+          sels << s
+        end
+      end
+      skip_space
+      if peek == ','
+        advance
+        next
+      end
+      break
+    end
+    unless peek == '{'
+      fail(eof? ? "'{' is missing" : "unexpected '#{peek}'")
+      return
+    end
+    advance
+    if root
+      decls_until(true, true, scheme)
+      return
+    end
+    decls = decls_until(false, true, scheme)
+    return if failed?
+    sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) }
+    @order += 1 if @order < 2147483647
+  end
+
+  # One selector; true for a lone `:root`.
+  def selector : Tuple(Selector?, Bool)
+    parts = [] of Compound
+    joins = [] of Char
+    root = false
+    loop do
+      before = col + line * 100000
+      skip_space
+      spaced = col + line * 100000 != before
+      return {nil, false} if failed?
+      c = peek
+      break if c == '{' || c == ',' || eof?
+      join = ' '
+      if c == '>'
+        if parts.empty?
+          fail("a selector is missing")
+          return {nil, false}
+        end
+        advance
+        skip_space
+        if peek == '{' || peek == ',' || peek == '>' || eof?
+          fail("a selector is missing after '>'")
+          return {nil, false}
+        end
+        join = '>'
+      elsif !parts.empty? && !spaced
+        fail("unexpected '#{c}'")
+        return {nil, false}
+      end
+      comp, is_root = compound
+      return {nil, false} if failed?
+      if is_root
+        root = true
+        next
+      end
+      if cp = comp
+        joins << join unless parts.empty?
+        parts << cp
+      end
+    end
+    if root
+      unless parts.empty?
+        fail(":root stands alone")
+        return {nil, false}
+      end
+      return {nil, true}
+    end
+    if parts.empty?
+      fail("a selector is missing")
+      return {nil, false}
+    end
+    {Selector.new(parts, joins), false}
+  end
+
+  def compound : Tuple(Compound?, Bool)
+    l = line
+    k = col
+    type = nil
+    id = nil
+    classes = [] of String
+    states = 0_u8
+    root = false
+    c = peek
+    if c == '*'
+      advance
+    elsif c.ascii_letter? || c.ord > 127
+      name = ident
+      unless KNOWN_TYPES.includes?(name) || @types.includes?(name)
+        fail(l, k, "unknown type '#{name}'")
+        return {nil, false}
+      end
+      type = name
+    elsif !(c == '.' || c == '#' || c == ':')
+      fail("unexpected '#{c}'")
+      return {nil, false}
+    end
+    loop do
+      c = peek
+      if c == '.' || c == '#'
+        advance
+        name = ident
+        if name.empty?
+          fail(c == '.' ? "a class name is missing" : "an id is missing")
+          return {nil, false}
+        end
+        if c == '.'
+          classes << name
+        elsif id.nil?
+          id = name
+        else
+          fail("one id per part")
+          return {nil, false}
+        end
+      elsif c == ':'
+        pl = line
+        pk = col
+        advance
+        name = ident
+        case name
+        when "hover"   then states |= HOVER
+        when "active"  then states |= ACTIVE
+        when "focus"   then states |= FOCUS
+        when "checked" then states |= CHECKED
+        when "root"    then root = true
+        else
+          fail(pl, pk, "unknown state ':#{name}'")
+          return {nil, false}
+        end
+      else
+        break
+      end
+    end
+    if root
+      unless type.nil? && id.nil? && classes.empty? && states == 0_u8
+        fail(l, k, ":root stands alone")
+        return {nil, false}
+      end
+      return {nil, true}
+    end
+    {Compound.new(type, id, classes, states), false}
+  end
+
+  # Declarations up to '}' (a block) or the end (inline). In :root only variables.
+  def decls_until(root : Bool, block : Bool, scheme : UInt8) : Array(Decl)
+    acc = [] of Decl
+    loop do
+      skip_space
+      return acc if failed?
+      if eof?
+        fail("'}' is missing") if block
+        return acc
+      end
+      c = peek
+      if c == '}'
+        if block
+          advance
+        else
+          fail("unexpected '}'")
+        end
+        return acc
+      end
+      if c == ';'
+        advance
+        next
+      end
+      l = line
+      k = col
+      var = c == '-' && peek(1) == '-'
+      if var
+        advance
+        advance
+      end
+      name = ident
+      if name.empty?
+        fail("unexpected '#{c}'")
+        return acc
+      end
+      if var && !root
+        fail(l, k, "variables go in :root")
+        return acc
+      end
+      if !var && root
+        fail(l, k, ":root holds only variables")
+        return acc
+      end
+      skip_space
+      unless peek == ':'
+        fail("':' is missing")
+        return acc
+      end
+      advance
+      values = [] of Expr
+      loop do
+        skip_space
+        break if failed? || eof? || peek == ';' || peek == '}'
+        values << value
+      end
+      return acc if failed?
+      if values.empty?
+        fail(l, k, "a value is missing")
+        return acc
+      end
+      if var
+        if values.size != 1
+          fail(l, k, "a variable takes one value")
+          return acc
+        end
+        @vars << VarDecl.new(name, values[0], scheme, @order)
+        next
+      end
+      prop = PROPS[name]?
+      if prop.nil?
+        fail(l, k, "unknown property '#{name}'")
+        return acc
+      end
+      if d = decl(prop, name, values, l, k)
+        acc << d
+      end
+    end
+  end
+
+  # Checks a declaration's values and puts them in their stored form.
+  def decl(prop : Prop, name : String, values : Array(Expr), l : Int32, k : Int32) : Decl?
+    case prop
+    when Prop::Padding
+      if !(values.size == 1 || values.size == 2 || values.size == 4) || values.any? { |v| v.kind == KIND_COLOR || v.kind == KIND_IDENT }
+        fail(l, k, "padding takes 1, 2 or 4 numbers")
+        return nil
+      end
+      v = values
+      v = [v[0], v[0], v[0], v[0]] if v.size == 1
+      v = [v[0], v[1], v[0], v[1]] if v.size == 2
+      Decl.new(prop, v)
+    when Prop::FontWeight
+      v = values[0]
+      if values.size == 1 && v.is_a?(IdentExpr) && (v.name == "normal" || v.name == "bold")
+        return Decl.new(prop, [NumExpr.new(v.name == "bold" ? 700_f32 : 400_f32)] of Expr)
+      end
+      if values.size != 1 || v.kind == KIND_COLOR || v.kind == KIND_IDENT
+        fail(l, k, "font-weight takes normal, bold or a number")
+        return nil
+      end
+      Decl.new(prop, values)
+    else
+      if values.size != 1
+        fail(l, k, "#{name} takes one value")
+        return nil
+      end
+      colour = prop == Prop::Background || prop == Prop::Color || prop == Prop::BorderColor ||
+               prop == Prop::AccentColor || prop == Prop::MutedColor
+      kind = values[0].kind
+      if colour && (kind == KIND_NUM || kind == KIND_IDENT)
+        fail(l, k, "#{name} takes a colour")
+        return nil
+      end
+      if !colour && (kind == KIND_COLOR || kind == KIND_IDENT)
+        fail(l, k, "#{name} takes a number")
+        return nil
+      end
+      Decl.new(prop, values)
+    end
+  end
+
+  @types : Array(String)
+  @order : Int32
 end
