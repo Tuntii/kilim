@@ -114,6 +114,7 @@ pub abstract class Widget
     @parent = p
     @style_queued = false
     names_changed
+    @style_moved = true
   end
 
   pub def owner=(o : Widget?) : Nil
@@ -121,6 +122,18 @@ pub abstract class Widget
     @owner = o
     @style_queued = false
     names_changed
+    @style_moved = true
+  end
+
+  # Put somewhere new (another parent, or a modal or popup shown again): its next
+  # style, and its children's, shows at once rather than easing from the old look.
+  pub def mark_style_moved : Nil
+    @style_moved = true
+    mark_style_stale
+  end
+
+  pub def style_moved? : Bool
+    @style_moved
   end
 
   pub def hovered=(v : Bool) : Nil
@@ -248,6 +261,7 @@ pub abstract class Widget
     @style_names_changed = false
     @style_state_changed = false
     @style_new = false
+    @style_moved = false
     @style_epoch = epoch
   end
 
@@ -491,6 +505,7 @@ pub abstract class Widget
 
   @style : Style = Style.base
   @shown : Style? = nil
+  @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
   @style_below : Bool = true

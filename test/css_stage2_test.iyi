@@ -60,6 +60,8 @@ def main : Int32
   s = styled("label { transition: background 0.2s, color 100ms }")
   expect s.tr_background == 200_f32 && s.tr_color == 100_f32 && s.tr_border == 0_f32, "a list"
   expect_eq styled("label\n  transition 150ms\n  transition none\n").tr_color, 0_f32, "transition none"
+  s = styled("label { transition: all 150ms }")
+  expect s.tr_background == 150_f32 && s.tr_accent == 150_f32, "transition all (review #10)"
 
   # test_errors
   expect_eq err("label\n  gap 150ms\n"), "ms goes only in transition", "a duration elsewhere"

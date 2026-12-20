@@ -22,6 +22,15 @@ SHEET = <<-CSS
       background #ffffff
   CSS
 
+def sheet(text : String) : Stylesheet
+  r = Stylesheet.parse(text)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}"
+    exit 1
+  end
+  r
+end
+
 def make(btn : Button, root : Box) : Ui
   ui = Ui.new(root, RecordCanvas.new, MemoryClipboard.new)
   r = Stylesheet.parse(SHEET)
@@ -118,6 +127,75 @@ def main : Int32
   ui.dispatch(MouseMove.new(5_f32, 5_f32))
   ui.frame
   expect !ui.animating?, "the default sheet has no transitions"
+
+  # test_moved_widget_does_not_fade (review #1)
+  btn = Button.new("Go")
+  a_box = Box.new(Axis::Column, [btn] of Widget)
+  b_box = Box.new(Axis::Column, [Label.new("b")] of Widget)
+  b_box.id = "b"
+  ui = make(btn, Box.new(Axis::Column, [a_box, b_box] of Widget))
+  ui.stylesheet = sheet("button\n  background #000000\n  transition background 100ms\n#b button\n  background #ff0000\n")
+  ui.frame
+  a_box.remove(btn)
+  b_box.add(btn)
+  ui.frame
+  expect !ui.animating?, "a moved widget takes its new look at once"
+  expect_eq btn.style.background, Color.new(255_u8, 0_u8, 0_u8), "red at once"
+
+  # test_reopened_modal_does_not_fade (review #1)
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [Label.new("x")] of Widget))
+  ui.show_modal(Box.new(Axis::Column, [btn] of Widget))
+  ui.frame
+  ui.dispatch(MouseMove.new(btn.bounds.x + 2, btn.bounds.y + 2))
+  ui.frame
+  ui.now_ms = 500_i64
+  ui.frame
+  expect_eq btn.style.background, white, "hovered in the modal"
+  m = ui.modal
+  ui.close_modal
+  ui.dispatch(MouseMove.new(1_f32, 199_f32))
+  ui.frame
+  if mm = m
+    ui.show_modal(mm)
+  end
+  ui.frame
+  expect !ui.animating?, "a modal shown again does not fade from its old look"
+
+  # test_hidden_window_stops_waking (review #2)
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect ui.animating?, "runs"
+  ui.now_ms = 1000_i64
+  expect_eq ui.frame_wait(-1), -1, "past its end, no frames even with no prepare (a hidden window)"
+  expect_eq btn.style.background, white, "and the target shows"
+
+  # test_unshown_state_does_not_flash (review #3)
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.dispatch(MouseMove.new(290_f32, 190_f32))
+  ui.frame
+  expect_eq btn.style.background, black, "entering and leaving before a frame shows no hover"
+
+  # test_closed_overlay_stops (review #4)
+  btn = Button.new("Go")
+  owner = Button.new("Owner")
+  ui = make(btn, Box.new(Axis::Column, [owner] of Widget))
+  btn.owner = owner
+  ui.show_overlay(btn, Rect.new(0_f32, 0_f32, 100_f32, 30_f32))
+  ui.frame
+  ui.dispatch(MouseMove.new(btn.bounds.x + 2, btn.bounds.y + 2))
+  ui.frame
+  expect ui.animating?, "the popup's button eases"
+  ui.now_ms = 50_i64
+  ui.frame
+  ui.hide_overlay
+  ui.now_ms = 60_i64
+  ui.frame
+  expect !ui.animating?, "a closed popup stops, even half way"
 
   puts "transition_test OK"
   0

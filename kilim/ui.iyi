@@ -4,6 +4,7 @@ module kilim/ui
 
 import std/float
 import std/time::{Time}
+import std/math::{Math}
 import kilim/style::{Style}
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Palette}
@@ -44,6 +45,7 @@ pub class Ui < Context
 
   @now : Int64? = nil
   @transitions = [] of {Widget, Style, Int64}
+  @transitions_end = 0_i64
 
   def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
     @shortcuts = [] of Shortcut
@@ -54,6 +56,7 @@ pub class Ui < Context
     @mouse = false
     @list = DisplayList.new(@canvas)
     @styler = Styler.new(default_sheet)
+    @styler.record = true
     @root.needs_frame = true
   end
 
@@ -110,6 +113,8 @@ pub class Ui < Context
 
   # How long the event loop may wait: wait (-1: until an event) or less while animating.
   pub def frame_wait(wait : Int32) : Int32
+    # A window that does not draw (hidden) never steps them: end them on the clock.
+    stop_transitions if animating? && now_ms > @transitions_end
     return wait unless animating?
     wait < 0 || wait > FRAME_MS ? FRAME_MS : wait
   end
@@ -122,6 +127,12 @@ pub class Ui < Context
     started.each do |w, from|
       @transitions = @transitions.reject { |t| t[0] == w }
       @transitions << {w, from, now}
+      # Until the next frame it shows where it starts, so a resolve before then
+      # eases from what was drawn, not from a target never shown.
+      w.shown_style = w.resolved_style.eased(from, 0_f32)
+      s = w.resolved_style
+      d = Math.max(Math.max(s.tr_background, s.tr_color), Math.max(s.tr_border, s.tr_accent))
+      @transitions_end = Math.max(@transitions_end, now + d.to_i64)
     end
   end
 
@@ -140,17 +151,15 @@ pub class Ui < Context
   end
 
   def stop_transitions : Nil
+    @paint_pending = true unless @transitions.empty?
     @transitions.each { |t| t[0].shown_style = nil }
     @transitions.clear
     @styler.take_started
   end
 
-  # Under the root, the modal or the overlay (overlays hang from their owner).
+  # In the window: under the root, the modal or the popup shown now.
   def attached?(w : Widget) : Bool
-    top = w
-    while p = top.style_parent
-      top = p
-    end
+    top = w.root
     top == @root || top == @modal || top == @overlay
   end
 
@@ -227,7 +236,7 @@ pub class Ui < Context
     @modal_prev = @focused
     @modal = w
     # It may have been shown before, under another sheet or palette.
-    w.mark_style_stale
+    w.mark_style_moved
     # Nothing behind the modal keeps input: a drag in progress ends, hover and focus move into the modal.
     if c = @captured
       c.pressed = false
@@ -260,7 +269,7 @@ pub class Ui < Context
   pub def show_overlay(w : Widget, below : Rect) : Nil
     hide_overlay
     @overlay = w
-    w.mark_style_stale
+    w.mark_style_moved
     @anchor = below
     @root.needs_frame = true
   end

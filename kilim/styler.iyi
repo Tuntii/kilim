@@ -65,7 +65,7 @@ pub class Styler
     @changed = false
     # An overlay's root inherits from its owner, resolved in another tree: when the
     # owner's style changed, the overlay resolves again.
-    walk(root, root.style_from != inherited(root).object_id)
+    walk(root, root.style_from != inherited(root).object_id, false)
     @changed
   end
 
@@ -76,6 +76,9 @@ pub class Styler
 
   # The widgets whose style changed with a transition since the last call, each with
   # the style it showed before.
+  # Whether to note transitions for take_started (Ui turns it on; a bare Styler keeps none).
+  property record : Bool = false
+
   pub def take_started : Array({Widget, Style})
     s = @started
     @started = [] of {Widget, Style}
@@ -85,7 +88,9 @@ pub class Styler
   # How many widgets the resolver looked at (resolved or passed through).
   getter visits : Int32 = 0
 
-  def walk(w : Widget, forced : Bool) : Nil
+  # quiet: under a widget that moved, where nothing eases.
+  def walk(w : Widget, forced : Bool, quiet : Bool) : Nil
+    quiet = quiet || w.style_moved?
     @visits += 1 if @visits < 2147483647
     w.style_queued = false
     redo_kids = false
@@ -98,7 +103,7 @@ pub class Styler
       s = compute(w)
       w.style_resolved(s, @epoch, inherited(w).object_id)
       # A change of state or names eases its colours; a new widget, sheet or palette does not.
-      @started << {w, shown} if !fresh && s.transitions? && !s.same?(old)
+      @started << {w, shown} if @record && !fresh && !quiet && s.transitions? && !s.same?(old)
       @resolves += 1 if @resolves < 2147483647
       unless s.same?(old)
         @changed = true
@@ -112,14 +117,14 @@ pub class Styler
     queued = w.take_style_kids
     return unless redo_kids || w.style_below?
     w.style_below = false
-    w.children.each { |k| walk(k, true) } if redo_kids
+    w.children.each { |k| walk(k, true, quiet) } if redo_kids
     return unless q = queued
     # The queue may hold widgets that moved away since, children already walked above,
     # and overlays this widget opened (their parent is nil, their owner is w).
     q.each do |k|
       next unless k.style_parent == w
       next if redo_kids && !k.parent.nil?
-      walk(k, false)
+      walk(k, false, quiet)
     end
   end
 

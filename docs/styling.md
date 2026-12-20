@@ -230,11 +230,12 @@ button
   (at most 200). Every backend draws it the same way, from up to 12 translucent
   layers; the colour's alpha is how dark its middle is. `none` removes one a
   wider rule set. Inset and multiple shadows are not supported.
-- `transition 150ms` eases every colour a state or class change touches;
-  `transition background 0.2s, color 100ms` names them. Durations are `ms` or
+- `transition 150ms` (or `all 150ms`) eases every colour a state or class
+  change touches; `transition background 0.2s, color 100ms` names them. Durations are `ms` or
   `s` and appear only here. Only colours move (`background`, `color`,
   `border-color`, `accent-color`), with an ease-out curve; sizes and spacing
-  change at once. A new palette or stylesheet never animates. While a
+  change at once. A new palette or stylesheet never animates, nor does a
+  widget that moves to another parent or a dialog or popup shown again. While a
   transition runs the window draws about 60 frames a second, and none once it
   ends. `win.ui.animations = false` makes every change instant (for tests, or
   for people who ask for less motion).
@@ -263,7 +264,8 @@ button
 
 Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `textbox`,
-`text-area`, `row`, `column`, `panel` and `dialog` draw a shadow.
+`text-area`, `panel` and `dialog` draw a shadow; `row` and `column` only when
+they have a background.
 
 A widget of your own has the type its `style_type` returns (`""` by default:
 only `*`, classes and ids reach it) and reads its resolved values from

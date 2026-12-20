@@ -56,6 +56,14 @@ def main : Int32
   expect count(c, "rfill") >= 3, "a panel shadow"
   expect c.any? { |s| s.ends_with?(" w3.0") }, "a panel outline width"
 
+  # test_no_shadow_without_background (review #8)
+  r = Box.new(Axis::Row, [Label.new("x")] of Widget)
+  c = calls(r, "row { shadow: 0 2 10 #0003 }")
+  expect_eq count(c, "rfill"), 0, "a row with no background casts no shadow"
+  r = Box.new(Axis::Row, [Label.new("x")] of Widget)
+  c = calls(r, "row { shadow: 0 2 10 #0003; background: #fff }")
+  expect count(c, "rfill") >= 3, "with a background it does"
+
   puts "style_draw_stage2_test OK"
   0
 end

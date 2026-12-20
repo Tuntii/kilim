@@ -185,7 +185,8 @@ pub class Box < Widget
     s = style
     k = corner(s)
     bg = fill_color(s)
-    draw_shadow(c, bounds, k, s)
+    # A shadow shows only under a background (inside a bare row it would be a grey slab).
+    draw_shadow(c, bounds, k, s) if bg.a > 0
     c.fill_round_rect(bounds, k, bg) if bg.a > 0
     # Children outside the clip (scrolled away) are skipped.
     @kids.each { |w| w.draw(c) if c.visible?(w.bounds) }

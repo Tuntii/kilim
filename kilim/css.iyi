@@ -812,7 +812,7 @@ PROPS = {
 }
 
 # What transition can animate, as written: background, color, border-color, accent-color.
-TRANSITIONS = ["background", "background-color", "color", "border-color", "accent-color"]
+TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color"]
 
 # The types a selector may name; an app adds its own widgets' through `types`.
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "text-area", "dropdown",
