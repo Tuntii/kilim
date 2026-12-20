@@ -32,9 +32,15 @@ pub def normalise(message : String) : String
         out << cs[i]
         i += 1
       end
-    elsif digit?(c)
+    elsif digit?(c) && (i == 0 || !letter?(cs[i - 1]))
       out << 'N'
       while i < n && (digit?(cs[i]) || (cs[i] == '.' && i + 1 < n && digit?(cs[i + 1])))
+        i += 1
+      end
+    elsif digit?(c)
+      # Part of a word (d2d, x11): kilim's names, not a value.
+      while i < n && (digit?(cs[i]) || letter?(cs[i]))
+        out << cs[i]
         i += 1
       end
     else

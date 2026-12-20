@@ -1,0 +1,180 @@
+# What the receiver accepts: a JSON array of developer-experience events, checked field
+# by field. Anything unexpected is refused rather than stored.
+
+module tools/bug_server/events
+
+import std/json::{JSON, Any}
+import kilim/report_text::{normalise}
+
+MAX_BODY = 65_536
+MAX_EVENTS = 200
+MAX_COUNT = 1_000_000
+MAX_DEPTH = 4
+KINDS = ["style_error", "platform", "misuse", "panic"]
+# Short fields: a code, a version, an OS name; and how long each may be.
+SHORT = {"code" => 64, "kilim" => 32, "iyi" => 32, "os" => 16, "arch" => 16, "backend" => 16, "install" => 64}
+FIELDS = ["kind", "code", "message", "count", "kilim", "iyi", "os", "arch", "backend", "install"]
+
+pub struct Event
+  getter kind : String
+  getter code : String
+  getter message : String
+  getter count : Int32
+  getter kilim : String
+  getter iyi : String?
+  getter os : String
+  getter arch : String
+  getter backend : String
+  getter install : String
+  # When the server took it, ms since 1970 (UTC).
+  getter at : Int64
+
+  def initialize(@kind : String, @code : String, @message : String, @count : Int32, @kilim : String, @iyi : String?, @os : String, @arch : String, @backend : String, @install : String, @at : Int64)
+  end
+
+  pub def to_json : String
+    JSON.build do |j|
+      j.object do
+        j.field("kind")
+        j.string(@kind)
+        j.field("code")
+        j.string(@code)
+        j.field("message")
+        j.string(@message)
+        j.field("count")
+        j.number(@count)
+        j.field("kilim")
+        j.string(@kilim)
+        if v = @iyi
+          j.field("iyi")
+          j.string(v)
+        end
+        j.field("os")
+        j.string(@os)
+        j.field("arch")
+        j.string(@arch)
+        j.field("backend")
+        j.string(@backend)
+        j.field("install")
+        j.string(@install)
+        j.field("at")
+        j.number(@at)
+      end
+    end
+  end
+
+  # One stored line back; nil for a line that is not one.
+  pub def self.from_json(line : String) : Event?
+    a = JSON.parse?(line)
+    return nil unless a
+    h = a.as_h?
+    return nil unless h
+    at = int64(h, "at")
+    return nil unless at
+    from_hash(h, at)
+  end
+
+  def self.from_hash(h : Hash(String, Any), at : Int64) : Event?
+    kind = str(h, "kind")
+    code = str(h, "code")
+    message = str(h, "message")
+    count = int(h, "count")
+    kilim = str(h, "kilim")
+    os = str(h, "os")
+    arch = str(h, "arch")
+    backend = str(h, "backend")
+    install = str(h, "install")
+    return nil unless kind && code && message && count && kilim && os && arch && backend && install
+    Event.new(kind, code, message, count, kilim, str(h, "iyi"), os, arch, backend, install, at)
+  end
+end
+
+def str(h : Hash(String, Any), k : String) : String?
+  (v = h[k]?) ? v.as_s? : nil
+end
+
+def int(h : Hash(String, Any), k : String) : Int32?
+  (v = h[k]?) ? v.as_i? : nil
+end
+
+def int64(h : Hash(String, Any), k : String) : Int64?
+  (v = h[k]?) ? v.as_i64? : nil
+end
+
+pub struct BatchError
+  getter status : Int32
+  getter message : String
+
+  def initialize(@status : Int32, @message : String)
+  end
+end
+
+# The events of one POST body, stamped with now_ms; or why it is refused (400, or 413
+# when it is too big).
+pub def parse_batch(body : String, now_ms : Int64) : Array(Event) | BatchError
+  return BatchError.new(413, "at most #{MAX_BODY} bytes") if body.bytesize > MAX_BODY
+  return BatchError.new(400, "too deeply nested") if too_deep?(body)
+  a = JSON.parse?(body)
+  return BatchError.new(400, "not JSON") unless a
+  list = a.as_a?
+  return BatchError.new(400, "an array of events") unless list
+  return BatchError.new(400, "no events") if list.empty?
+  return BatchError.new(413, "at most #{MAX_EVENTS} events") if list.size > MAX_EVENTS
+  out = [] of Event
+  list.each do |item|
+    e = check(item, now_ms)
+    return e if e.is_a?(BatchError)
+    out << e
+  end
+  out
+end
+
+def check(item : Any, now_ms : Int64) : Event | BatchError
+  h = item.as_h?
+  return BatchError.new(400, "an event is an object") unless h
+  h.each_key { |k| return BatchError.new(400, "unknown field '#{k[0, 32]}'") unless FIELDS.includes?(k) }
+  e = Event.from_hash(h, now_ms)
+  return BatchError.new(400, "a field is missing or has the wrong type") unless e
+  return BatchError.new(400, "unknown kind") unless KINDS.includes?(e.kind)
+  return BatchError.new(400, "count out of range") unless e.count >= 1 && e.count <= MAX_COUNT
+  return BatchError.new(400, "message over 300 characters") if e.message.size > 300 * 4 || chars(e.message) > 300
+  SHORT.each do |name, max|
+    v = str(h, name)
+    next if v.nil? && name == "iyi"
+    return BatchError.new(400, "#{name} is empty or too long") if v.nil? || v.empty? || v.bytesize > max
+  end
+  # The client already took out the developer's words; do it again, in case it did not.
+  Event.new(e.kind, e.code, normalise(e.message), e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
+end
+
+def chars(s : String) : Int32
+  n = 0
+  s.each_char { |_| n += 1 }
+  n
+end
+
+# Deeper than MAX_DEPTH brackets, outside strings: refused before the parser sees it.
+def too_deep?(body : String) : Bool
+  depth = 0
+  in_string = false
+  escaped = false
+  body.each_char do |c|
+    if in_string
+      if escaped
+        escaped = false
+      elsif c == '\\'
+        escaped = true
+      elsif c == '"'
+        in_string = false
+      end
+    elsif c == '"'
+      in_string = true
+    elsif c == '[' || c == '{'
+      depth += 1
+      return true if depth > MAX_DEPTH
+    elsif c == ']' || c == '}'
+      depth -= 1
+    end
+  end
+  false
+end

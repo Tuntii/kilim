@@ -17,7 +17,8 @@ def main : Int32
 
   # test_numbers
   expect_eq normalise("line 12, col 3: gap 150ms"), "line N, col N: gap Nms", "numbers"
-  expect_eq normalise("0.25 and 1e5"), "N and NeN", "decimals"
+  expect_eq normalise("0.25 and 1e5"), "N and Ne5", "decimals"
+  expect_eq normalise("d2d and x11 failed"), "d2d and x11 failed", "digits inside a word are part of it"
   expect_eq normalise("CreateDevice failed 0x887A0005"), "CreateDevice failed 0x887A0005", "hex error codes stay"
 
   # test_paths
