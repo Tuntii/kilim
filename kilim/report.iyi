@@ -1,0 +1,214 @@
+# Developer-experience reports (docs/telemetry.md). While a developer runs a kilim app
+# in a development build, kilim notes what went wrong inside it (a stylesheet mistake,
+# a failure of the OS or a driver, a misuse of its API) with the developer's own words
+# taken out, and sends the notes to bug.kilim.rustapi.cloud after the window closes.
+# Release builds, KILIM_TELEMETRY=0, DO_NOT_TRACK=1 and `Kilim.telemetry = false` turn
+# it off. Nothing here may panic or print, but for the one notice.
+
+module kilim/report
+
+import std/file::{File, IOError}
+import std/dir::{Dir}
+import std/json::{JSON}
+import std/uuid::{UUID}
+import kilim/report_text::{normalise, code_for}
+import kilim/version::{VERSION}
+
+pub URL = "https://bug.kilim.rustapi.cloud/v1/events"
+pub PRIVACY_URL = "https://bug.kilim.rustapi.cloud/privacy"
+MAX_EVENTS = 200
+MAX_BYTES = 65_536
+MAX_COUNT = 1_000_000
+
+pub class Report
+  @@enabled = true
+  @@dir : String? = nil
+  @@dir_set = false
+
+  # Whether kilim keeps and sends reports now.
+  pub def self.enabled? : Bool
+    {% if flag?(:release) %}
+      false
+    {% else %}
+      return false unless @@enabled
+      return false if ENV["KILIM_TELEMETRY"]? == "0"
+      dnt = ENV["DO_NOT_TRACK"]?
+      return false if dnt && dnt != "" && dnt != "0"
+      true
+    {% end %}
+  end
+
+  pub def self.enabled=(on : Bool) : Nil
+    @@enabled = on
+  end
+
+  # Where the queue, the install id and the notice marker live; nil when no folder can
+  # be had. Tests point it elsewhere.
+  pub def self.dir : String?
+    return @@dir if @@dir_set
+    cache_dir
+  end
+
+  pub def self.dir=(d : String?) : Nil
+    @@dir = d
+    @@dir_set = true
+  end
+
+  # Notes one error. kind: style_error, platform or misuse; code: a stable name, or ""
+  # to name a stylesheet error from its message. Written to the queue at once, so an
+  # exit or a panic right after it loses nothing.
+  pub def self.record(kind : String, code : String, message : String) : Nil
+    return unless enabled?
+    return unless d = usable(dir)
+    msg = normalise(message)
+    c = code.empty? ? code_for(kind, msg) : code
+    events = read_queue(d)
+    hit = false
+    events = events.map do |e|
+      if !hit && e["kind"]? == kind && e["code"]? == c && e["message"]? == msg
+        hit = true
+        cnt = e["count"]?
+        n = (cnt ? cnt.to_i? : nil) || 1
+        e["count"] = (n < MAX_COUNT ? n + 1 : MAX_COUNT).to_s
+      end
+      e
+    end
+    unless hit
+      events << {"kind" => kind, "code" => c, "message" => msg, "count" => "1"}
+    end
+    write_queue(d, events)
+  end
+
+  # Prints the one-line notice the first time on this machine; true if it printed.
+  pub def self.notice_once : Bool
+    return false unless enabled?
+    return false unless d = usable(dir)
+    marker = "#{d}/notice-1"
+    return false if File.exists?(marker)
+    return false if File.write?(marker, "shown\n").is_a?(IOError)
+    STDERR.puts "kilim: while you develop, kilim sends anonymous reports of errors inside it to help improve it (never in --release builds). What is sent: #{PRIVACY_URL} - KILIM_TELEMETRY=0 turns it off."
+    true
+  end
+
+  # The queued events, oldest first, each as its fields; an unreadable queue is empty.
+  def self.read_queue(d : String) : Array(Hash(String, String))
+    found = [] of Hash(String, String)
+    path = "#{d}/reports.jsonl"
+    info = File.info?(path)
+    return found unless info && info.size <= MAX_BYTES * 2
+    text = File.read?(path)
+    return found unless text.is_a?(String)
+    text.split('\n').each do |line|
+      next if line.empty?
+      a = JSON.parse?(line)
+      next unless a
+      h = a.as_h?
+      next unless h
+      e = {} of String => String
+      ["kind", "code", "message"].each { |k| (v = h[k]?) && (s = v.as_s?) && (e[k] = s) }
+      if (v = h["count"]?) && (n = v.as_i?)
+        e["count"] = n.to_s
+      end
+      found << e if e.size == 4
+    end
+    found
+  end
+
+  def self.write_queue(d : String, events : Array(Hash(String, String))) : Nil
+    events = events[events.size - MAX_EVENTS, MAX_EVENTS] if events.size > MAX_EVENTS
+    lines = events.map { |e| line(e, d) }
+    while lines.size > 1 && lines.sum(&.bytesize) + lines.size > MAX_BYTES
+      lines.shift
+    end
+    File.write?("#{d}/reports.jsonl", lines.join("\n") + "\n")
+  end
+
+  # One event as the server takes it.
+  def self.line(e : Hash(String, String), d : String) : String
+    JSON.build do |j|
+      j.object do
+        {"kind", "code", "message"}.each do |k|
+          j.field(k)
+          j.string(e[k])
+        end
+        j.field("count")
+        j.number(e["count"].to_i? || 1)
+        j.field("kilim")
+        j.string(VERSION)
+        j.field("os")
+        j.string(os_name)
+        j.field("arch")
+        j.string(arch_name)
+        j.field("backend")
+        j.string(backend_name)
+        j.field("install")
+        j.string(install_id(d))
+      end
+    end
+  end
+
+  # A random id made on this machine the first time, to count developers, not repeats.
+  def self.install_id(d : String) : String
+    path = "#{d}/install-id"
+    t = File.read?(path)
+    if t.is_a?(String)
+      id = t.strip
+      return id if !id.empty? && id.bytesize <= 64 && id_chars?(id)
+    end
+    id = UUID.v4.to_s
+    File.write?(path, id + "\n")
+    id
+  end
+
+  def self.id_chars?(id : String) : Bool
+    id.each_char { |c| return false unless (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-' }
+    true
+  end
+
+  # The folder, made if it can be without a refusal; nil otherwise.
+  def self.usable(d : String?) : String?
+    return nil unless d
+    make_dir(d, 0) ? d : nil
+  end
+
+  # shortcut: Dir.mkdir panics on a refusal; only a parent the process can write to is
+  # asked, so a refusal is left to races and unusual permissions.
+  def self.make_dir(d : String, depth : Int32) : Bool
+    return Dir.exists?(d) if File.exists?(d) || depth > 8
+    parent = File.dirname(d)
+    return false if parent == d || parent.empty?
+    return false unless make_dir(parent, depth + 1)
+    return false unless File.writable?(parent)
+    Dir.mkdir(d)
+    Dir.exists?(d)
+  end
+
+  # Where the OS keeps a user's caches, with kilim under it.
+  def self.cache_dir : String?
+    {% if flag?(:win32) %}
+      base = ENV["LOCALAPPDATA"]?
+      base ? "#{base}\\kilim" : nil
+    {% elsif flag?(:darwin) %}
+      home = ENV["HOME"]?
+      home ? "#{home}/Library/Caches/kilim" : nil
+    {% else %}
+      x = ENV["XDG_CACHE_HOME"]?
+      return "#{x}/kilim" if x && x.starts_with?("/")
+      home = ENV["HOME"]?
+      home ? "#{home}/.cache/kilim" : nil
+    {% end %}
+  end
+
+  def self.os_name : String
+    {% if flag?(:win32) %} "windows" {% elsif flag?(:darwin) %} "macos" {% elsif flag?(:linux) %} "linux" {% else %} "other" {% end %}
+  end
+
+  def self.arch_name : String
+    {% if flag?(:x86_64) %} "x86_64" {% elsif flag?(:aarch64) %} "aarch64" {% else %} "other" {% end %}
+  end
+
+  # The backend this build draws with.
+  def self.backend_name : String
+    {% if flag?(:sdl) %} "sdl" {% elsif flag?(:win32) %} "win32" {% elsif flag?(:darwin) %} "macos" {% elsif flag?(:linux) %} "x11" {% else %} "other" {% end %}
+  end
+end
