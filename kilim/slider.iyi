@@ -68,7 +68,7 @@ pub class Slider < Widget
     k = s.radius < SLIDER_THUMB_W ? s.radius : SLIDER_THUMB_W
     p = c.palette
     c.fill_round_rect(t, k, pressed ? p.button_pressed : (hovered ? p.button_hover : p.button_bg))
-    c.stroke_round_rect(t, k, s.border_color)
+    draw_border(c, t, k, s.border_color, s)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

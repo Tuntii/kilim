@@ -44,7 +44,7 @@ pub class Checkbox < Widget
     f = s.font
     box = Rect.new(bounds.x, bounds.y + (bounds.h - CHECK_BOX) / 2, CHECK_BOX, CHECK_BOX)
     c.fill_round_rect(box, s.radius, s.background)
-    c.stroke_round_rect(box, s.radius, s.border_color)
+    draw_border(c, box, s.radius, s.border_color, s)
     if @checked
       c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, s.accent)
       c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, s.accent)

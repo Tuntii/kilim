@@ -36,6 +36,6 @@ pub class ProgressBar < Widget
     k = s.radius < PROGRESS_H / 2 ? s.radius : PROGRESS_H / 2
     c.fill_round_rect(b, k, s.background)
     c.fill_round_rect(Rect.new(b.x, b.y, b.w * @value, b.h), k, s.accent) if @value > 0
-    c.stroke_round_rect(b, k, s.border_color)
+    draw_border(c, b, k, s.border_color, s)
   end
 end

@@ -108,6 +108,7 @@ STYLED_CSS = <<-CSS
     radius 14
     background brand-soft
     border-color transparent
+    shadow 0 2 10 #0f172a22
 
   button
     radius pill
@@ -118,6 +119,7 @@ STYLED_CSS = <<-CSS
     background brand
     color on-brand
     border-color brand
+    transition background 120ms
     :hover
       background brand darker 15%
 
@@ -125,7 +127,7 @@ STYLED_CSS = <<-CSS
     radius 8
     height 34
     :focus
-      border-color brand
+      border 2 brand
 
   toggle
     accent-color brand

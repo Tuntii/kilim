@@ -9,6 +9,7 @@
 module kilim/d2d_canvas
 
 import std/float
+import std/math::{Math}
 import std/int
 import std/static_array
 import kilim/win32::*
@@ -411,6 +412,19 @@ pub class D2dCanvas < Canvas
     rr = rounded(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half, rad < 0 ? 0_f32 : rad)
     # ID2D1RenderTarget::DrawRoundedRectangle
     com(Proc(Void*, LibD2D::RoundedRect*, Void*, Float32, Void*, Nil), slot(@target, 18)).call(@target, pointerof(rr), @brush, px, null)
+  end
+
+  # `width` units wide, inside r.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
+    return unless width > 0
+    return stroke_round_rect(r, radius, c) if width == 1
+    w = Math.min(width, Math.min(r.w, r.h) / 2)
+    color(c)
+    half = w / 2
+    rad = Canvas.corner(r, radius) - half
+    rr = rounded(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half, rad < 0 ? 0_f32 : rad)
+    # ID2D1RenderTarget::DrawRoundedRectangle
+    com(Proc(Void*, LibD2D::RoundedRect*, Void*, Float32, Void*, Nil), slot(@target, 18)).call(@target, pointerof(rr), @brush, w, null)
   end
 
   def rounded(l : Float32, t : Float32, r : Float32, b : Float32, rad : Float32) : LibD2D::RoundedRect

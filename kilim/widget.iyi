@@ -3,7 +3,7 @@
 module kilim/widget
 
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Color}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
@@ -71,7 +71,17 @@ pub abstract class Widget
   # The resolved style: what the window's stylesheets say this widget looks like.
   # Ui resolves it before layout; until then it is Style.base.
   pub def style : Style
+    @shown || @style
+  end
+
+  # The style the stylesheets resolved, which a running transition eases toward.
+  pub def resolved_style : Style
     @style
+  end
+
+  # What a running colour transition shows instead of the resolved style (Ui sets it).
+  pub def shown_style=(s : Style?) : Nil
+    @shown = s
   end
 
   # The type a selector names (`button`, `label`, ...); "" matches only `*`, classes and ids.
@@ -104,6 +114,7 @@ pub abstract class Widget
     @parent = p
     @style_queued = false
     names_changed
+    @style_moved = true
   end
 
   pub def owner=(o : Widget?) : Nil
@@ -111,6 +122,18 @@ pub abstract class Widget
     @owner = o
     @style_queued = false
     names_changed
+    @style_moved = true
+  end
+
+  # Put somewhere new (another parent, or a modal or popup shown again): its next
+  # style, and its children's, shows at once rather than easing from the old look.
+  pub def mark_style_moved : Nil
+    @style_moved = true
+    mark_style_stale
+  end
+
+  pub def style_moved? : Bool
+    @style_moved
   end
 
   pub def hovered=(v : Bool) : Nil
@@ -238,6 +261,7 @@ pub abstract class Widget
     @style_names_changed = false
     @style_state_changed = false
     @style_new = false
+    @style_moved = false
     @style_epoch = epoch
   end
 
@@ -295,6 +319,22 @@ pub abstract class Widget
 
   pub def children : Array(Widget)
     [] of Widget
+  end
+
+  # The style's shadow under r, a box with corners k.
+  def draw_shadow(c : Canvas, r : Rect, k : Float32, s : Style) : Nil
+    return unless s.shadow_color.a > 0
+    c.shadow(r, k, s.shadow_x, s.shadow_y, s.shadow_blur, s.shadow_spread, s.shadow_color)
+  end
+
+  # r's outline in col, as wide as the style says (1: the one-pixel outline, 0: none).
+  def draw_border(c : Canvas, r : Rect, k : Float32, col : Color, s : Style) : Nil
+    w = s.border_width
+    if w == 1
+      c.stroke_round_rect(r, k, col)
+    elsif w > 0
+      c.stroke_round_rect(r, k, col, w)
+    end
   end
 
   pub abstract def preferred(c : Canvas) : Size
@@ -464,6 +504,8 @@ pub abstract class Widget
   end
 
   @style : Style = Style.base
+  @shown : Style? = nil
+  @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
   @style_below : Bool = true

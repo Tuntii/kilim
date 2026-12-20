@@ -37,6 +37,7 @@ APP_STYLE = <<-STYLE
     radius 14
     background brand-soft
     border-color transparent
+    shadow 0 2 10 #0f172a22
 
   button
     radius pill
@@ -47,6 +48,7 @@ APP_STYLE = <<-STYLE
     background brand
     color on-brand
     border-color brand
+    transition background 120ms
     :hover
       background brand darker 15%
 
@@ -54,7 +56,7 @@ APP_STYLE = <<-STYLE
     radius 8
     height 34
     :focus
-      border-color brand
+      border 2 brand
 
   toggle
     accent-color brand
@@ -198,10 +200,47 @@ A colour, font, padding or spacing given to a builder directly
 | `font-weight` | `normal`, `bold` or a number (600 and up is bold) | yes |
 | `height` | a number | no |
 | `min-width` | a number | no |
+| `border-width` | a number (0: no outline) | no |
+| `border` | a width and a colour, in either order: `border 2 #ddd` | no |
+| `shadow` (`box-shadow`) | `x y blur [spread] colour`, or `none` | no |
+| `transition` | a duration, or a list of `property duration`; or `none` | no |
 
 Numbers are logical units (`12` and `12px` are the same). An inherited property
 set on a container reaches every widget inside it that does not set its own:
 `color #334155` under `#sidebar` recolours all the text in the sidebar.
+
+### Borders, shadows and transitions
+
+```
+panel.card
+  border 2 #e2e8f0
+  shadow 0 4 16 #0f172a22
+
+button
+  transition background 150ms, color 150ms
+  :hover
+    background brand darker 10%
+```
+
+- `border-width 1` is kilim's usual hairline, one pixel at any density; other
+  widths are in logical units, so `border 2` is four pixels on a 2x screen.
+  `border-width 0` drops the outline.
+- `shadow x y blur [spread] colour` draws one soft shadow under the widget,
+  moved by `x` and `y`, grown by `spread` and faded out over `blur` units
+  (at most 200). Every backend draws it the same way, from up to 12 translucent
+  layers; the colour's alpha is how dark its middle is. `none` removes one a
+  wider rule set. Inset and multiple shadows are not supported.
+- `transition 150ms` (or `all 150ms`) eases every colour a state or class
+  change touches; `transition background 0.2s, color 100ms` names them. Durations are `ms` or
+  `s` and appear only here. Only colours move (`background`, `color`,
+  `border-color`, `accent-color`), with an ease-out curve; sizes and spacing
+  change at once. A new palette or stylesheet never animates, nor does a
+  widget that moves to another parent or a dialog or popup shown again. While a
+  transition runs the window draws about 60 frames a second, and none once it
+  ends. `win.ui.animations = false` makes every change instant (for tests, or
+  for people who ask for less motion).
+- Text inside a widget that inherits its colour takes the new colour at once;
+  give the inner widget its own `transition` and colour rule to ease it too.
 
 ### What each widget reads
 
@@ -222,6 +261,11 @@ set on a container reaches every widget inside it that does not set its own:
 | `panel` | padding, gap, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
 | `scroll`, `image` | nothing yet: they can be matched (`scroll label { ... }`) |
+
+Every widget that reads border-color also reads border-width (a toggle's focus
+ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `textbox`,
+`text-area`, `panel` and `dialog` draw a shadow; `row` and `column` only when
+they have a background.
 
 A widget of your own has the type its `style_type` returns (`""` by default:
 only `*`, classes and ids reach it) and reads its resolved values from
@@ -303,7 +347,7 @@ yourself: `Kilim::Css::Stylesheet.parse(text)` returns the sheet or a
 
 ## Not yet
 
-Stylesheets set colours, corners, spacing, sizes and fonts. Border widths,
-shadows, transitions and layout (positions, flex) are not in them yet. A
+Stylesheets set colours, corners, spacing, sizes, fonts, outlines, shadows
+and colour transitions. Layout (positions, flex) is not in them yet. A
 slider's thumb, a toggle's knob, a radio row under the pointer and the
 scrollbars follow the palette (`--button-*`, `--on-accent`, `--scrollbar`).

@@ -89,8 +89,9 @@ pub class Textbox < Widget
 
   pub def draw(c : Canvas) : Nil
     s = style
+    draw_shadow(c, bounds, s.radius, s)
     c.fill_round_rect(bounds, s.radius, s.background)
-    c.stroke_round_rect(bounds, s.radius, s.border_color)
+    draw_border(c, bounds, s.radius, s.border_color, s)
     ty = bounds.y + (bounds.h - c.line_height) / 2
     c.push_clip(bounds.inset(style.padding.l / 2))
     if sel = @edit.selection

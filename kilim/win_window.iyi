@@ -171,7 +171,7 @@ pub class WinWindow
   pub def run : Nil
     present
     until @quit
-      wait = @pacer.wait_ms(clock_ms, @ui.wants_text_input?)
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       timeout = wait < 0 ? INFINITE : wait.to_u32
       idle = LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT
       now = clock_ms

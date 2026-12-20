@@ -91,6 +91,7 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.9.0 | Dec 2026 | **Stylesheets**: CSS-like rules with selectors, states, variables, `@light`/`@dark`, classes, ids and inline styles, in an indented easy form or plain CSS; kilim's own look is a default sheet. |
 | v0.8.0 | Dec 2026 | Font sizes and weights in `Canvas` on every backend (synthetic bold); `Image.from_jpeg`, a baseline JPEG decoder in iyi; the list marks the row under the pointer (`Widget#pointer_move`, `Palette#row_hover`). |
 | v0.7.0 | Dec 2026 | Images: `Canvas#draw_image` on every backend, `ImageView`, `ImageCache`; light and dark palettes (`win.palette =`), `system_dark?`. |
 | v0.6.1 | Dec 2026 | macOS x86-64 passes `CGRect` the x86-64 way. Since this release, every green merge to `master` releases on its own. |
@@ -158,10 +159,9 @@ month whose items run out early starts the next one.
 2. feat: minimum and maximum sizes.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
-5. feat: stylesheets, stage 2: border widths, shadows and state transitions.
-6. feat: follow the system's light or dark setting by itself (today an app
+5. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?`).
-7. docs: a theming guide.
+6. docs: a theming guide.
 
 ### May 2027: widgets
 
