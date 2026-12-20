@@ -27,9 +27,9 @@ def main : Int32
   expect_eq s.value, 30_f32, "starts at its value"
   expect_eq pb.value, 1_f32, "a progress bar clamps to 1"
 
-  # The thumb's centre travels 110 px, from x = 5 to x = 115: x = 5 + 66 is 60 %.
+  # The thumb's centre travels 110 px, from half a thumb in: 66 px along is 60 %.
   y = s.bounds.y + s.bounds.h / 2
-  ui.dispatch MouseDown.new(5_f32 + 66_f32, y, MouseButton::Left)
+  ui.dispatch MouseDown.new(SLIDER_THUMB_W / 2 + 66_f32, y, MouseButton::Left)
   expect_eq s.value, 60_f32, "a click on the track jumps there, snapped to a step"
   ui.dispatch MouseMove.new(500_f32, y)
   expect_eq s.value, 100_f32, "dragging past the end stops at max"

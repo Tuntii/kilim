@@ -20,6 +20,10 @@ pub import kilim/list_view
 pub import kilim/dropdown
 pub import kilim/slider
 pub import kilim/progress_bar
+pub import kilim/toggle
+pub import kilim/radio_group
+pub import kilim/tabs
+pub import kilim/panel
 pub import kilim/dialog
 pub import kilim/image
 pub import kilim/canvas
@@ -41,12 +45,14 @@ pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widge
 end
 
 # size and bold set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
-pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false) : Kilim::Label::Label
-  Kilim::Label::Label.new(text, nil, wrap, Kilim::Canvas::Font.new(size, bold))
+# color sets its colour (`Kilim.hex("#0f766e")`); muted: true draws it in the palette's muted colour.
+pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false) : Kilim::Label::Label
+  Kilim::Label::Label.new(text, color, wrap, Kilim::Canvas::Font.new(size, bold), muted)
 end
 
-pub def button(text : String, on_click : (-> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Button::Button
-  b = Kilim::Button::Button.new(text, on_click)
+# primary: true draws it in the accent colour, for the one action a screen leads to.
+pub def button(text : String, on_click : (-> Nil)? = nil, primary : Bool = false, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Button::Button
+  b = Kilim::Button::Button.new(text, on_click, primary)
   b.sizing = sizing
   b
 end
@@ -100,6 +106,45 @@ pub def progress_bar(value : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = K
   p = Kilim::ProgressBar::ProgressBar.new(value)
   p.sizing = sizing
   p
+end
+
+# An on/off switch; on_change gets the new state. `checked =` sets it without calling back.
+pub def toggle(text : String = "", checked : Bool = false, on_change : (Bool -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Toggle::Toggle
+  t = Kilim::Toggle::Toggle.new(text, checked, on_change)
+  t.sizing = sizing
+  t
+end
+
+# One of a few options, all shown; -1 selects none. on_change runs on the user's choices only.
+pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::RadioGroup::RadioGroup
+  r = Kilim::RadioGroup::RadioGroup.new(options, selected, on_change)
+  r.sizing = sizing
+  r
+end
+
+# A page per title, one shown at a time under a row of tabs. on_change runs when the user switches.
+pub def tabs(titles : Array(String), pages : Array(Kilim::Widget::Widget), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::Tabs::Tabs
+  t = Kilim::Tabs::Tabs.new(titles, pages, selected, on_change)
+  t.sizing = sizing
+  t
+end
+
+# A column on a background with a border and round corners. nil follows the palette;
+# a colour with alpha 0 (`Kilim.rgb(0, 0, 0, 0)`) draws no border.
+pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = Kilim::Theme::PANEL_PAD, spacing : Float32 = Kilim::Theme::PANEL_PAD,
+              background : Kilim::Canvas::Color? = nil, border : Kilim::Canvas::Color? = nil, radius : Float32? = nil,
+              sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Panel::Panel
+  Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)
+end
+
+# A colour from 0-255 channels; out-of-range values are clamped.
+pub def rgb(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Kilim::Canvas::Color
+  Kilim::Canvas::Color.rgb(r, g, b, a)
+end
+
+# A colour from "#rrggbb" or "#rrggbbaa" (the # is optional). Raises on anything else.
+pub def hex(s : String) : Kilim::Canvas::Color
+  Kilim::Canvas::Color.hex(s)
 end
 
 # Shows an image scaled to fit, aspect kept; nil shows nothing until `image =`. It asks for

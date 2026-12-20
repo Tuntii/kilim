@@ -17,6 +17,14 @@ pub SLIDER_THUMB_W = 16_f32
 pub SLIDER_THUMB_H = 16_f32
 pub SLIDER_TRACK_H = 4_f32
 pub PROGRESS_H = 8_f32
+# A toggle's track; a radio button's circle; a tab bar's height and its selected tab's underline.
+pub TOGGLE_W = 36_f32
+pub TOGGLE_H = 20_f32
+pub RADIO = 16_f32
+pub TAB_H = 34_f32
+pub TAB_LINE = 2_f32
+# A panel's padding and spacing when none is given.
+pub PANEL_PAD = 12_f32
 pub BLINK_MS = 530
 # How far the pointer moves with the button held before a press becomes a drag.
 pub DRAG_THRESHOLD = 4_f32

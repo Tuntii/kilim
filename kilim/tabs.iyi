@@ -1,0 +1,140 @@
+# Pages behind a row of tabs; one page shows at a time.
+
+module kilim/tabs
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/widget::*
+import kilim/theme::*
+
+# Only the shown page is attached (its parent is the Tabs): a widget on a hidden
+# page loses the focus, and Ui does not lay it out, draw it or send it events.
+pub class Tabs < Widget
+  getter titles : Array(String)
+  getter selected : Int32
+
+  def initialize(@titles : Array(String), pages : Array(Widget), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
+    raise "tabs: #{@titles.size} titles for #{pages.size} pages" if @titles.size != pages.size
+    @pages = pages
+    @selected = 0 if @selected < 0 || @selected >= @pages.size
+    @pages[@selected].parent = self unless @pages.empty?
+  end
+
+  pub def pages : Array(Widget)
+    @pages
+  end
+
+  pub def children : Array(Widget)
+    @pages.empty? ? [] of Widget : [@pages[@selected]]
+  end
+
+  # Shows page i without calling on_change; out of range is ignored.
+  pub def selected=(i : Int32) : Nil
+    return if i < 0 || i >= @pages.size || i == @selected
+    @pages[@selected].parent = nil
+    @selected = i
+    @pages[i].parent = self
+    invalidate
+  end
+
+  pub def focusable? : Bool
+    true
+  end
+
+  # The tab bar's width or the shown page's, whichever is wider.
+  pub def preferred(c : Canvas) : Size
+    w = 0_f32
+    @titles.each { |t| w += c.measure(t).w + 2 * PADDING }
+    return Size.new(w, TAB_H) if @pages.empty?
+    pg = @pages[@selected].cached_preferred(c)
+    Size.new(pg.w > w ? pg.w : w, TAB_H + pg.h)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    @bounds = r
+    @tab_x.clear
+    x = r.x
+    @titles.each do |t|
+      @tab_x << x
+      x += c.measure(t).w + 2 * PADDING
+    end
+    @tab_x << x
+    return if @pages.empty?
+    @pages[@selected].place(Rect.new(r.x, r.y + TAB_H, r.w, r.h - TAB_H), c)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    p = c.palette
+    c.fill_rect(Rect.new(bounds.x, bounds.y + TAB_H - 1, bounds.w, 1_f32), p.border)
+    @titles.each_with_index do |t, i|
+      break if i + 1 >= @tab_x.size
+      tab = Rect.new(@tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], TAB_H)
+      c.fill_round_rect(tab.inset(2_f32), p.radius, p.button_hover) if hovered && i == @hover && i != @selected
+      on = i == @selected
+      c.text(tab.x + PADDING, tab.y + (TAB_H - c.line_height) / 2, t, on ? p.fg : p.muted)
+      if on
+        c.fill_round_rect(Rect.new(tab.x + 4, tab.y + TAB_H - TAB_LINE, tab.w - 8, TAB_LINE), TAB_LINE / 2, p.accent)
+        c.stroke_round_rect(tab.inset(2_f32), p.radius, p.focus_ring) if focused
+      end
+    end
+    return if @pages.empty?
+    pg = @pages[@selected]
+    pg.draw(c) if c.visible?(pg.bounds)
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    t = tab_at(x, y)
+    return false if t == @hover
+    @hover = t
+    true
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    case e
+    when MouseDown
+      return false unless e.button.left?
+      t = tab_at(e.x, e.y)
+      return false if t < 0
+      pick(t)
+      true
+    when KeyDown
+      case e.key
+      when Key::Left then pick(@selected - 1)
+      when Key::Right then pick(@selected + 1)
+      when Key::Home then pick(0)
+      when Key::End then pick(@pages.size - 1)
+      else return false
+      end
+      true
+    else
+      false
+    end
+  end
+
+  # The tab under x, y, or -1.
+  def tab_at(x : Float32, y : Float32) : Int32
+    return -1 if y < bounds.y || y >= bounds.y + TAB_H
+    i = 0
+    while i + 1 < @tab_x.size
+      return i if x >= @tab_x[i] && x < @tab_x[i + 1]
+      i += 1
+    end
+    -1
+  end
+
+  # A switch by the user: on_change runs if the page changed.
+  def pick(i : Int32) : Nil
+    old = @selected
+    self.selected = i
+    return if @selected == old
+    if f = @on_change
+      f.call(@selected)
+    end
+  end
+
+  @pages : Array(Widget)
+  @tab_x : Array(Float32) = [] of Float32
+  @hover : Int32 = -1
+end
