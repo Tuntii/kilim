@@ -109,6 +109,7 @@ pub class Styler
         @changed = true
         w.invalidate unless s.layout_same?(old)
       end
+      resolve_parts(w, s) unless w.style_parts.empty?
       # Children inherit from this style; and with combinators, a change in what
       # selectors see here can change which rules match below.
       redo_kids = forced || fresh || !s.inherit_same?(old) || (names && @combinators) ||
@@ -168,6 +169,117 @@ pub class Styler
       @interned[ck] = s
     end
     @cache[key] = s unless own
+    s
+  end
+
+  # The styles of w's parts, from the part rules and w's own style ws. A plain part's
+  # states are w's; an item part gets one style per state set w names. Sizes and padding
+  # come from the part's stateless rules, so no state changes a part's size. Widgets
+  # that resolve alike (type, style, states, matched rules) share one map.
+  def resolve_parts(w : Widget, ws : Style) : Nil
+    bits = w.state_bits
+    dark = @palette.dark
+    parts = w.style_parts
+    matched = {} of String => Array(Entry)
+    parts.each do |part|
+      next unless list = @part_by_name[part]?
+      m = [] of Entry
+      list.each do |e|
+        sc = e.rule.scheme
+        next if (sc == 1_u8 && dark) || (sc == 2_u8 && !dark)
+        m << e if matches?(e.rule.selector, w)
+      end
+      matched[part] = m unless m.empty?
+    end
+    found = if matched.empty?
+              key = {w.style_type, ws.object_id, bits}
+              @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, matched))
+            else
+              sig = String.build do |b|
+                b << w.style_type << '|' << ws.object_id << '|' << bits
+                matched.each do |part, m|
+                  b << '|' << part << ':'
+                  m.each { |e| b << e.rule.object_id << ',' }
+                end
+              end
+              @parts_cache[sig]? || (@parts_cache[sig] = build_parts(w, ws, bits, matched))
+            end
+    old = w.part_styles
+    return if old && old.object_id == found.object_id
+    @changed = true
+    if o = old
+      w.invalidate if parts.any? { |p| layout_changed?(o[{p, 0_u8}]?, found[{p, 0_u8}]?) }
+    end
+    w.parts_resolved(found)
+  end
+
+  def build_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry))) : Hash({String, UInt8}, Style)
+    found = {} of {String, UInt8} => Style
+    w.style_parts.each do |part|
+      m = matched[part]? || [] of Entry
+      plain = compute_part(m, ws, part, 0_u8, true)
+      sets = w.part_state_sets(part)
+      item = sets.size > 1 || sets[0] != 0_u8
+      sets.each do |st|
+        full = compute_part(m, ws, part, item ? st : bits, false)
+        found[{part, st}] = sized(full, plain)
+      end
+    end
+    found
+  end
+
+  def layout_changed?(a : Style?, b : Style?) : Bool
+    return false unless a && b
+    !a.layout_same?(b)
+  end
+
+  # full, with plain's sizes and padding.
+  def sized(full : Style, plain : Style) : Style
+    return full if full.width == plain.width && full.height == plain.height && full.padding == plain.padding
+    s = full.copy
+    s.width = plain.width
+    s.height = plain.height
+    s.padding = plain.padding
+    intern(s)
+  end
+
+  # A part's style from the rules matched for it: those whose states (the widget's,
+  # before `::`, and the part's, after it) are within bits; with stateless, only rules
+  # with no state at all.
+  def compute_part(m : Array(Entry), ws : Style, part : String, bits : UInt8, stateless : Bool) : Style
+    use = m.select do |e|
+      sel = e.rule.selector
+      last = sel.parts[sel.parts.size - 1]
+      if stateless
+        last.states == 0_u8 && sel.part_states == 0_u8
+      else
+        last.states & bits == last.states && sel.part_states & bits == sel.part_states
+      end
+    end
+    use.sort_in_place_by { |e| e.key }
+    s = ws.inherit
+    unless use.empty?
+      @vars.widget = widget_values(ws)
+      use.each { |e| e.rule.decls.each { |d| apply(s, d) } }
+      @vars.widget = nil
+    end
+    intern(s)
+  end
+
+  # What widget(<property>) reads: the widget's resolved values.
+  def widget_values(ws : Style) : Hash(Prop, Color | Float32)
+    {Prop::Background => ws.background, Prop::Color => ws.color, Prop::BorderColor => ws.border_color,
+     Prop::AccentColor => ws.accent, Prop::MutedColor => ws.muted, Prop::Radius => ws.radius,
+     Prop::Gap => ws.gap, Prop::FontSize => ws.font_size, Prop::Height => ws.height,
+     Prop::MinWidth => ws.min_width, Prop::BorderWidth => ws.border_width, Prop::Width => ws.width} of Prop => Color | Float32
+  end
+
+  def intern(s : Style) : Style
+    ck = s.content_key
+    if c = @interned[ck]?
+      return c
+    end
+    @interned[ck] = s
     s
   end
 
@@ -279,6 +391,10 @@ pub class Styler
       if n = v[0].number(@vars)
         s.min_width = Math.max(n, 0_f32)
       end
+    when Prop::Width
+      if n = v[0].number(@vars)
+        s.width = n.clamp(0_f32, 10_000_f32)
+      end
     when Prop::BorderWidth
       if n = v[0].number(@vars)
         s.border_width = n.clamp(0_f32, 100_f32)
@@ -336,8 +452,11 @@ pub class Styler
   def rebuild : Nil
     @index.clear
     @universal.clear
+    @part_by_name.clear
     @cache.clear
     @interned.clear
+    @parts_cache.clear
+    @bare_parts.clear
     @epoch = @epoch < 2147483647 ? @epoch + 1 : 0
     @combinators = false
     @ancestor_states = false
@@ -386,6 +505,11 @@ pub class Styler
   def add(s : Stylesheet, sheet : Int32) : Nil
     s.rules.each do |r|
       e = Entry.new(r, sheet)
+      # Part rules are kept apart: a widget's own style never sees them.
+      if pt = r.selector.part
+        (@part_by_name[pt] ||= [] of Entry) << e
+        next
+      end
       ps = r.selector.parts
       @combinators = true if ps.size > 1
       (ps.size - 1).times { |i| @ancestor_states = true if ps[i].states != 0_u8 }
@@ -412,6 +536,10 @@ pub class Styler
   @palette : Palette
   @vars : Vars
   @index : Hash(String, Array(Entry))
+  # Part rules by part name; the part maps shared by widgets that resolve alike.
+  @part_by_name = {} of String => Array(Entry)
+  @parts_cache = {} of String => Hash({String, UInt8}, Style)
+  @bare_parts = {} of {String, UInt64, UInt8} => Hash({String, UInt8}, Style)
   @universal : Array(Entry)
   @cache : Hash(String, Style)
   @interned : Hash(String, Style) = {} of String => Style

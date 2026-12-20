@@ -33,6 +33,8 @@ pub class Style
   property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
   # The outline's width: 1 is the one-pixel outline, 0 none.
   property border_width : Float32 = 1_f32
+  # A part's width (a part's height is `height`); 0: what the widget derives.
+  property width : Float32 = 0_f32
   # One outer shadow; a transparent colour is none.
   property shadow_x : Float32 = 0_f32
   property shadow_y : Float32 = 0_f32
@@ -86,6 +88,7 @@ pub class Style
     s.bold = @bold
     s.padding = @padding
     s.border_width = @border_width
+    s.width = @width
     s.shadow_x = @shadow_x
     s.shadow_y = @shadow_y
     s.shadow_blur = @shadow_blur
@@ -129,7 +132,7 @@ pub class Style
   # Would a widget with o instead measure the same?
   pub def layout_same?(o : Style) : Bool
     @padding == o.padding && @gap == o.gap && @font_size == o.font_size && @bold == o.bold &&
-      @height == o.height && @min_width == o.min_width
+      @height == o.height && @min_width == o.min_width && @width == o.width
   end
 
   # Would its children inherit the same?
@@ -142,7 +145,7 @@ pub class Style
     String.build do |b|
       {@background, @color, @border_color, @accent, @muted, @shadow_color}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
       {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
-      {@border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
+      {@width, @border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
       b << @bold
     end
   end

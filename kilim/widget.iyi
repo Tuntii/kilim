@@ -6,7 +6,7 @@ import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
 import kilim/style::{Style}
 import kilim/report::{Report}
 
@@ -49,6 +49,12 @@ pub class DragData
   end
 end
 
+# The parts of a widget type without any; the one state set of a plain part.
+@[SafeReach("set before the first parallel task starts, then only read")]
+NO_PARTS = [] of String
+@[SafeReach("set before the first parallel task starts, then only read")]
+PLAIN_PART = [0_u8]
+
 pub abstract class Widget
   property bounds : Rect = Rect.new(0, 0, 0, 0)
   getter parent : Widget? = nil
@@ -73,6 +79,40 @@ pub abstract class Widget
   # Ui resolves it before layout; until then it is Style.base.
   pub def style : Style
     @shown || @style
+  end
+
+  # The parts a stylesheet can reach on this widget (`slider::thumb`): its type's.
+  pub def style_parts : Array(String)
+    PARTS[style_type]? || NO_PARTS
+  end
+
+  # The state sets an item part is drawn in (a list row: plain, hover, selected, ...);
+  # [0] for a plain part, whose states are the widget's.
+  pub def part_state_sets(part : String) : Array(UInt8)
+    PLAIN_PART
+  end
+
+  # A part's resolved style in that state set (0 for a plain part); the widget's own
+  # style for a part it does not have or before the first resolve.
+  pub def part_style(part : String, states : UInt8 = 0_u8) : Style
+    if ps = @part_styles
+      if s = ps[{part, states}]?
+        return s
+      end
+    end
+    style
+  end
+
+  pub def part_styles : Hash({String, UInt8}, Style)?
+    @part_styles
+  end
+
+  pub def has_part_styles? : Bool
+    !@part_styles.nil?
+  end
+
+  pub def parts_resolved(h : Hash({String, UInt8}, Style)) : Nil
+    @part_styles = h
   end
 
   # The style the stylesheets resolved, which a running transition eases toward.
@@ -507,6 +547,7 @@ pub abstract class Widget
 
   @style : Style = Style.base
   @shown : Style? = nil
+  @part_styles : Hash({String, UInt8}, Style)? = nil
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
