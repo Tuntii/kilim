@@ -185,11 +185,12 @@ pub class Box < Widget
     s = style
     k = corner(s)
     bg = fill_color(s)
+    draw_shadow(c, bounds, k, s)
     c.fill_round_rect(bounds, k, bg) if bg.a > 0
     # Children outside the clip (scrolled away) are skipped.
     @kids.each { |w| w.draw(c) if c.visible?(w.bounds) }
     edge = edge_color(s)
-    c.stroke_round_rect(bounds, k, edge) if edge.a > 0
+    draw_border(c, bounds, k, edge, s) if edge.a > 0
   end
 
   @kids : Array(Widget)

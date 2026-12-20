@@ -3,7 +3,7 @@
 module kilim/widget
 
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Color}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, HOVER, ACTIVE, FOCUS, CHECKED}
@@ -295,6 +295,22 @@ pub abstract class Widget
 
   pub def children : Array(Widget)
     [] of Widget
+  end
+
+  # The style's shadow under r, a box with corners k.
+  def draw_shadow(c : Canvas, r : Rect, k : Float32, s : Style) : Nil
+    return unless s.shadow_color.a > 0
+    c.shadow(r, k, s.shadow_x, s.shadow_y, s.shadow_blur, s.shadow_spread, s.shadow_color)
+  end
+
+  # r's outline in col, as wide as the style says (1: the one-pixel outline, 0: none).
+  def draw_border(c : Canvas, r : Rect, k : Float32, col : Color, s : Style) : Nil
+    w = s.border_width
+    if w == 1
+      c.stroke_round_rect(r, k, col)
+    elsif w > 0
+      c.stroke_round_rect(r, k, col, w)
+    end
   end
 
   pub abstract def preferred(c : Canvas) : Size

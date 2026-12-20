@@ -53,7 +53,7 @@ pub class RadioGroup < Widget
       under = hovered && i == @hover
       c.fill_round_rect(dot, RADIO / 2, pressed && under ? p.button_pressed : (under ? p.button_hover : s.background))
       mark = i == (@selected < 0 ? 0 : @selected)
-      c.stroke_round_rect(dot, RADIO / 2, focused && mark ? p.focus_ring : s.border_color)
+      draw_border(c, dot, RADIO / 2, focused && mark ? p.focus_ring : s.border_color, s)
       c.fill_round_rect(dot.inset(4_f32), RADIO / 2, s.accent) if i == @selected
       c.text(dot.x + RADIO + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
     end

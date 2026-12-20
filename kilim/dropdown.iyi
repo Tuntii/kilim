@@ -38,9 +38,10 @@ class Popup < Scroll
 
   pub def draw(c : Canvas) : Nil
     s = style
+    draw_shadow(c, bounds, s.radius, s)
     c.fill_round_rect(bounds, s.radius, s.background)
     super
-    c.stroke_round_rect(bounds, s.radius, s.border_color)
+    draw_border(c, bounds, s.radius, s.border_color, s)
   end
 end
 
@@ -117,8 +118,9 @@ pub class Dropdown < Widget
   pub def draw(c : Canvas) : Nil
     s = style
     f = s.font
+    draw_shadow(c, bounds, s.radius, s)
     c.fill_round_rect(bounds, s.radius, s.background)
-    c.stroke_round_rect(bounds, s.radius, s.border_color)
+    draw_border(c, bounds, s.radius, s.border_color, s)
     if @selected >= 0 && @selected < @options.size
       c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @options[@selected], s.color, f)
     end
