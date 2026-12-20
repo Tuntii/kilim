@@ -44,13 +44,70 @@
   edits correctly, with an embedded Noto Sans font. On Windows, characters it
   lacks (emoji, CJK) come from the system's font fallback.
 - **Styled like a web page.** A CSS-like stylesheet in your code restyles any
-  widget by type, class, id or state (`button.primary:hover { ... }`), with
-  variables that follow light and dark; no web view, and a frame where nothing
-  changed costs nothing. See [Styling](https://kilim.rustapi.cloud/styling.html).
-- **Idle means idle.** kilim redraws only when something changes, and the
+  widget by type, class, id or state (`button.primary:hover { ... }`), down to
+  its parts (`slider::thumb`, `list-view::row:selected`), with shadows, outline
+  widths, colour transitions and variables that follow light and dark; no web
+  view. See [Styling](https://kilim.rustapi.cloud/styling.html).
+- **Fast where it counts.** A frame where nothing changed costs under a tenth
+  of a millisecond with 10 000 rows, a list draws only the rows on screen, and
+  only the part of the window that changed is painted again.
+- **Idle means idle.** kilim redraws only when something changes (a running
+  transition asks for frames until it ends, then the loop sleeps), and the
   layout follows live while you drag-resize the window.
 - **Tested on three platforms.** Every commit runs the tests, a smoke test
   and a self-driving to-do app on Windows, Linux and macOS.
+
+## A closer look
+
+<p align="center">
+  <img src="assets/readme/showcase.png" alt="The same settings screen in the light and the dark palette: tabs with a thick violet indicator, a slider with a round white thumb, rounded toggles, a radio group, a list with a selected row and a progress bar, on cards with soft shadows" width="760">
+</p>
+
+Everything above is kilim's own widgets under one stylesheet, written in your
+code; the dark half is the same sheet with a few variables changed under `@dark`:
+
+```css
+brand = #6d28d9
+@dark
+  brand = #a78bfa
+
+slider
+  ::thumb
+    width 22
+    height 22
+    background white
+    border 2 brand
+    shadow 0 2 6 #0004
+
+list-view::row:selected { background: brand lighter 85%; color: brand darker 30%; }
+button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
+```
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/readme/motion.gif" alt="A pointer moves over three buttons whose colours ease in, drags a slider's thumb, switches a toggle on and runs down a list whose rows light up under it" width="100%"><br>
+      <b>Motion.</b> Colours ease in when the pointer arrives (a <code>transition</code> in
+      the sheet), the slider follows the drag, rows light up under the pointer.
+      kilim asks for frames only while something moves.
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/readme/scroll.gif" alt="A list of 10 000 rows scrolled faster and faster, with the time of each frame shown above it, about 3 ms" width="100%"><br>
+      <b>10 000 rows.</b> The list lays out and draws only the rows on screen. The
+      number above it is the frame time measured in the clip itself, about 3 ms:
+      software rendering at 2x on a Linux server, so a desktop GPU does better.
+    </td>
+  </tr>
+</table>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/performance-dark.svg">
+  <img src="assets/readme/performance-light.svg" alt="Time one action takes in a 10 000-row kilim app, log scale, against one frame at 60 Hz (16.7 ms): window resized 2.3 ms, one row's text changed 0.509 ms, keystroke in a 10 000-line text area 0.238 ms, keystroke in a text box 0.108 ms, a frame where nothing changed 0.085 ms, a 10 000-row list view drawn 0.003 ms, pointer moved 0.002 ms" width="760">
+</picture>
+
+Every action above fits many times into one frame at 60 Hz. The numbers come from
+[`bench/core.iyi`](bench/core.iyi), which CI runs on every platform; the clips and
+pictures are made by [`examples/readme_media.iyi`](examples/readme_media.iyi).
 
 ## Documentation
 
@@ -304,6 +361,14 @@ results in the job summary:
 ```sh
 iyi run bench/core.iyi     # layout, draw traversal, hit-testing, typing; no SDL
 iyi run bench/render.iyi   # one full frame in a real window, text included
+```
+
+The README's pictures come from a real window under X11 (`xvfb-run` works):
+
+```sh
+iyi run --release examples/readme_media.iyi -- media   # frames as BMP
+python3 scripts/readme_media.py media                   # showcase.png, motion.gif, scroll.gif
+python3 scripts/perf_chart.py                           # performance-{light,dark}.svg
 ```
 
 To use a local clone from another project, add
