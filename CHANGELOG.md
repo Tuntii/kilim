@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.0](https://github.com/Tuntii/kilim/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+### Features
+
+* **css:** parts and widget() in selectors ([89013f3](https://github.com/Tuntii/kilim/commit/89013f33d4f99cabaa36d70e860e9667e8fd90a8))
+* **style:** list, scrollbar, text and arrow parts ([0a9946a](https://github.com/Tuntii/kilim/commit/0a9946adcdfd17a3769e5faee9f1188754a7e0da))
+* **style:** radio and tab parts ([47566b6](https://github.com/Tuntii/kilim/commit/47566b6052cb6b6b2002411dcbada9316e682bb5))
+* **style:** resolve widget parts ([eb4b315](https://github.com/Tuntii/kilim/commit/eb4b315b9d76b79d38757ad925230dafb3091785))
+* **style:** slider, toggle, checkbox and progress bar parts ([5bd7312](https://github.com/Tuntii/kilim/commit/5bd731264f102a7130b9448e5eaf2dd453c524b2))
+
+### Bug Fixes
+
+* **style:** part rules through ancestors, widget states on items, subclasses keep parts, parts ease ([40c0957](https://github.com/Tuntii/kilim/commit/40c09574617f90ead3b82c4fc4157046509f6f8d))
+* **style:** widget() only where it can work, row padding 0, safe odd part sizes ([d53f538](https://github.com/Tuntii/kilim/commit/d53f53856af84e514d0174c25de7a6292a2b9f33))
+
+### Performance
+
+* **style:** parts cost nothing on widgets without them ([d30d096](https://github.com/Tuntii/kilim/commit/d30d09687b31d0330b8ce089204f75a29d83a5d1))
+
 ## [0.10.0](https://github.com/Tuntii/kilim/compare/v0.9.0...v0.10.0) (2026-12-20)
 
 ### Features
