@@ -190,6 +190,12 @@ pub EXACT_CODES = {
   "transition animates background, color, border-color or accent-color" => "css.transition_property",
   "shadow takes x y blur [spread] colour, or none" => "css.shadow_values",
   "border takes a width and a colour" => "css.border_values",
+  "'…' has no part '…'" => "css.unknown_part",
+  "no widget has a part '…'" => "css.unknown_part",
+  "a part ends a selector" => "css.part_not_last",
+  "one part per selector" => "css.one_part",
+  "widget() goes only in a part's rule" => "css.widget_outside_part",
+  "widget() takes a property" => "css.widget_property",
 }
 
 # Templates that start with something of the developer's or kilim's (a quoted name, a
