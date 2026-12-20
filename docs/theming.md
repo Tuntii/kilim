@@ -70,6 +70,17 @@ brand = Kilim.hex("#0f766e")
 pressed = brand.mix(Kilim.rgb(0, 0, 0), 0.2_f32)
 ```
 
+## Stylesheets
+
+The palette sets the colours every widget shares. To restyle particular
+widgets (a pill-shaped primary button, a tinted card, a bigger title) give
+the window a stylesheet: CSS-like rules with classes, ids, `:hover` and
+variables that follow the palette. See [Styling with stylesheets](styling.md).
+
+```crystal
+win.stylesheet = Kilim.css("button.primary { radius: 999; padding: 0 18; }")
+```
+
 ## Colours in your own widgets
 
 A widget of your own draws with `c.palette.fg`, `c.palette.bg` and the rest

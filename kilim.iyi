@@ -31,103 +31,145 @@ pub import kilim/image_view
 pub import kilim/geom
 pub import kilim/event
 pub import kilim/window
+pub import kilim/css
+pub import kilim/style
 
+
+# A stylesheet for `window.stylesheet =`: CSS-like rules over kilim's default look
+# (see docs/styling.md). `types` names your own widgets' style_type. A mistake in it
+# is a mistake in the program: it prints the line and column and exits.
+pub def css(text : String, types : Array(String) = [] of String) : Kilim::Css::Stylesheet
+  r = Kilim::Css::Stylesheet.parse(text, types)
+  if r.is_a?(Kilim::Css::StyleError)
+    puts "kilim: stylesheet #{r}"
+    exit 1
+  end
+  r
+end
+
+# What every builder's id:, classes: (space-separated) and style: (declarations, as
+# in CSS's style="...") do.
+def styled(w : Kilim::Widget::Widget, id : String?, classes : String, style : String?) : Nil
+  w.id = id if id
+  classes.split(' ').each { |c| w.add_class(c) unless c.empty? }
+  if s = style
+    w.style = s
+  end
+end
 
 pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
   Kilim::Window::Window.new(title, width, height, child, show)
 end
 
-pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
-  Kilim::Box::Box.new(Kilim::Box::Axis::Column, children, padding, spacing, sizing)
+pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box
+  w = Kilim::Box::Box.new(Kilim::Box::Axis::Column, children, padding, spacing, sizing)
+  styled(w, id, classes, style)
+  w
 end
 
-pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
-  Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing)
+pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box
+  w = Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing)
+  styled(w, id, classes, style)
+  w
 end
 
 # size and bold set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
 # color sets its colour (`Kilim.hex("#0f766e")`); muted: true draws it in the palette's muted colour.
-pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false) : Kilim::Label::Label
+pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Label::Label
   font = size == Kilim::Canvas::DEFAULT_FONT_SIZE && !bold ? nil : Kilim::Canvas::Font.new(size, bold)
-  Kilim::Label::Label.new(text, color, wrap, font, muted)
+  w = Kilim::Label::Label.new(text, color, wrap, font, muted)
+  styled(w, id, classes, style)
+  w
 end
 
 # primary: true draws it in the accent colour, for the one action a screen leads to.
-pub def button(text : String, on_click : (-> Nil)? = nil, primary : Bool = false, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Button::Button
+pub def button(text : String, on_click : (-> Nil)? = nil, primary : Bool = false, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Button::Button
   b = Kilim::Button::Button.new(text, on_click, primary)
   b.sizing = sizing
+  styled(b, id, classes, style)
   b
 end
 
-pub def checkbox(text : String, checked : Bool = false, on_change : (Bool -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Checkbox::Checkbox
+pub def checkbox(text : String, checked : Bool = false, on_change : (Bool -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Checkbox::Checkbox
   c = Kilim::Checkbox::Checkbox.new(text, checked, on_change)
   c.sizing = sizing
+  styled(c, id, classes, style)
   c
 end
 
-pub def textbox(placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::Textbox::Textbox
+pub def textbox(placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Textbox::Textbox
   t = Kilim::Textbox::Textbox.new(placeholder, "", on_change, on_submit)
   t.sizing = sizing
+  styled(t, id, classes, style)
   t
 end
 
-pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::TextArea::TextArea
+pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::TextArea::TextArea
   t = Kilim::TextArea::TextArea.new(placeholder, "", on_change)
   t.sizing = sizing
+  styled(t, id, classes, style)
   t
 end
 
-pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::Scroll::Scroll
+pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Scroll::Scroll
   s = Kilim::Scroll::Scroll.new(child)
   s.sizing = sizing
+  styled(s, id, classes, style)
   s
 end
 
-pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::ListView::ListView
+pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::ListView::ListView
   l = Kilim::ListView::ListView.new(on_select)
   l.sizing = sizing
+  styled(l, id, classes, style)
   l
 end
 
-pub def dropdown(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Dropdown::Dropdown
+pub def dropdown(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Dropdown::Dropdown
   d = Kilim::Dropdown::Dropdown.new(options, selected, on_change)
   d.sizing = sizing
+  styled(d, id, classes, style)
   d
 end
 
 # A value from min to max, dragged or set with the arrow keys; step > 0 snaps it to min + n * step.
 # on_change runs on the user's changes only, not on `value =`.
-pub def slider(min : Float32 = 0_f32, max : Float32 = 1_f32, value : Float32 = 0_f32, step : Float32 = 0_f32, on_change : (Float32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Slider::Slider
+pub def slider(min : Float32 = 0_f32, max : Float32 = 1_f32, value : Float32 = 0_f32, step : Float32 = 0_f32, on_change : (Float32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Slider::Slider
   s = Kilim::Slider::Slider.new(min, max, value, step, on_change)
   s.sizing = sizing
+  styled(s, id, classes, style)
   s
 end
 
 # How much is done, 0 to 1; set `value =` as the work goes on.
-pub def progress_bar(value : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::ProgressBar::ProgressBar
+pub def progress_bar(value : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::ProgressBar::ProgressBar
   p = Kilim::ProgressBar::ProgressBar.new(value)
   p.sizing = sizing
+  styled(p, id, classes, style)
   p
 end
 
 # An on/off switch; on_change gets the new state. `checked =` sets it without calling back.
-pub def toggle(text : String = "", checked : Bool = false, on_change : (Bool -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Toggle::Toggle
+pub def toggle(text : String = "", checked : Bool = false, on_change : (Bool -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Toggle::Toggle
   t = Kilim::Toggle::Toggle.new(text, checked, on_change)
   t.sizing = sizing
+  styled(t, id, classes, style)
   t
 end
 
 # One of a few options, all shown; -1 selects none. on_change runs on the user's choices only.
-pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::RadioGroup::RadioGroup
+pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::RadioGroup::RadioGroup
   r = Kilim::RadioGroup::RadioGroup.new(options, selected, on_change)
   r.sizing = sizing
+  styled(r, id, classes, style)
   r
 end
 
 # A page per title, one shown at a time under a row of tabs. on_change runs when the user switches.
-pub def tabs(titles : Array(String), pages : Array(Kilim::Widget::Widget), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill) : Kilim::Tabs::Tabs
+pub def tabs(titles : Array(String), pages : Array(Kilim::Widget::Widget), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Tabs::Tabs
   t = Kilim::Tabs::Tabs.new(titles, pages, selected, on_change)
   t.sizing = sizing
+  styled(t, id, classes, style)
   t
 end
 
@@ -135,8 +177,10 @@ end
 # a colour with alpha 0 (`Kilim.rgb(0, 0, 0, 0)`) draws no border.
 pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil,
               background : Kilim::Canvas::Color? = nil, border : Kilim::Canvas::Color? = nil, radius : Float32? = nil,
-              sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Panel::Panel
-  Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)
+              sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Panel::Panel
+  w = Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)
+  styled(w, id, classes, style)
+  w
 end
 
 # A colour from 0-255 channels; out-of-range values are clamped.
@@ -152,8 +196,10 @@ end
 # Shows an image scaled to fit, aspect kept; nil shows nothing until `image =`. It asks for
 # size if given, else for the image's own size. An Image comes from `Kilim::Image::Image.from_png(bytes)`
 # or `.from_rgba(w, h, bytes)`.
-pub def image(img : Kilim::Image::Image? = nil, size : Kilim::Geom::Size? = nil) : Kilim::ImageView::ImageView
-  Kilim::ImageView::ImageView.new(img, size)
+pub def image(img : Kilim::Image::Image? = nil, size : Kilim::Geom::Size? = nil, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::ImageView::ImageView
+  w = Kilim::ImageView::ImageView.new(img, size)
+  styled(w, id, classes, style)
+  w
 end
 
 # Asks before doing something: Cancel / ok_text over a dimmed window. Enter or the OK button runs the block,

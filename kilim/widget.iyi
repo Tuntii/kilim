@@ -98,13 +98,16 @@ pub abstract class Widget
     b
   end
 
+  # A new parent has not heard of this widget's stale style yet: it queues again.
   pub def parent=(p : Widget?) : Nil
     @parent = p
+    @style_queued = false
     names_changed
   end
 
   pub def owner=(o : Widget?) : Nil
     @owner = o
+    @style_queued = false
     names_changed
   end
 
@@ -176,14 +179,26 @@ pub abstract class Widget
 
   # Asks for this widget's style to be resolved again before the next layout.
   # Ui sees the mark on its root (or overlay or modal) and resolves before the next layout.
+  # Each ancestor keeps the list of its children that lead to a stale style, so the
+  # resolver walks down those paths only, not every sibling.
   pub def mark_style_stale : Nil
     @style_stale = true
     w = self
     while a = w.style_parent
+      unless w.style_queued?
+        w.style_queued = true
+        a.queue_style_kid(w)
+      end
       return if a.style_below?
       a.style_below = true
       w = a
     end
+  end
+
+  # Asks for this widget and everything below it to be resolved again (a new sheet or palette).
+  pub def mark_style_new : Nil
+    @style_new = true
+    mark_style_stale
   end
 
   # Ui's styler uses these.
@@ -207,6 +222,30 @@ pub abstract class Widget
     @style = s
     @style_stale = false
     @style_names_changed = false
+    @style_new = false
+  end
+
+  # Never resolved (or asked to start over): everything below resolves too.
+  pub def style_new? : Bool
+    @style_new
+  end
+
+  pub def style_queued? : Bool
+    @style_queued
+  end
+
+  pub def style_queued=(v : Bool) : Nil
+    @style_queued = v
+  end
+
+  pub def queue_style_kid(w : Widget) : Nil
+    (@style_kids ||= [] of Widget) << w
+  end
+
+  pub def take_style_kids : Array(Widget)?
+    k = @style_kids
+    @style_kids = nil
+    k
   end
 
   pub def children : Array(Widget)
@@ -384,6 +423,10 @@ pub abstract class Widget
   # Some descendant (or overlay owned below) has a stale style.
   @style_below : Bool = true
   @style_names_changed : Bool = false
+  @style_new : Bool = true
+  # In its style parent's list of children to walk.
+  @style_queued : Bool = false
+  @style_kids : Array(Widget)? = nil
   @preferred_cache : Size? = nil
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true

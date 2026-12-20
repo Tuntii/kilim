@@ -27,6 +27,10 @@ returns the widget, so you can keep it and change it later.
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, &on_ok)` | A modal confirmation dialog. |
 
+Every builder but `window` and `confirm` also takes `id:`, `classes:` and
+`style:`, for [stylesheets](styling.md): `Kilim.button("Save", classes:
+"wide", style: "radius: 999")`.
+
 ## Label
 
 ```iyi

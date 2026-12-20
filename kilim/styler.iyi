@@ -56,9 +56,7 @@ pub class Styler
 
   # Marks every widget under root (overlays included through their own roots) stale.
   pub def stale_all(root : Widget) : Nil
-    root.mark_style_stale
-    root.style_below = true
-    root.children.each { |k| stale_all(k) }
+    root.mark_style_new
   end
 
   # Resolves the stale styles under root; true if any style changed.
@@ -68,10 +66,16 @@ pub class Styler
     @changed
   end
 
+  # How many widgets the resolver looked at (resolved or passed through).
+  getter visits : Int32 = 0
+
   def walk(w : Widget, forced : Bool) : Nil
+    @visits += 1 if @visits < 2147483647
+    w.style_queued = false
     redo_kids = false
     if forced || w.style_stale?
       names = w.style_names_changed?
+      fresh = w.style_new?
       old = w.style
       s = compute(w)
       w.style_resolved(s)
@@ -82,11 +86,20 @@ pub class Styler
       end
       # Children inherit from this style; and with combinators, a change in what
       # selectors see here can change which rules match below.
-      redo_kids = !s.inherit_same?(old) || (names && @combinators) || forced
+      redo_kids = forced || fresh || !s.inherit_same?(old) || (names && @combinators)
     end
+    queued = w.take_style_kids
     return unless redo_kids || w.style_below?
     w.style_below = false
-    w.children.each { |k| walk(k, redo_kids) }
+    w.children.each { |k| walk(k, true) } if redo_kids
+    return unless q = queued
+    # The queue may hold widgets that moved away since, children already walked above,
+    # and overlays this widget opened (their parent is nil, their owner is w).
+    q.each do |k|
+      next unless k.style_parent == w
+      next if redo_kids && !k.parent.nil?
+      walk(k, false)
+    end
   end
 
   def compute(w : Widget) : Style

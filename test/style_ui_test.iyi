@@ -97,6 +97,10 @@ def main : Int32
   ui.frame
   expect_eq ui.styler.resolves, n + 1, "a hover resolves one widget"
   expect_eq first.style.background, RED, "hover applied"
+  v = ui.styler.visits
+  ui.dispatch(MouseMove.new(kids[1].bounds.x + 1, kids[1].bounds.y + 1))
+  ui.frame
+  expect ui.styler.visits - v < 10, "a hover visits a few widgets, not every sibling (#{ui.styler.visits - v})"
 
   # test_layout_hover_relayouts
   b = TButton.new("b")

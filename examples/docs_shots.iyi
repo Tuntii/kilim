@@ -82,6 +82,22 @@ def shoot(dir : String, name : String, w : Int32, h : Int32, root : Widget, &set
   puts "#{name}: ok"
 end
 
+# The stylesheet from docs/styling.md.
+STYLED_CSS = <<-CSS
+  :root { --brand: #4f46e5; --on-brand: white; --brand-soft: #eef2ff; --radius: 10; }
+  @dark { :root { --brand: #a5b4fc; --on-brand: #1e1b4b; --brand-soft: #1e1b4b; } }
+
+  column#page { padding: 24; gap: 14; }
+  label.title { font-size: 22; font-weight: bold; }
+  panel.card { padding: 18; gap: 10; radius: 14; background: var(--brand-soft); border-color: transparent; }
+  button { radius: 999; padding: 0 18; height: 34; }
+  button.primary { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+  button.primary:hover { background: mix(var(--brand), black, 0.15); }
+  textbox { radius: 8; height: 34; }
+  textbox:focus { border-color: var(--brand); }
+  toggle { accent-color: var(--brand); }
+  CSS
+
 def main : Int32
   dir = Program.args.first? || "shots"
   Dir.mkdir_p(dir)
@@ -148,6 +164,26 @@ def main : Int32
   plan = Kilim.panel([Kilim.label("Pro plan", bold: true, color: white), Kilim.label("Renews on 1 March", color: white.mix(teal, 0.3_f32)),
     Kilim.button("Manage", primary: true)] of Widget, background: teal, border: Kilim.rgb(0, 0, 0, 0), radius: 12, sizing: Kilim.fill)
   shoot(dir, "panels", 480, 170, Kilim.row([storage, plan] of Widget, padding: 16, spacing: 16)) { |_| nil }
+
+  # Styled: the same widgets under an app stylesheet.
+  email = Kilim.textbox("name@example.com")
+  card = Kilim.panel([
+    Kilim.label("Shared notes", bold: true),
+    Kilim.toggle("Let members edit", checked: true),
+    Kilim.toggle("Email me a weekly summary"),
+    Kilim.label("3 of 10 seats used", style: "color: var(--brand)"),
+  ] of Widget, classes: "card", sizing: Kilim.fill)
+  page = Kilim.column([
+    Kilim.label("Workspace", classes: "title"),
+    Kilim.label("Invite people and choose how they work together.", muted: true),
+    Kilim.row([email, Kilim.button("Invite", primary: true)] of Widget, spacing: 8),
+    card,
+  ] of Widget, id: "page")
+  shoot(dir, "styled", 440, 340, page) do |win|
+    win.stylesheet = Kilim.css(STYLED_CSS)
+    win.ui.focus(email)
+    nil
+  end
 
   # Slider and progress bar.
   vol_label = Kilim.label("Volume: 40")

@@ -43,6 +43,10 @@
 - **Unicode text that works.** Turkish and other non-ASCII text displays and
   edits correctly, with an embedded Noto Sans font. On Windows, characters it
   lacks (emoji, CJK) come from the system's font fallback.
+- **Styled like a web page.** A CSS-like stylesheet in your code restyles any
+  widget by type, class, id or state (`button.primary:hover { ... }`), with
+  variables that follow light and dark; no web view, and a frame where nothing
+  changed costs nothing. See [Styling](https://kilim.rustapi.cloud/styling.html).
 - **Idle means idle.** kilim redraws only when something changes, and the
   layout follows live while you drag-resize the window.
 - **Tested on three platforms.** Every commit runs the tests, a smoke test
@@ -100,6 +104,10 @@ Built something with kilim? Open a pull request to add it here.
 | `scroll(child, sizing:)` | A vertically scrolling viewport with a scrollbar. |
 | `image(img, size:)` | Shows an image, scaled to fit with its aspect ratio kept and centred; `image =` changes it, `nil` shows nothing. It asks for `size` (a `Size`) if given, else for the image's own size. Make one with `Kilim::Image::Image.from_png(bytes)` (read through `std/png`), `.from_jpeg(bytes)` (baseline JPEG, read by kilim's own decoder; not progressive) or `.from_rgba(width, height, bytes)`; each answers `nil` for data it cannot use. An image never changes, so one made on another thread can be sent through an inbox. `from_jpeg` runs on any thread; `from_png` has to run on the UI thread for now (iyi 0.22's `std/png` cannot be reached from a parallel task). Any widget can draw one too: `canvas.draw_image(img, rect)`. |
 | `list_view(on_select:, sizing:)` | A selectable list; set `rows =` to `ListRow`s (title, optional detail line, header rows). Up, Down, PageUp and PageDown move the selection; long text ends in an ellipsis. Put it inside `scroll(...)`: on its own it neither scrolls nor keeps the selection in view. `rows =` keeps the selection on the row with the same `key`, so read `selected` after it. |
+
+Every builder but `window` and `confirm` also takes `id:`, `classes:` and
+`style:`; `win.stylesheet = Kilim.css("...")` restyles the app with CSS-like
+rules (see [Styling](docs/styling.md)).
 
 **Sizing.** Each child of a `row` or `column` sizes itself along that box's
 direction:

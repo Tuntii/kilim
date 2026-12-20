@@ -16,6 +16,7 @@ import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/event::*
 import kilim/testing::{MemoryClipboard}
+import kilim/css::{Stylesheet, StyleError}
 
 # Measures like RecordCanvas (8 px per character) but draws nothing, so the
 # numbers are kilim's own cost.
@@ -66,6 +67,17 @@ def frame(ui : Ui) : Nil
   end
 end
 
+# A sheet of n class rules that match nothing in the tree, and a hover rule that does.
+def big_sheet(n : Int32) : Stylesheet
+  text = String.build do |b|
+    n.times { |i| b << ".c" << i << " { gap: " << i << " } " }
+    b << "label:hover { background: #fde68a; }"
+  end
+  r = Stylesheet.parse(text)
+  raise "bench sheet: #{r}" if r.is_a?(StyleError)
+  r
+end
+
 def main : Int32
   header("Core (no SDL)")
   [100, 1000, 10000].each do |n|
@@ -101,6 +113,27 @@ def main : Int32
       end
       nil
     })
+
+    # Every style worked out again from scratch: a new sheet empties the cache.
+    sheet = big_sheet(100)
+    measure("resolve styles (cold)", n, 1500.0, -> {
+      ui.styler.sheet = sheet
+      ui.styler.stale_all(root)
+      ui.styler.resolve(root)
+      nil
+    })
+    ui.stylesheet = sheet
+    frame(ui)
+    measure("100 mouse moves, 100-rule sheet", n, 1500.0, -> {
+      50.times do
+        ui.dispatch MouseMove.new(40_f32, 70_f32)
+        ui.dispatch MouseMove.new(40_f32, 110_f32)
+      end
+      frame(ui)
+      nil
+    })
+    ui.stylesheet = nil
+    frame(ui)
 
     # 50 keystrokes into a textbox above the list, a frame after each.
     tb = Textbox.new("type here")

@@ -40,6 +40,7 @@ NAV = [
         ("docs/windows.md", "windows.html", "Windows, timers and threads"),
         ("docs/drag-and-drop.md", "drag-and-drop.html", "Drag and drop"),
         ("docs/theming.md", "theming.html", "Theming"),
+        ("docs/styling.md", "styling.html", "Styling with stylesheets"),
         ("docs/images.md", "images.html", "Images"),
         ("docs/custom-widgets.md", "custom-widgets.html", "Custom widgets"),
         ("docs/platforms.md", "platforms.html", "Platforms and performance"),
