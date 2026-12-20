@@ -83,8 +83,12 @@ pub class TextArea < Widget
     invalidate
   end
 
+  pub def style_type : String
+    "text-area"
+  end
+
   pub def preferred(c : Canvas) : Size
-    Size.new(TEXTBOX_MIN_W, 3 * CONTROL_H)
+    Size.new(style.min_width, style.height)
   end
 
   # Rewraps only when the width changed; edits rewrap on their own.
@@ -104,12 +108,12 @@ pub class TextArea < Widget
   end
 
   def text_w : Float32
-    w = @bounds.w - 2 * PADDING
+    w = @bounds.w - style.padding.l - style.padding.r
     w > 0 ? w : 0_f32
   end
 
   def view_h : Float32
-    h = @bounds.h - 2 * PADDING
+    h = @bounds.h - style.padding.t - style.padding.b
     h > 0 ? h : 0_f32
   end
 
@@ -189,7 +193,7 @@ pub class TextArea < Widget
 
   # Screen y of line k's top.
   def line_y(k : Int32) : Float32
-    @bounds.y + PADDING + k * @lh - @offset
+    @bounds.y + style.padding.t + k * @lh - @offset
   end
 
   # x of index i inside line k, from the text's left edge.
@@ -216,19 +220,20 @@ pub class TextArea < Widget
       # Spaces hang past the edge of a full line; the caret stays at the edge, visible.
       x = x_in(k, @edit.cursor, c)
       x = text_w if x > text_w
-      return Rect.new(@bounds.x + PADDING + x, line_y(k), 1_f32, @lh)
+      return Rect.new(@bounds.x + style.padding.l + x, line_y(k), 1_f32, @lh)
     end
     nil
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds, c.palette.radius, c.palette.button_bg)
-    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
-    clip = bounds.inset(PADDING / 2)
+    st = style
+    c.fill_round_rect(bounds, st.radius, st.background)
+    c.stroke_round_rect(bounds, st.radius, st.border_color)
+    clip = bounds.inset(style.padding.l / 2)
     c.push_clip(clip)
-    x0 = @bounds.x + PADDING
+    x0 = @bounds.x + style.padding.l
     if @edit.size == 0
-      c.text(x0, line_y(0), @placeholder, c.palette.muted)
+      c.text(x0, line_y(0), @placeholder, st.muted)
     else
       # Lines are fixed height: only the ones inside the clip are drawn.
       first = ((clip.y - line_y(0)) / @lh).floor.to_i
@@ -251,13 +256,13 @@ pub class TextArea < Widget
             c.fill_rect(Rect.new(xa, y, xb - xa, @lh), c.palette.selection) if xb > xa
           end
         end
-        c.text(x0, y, @edit.join(l.start, l.stop), c.palette.fg)
+        c.text(x0, y, @edit.join(l.start, l.stop), st.color)
         k += 1
       end
     end
     if focused && @caret_visible
       if r = caret_rect
-        c.line(r.x, r.y, r.x, r.y + r.h, c.palette.fg)
+        c.line(r.x, r.y, r.x, r.y + r.h, st.color)
       end
     end
     c.pop_clip
@@ -385,7 +390,7 @@ pub class TextArea < Widget
     k = line_at(y)
     old = @edit.cursor
     was = @upstream
-    place_at_x(k, x - @bounds.x - PADDING, grow, c)
+    place_at_x(k, x - @bounds.x - style.padding.l, grow, c)
     # A drag fires on every pointer move; repaint only when the caret moved.
     return if grow && @edit.cursor == old && @upstream == was
     horizontal
@@ -395,7 +400,7 @@ pub class TextArea < Widget
   def double_click(x : Float32, y : Float32, c : Canvas) : Nil
     k = line_at(y)
     l = @lines[k]
-    tx = x - @bounds.x - PADDING
+    tx = x - @bounds.x - style.padding.l
     i = @edit.index_near(c, l.start, l.stop, tx)
     # The character under the pointer, not the nearest caret position; past the end
     # of a line, its last character (an empty line: its line break).

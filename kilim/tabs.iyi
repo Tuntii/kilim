@@ -43,6 +43,10 @@ pub class Tabs < Widget
     true
   end
 
+  pub def style_type : String
+    "tabs"
+  end
+
   # The tab bar's width or the shown page's, whichever is wider.
   pub def preferred(c : Canvas) : Size
     w = 0_f32
@@ -67,15 +71,16 @@ pub class Tabs < Widget
 
   pub def draw(c : Canvas) : Nil
     p = c.palette
+    s = style
     c.fill_rect(Rect.new(bounds.x, bounds.y + TAB_H - 1, bounds.w, 1_f32), p.border)
     @titles.each_with_index do |t, i|
       break if i + 1 >= @tab_x.size
       tab = Rect.new(@tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], TAB_H)
       c.fill_round_rect(tab.inset(2_f32), p.radius, p.button_hover) if hovered && i == @hover && i != @selected
       on = i == @selected
-      c.text(tab.x + PADDING, tab.y + (TAB_H - c.line_height) / 2, t, on ? p.fg : p.muted)
+      c.text(tab.x + PADDING, tab.y + (TAB_H - c.line_height) / 2, t, on ? s.color : s.muted)
       if on
-        c.fill_round_rect(Rect.new(tab.x + 4, tab.y + TAB_H - TAB_LINE, tab.w - 8, TAB_LINE), TAB_LINE / 2, p.accent)
+        c.fill_round_rect(Rect.new(tab.x + 4, tab.y + TAB_H - TAB_LINE, tab.w - 8, TAB_LINE), TAB_LINE / 2, s.accent)
         c.stroke_round_rect(tab.inset(2_f32), p.radius, p.focus_ring) if focused
       end
     end

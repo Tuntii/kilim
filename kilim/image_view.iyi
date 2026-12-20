@@ -16,6 +16,10 @@ pub class ImageView < Widget
   # The size it asks for, whatever the image's; nil: the image's own.
   getter size : Size?
 
+  pub def style_type : String
+    "image"
+  end
+
   def initialize(@image : Image? = nil, @size : Size? = nil)
   end
 

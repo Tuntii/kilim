@@ -32,24 +32,24 @@ pub import kilim/geom
 pub import kilim/event
 pub import kilim/window
 
-import kilim/theme::{PANEL_PAD}
 
 pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
   Kilim::Window::Window.new(title, width, height, child, show)
 end
 
-pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = 0_f32, spacing : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
+pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
   Kilim::Box::Box.new(Kilim::Box::Axis::Column, children, padding, spacing, sizing)
 end
 
-pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = 0_f32, spacing : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
+pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Box::Box
   Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing)
 end
 
 # size and bold set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
 # color sets its colour (`Kilim.hex("#0f766e")`); muted: true draws it in the palette's muted colour.
 pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false) : Kilim::Label::Label
-  Kilim::Label::Label.new(text, color, wrap, Kilim::Canvas::Font.new(size, bold), muted)
+  font = size == Kilim::Canvas::DEFAULT_FONT_SIZE && !bold ? nil : Kilim::Canvas::Font.new(size, bold)
+  Kilim::Label::Label.new(text, color, wrap, font, muted)
 end
 
 # primary: true draws it in the accent colour, for the one action a screen leads to.
@@ -133,7 +133,7 @@ end
 
 # A column on a background with a border and round corners. nil follows the palette;
 # a colour with alpha 0 (`Kilim.rgb(0, 0, 0, 0)`) draws no border.
-pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = PANEL_PAD, spacing : Float32 = PANEL_PAD,
+pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil,
               background : Kilim::Canvas::Color? = nil, border : Kilim::Canvas::Color? = nil, radius : Float32? = nil,
               sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Panel::Panel
   Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)

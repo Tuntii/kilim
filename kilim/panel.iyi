@@ -5,18 +5,23 @@ module kilim/panel
 import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
 import kilim/box::*
-import kilim/theme::*
+import kilim/style::{Style}
 
-# nil colours and radius follow the palette (popup_bg, border, radius). A border
-# with alpha 0 draws none.
+# Padding, spacing, colours and radius given here beat the stylesheet's (`panel`
+# rules: by default popup-bg, border, the palette's radius and 12 for padding and gap).
+# A border with alpha 0 draws none.
 pub class Panel < Box
   getter background : Color?
   getter border : Color?
   getter radius : Float32?
 
-  def initialize(children : Array(Widget) = [] of Widget, padding : Float32 = PANEL_PAD, spacing : Float32 = PANEL_PAD,
+  def initialize(children : Array(Widget) = [] of Widget, padding : Float32? = nil, spacing : Float32? = nil,
                  @background : Color? = nil, @border : Color? = nil, @radius : Float32? = nil, sizing : Sizing = Sizing.fit)
     super(Axis::Column, children, padding, spacing, sizing)
+  end
+
+  pub def style_type : String
+    "panel"
   end
 
   pub def background=(c : Color?) : Nil
@@ -34,11 +39,15 @@ pub class Panel < Box
     invalidate
   end
 
-  pub def draw(c : Canvas) : Nil
-    k = @radius || c.palette.radius
-    c.fill_round_rect(bounds, k, @background || c.palette.popup_bg)
-    super
-    edge = @border || c.palette.border
-    c.stroke_round_rect(bounds, k, edge) if edge.a > 0
+  def fill_color(s : Style) : Color
+    @background || s.background
+  end
+
+  def edge_color(s : Style) : Color
+    @border || s.border_color
+  end
+
+  def corner(s : Style) : Float32
+    @radius || s.radius
   end
 end
