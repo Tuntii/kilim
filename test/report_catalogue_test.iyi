@@ -45,7 +45,7 @@ def main : Int32
     next unless r.is_a?(StyleError)
     m = normalise(r.to_s)
     expect known_code?("style_error", code_for("style_error", m)), "code of #{m}"
-    expect known_words?(m), "words of #{m}"
+    expect known_words?(m, PROPS.keys + KNOWN_TYPES + KEYWORDS), "words of #{m}"
   end
 
   puts "report_catalogue_test OK"

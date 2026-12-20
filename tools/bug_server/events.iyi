@@ -6,6 +6,7 @@ module tools/bug_server/events
 import std/json::{JSON, Any}
 import kilim/report_text::{normalise}
 import kilim/report_catalogue::{known_code?, known_words?}
+import kilim/css::{PROPS, KNOWN_TYPES, KEYWORDS}
 
 MAX_BODY = 65_536
 MAX_EVENTS = 200
@@ -161,7 +162,7 @@ def check(item : Any, now_ms : Int64) : Event | BatchError
   message = normalise(e.message)
   # Only what kilim itself says: a report typed by hand can carry nothing else.
   return BatchError.new(400, "not a code kilim makes") unless known_code?(e.kind, e.code)
-  return BatchError.new(400, "not words kilim's messages use") unless known_words?(message)
+  return BatchError.new(400, "not words kilim's messages use") unless known_words?(message, css_words)
   Event.new(e.kind, e.code, message, e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
 end
 
@@ -177,6 +178,11 @@ def word?(v : String, hex : Bool) : Bool
     return false unless ok
   end
   true
+end
+
+# The stylesheet's own names, which its error messages use.
+def css_words : Array(String)
+  PROPS.keys + KNOWN_TYPES + KEYWORDS
 end
 
 # x.y.z, each part 1 to 4 digits.
