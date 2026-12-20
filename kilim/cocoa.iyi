@@ -100,6 +100,10 @@ lib ::LibMac
   fun CGContextMoveToPoint(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextAddLineToPoint(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextStrokePath(ctx : Void*) : Void
+  fun CGContextBeginPath(ctx : Void*) : Void
+  fun CGContextAddArcToPoint(ctx : Void*, x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64, radius : Float64) : Void
+  fun CGContextClosePath(ctx : Void*) : Void
+  fun CGContextFillPath(ctx : Void*) : Void
   fun CGContextDrawImage(ctx : Void*, r : CGRect, img : Void*) : Void
   fun CGContextSetInterpolationQuality(ctx : Void*, quality : Int32) : Void
   fun CGContextSetTextMatrix(ctx : Void*, t : CGAffineTransform) : Void

@@ -395,6 +395,35 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, LibD2D::RectF*, Void*, Float32, Void*, Nil), slot(@target, 16)).call(@target, pointerof(rf), @brush, px, null)
   end
 
+  pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    color(c)
+    rr = rounded(r.x, r.y, r.x + r.w, r.y + r.h, Canvas.corner(r, radius))
+    # ID2D1RenderTarget::FillRoundedRectangle
+    com(Proc(Void*, LibD2D::RoundedRect*, Void*, Nil), slot(@target, 19)).call(@target, pointerof(rr), @brush)
+  end
+
+  # One device pixel wide, inside r, as stroke_rect.
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    color(c)
+    px = 1_f32 / @density
+    half = px / 2
+    rad = Canvas.corner(r, radius) - half
+    rr = rounded(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half, rad < 0 ? 0_f32 : rad)
+    # ID2D1RenderTarget::DrawRoundedRectangle
+    com(Proc(Void*, LibD2D::RoundedRect*, Void*, Float32, Void*, Nil), slot(@target, 18)).call(@target, pointerof(rr), @brush, px, null)
+  end
+
+  def rounded(l : Float32, t : Float32, r : Float32, b : Float32, rad : Float32) : LibD2D::RoundedRect
+    x = LibD2D::RoundedRect.new
+    x.left = l
+    x.top = t
+    x.right = r
+    x.bottom = b
+    x.rx = rad
+    x.ry = rad
+    x
+  end
+
   # One device pixel wide, through the centres of the pixels it names.
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
     color(c)

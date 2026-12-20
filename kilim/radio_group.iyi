@@ -1,0 +1,106 @@
+# One choice out of a few, all in view: a column of radio buttons.
+
+module kilim/radio_group
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/widget::*
+import kilim/theme::*
+
+# One widget for the whole group, focused as one: the arrow keys move the choice.
+pub class RadioGroup < Widget
+  getter options : Array(String)
+  # The chosen option's index; -1 for none.
+  getter selected : Int32
+
+  def initialize(@options : Array(String), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
+    @selected = -1 if @selected >= @options.size
+  end
+
+  # Chooses without calling on_change; out of range chooses none.
+  pub def selected=(i : Int32) : Nil
+    i = -1 if i < 0 || i >= @options.size
+    return if i == @selected
+    @selected = i
+    invalidate
+  end
+
+  pub def focusable? : Bool
+    true
+  end
+
+  pub def preferred(c : Canvas) : Size
+    w = 0_f32
+    @options.each { |o| m = c.measure(o).w; w = m if m > w }
+    Size.new(RADIO + PADDING + w, @options.size * CONTROL_H)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    p = c.palette
+    @options.each_with_index do |o, i|
+      y = bounds.y + i * CONTROL_H
+      dot = Rect.new(bounds.x, y + (CONTROL_H - RADIO) / 2, RADIO, RADIO)
+      under = hovered && i == @hover
+      c.fill_round_rect(dot, RADIO / 2, pressed && under ? p.button_pressed : (under ? p.button_hover : p.button_bg))
+      mark = i == (@selected < 0 ? 0 : @selected)
+      c.stroke_round_rect(dot, RADIO / 2, focused && mark ? p.focus_ring : p.border)
+      c.fill_round_rect(dot.inset(4_f32), RADIO / 2, p.accent) if i == @selected
+      c.text(dot.x + RADIO + PADDING, y + (CONTROL_H - c.line_height) / 2, o, p.fg)
+    end
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    r = row(y)
+    return false if r == @hover
+    @hover = r
+    true
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    case e
+    when MouseDown
+      return false unless e.button.left?
+      self.pressed = true
+      @hover = row(e.y)
+      invalidate
+      true
+    when MouseUp
+      return false unless pressed
+      self.pressed = false
+      invalidate
+      r = row(e.y)
+      pick(r) if r >= 0 && r == @hover && bounds.contains?(e.x, e.y)
+      true
+    when KeyDown
+      case e.key
+      when Key::Up, Key::Left then pick(@selected <= 0 ? 0 : @selected - 1)
+      when Key::Down, Key::Right then pick(@selected + 1 >= @options.size ? @options.size - 1 : @selected + 1)
+      when Key::Home then pick(0)
+      when Key::End then pick(@options.size - 1)
+      else return false
+      end
+      true
+    else
+      false
+    end
+  end
+
+  # The option at y, or -1 off the rows.
+  def row(y : Float32) : Int32
+    return -1 if y < bounds.y || y >= bounds.y + @options.size * CONTROL_H
+    ((y - bounds.y) / CONTROL_H).to_i
+  end
+
+  # A choice by the user: on_change runs if it moved.
+  def pick(i : Int32) : Nil
+    return if i < 0 || i == @selected
+    self.selected = i
+    if f = @on_change
+      f.call(@selected)
+    end
+  end
+
+  @hover : Int32 = -1
+end

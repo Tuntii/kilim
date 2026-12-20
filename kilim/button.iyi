@@ -4,15 +4,23 @@ module kilim/button
 
 import std/float
 import kilim/geom::{Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Color}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 
 pub class Button < Widget
   getter text : String
+  # Drawn in the accent colour: the one action a screen leads to.
+  getter primary : Bool
 
-  def initialize(@text : String, @on_click : (-> Nil)? = nil)
+  def initialize(@text : String, @on_click : (-> Nil)? = nil, @primary : Bool = false)
+  end
+
+  pub def primary=(v : Bool) : Nil
+    return if v == @primary
+    @primary = v
+    invalidate
   end
 
   pub def focusable? : Bool
@@ -24,10 +32,21 @@ pub class Button < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    bg = pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg)
-    c.fill_rect(bounds, bg)
-    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
-    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, c.palette.fg)
+    p = c.palette
+    if @primary
+      shade = Color.new(0_u8, 0_u8, 0_u8)
+      bg = pressed ? p.accent.mix(shade, 0.25_f32) : (hovered ? p.accent.mix(shade, 0.12_f32) : p.accent)
+      edge = bg
+      ink = p.on_accent
+    else
+      bg = pressed ? p.button_pressed : (hovered ? p.button_hover : p.button_bg)
+      edge = p.border
+      ink = p.fg
+    end
+    c.fill_round_rect(bounds, p.radius, bg)
+    c.stroke_round_rect(bounds, p.radius, focused ? p.focus_ring : edge)
+    # Centred: the same as PADDING in when it fits, and right in a wider slot.
+    c.text(bounds.x + (bounds.w - c.measure(@text).w) / 2, bounds.y + (bounds.h - c.line_height) / 2, @text, ink)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

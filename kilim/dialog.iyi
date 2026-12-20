@@ -51,9 +51,9 @@ pub class Dialog < Box
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, c.palette.popup_bg)
+    c.fill_round_rect(bounds, c.palette.radius * 2, c.palette.popup_bg)
     super
-    c.stroke_rect(bounds, c.palette.border)
+    c.stroke_round_rect(bounds, c.palette.radius * 2, c.palette.border)
   end
 
   # Reached when the focused widget did not take the key: Escape is Cancel, Enter is OK.

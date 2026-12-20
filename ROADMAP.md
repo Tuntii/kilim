@@ -161,18 +161,15 @@ month whose items run out early starts the next one.
 5. feat: metrics (padding, spacing, sizes) in the theme next to the palette.
 6. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?`).
-7. feat: rounded corners on every backend.
-8. feat: per-widget style overrides.
-9. docs: a theming guide.
+7. feat: per-widget style overrides.
+8. docs: a theming guide.
 
 ### May 2027: widgets
 
-1. feat: radio group and toggle switch.
-2. feat: slider and number field.
-3. feat: progress bar and spinner.
-4. feat: tooltip and toast notifications.
-5. feat: tabs.
-6. example: a widget gallery.
+1. feat: number field.
+2. feat: spinner.
+3. feat: tooltip and toast notifications.
+4. example: a widget gallery.
 
 ### June 2027: lists and data
 

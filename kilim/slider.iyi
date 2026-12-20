@@ -56,11 +56,13 @@ pub class Slider < Widget
   pub def draw(c : Canvas) : Nil
     track = Rect.new(bounds.x + SLIDER_THUMB_W / 2, bounds.y + (bounds.h - SLIDER_TRACK_H) / 2,
       bounds.w - SLIDER_THUMB_W, SLIDER_TRACK_H)
-    c.fill_rect(track, c.palette.button_pressed)
-    c.fill_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), c.palette.accent)
+    c.fill_round_rect(track, SLIDER_TRACK_H / 2, c.palette.button_pressed)
+    c.fill_round_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), SLIDER_TRACK_H / 2, c.palette.accent)
     t = thumb_rect
-    c.fill_rect(t, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_rect(t, focused ? c.palette.focus_ring : c.palette.border)
+    # Round unless the palette wants square corners.
+    k = c.palette.radius > 0 ? SLIDER_THUMB_W : 0_f32
+    c.fill_round_rect(t, k, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
+    c.stroke_round_rect(t, k, focused ? c.palette.focus_ring : c.palette.border)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

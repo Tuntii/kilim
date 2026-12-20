@@ -1,0 +1,33 @@
+# An on/off switch: a checkbox drawn as a track with a knob.
+
+module kilim/toggle
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/checkbox::{Checkbox}
+import kilim/theme::*
+
+# Clicked or Space flips it, as a checkbox; `checked` is whether it is on.
+pub class Toggle < Checkbox
+  pub def preferred(c : Canvas) : Size
+    w = TOGGLE_W
+    w += PADDING + c.measure(text).w unless text.empty?
+    Size.new(w, CONTROL_H)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    p = c.palette
+    track = Rect.new(bounds.x, bounds.y + (bounds.h - TOGGLE_H) / 2, TOGGLE_W, TOGGLE_H)
+    # A pill, or square like the rest when the palette has no radius.
+    k = p.radius > 0 ? TOGGLE_H / 2 : 0_f32
+    bg = checked ? p.accent : (hovered ? p.border : p.button_pressed)
+    c.fill_round_rect(track, k, bg)
+    c.stroke_round_rect(track.inset(-2_f32), k + 2, p.focus_ring) if focused
+    knob = TOGGLE_H - 4
+    x = checked ? track.x + TOGGLE_W - 2 - knob : track.x + 2
+    c.fill_round_rect(Rect.new(x, track.y + 2, knob, knob), k > 0 ? knob / 2 : 0_f32, p.on_accent)
+    return if text.empty?
+    c.text(track.x + TOGGLE_W + PADDING, bounds.y + (bounds.h - c.line_height) / 2, text, p.fg)
+  end
+end

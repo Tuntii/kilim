@@ -134,6 +134,9 @@ lib ::LibX11
   fun cairo_set_line_width(cr : Void*, w : Float64) : Void
   fun cairo_move_to(cr : Void*, x : Float64, y : Float64) : Void
   fun cairo_line_to(cr : Void*, x : Float64, y : Float64) : Void
+  fun cairo_new_sub_path(cr : Void*) : Void
+  fun cairo_arc(cr : Void*, xc : Float64, yc : Float64, radius : Float64, a1 : Float64, a2 : Float64) : Void
+  fun cairo_close_path(cr : Void*) : Void
   fun cairo_save(cr : Void*) : Void
   fun cairo_restore(cr : Void*) : Void
   fun cairo_clip(cr : Void*) : Void

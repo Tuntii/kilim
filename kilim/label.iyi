@@ -18,8 +18,13 @@ pub class Label < Widget
   # The font it is set in: the default size, regular, unless given.
   getter font : Font
 
-  def initialize(@text : String, color : Color? = nil, @wrap : Bool = false, @font : Font = Font.new)
+  # muted: in the palette's muted colour (captions, hints) unless a colour is given.
+  def initialize(@text : String, color : Color? = nil, @wrap : Bool = false, @font : Font = Font.new, @muted : Bool = false)
     @color = color
+  end
+
+  def ink(c : Canvas) : Color
+    @color || (@muted ? c.palette.muted : c.palette.fg)
   end
 
   pub def font=(f : Font) : Nil
@@ -68,7 +73,7 @@ pub class Label < Widget
 
   pub def draw(c : Canvas) : Nil
     unless @wrap
-      c.text(bounds.x, bounds.y, @text, @color || c.palette.fg, @font)
+      c.text(bounds.x, bounds.y, @text, ink(c), @font)
       return
     end
     lh = c.line_height(@font)
@@ -78,7 +83,7 @@ pub class Label < Widget
     @lines.each do |l|
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
-        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, @color || c.palette.fg, @font)
+        c.text(bounds.x, y, String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }, ink(c), @font)
       end
       y += lh
     end
@@ -86,6 +91,7 @@ pub class Label < Widget
 
   # nil draws in the palette's text colour.
   @color : Color?
+  @muted : Bool
   @wrap_w : Float32 = -1_f32
   @lines : Array(Line) = [] of Line
 end

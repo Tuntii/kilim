@@ -33,9 +33,9 @@ class Popup < Scroll
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, c.palette.popup_bg)
+    c.fill_round_rect(bounds, c.palette.radius, c.palette.popup_bg)
     super
-    c.stroke_rect(bounds, c.palette.border)
+    c.stroke_round_rect(bounds, c.palette.radius, c.palette.border)
   end
 end
 
@@ -48,7 +48,7 @@ class OptionRow < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, c.palette.row_selected) if hovered || @owner_dd.highlight == @index
+    c.fill_round_rect(bounds.inset(2_f32), c.palette.radius / 2, c.palette.row_selected) if hovered || @owner_dd.highlight == @index
     c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, @owner_dd.selected == @index ? c.palette.accent : c.palette.fg)
   end
 
@@ -96,8 +96,8 @@ pub class Dropdown < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_rect(bounds, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_rect(bounds, focused ? c.palette.focus_ring : c.palette.border)
+    c.fill_round_rect(bounds, c.palette.radius, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
+    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
     if @selected >= 0 && @selected < @options.size
       c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @options[@selected], c.palette.fg)
     end
