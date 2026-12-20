@@ -1,0 +1,94 @@
+# The grouped page: the same error from many developers is one row, most widespread first.
+
+module tools/bug_server/page
+
+import std/html::{HTML}
+import tools/bug_server/events::*
+import tools/bug_server/store::{day_name}
+
+pub class Group
+  getter kind : String
+  getter code : String
+  getter message : String
+  getter count : Int32 = 0
+  getter first_at : Int64
+  getter last_at : Int64
+  getter versions = {} of String => Int32
+  getter oses = {} of String => Int32
+  @installs = {} of String => Bool
+
+  def initialize(e : Event)
+    @kind = e.kind
+    @code = e.code
+    @message = e.message
+    @first_at = e.at
+    @last_at = e.at
+  end
+
+  # How many developers (install ids) hit it.
+  pub def installs : Int32
+    @installs.size
+  end
+
+  def add(e : Event) : Nil
+    # Counts are capped at 1 000 000 an event; a sum this large is already "very many".
+    @count = @count > 2_000_000_000 - e.count ? 2_000_000_000 : @count + e.count
+    @installs[e.install] = true
+    @versions[e.kilim] = (@versions[e.kilim]? || 0) + 1
+    @oses[e.os] = (@oses[e.os]? || 0) + 1
+    @first_at = e.at if e.at < @first_at
+    @last_at = e.at if e.at > @last_at
+  end
+end
+
+# Events with the same kind, code and message in one group; ordered by how many
+# developers hit them, then by how often.
+pub def group_events(events : Array(Event)) : Array(Group)
+  by = {} of String => Group
+  events.each do |e|
+    key = "#{e.kind}\n#{e.code}\n#{e.message}"
+    g = by[key]? || (by[key] = Group.new(e))
+    g.add(e)
+  end
+  by.values.sorted do |a, b|
+    a.installs != b.installs ? b.installs <=> a.installs : b.count <=> a.count
+  end
+end
+
+pub def render(groups : Array(Group), days : Int32, kind : String?, version : String?) : String
+  rows = String.build do |b|
+    groups.each do |g|
+      b << "<tr><td>" << esc(g.kind) << "</td><td><code>" << esc(g.code) << "</code></td><td>"
+      b << esc(g.message) << "</td><td class=n>" << g.installs << "</td><td class=n>" << g.count
+      b << "</td><td>" << esc(tally(g.versions)) << "</td><td>" << esc(tally(g.oses))
+      b << "</td><td>" << day_name(g.first_at) << "</td><td>" << day_name(g.last_at) << "</td></tr>\n"
+    end
+  end
+  filter = "last #{days} days" + (kind ? ", #{kind}" : "") + (version ? ", kilim #{version}" : "")
+  <<-HTML
+    <!doctype html>
+    <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>kilim reports</title>
+    <style>
+    body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#1f2328;background:#fff}
+    table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top}
+    .n{text-align:right;font-variant-numeric:tabular-nums}nav a{margin-right:12px}code{font-size:12px}
+    @media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}td,th{border-color:#30363d}a{color:#58a6ff}}
+    </style></head><body>
+    <h1>kilim reports</h1>
+    <nav><a href="?days=7">7 days</a><a href="?days=30">30 days</a><a href="?days=90">90 days</a>
+    <a href="?kind=style_error">stylesheet</a><a href="?kind=platform">platform</a><a href="?kind=misuse">misuse</a><a href="?kind=panic">panic</a></nav>
+    <p>#{esc(filter)}: #{groups.size} distinct errors.</p>
+    <table><tr><th>Kind</th><th>Code</th><th>Message</th><th class=n>Developers</th><th class=n>Times</th><th>kilim</th><th>OS</th><th>First</th><th>Last</th></tr>
+    #{rows}</table></body></html>
+    HTML
+end
+
+def esc(s : String) : String
+  HTML.escape(s)
+end
+
+# "0.9.0 ×3, 0.8.1 ×1", most first.
+def tally(h : Hash(String, Int32)) : String
+  h.to_a.sorted { |a, b| b[1] <=> a[1] }.map { |p| "#{p[0]} ×#{p[1]}" }.join(", ")
+end

@@ -1,0 +1,247 @@
+# The text a developer-experience report may carry (docs/telemetry.md): an error message
+# with the developer's own words taken out, and a stable code naming the error.
+# Used by kilim's reporter and, as a second check, by the server that receives reports.
+
+module kilim/report_text
+
+# The longest message a report carries, in characters.
+MAX_MESSAGE = 300
+
+# The message without what is the developer's: quoted text becomes '…', a file path or
+# URL <path>, an address with @ <id>, a number N. Hex error codes (0x887A0005) stay:
+# they say what the OS refused. In that order, so a quoted path is one '…'.
+pub def normalise(message : String) : String
+  cs = [] of Char
+  message.each_char { |c| cs << (c.ord < 32 || c.ord == 127 ? ' ' : c) }
+  cs = words(unquote(cs))
+  out = [] of Char
+  i = 0
+  n = cs.size
+  while i < n
+    c = cs[i]
+    if c == '0' && i + 2 < n && (cs[i + 1] == 'x' || cs[i + 1] == 'X') && hex_digit?(cs[i + 2])
+      while i < n && (hex_digit?(cs[i]) || cs[i] == 'x' || cs[i] == 'X')
+        out << cs[i]
+        i += 1
+      end
+    elsif digit?(c) && (i == 0 || !letter?(cs[i - 1]))
+      out << 'N'
+      while i < n && (digit?(cs[i]) || (cs[i] == '.' && i + 1 < n && digit?(cs[i + 1])))
+        i += 1
+      end
+    elsif digit?(c)
+      # Part of a word (d2d, x11): kilim's names, not a value.
+      while i < n && (digit?(cs[i]) || letter?(cs[i]))
+        out << cs[i]
+        i += 1
+      end
+    else
+      out << c
+      i += 1
+    end
+  end
+  out = out[0...MAX_MESSAGE] if out.size > MAX_MESSAGE
+  String.build { |b| out.each { |c| b << c } }
+end
+
+# Every quoted part ('', "", ``, ‘’, “”, «») becomes '…', but for one punctuation mark.
+def unquote(cs : Array(Char)) : Array(Char)
+  out = [] of Char
+  i = 0
+  while i < cs.size
+    c = cs[i]
+    if (close = closer(c)) && (j = close_quote(cs, i, close)) && !syntax_quote?(cs, i, j)
+      out << '\''
+      out << '…'
+      out << '\''
+      i = j + 1
+    else
+      out << c
+      i += 1
+    end
+  end
+  out
+end
+
+def closer(c : Char) : Char?
+  case c
+  when '\'', '"', '`' then c
+  when '‘' then '’'
+  when '“' then '”'
+  when '«' then '»'
+  else nil
+  end
+end
+
+# Word by word: one with / or \ (a path, a URL) is <path>, one with @ inside (an
+# address) is <id>; kilim's own @light/@dark stays.
+def words(cs : Array(Char)) : Array(Char)
+  out = [] of Char
+  w = [] of Char
+  (cs + [' ']).each do |c|
+    if c == ' '
+      word = String.build { |b| w.each { |x| b << x } }
+      repl = if at_rules?(word)
+               word
+             elsif word.includes?("/") || word.includes?("\\")
+               "<path>"
+             elsif (k = word.index('@')) && k > 0
+               "<id>"
+             else
+               word
+             end
+      repl.each_char { |x| out << x }
+      out << ' '
+      w.clear
+    else
+      w << c
+    end
+  end
+  out.pop
+  out
+end
+
+# @light/@dark and the like, with what may follow a word in a sentence.
+def at_rules?(word : String) : Bool
+  return false unless word.starts_with?("@")
+  ok = true
+  word.split('/').each do |part|
+    ok = false unless part.starts_with?("@")
+    part.each_char { |c| ok = false unless letter?(c) || c == '@' || c == ',' || c == '.' || c == ':' || c == ')' }
+  end
+  ok
+end
+
+def digit?(c : Char) : Bool
+  c >= '0' && c <= '9'
+end
+
+def hex_digit?(c : Char) : Bool
+  digit?(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+end
+
+# A letter in any script (so an apostrophe in "it's" or "l'été" opens no quote).
+def letter?(c : Char) : Bool
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c.ord >= 0xC0
+end
+
+# One quoted punctuation mark ('}', '>'): kilim's syntax, which the message may keep.
+def syntax_quote?(cs : Array(Char), i : Int32, j : Int32) : Bool
+  j == i + 2 && !letter?(cs[i + 1]) && !digit?(cs[i + 1])
+end
+
+# Where the quote opened at i closes, on the same message; nil when it does not.
+# An apostrophe inside a word (it's) opens nothing.
+def close_quote(cs : Array(Char), i : Int32, close : Char) : Int32?
+  return nil if cs[i] == '\'' && i > 0 && letter?(cs[i - 1])
+  j = i + 1
+  while j < cs.size
+    return j if cs[j] == close
+    j += 1
+  end
+  nil
+end
+
+
+# Stylesheet error templates, after normalise and without "line N, col N: ".
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub EXACT_CODES = {
+  "% goes only after darker, lighter or in mix()" => "css.percent_misplaced",
+  "':' is missing" => "css.colon_missing",
+  "'{' is missing" => "css.brace_open_missing",
+  "'}' is missing" => "css.brace_close_missing",
+  ":root goes at the top" => "css.root_not_at_top",
+  ":root holds only variables" => "css.root_holds_only_variables",
+  ":root stands alone" => "css.root_stands_alone",
+  "@light and @dark do not nest" => "css.scheme_nested",
+  "@light and @dark go at the top" => "css.scheme_not_at_top",
+  "a class name is missing" => "css.class_name_missing",
+  "a selector is missing after '>'" => "css.selector_missing_after_child",
+  "a selector is missing" => "css.selector_missing",
+  "a value is missing" => "css.value_missing",
+  "a value goes on one line" => "css.value_on_two_lines",
+  "a variable takes one value" => "css.variable_takes_one_value",
+  "comment not closed" => "css.comment_not_closed",
+  "font-weight takes normal, bold or a number" => "css.font_weight",
+  "inconsistent indentation" => "css.inconsistent_indentation",
+  "one id per part" => "css.one_id_per_part",
+  "padding takes N, N or N numbers" => "css.padding_values",
+  "tabs and spaces are mixed" => "css.tabs_and_spaces_are_mixed",
+  "too deeply nested" => "css.too_deeply_nested",
+  "too many selectors" => "css.too_many_selectors",
+  "var() takes a --name" => "css.var_name",
+  "variables go at the top or in @light/@dark" => "css.variable_in_block",
+  "variables go in :root" => "css.variable_outside_root",
+  "ms goes only in transition" => "css.duration_outside_transition",
+  "s goes only in transition" => "css.duration_outside_transition",
+  "transition takes a duration (Nms, N.Ns)" => "css.transition_duration",
+  "transition takes a duration (Nms, Ns)" => "css.transition_duration",
+  "transition animates background, color, border-color or accent-color" => "css.transition_property",
+  "shadow takes x y blur [spread] colour, or none" => "css.shadow_values",
+  "border takes a width and a colour" => "css.border_values",
+}
+
+# Templates that start with something of the developer's or kilim's (a quoted name, a
+# property): matched by how they begin or end.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub PREFIX_CODES = [
+  {"unexpected '", "css.unexpected"},
+  {"unknown variable '…'", "css.unknown_variable"},
+  {"unknown property '…'", "css.unknown_property"},
+  {"unknown type '…'", "css.unknown_type"},
+  {"unknown state '…'", "css.unknown_state"},
+  {"unknown unit '…'", "css.unknown_unit"},
+  {"unknown function '…'", "css.unknown_function"},
+  {"unknown rule '…'", "css.unknown_rule"},
+  {"bad colour '…'", "css.bad_colour"},
+  {"too many values in", "css.too_many_values"},
+  {"nothing is indented under", "css.nothing_indented"},
+  {"'…' has no indented block", "css.no_indented_block"},
+  {"'…' is a keyword", "css.keyword_as_variable"},
+]
+
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub SUFFIX_CODES = [
+  {" goes after a colour", "css.darker_lighter_without_colour"},
+  {" takes a colour", "css.takes_colour"},
+  {" takes a number", "css.takes_number"},
+  {" takes one value", "css.takes_one_value"},
+  {"() takes N numbers", "css.function_arguments"},
+  {" takes a percentage", "css.takes_percentage"},
+]
+
+# The stable code of a normalised message. Only stylesheet errors are named here; the
+# other kinds' callers pass their own codes, and anything unnamed is "other".
+pub def code_for(kind : String, message : String) : String
+  return "other" unless kind == "style_error"
+  m = message
+  if m.starts_with?("line N, col N: ")
+    k = 0
+    m = String.build { |b| m.each_char { |c| b << c if (k += 1) > 15 } }
+  end
+  if code = EXACT_CODES[m]?
+    return code
+  end
+  PREFIX_CODES.each { |p| return p[1] if m.starts_with?(p[0]) }
+  SUFFIX_CODES.each { |p| return p[1] if m.ends_with?(p[0]) }
+  "other"
+end
+
+# A code's tail made from kilim's own wording: lower case, runs of letters and digits
+# joined by _, at most 48 characters ("ID2D1Factory1::CreateDevice" ->
+# "id2d1factory1_createdevice").
+pub def slug(text : String) : String
+  parts = [] of String
+  cur = [] of Char
+  (text.downcase + " ").each_char do |c|
+    if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+      cur << c
+    elsif !cur.empty?
+      parts << String.build { |b| cur.each { |x| b << x } }
+      cur.clear
+    end
+  end
+  s = parts.join("_")
+  s.bytesize > 48 ? s[0, 48] : s
+end
+

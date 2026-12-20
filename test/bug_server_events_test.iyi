@@ -1,0 +1,116 @@
+# The report receiver's validation and its daily store.
+
+module test/bug_server_events_test
+
+import std/file::{File}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import tools/bug_server/events::*
+import tools/bug_server/store::*
+import kilim/testing::*
+
+NOW = 1_766_188_800_000_i64 # 2025-12-20T00:00:00Z
+DAY = 86_400_000_i64
+
+def event_json(kind : String = "style_error", message : String = "unknown variable '…'", count : Int32 = 1, extra : String = "", code : String = "css.unknown_variable", os : String = "linux", kilim : String = "0.9.0", install : String = "6f1c2a52-8d0e-4c3b-9a7e-1f2d3c4b5a69") : String
+  %({"kind":"#{kind}","code":"#{code}","message":"#{message}","count":#{count},"kilim":"#{kilim}","os":"#{os}","arch":"x86_64","backend":"x11","install":"#{install}"#{extra}})
+end
+
+def ok(body : String) : Array(Event)
+  r = parse_batch(body, NOW)
+  if r.is_a?(BatchError)
+    puts "FAIL: #{r.status} #{r.message}: #{body[0, 120]}"
+    exit 1
+  end
+  r
+end
+
+def status(body : String) : Int32
+  r = parse_batch(body, NOW)
+  r.is_a?(BatchError) ? r.status : 200
+end
+
+def main : Int32
+  # test_valid_batch
+  evs = ok("[#{event_json}, #{event_json("platform", "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005", 3, code: "d2d.id2d1factory1_createdevice")}]")
+  expect_eq evs.size, 2, "two events"
+  expect_eq evs[1].kind, "platform", "kind"
+  expect_eq evs[1].count, 3, "count"
+  expect_eq evs[0].at, NOW, "server time"
+  expect_eq evs[0].iyi, nil, "iyi is optional"
+  expect_eq ok("[#{event_json(extra: %(,"iyi":"0.22.0"))}]")[0].iyi, "0.22.0", "iyi when given"
+
+  # test_rejects
+  expect_eq status("[#{event_json("bogus")}]"), 400, "unknown kind"
+  expect_eq status("[#{event_json(extra: %(,"user":"ali"))}]"), 400, "extra field"
+  expect_eq status("[#{event_json(count: 0)}]"), 400, "count 0"
+  expect_eq status("[#{event_json(count: 2_000_000)}]"), 400, "count too big"
+  expect_eq status(%([{"kind":1}])), 400, "wrong type"
+  expect_eq status("{}"), 400, "not an array"
+  expect_eq status("not json"), 400, "not JSON"
+  expect_eq status(""), 400, "empty"
+  expect_eq status("[]"), 400, "no events"
+  expect_eq status("[" + ("[" * 50) + ("]" * 50) + "]"), 400, "nested"
+  expect_eq status("[" + ([event_json] * 201).join(",") + "]"), 413, "201 events"
+  expect_eq status("[" + event_json + "," + (" " * 70_000) + "]"), 413, "over 64 KB"
+  expect_eq status("[#{event_json(message: "x" * 400)}]"), 400, "message over 300"
+  expect_eq status(%([{"kind":"style_error","code":"c","message":"m","count":1,"kilim":"","os":"linux","arch":"x","backend":"x","install":"i"}])), 400, "empty version"
+
+  # test_short_fields_are_words (review I5)
+  expect_eq status("[#{event_json(os: "ali@laptop")}]"), 400, "os is a word"
+  expect_eq status("[#{event_json(install: "ali")}]"), 400, "install is hex"
+  expect_eq status("[#{event_json(code: "Ali Veli")}]"), 400, "code is a word"
+
+  # test_only_what_kilim_says (catalogue)
+  expect_eq status("[#{event_json(message: "unknown variable '…' you idiot")}]"), 400, "a word kilim never says"
+  expect_eq status("[#{event_json(message: "hello world")}]"), 400, "free text"
+  expect_eq status("[#{event_json(code: "css.lol")}]"), 400, "an invented code"
+  expect_eq status("[#{event_json("platform", "ID2D1Factory1::CreateDevice", code: "css.unknown_variable")}]"), 400, "a code of another kind"
+  expect_eq status("[#{event_json(os: "haiku")}]"), 400, "an OS kilim does not name"
+  expect_eq status("[#{event_json(install: "abc")}]"), 400, "an install id that is not a UUID"
+  expect_eq status("[#{event_json(kilim: "nine")}]"), 400, "a version that is not x.y.z"
+
+  # test_renormalised
+  expect_eq ok("[#{event_json(message: "unknown variable 'secret' at /home/ali/x.css")}]")[0].message, "unknown variable '…' at <path>", "the server normalises again"
+
+  # test_store
+  dir = "test_tmp_bug_store"
+  FileUtils.rm_rf(dir)
+  st = Store.new(dir)
+  st.append(evs)
+  old = Event.from_json(evs[0].to_json)
+  expect !old.nil?, "an event survives JSON"
+  back = st.load(7, NOW)
+  expect_eq back.size, 2, "load returns what was appended"
+  expect_eq back[1].message, "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005", "in order"
+  File.write("#{dir}/2025-12-20.jsonl", File.read("#{dir}/2025-12-20.jsonl") + "{broken\n")
+  expect_eq st.load(7, NOW).size, 2, "a corrupt line is skipped"
+  File.write("#{dir}/2025-09-20.jsonl", evs[0].to_json + "\n") # 91 days before
+  File.write("#{dir}/2025-09-22.jsonl", evs[0].to_json + "\n") # 89 days before
+  File.write("#{dir}/notes.txt", "keep")
+  expect_eq st.load(90, NOW).size, 3, "load reaches back as far as asked"
+  expect_eq st.prune(NOW), 1, "one file past 90 days"
+  expect !File.exists?("#{dir}/2025-09-20.jsonl"), "the 91-day file is gone"
+  expect File.exists?("#{dir}/2025-09-22.jsonl"), "the 89-day file stays"
+  expect File.exists?("#{dir}/notes.txt"), "other files stay"
+  # test_day_cap (review I1)
+  FileUtils.rm_rf(dir)
+  small = Store.new(dir, 600)
+  expect small.append(evs), "the first batch fits"
+  expect !small.append(evs + evs + evs), "a batch past the day's cap is dropped"
+  expect_eq small.load(1, NOW).size, 2, "only the first batch is kept"
+
+  # test_prune_survives_a_refusal (review I3)
+  FileUtils.rm_rf(dir)
+  st = Store.new(dir)
+  Dir.mkdir_p("#{dir}/2025-01-01.jsonl")
+  File.write("#{dir}/2025-01-02.jsonl", "x\n")
+  expect_eq st.prune(NOW), 1, "a day name that cannot be deleted is skipped, the next goes"
+  expect Dir.exists?("#{dir}/2025-01-01.jsonl"), "still there"
+  FileUtils.rm_rf(dir)
+
+  puts "bug_server_events_test OK"
+  0
+end
+
+exit main

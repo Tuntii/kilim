@@ -1,0 +1,97 @@
+# Accepted events, one JSON line each, in a file per UTC day: YYYY-MM-DD.jsonl.
+
+module tools/bug_server/store
+
+import std/file::{File, IOError}
+import std/dir::{Dir}
+import std/time::{Time}
+import tools/bug_server/events::*
+import tools/bug_server/unlink::{delete_quietly}
+
+DAY_MS = 86_400_000_i64
+
+pub class Store
+  # max_day_bytes: a day file stops growing there, so one busy sender cannot fill the disk
+  # or make the page load more than 90 of these.
+  def initialize(@dir : String, @max_day_bytes : Int64 = 2_000_000_i64)
+    Dir.mkdir_p(@dir) unless Dir.exists?(@dir)
+  end
+
+  # Appends each event to its day's file; false when some were dropped (the day is full,
+  # or the system refused the write, which is said on standard error). Never stops the server.
+  pub def append(events : Array(Event)) : Bool
+    by_day = {} of String => Array(String)
+    events.each { |e| (by_day[day_name(e.at)] ||= [] of String) << e.to_json }
+    all = true
+    by_day.each do |day, lines|
+      text = lines.join("\n") + "\n"
+      have = (info = File.info?(path(day))) ? info.size : 0_i64
+      if have + text.bytesize > @max_day_bytes
+        all = false
+        next
+      end
+      f = File.open?(path(day), "a")
+      if f.is_a?(IOError)
+        STDERR.puts "bug-server: cannot open #{path(day)}"
+        all = false
+        next
+      end
+      if f.write?(text).is_a?(IOError)
+        STDERR.puts "bug-server: cannot write #{path(day)}"
+        all = false
+      end
+      f.close?
+    end
+    all
+  end
+
+  # The events of the last `days` days up to now_ms, oldest first; lines that are not
+  # events are skipped.
+  pub def load(days : Int32, now_ms : Int64) : Array(Event)
+    out = [] of Event
+    back = days - 1
+    while back >= 0
+      text = File.read?(path(day_name(now_ms - back.to_i64 * DAY_MS)))
+      back -= 1
+      next unless text.is_a?(String)
+      text.split('\n').each do |line|
+        next if line.empty?
+        if e = Event.from_json(line)
+          out << e
+        end
+      end
+    end
+    out
+  end
+
+  # Deletes day files older than keep_days; answers how many it deleted.
+  pub def prune(now_ms : Int64, keep_days : Int32 = 90) : Int32
+    oldest = day_name(now_ms - keep_days.to_i64 * DAY_MS)
+    n = 0
+    Dir.children(@dir).each do |name|
+      next unless name.size == 16 && name.ends_with?(".jsonl")
+      # Day names sort as dates do.
+      next unless name[0, 10] < oldest
+      if delete_quietly(path(name[0, 10]))
+        n += 1
+      else
+        STDERR.puts "bug-server: cannot delete #{name}"
+      end
+    end
+    n
+  end
+
+  def path(day : String) : String
+    "#{@dir}/#{day}.jsonl"
+  end
+end
+
+# The UTC day of a time in ms, as YYYY-MM-DD.
+pub def day_name(ms : Int64) : String
+  t = Time.from_unix_ms(ms)
+  "#{t.year}-#{pad2(t.month)}-#{pad2(t.day)}"
+end
+
+def pad2(n : Int32) : String
+  n < 10 ? "0#{n}" : n.to_s
+end
