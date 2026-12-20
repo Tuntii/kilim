@@ -3,6 +3,7 @@
 module kilim/toggle
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/checkbox::{Checkbox}
@@ -40,8 +41,9 @@ pub class Toggle < Checkbox
     c.fill_round_rect(track, k, tp.background)
     c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused
     kp = part_style("knob")
-    kw = part_size(kp.width, th - 4)
-    kh = part_size(kp.height, th - 4)
+    # A knob fits in its track, and a tiny track has a knob of 0.
+    kw = part_size(kp.width, th - 4).clamp(0_f32, Math.max(tw - 4, 0_f32))
+    kh = part_size(kp.height, th - 4).clamp(0_f32, Math.max(th, 0_f32))
     x = checked ? track.x + tw - 2 - kw : track.x + 2
     c.fill_round_rect(Rect.new(x, track.y + (th - kh) / 2, kw, kh), part_radius(kp.radius, k > 2 ? k - 2 : 0_f32), kp.background)
     return if text.empty?

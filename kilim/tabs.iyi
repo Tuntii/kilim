@@ -3,11 +3,13 @@
 module kilim/tabs
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/style::{Insets}
 import kilim/css::{HOVER, FOCUS, SELECTED}
 import kilim/report::{Report}
 
@@ -67,7 +69,7 @@ pub class Tabs < Widget
   # The tab bar's width or the shown page's, whichever is wider.
   pub def preferred(c : Canvas) : Size
     w = 0_f32
-    pad = part_style("tab").padding
+    pad = tab_padding
     @titles.each { |t| w += c.measure(t).w + pad.l + pad.r }
     return Size.new(w, tab_h) if @pages.empty?
     pg = @pages[@selected].cached_preferred(c)
@@ -78,7 +80,7 @@ pub class Tabs < Widget
     @bounds = r
     @tab_x.clear
     x = r.x
-    pad = part_style("tab").padding
+    pad = tab_padding
     @titles.each do |t|
       @tab_x << x
       x += c.measure(t).w + pad.l + pad.r
@@ -92,6 +94,10 @@ pub class Tabs < Widget
   # Each title is drawn in its own state: hover, selected, focus.
   pub def part_state_sets(part : String) : Array(UInt8)
     part == "tab" ? TAB_STATES : super
+  end
+
+  def tab_padding : Insets
+    part_padding_or(part_style("tab").padding, Insets.new(0_f32, PADDING, 0_f32, PADDING))
   end
 
   def tab_h : Float32
@@ -116,9 +122,9 @@ pub class Tabs < Widget
       ts = part_style("tab", st)
       k = part_radius(ts.radius, 0_f32)
       c.fill_round_rect(tab.inset(2_f32), k, ts.background) if ts.background.a > 0
-      c.text(tab.x + ts.padding.l, tab.y + (th - c.line_height) / 2, t, ts.color)
+      c.text(tab.x + tab_padding.l, tab.y + (th - c.line_height) / 2, t, ts.color)
       if on
-        iw = part_size(ind.width, tab.w - 8)
+        iw = part_size(ind.width, Math.max(tab.w - 8, 0_f32)).clamp(0_f32, tab.w)
         c.fill_round_rect(Rect.new(tab.x + (tab.w - iw) / 2, tab.y + th - lh, iw, lh), part_radius(ind.radius, lh / 2), ind.background)
         c.stroke_round_rect(tab.inset(2_f32), k, ts.border_color) if focused
       end

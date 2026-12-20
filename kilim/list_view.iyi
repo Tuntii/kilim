@@ -128,8 +128,7 @@ pub class ListView < Widget
 
   # A row's (or header's) padding: its part's, or the list's own as before parts.
   def part_padding(part : String) : Insets
-    p = part_style(part).padding
-    p.t == 0 && p.r == 0 && p.b == 0 && p.l == 0 ? style.padding : p
+    part_padding_or(part_style(part).padding, style.padding)
   end
 
   pub def preferred(c : Canvas) : Size

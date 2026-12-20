@@ -99,6 +99,11 @@ pub abstract class Expr
   pub def kind : Int32
     KIND_ANY
   end
+
+  # The widget() in this value, if any.
+  pub def widget_expr : WidgetExpr?
+    nil
+  end
 end
 
 pub class NumExpr < Expr
@@ -135,6 +140,10 @@ pub class WidgetExpr < Expr
 
   pub def kind : Int32
     @colour ? KIND_COLOR : KIND_NUM
+  end
+
+  pub def widget_expr : WidgetExpr?
+    self
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
@@ -194,6 +203,10 @@ pub class VarExpr < Expr
   def initialize(@name : String, @fallback : Expr?)
   end
 
+  pub def widget_expr : WidgetExpr?
+    (f = @fallback) ? f.widget_expr : nil
+  end
+
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
     if n = v.num(@name)
       return n
@@ -218,6 +231,10 @@ pub class VarExpr < Expr
 end
 
 pub class MixExpr < Expr
+  pub def widget_expr : WidgetExpr?
+    @a.widget_expr || @b.widget_expr || @t.widget_expr
+  end
+
   def initialize(@a : Expr, @b : Expr, @t : Expr)
   end
 
@@ -240,6 +257,10 @@ end
 
 # A calc() operation: + - * /, or '<' for min and '>' for max.
 pub class CalcExpr < Expr
+  pub def widget_expr : WidgetExpr?
+    @a.widget_expr || @b.widget_expr
+  end
+
   def initialize(@op : Char, @a : Expr, @b : Expr)
   end
 
@@ -294,15 +315,24 @@ pub class Scanner
     @in_transition = false
   end
 
-  # Where the first widget() since the last rule was: it belongs only in a part's rule.
-  @widget_at : {Int32, Int32}? = nil
-
-  # Fails if widget() appeared and a selector of these declarations has no part.
-  def widget_only_in_parts(sels : Array(Selector)) : Nil
-    if (w = @widget_at) && sels.any? { |x| x.part.nil? }
-      fail(w[0], w[1], "widget() goes only in a part's rule")
+  # Fails if a declaration reads widget() and a selector has no part (nil: inline).
+  def widget_only_in_parts(sels : Array(Selector)?, decls : Array(Decl)) : Nil
+    return unless sels.nil? || sels.any? { |x| x.part.nil? }
+    decls.each do |d|
+      d.values.each do |v|
+        if w = v.widget_expr
+          fail(w.line, w.col, "widget() goes only in a part's rule")
+          return
+        end
+      end
     end
-    @widget_at = nil
+  end
+
+  # A variable cannot read a widget: it has none.
+  def no_widget_in_variable(v : Expr) : Nil
+    if w = v.widget_expr
+      fail(w.line, w.col, "widget() goes only in a part's rule")
+    end
   end
 
   # Parsing a transition's values: durations and property names are allowed.
@@ -690,8 +720,11 @@ pub class Scanner
       fail(pl, pk, name.empty? ? "widget() takes a property" : "unknown property '#{name}'")
       return placeholder
     end
+    unless WIDGET_READABLE.includes?(prop)
+      fail(pl, pk, "widget() cannot read '#{name}'")
+      return placeholder
+    end
     close(l, k, "widget() takes a property")
-    @widget_at ||= {l, k}
     WidgetExpr.new(prop, COLOUR_PROPS.includes?(prop), l, k)
   end
 
@@ -864,6 +897,11 @@ pub enum Prop
   Width
 end
 
+# What widget() can read: a widget's colours and single numbers.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub WIDGET_READABLE = [Prop::Background, Prop::Color, Prop::BorderColor, Prop::AccentColor, Prop::MutedColor,
+                       Prop::Radius, Prop::Gap, Prop::FontSize, Prop::Height, Prop::MinWidth, Prop::BorderWidth, Prop::Width]
+
 # The properties that take a colour.
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub COLOUR_PROPS = [Prop::Background, Prop::Color, Prop::BorderColor, Prop::AccentColor, Prop::MutedColor]
@@ -1033,7 +1071,7 @@ pub def parse_inline(text : String) : Array(Decl) | StyleError
   p = SheetParser.new(text, [] of String)
   p.easy = true
   d = p.inline_decls
-  p.widget_only_in_parts([Selector.new([Compound.new(nil, nil, [] of String, 0_u8)], [] of Char)]) unless p.error
+  p.widget_only_in_parts(nil, d) unless p.error
   if e = p.error
     return e
   end
@@ -1184,6 +1222,8 @@ class SheetParser < Scanner
       fail(l, k, values.empty? ? "a value is missing" : "a variable takes one value")
       return
     end
+    no_widget_in_variable(values[0])
+    return if failed?
     @vars << VarDecl.new(name, values[0], scheme, @order)
     end_line
   end
@@ -1310,7 +1350,7 @@ class SheetParser < Scanner
     else
       decls = decls_until(false, true, scheme)
       unless failed?
-        widget_only_in_parts(sels)
+        widget_only_in_parts(sels, decls)
         sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) } unless failed?
         @order += 1 if @order < 2147483647
       end
@@ -1374,7 +1414,7 @@ class SheetParser < Scanner
       end
     end
     return if failed? || root || decls.empty?
-    widget_only_in_parts(sels)
+    widget_only_in_parts(sels, decls)
     return if failed?
     sels.each { |s| @rules << Rule.new(s, decls, order, scheme) }
   end
@@ -1430,6 +1470,8 @@ class SheetParser < Scanner
           fail(l, k, "a variable takes one value")
           return
         end
+        no_widget_in_variable(values[0])
+        return if failed?
         @vars << VarDecl.new(name, values[0], scheme, @order)
         next
       end
@@ -1737,7 +1779,7 @@ class SheetParser < Scanner
     end
     decls = decls_until(false, true, scheme)
     return if failed?
-    widget_only_in_parts(sels)
+    widget_only_in_parts(sels, decls)
     return if failed?
     sels.each { |s| @rules << Rule.new(s, decls, @order, scheme) }
     @order += 1 if @order < 2147483647
@@ -1974,6 +2016,8 @@ class SheetParser < Scanner
           fail(l, k, "a variable takes one value")
           return acc
         end
+        no_widget_in_variable(values[0])
+        return acc if failed?
         @vars << VarDecl.new(name, values[0], scheme, @order)
         next
       end

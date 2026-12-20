@@ -8,7 +8,7 @@ import kilim/theme::{SCROLLBAR_W}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
-import kilim/style::{Style}
+import kilim/style::{Style, Insets}
 import kilim/report::{Report}
 
 pub enum SizeMode
@@ -55,6 +55,12 @@ end
 NO_PARTS = [] of String
 @[SafeReach("set before the first parallel task starts, then only read")]
 PLAIN_PART = [0_u8]
+
+# A widget's part styles, kept apart so a widget without parts carries one nil.
+class PartSlot
+  property resolved : Hash({String, UInt8}, Style)? = nil
+  property shown : Hash({String, UInt8}, Style)? = nil
+end
 
 pub abstract class Widget
   property bounds : Rect = Rect.new(0, 0, 0, 0)
@@ -108,14 +114,16 @@ pub abstract class Widget
   # A part's resolved style in that state set (0 for a plain part); the widget's own
   # style for a part it does not have or before the first resolve.
   pub def part_style(part : String, states : UInt8 = 0_u8) : Style
-    if sp = @shown_parts
-      if s = sp[{part, states}]?
-        return s
+    if slot = @parts
+      if sp = slot.shown
+        if s = sp[{part, states}]?
+          return s
+        end
       end
-    end
-    if ps = @part_styles
-      if s = ps[{part, states}]?
-        return s
+      if ps = slot.resolved
+        if s = ps[{part, states}]?
+          return s
+        end
       end
     end
     style
@@ -158,21 +166,27 @@ pub abstract class Widget
     v < 0 ? fallback : v
   end
 
+  # A part's padding as set, or fallback when it sets none (0 is a padding it set).
+  def part_padding_or(p : Insets, fallback : Insets) : Insets
+    p.t < 0 ? fallback : p
+  end
+
   pub def part_styles : Hash({String, UInt8}, Style)?
-    @part_styles
+    (slot = @parts) ? slot.resolved : nil
   end
 
   pub def has_part_styles? : Bool
-    !@part_styles.nil?
+    !part_styles.nil?
   end
 
   # Part styles worked out from the shown style while a transition runs (Ui sets it).
   pub def shown_parts=(h : Hash({String, UInt8}, Style)?) : Nil
-    @shown_parts = h
+    return if h.nil? && @parts.nil?
+    (@parts ||= PartSlot.new).shown = h
   end
 
   pub def parts_resolved(h : Hash({String, UInt8}, Style)) : Nil
-    @part_styles = h
+    (@parts ||= PartSlot.new).resolved = h
   end
 
   # The style the stylesheets resolved, which a running transition eases toward.
@@ -607,8 +621,8 @@ pub abstract class Widget
 
   @style : Style = Style.base
   @shown : Style? = nil
-  @part_styles : Hash({String, UInt8}, Style)? = nil
-  @shown_parts : Hash({String, UInt8}, Style)? = nil
+  # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
+  @parts : PartSlot? = nil
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.

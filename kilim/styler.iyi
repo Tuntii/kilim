@@ -293,6 +293,7 @@ pub class Styler
     s = ws.inherit
     # Unset: the widget derives it as before (a part's width and height unset are 0).
     s.radius = -1_f32
+    s.padding = Insets.new(-1_f32, -1_f32, -1_f32, -1_f32)
     unless use.empty?
       @vars.widget = widget_values(ws)
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }

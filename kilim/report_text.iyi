@@ -203,6 +203,7 @@ pub EXACT_CODES = {
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub PREFIX_CODES = [
   {"unexpected '", "css.unexpected"},
+  {"widget() cannot read '…'", "css.widget_property"},
   {"unknown variable '…'", "css.unknown_variable"},
   {"unknown property '…'", "css.unknown_property"},
   {"unknown type '…'", "css.unknown_type"},

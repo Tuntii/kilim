@@ -78,6 +78,15 @@ def main : Int32
   expect_eq err("slider\n  ::knob\n    width 1\n"), "'slider' has no part 'knob'", "easy form, unknown part"
   expect_eq err("slider::thumb\n  label\n    width 1\n"), "a part ends a selector", "easy form, a child under a part"
 
+  # test_widget_misplaced (deferred minors)
+  expect_eq err("slider\n  background widget(accent-color)\n  ::thumb\n    color #f00\n"), "widget() goes only in a part's rule", "not through a nested part block"
+  expect_eq err("x = widget(color)\n"), "widget() goes only in a part's rule", "not in a variable"
+  expect_eq err(":root { --x: widget(color) }"), "widget() goes only in a part's rule", "not in :root"
+  expect_eq err("slider::thumb { padding: widget(padding) }"), "widget() cannot read 'padding'", "a property it cannot read"
+  expect_eq err("slider::thumb { radius: widget(font-weight) }"), "widget() cannot read 'font-weight'", "font-weight"
+  expect_eq err("slider::thumb { background: widget(shadow) }"), "widget() cannot read 'shadow'", "shadow"
+  expect sheet("slider::fill { background: widget(accent-color) darker 10% }").rules.size == 1, "widget() inside a darker is still fine"
+
   # test_custom_types
   expect_eq err("meter::thumb { width: 1 }", ["meter"]), "'meter' has no part 'thumb'", "an app's type has no parts"
   expect sheet("*::thumb { width: 1 }", ["meter"]).rules.size == 1, "* stays fine"

@@ -148,6 +148,20 @@ def main : Int32
   draw(pad, "list-view { padding: 10 }")
   expect_eq pad.row_rect(0).h, 36_f32, "an old sheet's padding still pads rows (16 + 2 x 10)"
 
+  # test_row_padding_zero (deferred minor)
+  zp = ListView.new
+  zp.rows = [ListRow.new("a")]
+  draw(zp, "list-view { padding: 10 }\nlist-view::row { padding: 0 }")
+  expect_eq zp.row_rect(0).h, 16_f32, "a row's padding 0 beats the list's"
+
+  # test_odd_sizes (deferred minor)
+  rc = draw(Toggle.new(""), "toggle::track { width: 2; height: 2 }")
+  expect rc.calls.none? { |c| c.includes?(",-") }, "no negative sizes for a tiny track (#{rc.calls})"
+  rc = draw(RadioGroup.new(["a"], 0), "radio-group::option { width: 4; height: 4 }")
+  expect rc.calls.none? { |c| c.includes?(",-") }, "no negative dot (#{rc.calls})"
+  rc = draw(Toggle.new(""), "toggle::knob { width: 100; height: 100 }")
+  expect rfill_sized(rc, 100_f32, 100_f32) < 0, "a knob no bigger than its track"
+
   # test_scrollbar
   long = ListView.new
   long.rows = (0...100).map { |k| ListRow.new("row #{k}") }

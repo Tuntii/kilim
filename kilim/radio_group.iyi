@@ -87,8 +87,8 @@ pub class RadioGroup < Widget
       c.fill_round_rect(opt, k, os.background)
       draw_border(c, opt, k, os.border_color, os)
       if i == @selected
-        dw = part_size(dp.width, ow - 8)
-        dh = part_size(dp.height, oh - 8)
+        dw = part_size(dp.width, ow - 8).clamp(0_f32, ow)
+        dh = part_size(dp.height, oh - 8).clamp(0_f32, oh)
         dot = Rect.new(opt.x + (ow - dw) / 2, opt.y + (oh - dh) / 2, dw, dh)
         c.fill_round_rect(dot, part_radius(dp.radius, k), dp.background)
       end
