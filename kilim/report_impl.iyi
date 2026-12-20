@@ -95,7 +95,7 @@ pub class ReportImpl
     return unless d = usable(dir)
     now = Time.utc.to_unix_ms
     last = File.read?("#{d}/last-failure")
-    if last.is_a?(String) && (t = last.strip.to_i64?) && now - t >= 0 && now - t < RETRY_MS
+    if last.is_a?(String) && (t = last.strip.to_i64?) && t >= 0 && t <= now && now - t < RETRY_MS
       return
     end
     path = "#{d}/reports.jsonl"
@@ -115,21 +115,31 @@ pub class ReportImpl
 
   # The response's status, or -1 when there was none within budget_ms.
   def self.post_capped(url : String, body : String, budget_ms : Int32) : Int32
+    capped(budget_ms) do
+      r = HTTP.post(url, body, {"Content-Type" => "application/json", "User-Agent" => "kilim/#{VERSION}"})
+      r.is_a?(Response) ? r.status : -1
+    end
+  end
+
+  # What work answers within budget_ms; -1 when it takes longer or panics (a bug in
+  # std/http or std/tls must not end the developer's app after its window closed).
+  def self.capped(budget_ms : Int32, &work : -> Int32) : Int32
     answer = Channel(Int32).new(1)
     status = -1
     group do |g|
-      g.spawn do
-        r = HTTP.post(url, body, {"Content-Type" => "application/json", "User-Agent" => "kilim/#{VERSION}"})
-        answer.send(r.is_a?(Response) ? r.status : -1)
+      task = g.spawn do
+        answer.send(work.call)
         nil
       end
       select
       when s = answer.receive
         status = s if s.is_a?(Int32)
       when timeout(budget_ms)
-        # The post's waits answer Cancelled from here on, so the group ends now.
+        # The task's waits answer Cancelled from here on, so the group ends now.
         g.cancel_children
       end
+      # Read, so a panic in it is this value and not a panic at the group's end.
+      task.value
     end
     status
   end

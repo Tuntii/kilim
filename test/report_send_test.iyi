@@ -98,6 +98,16 @@ def main : Int32
     ReportImpl.send_pending("http://127.0.0.1:1/ok")
     expect ms - t0 < 1600, "nobody listening returns within the cap"
 
+    # test_task_panic_is_no_panic (review I1)
+    expect_eq ReportImpl.capped(300) { raise "boom" }, -1, "a panic in the post is a failed send"
+    expect_eq ReportImpl.capped(300) { 7 }, 7, "an answer is passed on"
+
+    # test_corrupt_last_failure (review)
+    fresh
+    File.write("#{DIR}/last-failure", "-9223372036854775808\n")
+    ReportImpl.send_pending("#{url}/ok")
+    expect_eq queued, 0, "a nonsense time is no reason to wait, nor a panic"
+
     # test_off
     fresh
     File.write("#{DIR}/last-failure", "0\n")

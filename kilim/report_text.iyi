@@ -155,6 +155,7 @@ end
 
 
 # Stylesheet error templates, after normalise and without "line N, col N: ".
+@[SafeReach("set before the first parallel task starts, then only read")]
 EXACT_CODES = {
   "% goes only after darker, lighter or in mix()" => "css.percent_misplaced",
   "':' is missing" => "css.colon_missing",
@@ -193,6 +194,7 @@ EXACT_CODES = {
 
 # Templates that start with something of the developer's or kilim's (a quoted name, a
 # property): matched by how they begin or end.
+@[SafeReach("set before the first parallel task starts, then only read")]
 PREFIX_CODES = [
   {"unexpected '", "css.unexpected"},
   {"unknown variable '…'", "css.unknown_variable"},
@@ -209,6 +211,7 @@ PREFIX_CODES = [
   {"'…' is a keyword", "css.keyword_as_variable"},
 ]
 
+@[SafeReach("set before the first parallel task starts, then only read")]
 SUFFIX_CODES = [
   {" goes after a colour", "css.darker_lighter_without_colour"},
   {" takes a colour", "css.takes_colour"},

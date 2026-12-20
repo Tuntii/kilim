@@ -7,6 +7,7 @@ import std/dir::{Dir}
 import std/file_utils::{FileUtils}
 import std/json::{JSON, Any}
 import kilim/css::*
+import kilim/canvas::{Color}
 import kilim/report::{Report}
 import kilim/report_text::{slug}
 import kilim/testing::*
@@ -61,6 +62,16 @@ def main : Int32
   before = File.read?("#{DIR}/reports.jsonl")
   Report.misuse("a.b", "c")
   expect_eq File.read?("#{DIR}/reports.jsonl"), before, "Kilim.telemetry = false stops it"
+
+  # test_reachable_from_parallel_tasks (review I2): kilim calls that may report still
+  # compile in a task on another thread.
+  Report.enabled = true
+  r = 0
+  group do |g|
+    t = g.spawn(unit: :new) { Color.hex("#112233").r.to_i32 }
+    r = t.value
+  end
+  expect_eq r, 0x11, "Color.hex in a parallel task"
 
   FileUtils.rm_rf(DIR)
   puts "report_sites_test OK"

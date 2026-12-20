@@ -18,7 +18,7 @@ One line per error, after your window closes, to
 | kind | `style_error`, `platform` or `misuse` |
 | code | `css.unknown_variable`, `d2d.id2d1factory1_createdevice` |
 | message | `line N, col N: unknown variable '…'` |
-| count | how many times in this run |
+| count | how many times it happened since the last report went out |
 | kilim, os, arch, backend | `0.9.0`, `windows`, `x86_64`, `win32` |
 | install | a random id made on your machine the first time |
 
@@ -44,7 +44,8 @@ Any one of these:
 
 - `KILIM_TELEMETRY=0` in your environment;
 - `DO_NOT_TRACK=1` in your environment;
-- `Kilim.telemetry = false` in your program, before opening a window.
+- `Kilim.telemetry = false` at the start of your program, before any other kilim
+  call (a stylesheet error is noted the moment `Kilim.css` meets it).
 
 It is also off when the `CI` variable is set (a CI job is not a developer), and on
 Intel Macs, where iyi 0.22 cannot build it yet.
