@@ -8,6 +8,7 @@ import std/float
 import std/box::{Box}
 import kilim/sdl::*
 import kilim/sdl_canvas::{SdlCanvas, SdlClipboard}
+import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -98,6 +99,15 @@ pub class SdlWindow
   # The colours the window draws in.
   pub def palette : Palette
     @ui.palette
+  end
+
+  # The app's stylesheet, over kilim's default look; nil for the default alone.
+  pub def stylesheet : Stylesheet?
+    @ui.stylesheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @ui.stylesheet = s
   end
 
   pub def palette=(p : Palette) : Nil

@@ -61,9 +61,11 @@ pub class Styler
     root.children.each { |k| stale_all(k) }
   end
 
-  # Resolves the stale styles under root.
-  pub def resolve(root : Widget) : Nil
+  # Resolves the stale styles under root; true if any style changed.
+  pub def resolve(root : Widget) : Bool
+    @changed = false
     walk(root, false)
+    @changed
   end
 
   def walk(w : Widget, forced : Bool) : Nil
@@ -75,11 +77,8 @@ pub class Styler
       w.style_resolved(s)
       @resolves += 1 if @resolves < 2147483647
       unless s.same?(old)
-        if s.layout_same?(old)
-          w.root.needs_frame = true
-        else
-          w.invalidate
-        end
+        @changed = true
+        w.invalidate unless s.layout_same?(old)
       end
       # Children inherit from this style; and with combinators, a change in what
       # selectors see here can change which rules match below.
@@ -286,4 +285,5 @@ pub class Styler
   @universal : Array(Entry)
   @cache : Hash(String, Style)
   @combinators : Bool
+  @changed : Bool = false
 end

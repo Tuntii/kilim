@@ -60,7 +60,7 @@ pub class Label < Widget
     return if r.w == @wrap_w
     @wrap_w = r.w
     n = @lines.size
-    @lines = wrap(c, @text, r.w, @font)
+    @lines = Kilim::Wrap.wrap(c, @text, r.w, @font)
     # More or fewer lines: the parent lays this out again with the new height.
     invalidate if @lines.size != n || r.h < @lines.size * c.line_height(@font)
   end

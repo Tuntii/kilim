@@ -98,15 +98,14 @@ pub abstract class Widget
     b
   end
 
-  # Attaching asks for no frame by itself: the container that attaches does.
   pub def parent=(p : Widget?) : Nil
     @parent = p
-    names_changed(false)
+    names_changed
   end
 
   pub def owner=(o : Widget?) : Nil
     @owner = o
-    names_changed(false)
+    names_changed
   end
 
   pub def hovered=(v : Bool) : Nil
@@ -170,20 +169,21 @@ pub abstract class Widget
   end
 
   # Something selectors look at changed (state, classes, id, place in the tree).
-  def names_changed(frame : Bool = true) : Nil
+  def names_changed : Nil
     @style_names_changed = true
-    mark_style_stale(frame)
+    mark_style_stale
   end
 
   # Asks for this widget's style to be resolved again before the next layout.
-  pub def mark_style_stale(frame : Bool = true) : Nil
+  # Ui sees the mark on its root (or overlay or modal) and resolves before the next layout.
+  pub def mark_style_stale : Nil
     @style_stale = true
     w = self
     while a = w.style_parent
+      return if a.style_below?
       a.style_below = true
       w = a
     end
-    w.needs_frame = true if frame
   end
 
   # Ui's styler uses these.

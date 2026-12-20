@@ -8,6 +8,7 @@ import std/float
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
@@ -211,6 +212,15 @@ pub class X11Window
   # The colours the window draws in; the server's background for the window follows.
   pub def palette : Palette
     @ui.palette
+  end
+
+  # The app's stylesheet, over kilim's default look; nil for the default alone.
+  pub def stylesheet : Stylesheet?
+    @ui.stylesheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @ui.stylesheet = s
   end
 
   pub def palette=(p : Palette) : Nil

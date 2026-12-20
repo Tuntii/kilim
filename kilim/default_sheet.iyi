@@ -1,0 +1,29 @@
+# kilim's own look, as a stylesheet. An app's sheet goes over it: a rule there beats
+# a rule here of the same specificity. The palette's colours and radius are the
+# variables (--bg, --fg, --accent, ..., --radius); see docs/styling.md.
+
+module kilim/default_sheet
+
+import kilim/css::{Stylesheet, StyleError}
+
+pub DEFAULT_CSS = <<-CSS
+  :root {
+    --pill: calc(var(--radius) * 1000);
+    --half-radius: calc(var(--radius) / 2);
+  }
+  CSS
+
+DEFAULT_SHEET = parse_default
+
+def parse_default : Stylesheet
+  r = Stylesheet.parse(DEFAULT_CSS)
+  if r.is_a?(StyleError)
+    puts "kilim: the default stylesheet: #{r}"
+    exit 1
+  end
+  r
+end
+
+pub def default_sheet : Stylesheet
+  DEFAULT_SHEET
+end
