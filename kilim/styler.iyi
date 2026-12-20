@@ -63,7 +63,9 @@ pub class Styler
   # Resolves the stale styles under root; true if any style changed.
   pub def resolve(root : Widget) : Bool
     @changed = false
-    walk(root, false)
+    # An overlay's root inherits from its owner, resolved in another tree: when the
+    # owner's style changed, the overlay resolves again.
+    walk(root, root.style_from != inherited(root).object_id)
     @changed
   end
 
@@ -81,10 +83,11 @@ pub class Styler
     redo_kids = false
     if forced || w.style_stale?
       names = w.style_names_changed?
+      states = w.style_state_changed?
       fresh = w.style_new? || w.style_epoch != @epoch
       old = w.style
       s = compute(w)
-      w.style_resolved(s, @epoch)
+      w.style_resolved(s, @epoch, inherited(w).object_id)
       @resolves += 1 if @resolves < 2147483647
       unless s.same?(old)
         @changed = true
@@ -92,7 +95,8 @@ pub class Styler
       end
       # Children inherit from this style; and with combinators, a change in what
       # selectors see here can change which rules match below.
-      redo_kids = forced || fresh || !s.inherit_same?(old) || (names && @combinators)
+      redo_kids = forced || fresh || !s.inherit_same?(old) || (names && @combinators) ||
+                  (states && @ancestor_states)
     end
     queued = w.take_style_kids
     return unless redo_kids || w.style_below?
@@ -108,8 +112,13 @@ pub class Styler
     end
   end
 
+  # The style w inherits from.
+  def inherited(w : Widget) : Style
+    (p = w.style_parent) ? p.style : @top
+  end
+
   def compute(w : Widget) : Style
-    parent = (p = w.style_parent) ? p.style : @top
+    parent = inherited(w)
     dark = @palette.dark
     matched = [] of Entry
     collect(@universal, w, dark, matched)
@@ -274,6 +283,7 @@ pub class Styler
     @interned.clear
     @epoch = @epoch < 2147483647 ? @epoch + 1 : 0
     @combinators = false
+    @ancestor_states = false
     add(@base_sheet, 0)
     if a = @app
       add(a, 1)
@@ -319,7 +329,9 @@ pub class Styler
   def add(s : Stylesheet, sheet : Int32) : Nil
     s.rules.each do |r|
       e = Entry.new(r, sheet)
-      @combinators = true if r.selector.parts.size > 1
+      ps = r.selector.parts
+      @combinators = true if ps.size > 1
+      (ps.size - 1).times { |i| @ancestor_states = true if ps[i].states != 0_u8 }
       last = r.selector.parts[r.selector.parts.size - 1]
       key = if id = last.id
               "#" + id
@@ -348,6 +360,8 @@ pub class Styler
   @interned : Hash(String, Style) = {} of String => Style
   @epoch : Int32 = 0
   @combinators : Bool
+  # Does any rule ask for a state above its last part (`row:hover label`)?
+  @ancestor_states : Bool = false
   @changed : Bool = false
   @top : Style = Style.new
 end

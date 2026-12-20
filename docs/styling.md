@@ -12,27 +12,60 @@ out only when something it depends on changes.
 import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/widget::{Widget}
 
-APP_CSS = <<-CSS
-  :root { --brand: #4f46e5; --on-brand: white; --brand-soft: #eef2ff; --radius: 10; }
-  @dark { :root { --brand: #a5b4fc; --on-brand: #1e1b4b; --brand-soft: #1e1b4b; } }
+APP_STYLE = <<-STYLE
+  brand = #4f46e5
+  on-brand = white
+  brand-soft = #eef2ff
+  radius = 10
 
-  column#page { padding: 24; gap: 14; }
-  label.title { font-size: 22; font-weight: bold; }
-  panel.card { padding: 18; gap: 10; radius: 14; background: var(--brand-soft); border-color: transparent; }
-  button { radius: 999; padding: 0 18; height: 34; }
-  button.primary { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
-  button.primary:hover { background: mix(var(--brand), black, 0.15); }
-  textbox { radius: 8; height: 34; }
-  textbox:focus { border-color: var(--brand); }
-  toggle { accent-color: var(--brand); }
-  CSS
+  @dark
+    brand = #a5b4fc
+    on-brand = #1e1b4b
+    brand-soft = #1e1b4b
+
+  column#page
+    padding 24
+    gap 14
+
+  label.title
+    font-size 22
+    font-weight bold
+
+  panel.card
+    padding 18
+    gap 10
+    radius 14
+    background brand-soft
+    border-color transparent
+
+  button
+    radius pill
+    padding 0 18
+    height 34
+
+  button.primary
+    background brand
+    color on-brand
+    border-color brand
+    :hover
+      background brand darker 15%
+
+  textbox
+    radius 8
+    height 34
+    :focus
+      border-color brand
+
+  toggle
+    accent-color brand
+  STYLE
 
 def main : Int32
   card = Kilim.panel([
     Kilim.label("Shared notes", bold: true),
     Kilim.toggle("Let members edit", checked: true),
     Kilim.toggle("Email me a weekly summary"),
-    Kilim.label("3 of 10 seats used", style: "color: var(--brand)"),
+    Kilim.label("3 of 10 seats used", style: "color brand"),
   ] of Widget, classes: "card", sizing: Kilim.fill)
   page = Kilim.column([
     Kilim.label("Workspace", classes: "title"),
@@ -41,7 +74,7 @@ def main : Int32
     card,
   ] of Widget, id: "page")
   win = Kilim.window("Workspace", 440, 340, page)
-  win.stylesheet = Kilim.css(APP_CSS)
+  win.stylesheet = Kilim.css(APP_STYLE)
   win.run
   0
 end
@@ -55,14 +88,48 @@ rule of the same weight, and everything you leave out keeps the default look.
 
 ## Rules
 
-A rule is a selector and declarations, as in CSS:
+A rule is a selector on its own line with its declarations indented under it,
+one per line: the property, then its value.
+
+```
+button.primary
+  background brand
+  color white
+  :hover
+    background brand darker 15%
+
+#sidebar
+  label
+    color muted
+```
+
+- The `:` after a property and a `;` at the end are optional; `;` also puts
+  two declarations on one line: `gap 2; radius 4`.
+- An indented line with lines indented under it is a nested selector. One
+  that starts with `:` adds a state to the rule above (`:hover` under
+  `button.primary` is `button.primary:hover`), one that starts with `>` is a
+  direct child, anything else is inside it (`label` under `#sidebar` is
+  `#sidebar label`). A line starting with `.`, `#`, `*` or `:` is always a
+  selector.
+- Several selectors can share a block: `button, dropdown`.
+- A state line must be indented under its rule: `:hover` at the start of a
+  line is a rule of its own, for every widget under the pointer.
+- Indent with spaces or with tabs, not both in one sheet; the lines of one
+  block line up.
+- Comments are `// to the end of the line` or `/* ... */`.
+
+### The CSS form
+
+The same rules can be written as CSS, and both forms mix in one sheet:
 
 ```css
 button.primary:hover { background: var(--accent-hover); color: white; }
+button, dropdown { radius: 4; }
 ```
 
-Comments are `/* ... */`. Several selectors can share the declarations:
-`button, dropdown { radius: 4; }`.
+In braces the `:` is required and declarations end with `;`. A rule in
+braces can also sit inside an indented block (`label { color: muted }` under
+`#sidebar`).
 
 ### Selectors
 
@@ -76,7 +143,12 @@ Comments are `/* ... */`. Several selectors can share the declarations:
 | `column#sidebar button` | a button anywhere inside `#sidebar` |
 | `row > button` | a button that is a direct child of a row |
 
-Parts combine: `button.primary#save:hover:focus`. A dropdown's open list is
+Parts combine: `button.primary#save:hover:focus`.
+
+`:hover` and `:active` are on the widget under the pointer only, and `:focus`
+on the focused widget only, not on the containers around them: with the
+pointer on a button inside a row, `row:hover` does not match (the button is
+hovered, not the row). A dropdown's open list is
 inside the dropdown for selectors, so `#toolbar dropdown-option` reaches its
 rows.
 
@@ -98,7 +170,7 @@ Every builder takes `id:`, `classes:` (separated by spaces) and `style:`:
 
 ```crystal
 save = Kilim.button("Save", primary: true, id: "save", classes: "wide")
-note = Kilim.label("Saved", style: "color: #16a34a; font-weight: bold")
+note = Kilim.label("Saved", style: "color #16a34a; font-weight bold")
 ```
 
 On any widget, `w.id = "name"`, `w.add_class("x")`, `w.remove_class("x")`,
@@ -129,7 +201,7 @@ A colour, font, padding or spacing given to a builder directly
 
 Numbers are logical units (`12` and `12px` are the same). An inherited property
 set on a container reaches every widget inside it that does not set its own:
-`#sidebar { color: #334155; }` recolours all the text in the sidebar.
+`color #334155` under `#sidebar` recolours all the text in the sidebar.
 
 ### What each widget reads
 
@@ -162,14 +234,21 @@ is an error otherwise, so a typo does not go unnoticed.
 Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`,
 `rgba(r, g, b, a)` (a from 0 to 1), `white`, `black` and `transparent`.
 
-- `var(--name)` and `var(--name, fallback)` read a variable.
-- `mix(a, b, t)` is the colour `t` of the way from `a` to `b`:
-  `mix(var(--accent), black, 0.12)` is the accent a little darker.
+- A name is a variable: `brand` reads the variable `brand`. The CSS spelling
+  `var(--brand)` works too, and `var(--brand, #000)` gives a fallback.
+- `darker 15%` and `lighter 15%` after a colour move it towards black or
+  white, and chain: `brand lighter 30% darker 5%`.
+- `mix(a, b, t)` is the colour `t` of the way from `a` to `b`, with `t` a
+  fraction or a percentage: `mix(accent, white, 85%)`.
 - `calc()` does `+ - * /` and brackets; `min()` and `max()` take any number
-  of values: `radius: calc(var(--radius) * 2)`.
+  of values: `radius calc(radius * 2)`.
+
+A percentage goes only after `darker`/`lighter` or in `mix()`, so `gap 50%`
+is an error rather than half a unit. `black`, `white`, `transparent`,
+`normal`, `bold`, `darker` and `lighter` are words, not variables.
 
 A variable that neither the palette, the default sheet nor your sheet defines
-is an error when the sheet is parsed (`var(--acent)` is caught), unless
+is an error when the sheet is parsed (a typo like `acent` is caught), unless
 `var()` gives a fallback. A value that cannot be worked out when it is applied
 (a colour variable where a number belongs, a division by zero) leaves the
 property as it was. Numbers are clamped to ±100 000, and one value chains at
@@ -177,31 +256,36 @@ most 1000 terms.
 
 ## Variables and the palette
 
-Variables are set in `:root`:
+A line `name = value` at the top of the sheet sets a variable, used anywhere
+in the sheet, before or after it:
 
-```css
-:root { --brand: #0f766e; --gap: 10; }
-column { gap: var(--gap); }
+```
+brand = #0f766e
+space = 10
+
+column
+  gap space
 ```
 
+(In the CSS form: `:root { --brand: #0f766e; }` and `var(--brand)`.)
+
 The window's palette is there as variables too, and follows a palette change:
-`--bg`, `--fg`, `--muted`, `--border`, `--accent`, `--on-accent`,
-`--button-bg`, `--button-hover`, `--button-pressed`, `--focus-ring`,
-`--scrollbar`, `--popup-bg`, `--row-selected`, `--row-hover`, `--selection`,
-`--scrim` and `--radius`. The default sheet adds `--pill`, `--half-radius`,
-`--accent-hover` and `--accent-pressed`. Setting `--radius` in your `:root`
-rounds every widget that uses it.
+`bg`, `fg`, `muted`, `border`, `accent`, `on-accent`, `button-bg`,
+`button-hover`, `button-pressed`, `focus-ring`, `scrollbar`, `popup-bg`,
+`row-selected`, `row-hover`, `selection`, `scrim` and `radius`. The default
+sheet adds `pill`, `half-radius`, `accent-hover` and `accent-pressed`.
+`radius = 6` in your sheet rounds every widget that uses it.
 
 ### Light and dark
 
-Rules and variables inside `@light { ... }` or `@dark { ... }` apply only in
-that palette, so one sheet covers both:
+Rules and variables indented under `@light` or `@dark` (or in
+`@dark { ... }`) apply only in that palette, so one sheet covers both:
 
-```css
-@dark {
-  :root { --brand: #2dd4bf; }
-  label.hint { color: #94a3b8; }
-}
+```
+@dark
+  brand = #2dd4bf
+  label.hint
+    color #94a3b8
 ```
 
 ## Mistakes
@@ -210,7 +294,7 @@ that palette, so one sheet covers both:
 program: they print where it is and exit.
 
 ```
-kilim: stylesheet line 3, col 12: unknown property 'colour'
+kilim: stylesheet line 3, col 3: unknown property 'colour'
 ```
 
 To check a sheet that comes from elsewhere (a user's theme), parse it

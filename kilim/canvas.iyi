@@ -203,7 +203,9 @@ pub abstract class Canvas
   pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     rad = Canvas.corner(r, radius)
     return fill_rect(r, c) if rad < 1
-    rows = r.h.ceil.to_i
+    # A huge or NaN height (a runaway layout) must not overflow the row count.
+    return unless r.h > 0
+    rows = r.h >= 1.0e9_f32 ? 1_000_000_000 : r.h.ceil.to_i
     row = 0
     while row < rows
       edge = Math.min(row + 0.5_f32, r.h - row - 0.5_f32)

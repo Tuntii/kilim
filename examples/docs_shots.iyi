@@ -84,18 +84,51 @@ end
 
 # The stylesheet from docs/styling.md.
 STYLED_CSS = <<-CSS
-  :root { --brand: #4f46e5; --on-brand: white; --brand-soft: #eef2ff; --radius: 10; }
-  @dark { :root { --brand: #a5b4fc; --on-brand: #1e1b4b; --brand-soft: #1e1b4b; } }
+  brand = #4f46e5
+  on-brand = white
+  brand-soft = #eef2ff
+  radius = 10
 
-  column#page { padding: 24; gap: 14; }
-  label.title { font-size: 22; font-weight: bold; }
-  panel.card { padding: 18; gap: 10; radius: 14; background: var(--brand-soft); border-color: transparent; }
-  button { radius: 999; padding: 0 18; height: 34; }
-  button.primary { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
-  button.primary:hover { background: mix(var(--brand), black, 0.15); }
-  textbox { radius: 8; height: 34; }
-  textbox:focus { border-color: var(--brand); }
-  toggle { accent-color: var(--brand); }
+  @dark
+    brand = #a5b4fc
+    on-brand = #1e1b4b
+    brand-soft = #1e1b4b
+
+  column#page
+    padding 24
+    gap 14
+
+  label.title
+    font-size 22
+    font-weight bold
+
+  panel.card
+    padding 18
+    gap 10
+    radius 14
+    background brand-soft
+    border-color transparent
+
+  button
+    radius pill
+    padding 0 18
+    height 34
+
+  button.primary
+    background brand
+    color on-brand
+    border-color brand
+    :hover
+      background brand darker 15%
+
+  textbox
+    radius 8
+    height 34
+    :focus
+      border-color brand
+
+  toggle
+    accent-color brand
   CSS
 
 def main : Int32

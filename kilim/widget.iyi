@@ -100,12 +100,14 @@ pub abstract class Widget
 
   # A new parent has not heard of this widget's stale style yet: it queues again.
   pub def parent=(p : Widget?) : Nil
+    leave_style_queue
     @parent = p
     @style_queued = false
     names_changed
   end
 
   pub def owner=(o : Widget?) : Nil
+    leave_style_queue
     @owner = o
     @style_queued = false
     names_changed
@@ -114,19 +116,19 @@ pub abstract class Widget
   pub def hovered=(v : Bool) : Nil
     return if v == @hovered
     @hovered = v
-    names_changed
+    state_changed
   end
 
   pub def pressed=(v : Bool) : Nil
     return if v == @pressed
     @pressed = v
-    names_changed
+    state_changed
   end
 
   pub def focused=(v : Bool) : Nil
     return if v == @focused
     @focused = v
-    names_changed
+    state_changed
   end
 
   pub def id=(s : String?) : Nil
@@ -171,10 +173,21 @@ pub abstract class Widget
     mark_style_stale
   end
 
-  # Something selectors look at changed (state, classes, id, place in the tree).
+  # Something selectors look at changed (classes, id, place in the tree).
   def names_changed : Nil
     @style_names_changed = true
     mark_style_stale
+  end
+
+  # Hovered, pressed or focused changed: rules below see it only through a selector
+  # with a state on an ancestor part (`row:hover label`).
+  def state_changed : Nil
+    @style_state_changed = true
+    mark_style_stale
+  end
+
+  pub def style_state_changed? : Bool
+    @style_state_changed
   end
 
   # Asks for this widget's style to be resolved again before the next layout.
@@ -218,12 +231,20 @@ pub abstract class Widget
     @style_names_changed
   end
 
-  pub def style_resolved(s : Style, epoch : Int32) : Nil
+  pub def style_resolved(s : Style, epoch : Int32, from : UInt64) : Nil
+    @style_from = from
     @style = s
     @style_stale = false
     @style_names_changed = false
+    @style_state_changed = false
     @style_new = false
     @style_epoch = epoch
+  end
+
+  # The parent's (or owner's) style it inherited from, by object id: styles are shared
+  # by content, so another id means the parent's style changed.
+  pub def style_from : UInt64
+    @style_from
   end
 
   # Which sheet and palette its style was resolved under (the styler counts them):
@@ -243,6 +264,23 @@ pub abstract class Widget
 
   pub def style_queued=(v : Bool) : Nil
     @style_queued = v
+  end
+
+  # Out of the old parent's queue, so a moved widget is not kept alive there.
+  def leave_style_queue : Nil
+    return unless @style_queued
+    if a = style_parent
+      a.unqueue_style_kid(self)
+    end
+  end
+
+  pub def unqueue_style_kid(w : Widget) : Nil
+    if k = @style_kids
+      # shortcut: a long queue keeps the entry (the resolver skips widgets that moved,
+      # and drops the queue on its next walk); deleting from it would be quadratic
+      # when many queued children move at once.
+      k.delete(w) if k.size <= 64
+    end
   end
 
   pub def queue_style_kid(w : Widget) : Nil
@@ -430,6 +468,8 @@ pub abstract class Widget
   # Some descendant (or overlay owned below) has a stale style.
   @style_below : Bool = true
   @style_names_changed : Bool = false
+  @style_state_changed : Bool = false
+  @style_from : UInt64 = 0_u64
   @style_new : Bool = true
   @style_epoch : Int32 = -1
   # In its style parent's list of children to walk.

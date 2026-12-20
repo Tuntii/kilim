@@ -13,7 +13,9 @@ SEED = <<-CSS
   button.primary:hover, #side > row button { background: rgba(1, 2, 3, 0.5); radius: calc(var(--r) * 2 + min(4, 9)); padding: 0 8 }
   CSS
 
-ALPHABET = "{}():;,.#>*@-+/ \n\t0123456789abcdefxyz%\"'\\éş_e"
+EASY_SEED = "// easy form\nbrand = #0f766e\nsoft = mix(brand, white, 85%)\n\nbutton.primary, dropdown\n  background brand\n  radius pill; padding 0 18\n  :hover\n    background brand darker 15%\n  > label\n    color soft lighter 5%\n\n#side\n  label { color: muted }\n@dark\n  brand = #2dd4bf\n  label\n    gap 2\n"
+
+ALPHABET = "{}():;,.#>*@-+/= \n\r\t0123456789abcdefxyz%\"'\\éş_e"
 
 # xorshift32: shifts and xors only, so nothing overflows.
 class Rng
@@ -66,13 +68,17 @@ def main : Int32
   ALPHABET.each_char { |c| alpha << c }
   seed = [] of Char
   SEED.each_char { |c| seed << c }
+  easy = [] of Char
+  EASY_SEED.each_char { |c| easy << c }
   ok = 0
   bad = 0
   5000.times do |i|
-    text = case i % 3
+    text = case i % 5
            when 0 then random_text(r, alpha)
            when 1 then mutate(r, seed, alpha)
-           else        mutate(r, seed, alpha) * 3
+           when 2 then mutate(r, seed, alpha) * 3
+           when 3 then mutate(r, easy, alpha)
+           else        mutate(r, easy, alpha) + mutate(r, seed, alpha)
            end
     res = Stylesheet.parse(text)
     if res.is_a?(StyleError)
@@ -84,6 +90,11 @@ def main : Int32
     parse_inline(text)
   end
   expect ok > 0 && bad > 0, "both kinds of result (#{ok} sheets, #{bad} errors)"
+  es = Stylesheet.parse(EASY_SEED)
+  expect es.is_a?(Stylesheet), "the easy seed parses (#{es})"
+  deep_lines = String.build { |b| 3000.times { |i| b << " " * i << "row\n" } }
+  dl = Stylesheet.parse(deep_lines)
+  expect dl.is_a?(StyleError) && dl.message == "too deeply nested", "3000 nested blocks are an error"
   deep = "a { gap: " + "calc(" * 5000 + "1" + ")" * 5000 + " }"
   expect Stylesheet.parse(deep).is_a?(StyleError), "deep nesting is an error"
   long = "#" + "a" * 100000

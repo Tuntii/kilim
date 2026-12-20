@@ -78,7 +78,11 @@ the window a stylesheet: CSS-like rules with classes, ids, `:hover` and
 variables that follow the palette. See [Styling with stylesheets](styling.md).
 
 ```crystal
-win.stylesheet = Kilim.css("button.primary { radius: 999; padding: 0 18; }")
+win.stylesheet = Kilim.css(<<-STYLE)
+  button.primary
+    radius pill
+    padding 0 18
+  STYLE
 ```
 
 ## Colours in your own widgets
