@@ -97,6 +97,27 @@ Use it for what kilim has no API for: a tray icon's callback message,
 `WM_CLOSE` to hide instead of quit, `TaskbarCreated`, `WM_SETTINGCHANGE`. The
 raw handles are there too (`win.handle`), for calls kilim does not bind.
 
+## See-through windows
+
+```iyi
+win = Kilim.window("Now playing", 360, 96, pill, transparent: true)
+```
+
+- **What it is.** A see-through window has no frame, and each frame starts fully
+  transparent. What the widgets draw shows on top of whatever is behind the
+  window: rounded corners, translucent backgrounds, anti-aliased edges and
+  shadows all blend with the desktop. The pointer passes through pixels
+  nothing painted.
+- **Use.** Floating pills, notifications and overlays. Give the root a
+  background with a `radius`, and leave room around it for a `shadow`.
+- **Moving and showing it.** The window has no title bar, so the app moves it:
+  through `win.handle` on Windows. To keep it from taking the focus or a taskbar
+  button, set the extended styles you want there. Keep `WS_EX_LAYERED`, which
+  makes it see-through.
+- **Platforms.** On Windows it is a layered window that Direct2D draws into, with
+  per-pixel alpha. On macOS, X11 and SDL the window is opaque for now, and a
+  debug build says so on stderr.
+
 ## Light and dark
 
 `win.palette = DARK` and `win.system_dark?`: see

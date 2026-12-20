@@ -22,6 +22,21 @@ baseline and extended sequential files (8-bit, one to four components, any
 sampling, restart markers); progressive, lossless and arithmetic-coded files
 answer `nil`. A damaged or cut file answers `nil` or a picture, never a crash.
 
+## Copies for painting
+
+Each of these answers a new image and leaves the original as it was:
+
+| Call | Answers |
+|---|---|
+| `img.scaled(w, h)` | The image at w x h pixels: averaged when it shrinks, nearest pixel when it grows. |
+| `img.blurred(radius)` | A blurred copy (three box blurs, close to a Gaussian). It costs about the image's size times three, whatever the radius, so shrink first: `cover.scaled(48, 48).blurred(6)` makes a soft backdrop from a cover. |
+| `img.average_color` | The colour the image reads as. Saturated pixels count more, so a white cover with a red logo reads red-ish. Transparent for a transparent image. |
+| `img.rounded(rx, ry)` | A copy with its corners cut to radii rx and ry, in pixels, with smooth edges. |
+
+To show an image with round corners, give `Kilim.image` a `radius:`, or set
+`border-radius` on `image` in a stylesheet. A widget of your own can call
+`c.draw_image(img, r, radius)`.
+
 ## Images and threads
 
 An image never changes once made, so one made on another thread can be sent

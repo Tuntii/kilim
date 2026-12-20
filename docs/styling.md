@@ -193,7 +193,7 @@ A colour, font, padding or spacing given to a builder directly
 
 | Property | Takes | Inherited |
 |---|---|---|
-| `background` (`background-color`) | a colour | no |
+| `background` (`background-color`) | a colour, or a `linear-gradient(...)` | no |
 | `color` | a colour | yes |
 | `border-color` | a colour | no |
 | `accent-color` | a colour | yes |
@@ -247,6 +247,37 @@ button
   for people who ask for less motion).
 - Text inside a widget that inherits its colour takes the new colour at once;
   give the inner widget its own `transition` and colour rule to ease it too.
+
+### Gradients
+
+<!-- shot: paint | A card with an indigo-to-black gradient, a cover with round corners and a slider filled cyan to pink -->
+
+```
+panel.hero
+  background linear-gradient(180deg, brand, #0b0b10 70%)
+
+slider::fill
+  background linear-gradient(90deg, #2563eb, #7c3aed, #db2777)
+```
+
+- `linear-gradient(<angle>deg, colour [pos%], colour [pos%], ...)` takes 2 to 8
+  colours. Any colour value works in it: variables, palette colours,
+  `brand darker 20%`, `mix()`, `rgb()`.
+- The angle is as in CSS. `180deg` (the default when it is left out) runs top to
+  bottom, `90deg` left to right, `0deg` bottom to top.
+- A colour without a position is spread out as in CSS. The first is at 0 %, the
+  last at 100 %, and the ones between sit evenly between their placed
+  neighbours.
+- Only `background` takes a gradient. It goes wherever the widget would fill its
+  background, its parts included (`slider::fill`, `progress-bar::fill`,
+  `toggle::track`, a list's rows). It follows the widget's `radius`.
+- A plain colour in a later or more specific rule replaces a gradient, and the
+  other way round.
+- A gradient does not animate: a state that changes it switches at once, while
+  `transition` still eases plain colours.
+- A gradient is drawn into an image once per size, at the screen's pixels, and
+  kept. Very large areas (over about four million pixels) are drawn smaller
+  and stretched.
 
 ### What each widget reads
 
@@ -422,7 +453,7 @@ yourself: `Kilim::Css::Stylesheet.parse(text)` returns the sheet or a
 
 ## Not yet
 
-Stylesheets set colours, corners, spacing, sizes, fonts, outlines, shadows,
-colour transitions and widget parts. Next: outlines and corners per side,
+Stylesheets set colours, gradients, corners, spacing, sizes, fonts, outlines,
+shadows, colour transitions and widget parts. Next: outlines and corners per side,
 letter spacing, line height, text alignment, opacity and the pointer's cursor.
 Layout (positions, flex) and transitions on parts are not in them yet.

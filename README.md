@@ -47,6 +47,9 @@
   widget by type, class, id or state (`button.primary:hover { ... }`), with
   variables that follow light and dark; no web view, and a frame where nothing
   changed costs nothing. See [Styling](https://kilim.rustapi.cloud/styling.html).
+- **Room to design.** Gradient backgrounds, soft shadows, round-cornered and
+  blurred images, and see-through windows on Windows for floating panels and
+  pills.
 - **Idle means idle.** kilim redraws only when something changes, and the
   layout follows live while you drag-resize the window.
 - **Tested on three platforms.** Every commit runs the tests, a smoke test
