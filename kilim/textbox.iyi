@@ -73,8 +73,12 @@ pub class Textbox < Widget
     invalidate
   end
 
+  pub def style_type : String
+    "textbox"
+  end
+
   pub def preferred(c : Canvas) : Size
-    Size.new(TEXTBOX_MIN_W, CONTROL_H)
+    Size.new(style.min_width, style.height)
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
@@ -84,24 +88,25 @@ pub class Textbox < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds, c.palette.radius, c.palette.button_bg)
-    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
+    s = style
+    c.fill_round_rect(bounds, s.radius, s.background)
+    c.stroke_round_rect(bounds, s.radius, s.border_color)
     ty = bounds.y + (bounds.h - c.line_height) / 2
-    c.push_clip(bounds.inset(PADDING / 2))
+    c.push_clip(bounds.inset(style.padding.l / 2))
     if sel = @edit.selection
-      x0 = bounds.x + PADDING - @scroll_x
+      x0 = bounds.x + style.padding.l - @scroll_x
       xa = x0 + c.measure(@edit.prefix(sel[0])).w
       xb = x0 + c.measure(@edit.prefix(sel[1])).w
       c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), c.palette.selection)
     end
     if @edit.size == 0
-      c.text(bounds.x + PADDING, ty, @placeholder, c.palette.muted)
+      c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)
     else
-      c.text(bounds.x + PADDING - @scroll_x, ty, @edit.text, c.palette.fg)
+      c.text(bounds.x + style.padding.l - @scroll_x, ty, @edit.text, s.color)
     end
     if focused && @caret_visible
       r = caret_at(c)
-      c.line(r.x, r.y, r.x, r.y + r.h, c.palette.fg)
+      c.line(r.x, r.y, r.x, r.y + r.h, s.color)
     end
     c.pop_clip
   end
@@ -115,21 +120,21 @@ pub class Textbox < Widget
 
   def caret_at(c : Canvas) : Rect
     ty = bounds.y + (bounds.h - c.line_height) / 2
-    Rect.new(bounds.x + PADDING + c.measure(@edit.before_cursor).w - @scroll_x, ty, 1_f32, c.line_height)
+    Rect.new(bounds.x + style.padding.l + c.measure(@edit.before_cursor).w - @scroll_x, ty, 1_f32, c.line_height)
   end
 
   # The caret index nearest to logical x (binary search over prefix widths).
   pub def index_at(x : Float32) : Int32
     c = @canvas
     return 0 unless c
-    @edit.index_near(c, 0, @edit.size, x - bounds.x - PADDING + @scroll_x)
+    @edit.index_near(c, 0, @edit.size, x - bounds.x - style.padding.l + @scroll_x)
   end
 
   # The index of the character under logical x (not the nearest caret position).
   def char_at(x : Float32) : Int32
     i = index_at(x)
     if c = @canvas
-      i -= 1 if i > 0 && bounds.x + PADDING - @scroll_x + c.measure(@edit.prefix(i)).w > x
+      i -= 1 if i > 0 && bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(i)).w > x
     end
     i
   end
@@ -219,16 +224,16 @@ pub class Textbox < Widget
     end
   end
 
-  # The caret x stays within [bounds.x + PADDING, bounds.right - PADDING].
+  # The caret x stays within [bounds.x + style.padding.l, bounds.right - style.padding.l].
   def adjust_scroll : Nil
     c = @canvas
     return unless c
-    cx = PADDING + c.measure(@edit.before_cursor).w
-    right = bounds.w - PADDING
+    cx = style.padding.l + c.measure(@edit.before_cursor).w
+    right = bounds.w - style.padding.r
     @scroll_x = cx - right if cx - @scroll_x > right
-    @scroll_x = cx - PADDING if cx - @scroll_x < PADDING
+    @scroll_x = cx - style.padding.l if cx - @scroll_x < style.padding.l
     # Text that got shorter leaves no blank strip on the right while it is scrolled.
-    over = PADDING + c.measure(@edit.text).w - right
+    over = style.padding.l + c.measure(@edit.text).w - right
     @scroll_x = over if @scroll_x > over
     @scroll_x = 0_f32 if @scroll_x < 0
   end

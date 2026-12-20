@@ -17,7 +17,13 @@ DIALOG_PAD = 16_f32
 
 # One line of text that asks for at most `max` and is cut with "…" if it gets less.
 class Line < Widget
-  def initialize(@text : String, @muted : Bool, @max : Float32)
+  def initialize(@text : String, muted : Bool, @max : Float32)
+    add_class("muted") if muted
+  end
+
+  # A label, as stylesheets see it (`label.muted` for the message).
+  pub def style_type : String
+    "label"
   end
 
   pub def preferred(c : Canvas) : Size
@@ -26,11 +32,10 @@ class Line < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    c.text(bounds.x, bounds.y, ellipsize(c, @text, bounds.w), @muted ? c.palette.muted : c.palette.fg)
+    c.text(bounds.x, bounds.y, ellipsize(c, @text, bounds.w), style.color)
   end
 
   @text : String
-  @muted : Bool
   @max : Float32
 end
 
@@ -47,13 +52,12 @@ pub class Dialog < Box
     spacer = Box.new(Axis::Row, [] of Widget, sizing: Sizing.fill)
     buttons = Box.new(Axis::Row, [spacer, @cancel, @ok] of Widget, spacing: PADDING)
     kids = [Line.new(title, false, inner), Line.new(message, true, inner), buttons] of Widget
-    super(Axis::Column, kids, DIALOG_PAD, 12_f32)
+    super(Axis::Column, kids)
   end
 
-  pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds, c.palette.radius * 2, c.palette.popup_bg)
-    super
-    c.stroke_round_rect(bounds, c.palette.radius * 2, c.palette.border)
+  # Its look is the `dialog` rule: background, border, radius, padding and gap.
+  pub def style_type : String
+    "dialog"
   end
 
   # Reached when the focused widget did not take the key: Escape is Cancel, Enter is OK.

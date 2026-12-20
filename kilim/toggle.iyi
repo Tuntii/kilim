@@ -10,24 +10,28 @@ import kilim/theme::*
 
 # Clicked or Space flips it, as a checkbox; `checked` is whether it is on.
 pub class Toggle < Checkbox
+  pub def style_type : String
+    "toggle"
+  end
+
   pub def preferred(c : Canvas) : Size
     w = TOGGLE_W
-    w += PADDING + c.measure(text).w unless text.empty?
-    Size.new(w, CONTROL_H)
+    w += PADDING + c.measure(text, style.font).w unless text.empty?
+    Size.new(w, style.height)
   end
 
   pub def draw(c : Canvas) : Nil
-    p = c.palette
+    s = style
     track = Rect.new(bounds.x, bounds.y + (bounds.h - TOGGLE_H) / 2, TOGGLE_W, TOGGLE_H)
-    # A pill, or square like the rest when the palette has no radius.
-    k = p.radius > 0 ? TOGGLE_H / 2 : 0_f32
-    bg = checked ? p.accent : (hovered ? p.border : p.button_pressed)
-    c.fill_round_rect(track, k, bg)
-    c.stroke_round_rect(track.inset(-2_f32), k + 2, p.focus_ring) if focused
+    # The default radius is a pill; corners never go past half the track's height.
+    k = s.radius < TOGGLE_H / 2 ? s.radius : TOGGLE_H / 2
+    c.fill_round_rect(track, k, checked ? s.accent : s.background)
+    c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused
     knob = TOGGLE_H - 4
     x = checked ? track.x + TOGGLE_W - 2 - knob : track.x + 2
-    c.fill_round_rect(Rect.new(x, track.y + 2, knob, knob), k > 0 ? knob / 2 : 0_f32, p.on_accent)
+    c.fill_round_rect(Rect.new(x, track.y + 2, knob, knob), k > 2 ? k - 2 : 0_f32, c.palette.on_accent)
     return if text.empty?
-    c.text(track.x + TOGGLE_W + PADDING, bounds.y + (bounds.h - c.line_height) / 2, text, p.fg)
+    f = s.font
+    c.text(track.x + TOGGLE_W + PADDING, bounds.y + (bounds.h - c.line_height(f)) / 2, text, s.color, f)
   end
 end

@@ -32,10 +32,15 @@ class Popup < Scroll
     end
   end
 
+  pub def style_type : String
+    "dropdown-list"
+  end
+
   pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds, c.palette.radius, c.palette.popup_bg)
+    s = style
+    c.fill_round_rect(bounds, s.radius, s.background)
     super
-    c.stroke_round_rect(bounds, c.palette.radius, c.palette.border)
+    c.stroke_round_rect(bounds, s.radius, s.border_color)
   end
 end
 
@@ -43,13 +48,22 @@ class OptionRow < Widget
   def initialize(@owner_dd : Dropdown, @index : Int32, @text : String)
   end
 
-  pub def preferred(c : Canvas) : Size
-    Size.new(c.measure(@text).w + 2 * PADDING, CONTROL_H)
+  pub def style_type : String
+    "dropdown-option"
   end
 
+  pub def preferred(c : Canvas) : Size
+    s = style
+    Size.new(c.measure(@text, s.font).w + s.padding.l + s.padding.r, s.height)
+  end
+
+  # The background marks the row under the pointer or the keyboard's highlight;
+  # the chosen option's text is in the accent colour.
   pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds.inset(2_f32), c.palette.radius / 2, c.palette.row_selected) if hovered || @owner_dd.highlight == @index
-    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, @owner_dd.selected == @index ? c.palette.accent : c.palette.fg)
+    s = style
+    f = s.font
+    c.fill_round_rect(bounds.inset(2_f32), s.radius, s.background) if hovered || @owner_dd.highlight == @index
+    c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, @owner_dd.selected == @index ? s.accent : s.color, f)
   end
 
   # Picks on release, like a button click.
@@ -86,20 +100,27 @@ pub class Dropdown < Widget
     true
   end
 
+  pub def style_type : String
+    "dropdown"
+  end
+
   pub def preferred(c : Canvas) : Size
+    s = style
     w = 0_f32
     @options.each do |o|
-      m = c.measure(o).w
+      m = c.measure(o, s.font).w
       w = m if m > w
     end
-    Size.new(w + 2 * PADDING + CHECK_BOX, CONTROL_H)
+    Size.new(w + s.padding.l + s.padding.r + CHECK_BOX, s.height)
   end
 
   pub def draw(c : Canvas) : Nil
-    c.fill_round_rect(bounds, c.palette.radius, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_round_rect(bounds, c.palette.radius, focused ? c.palette.focus_ring : c.palette.border)
+    s = style
+    f = s.font
+    c.fill_round_rect(bounds, s.radius, s.background)
+    c.stroke_round_rect(bounds, s.radius, s.border_color)
     if @selected >= 0 && @selected < @options.size
-      c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @options[@selected], c.palette.fg)
+      c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @options[@selected], s.color, f)
     end
     # Down arrow.
     ax = bounds.x + bounds.w - PADDING - CHECK_BOX / 2

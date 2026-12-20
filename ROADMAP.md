@@ -49,7 +49,7 @@ what was planned up to July 2027. What shipped, release by release, is under
 | Data | virtual list, table with resizable and sortable columns, tree view |
 | App | menu bar, context menus, toolbar, status bar, modal and file dialogs, multiple windows, keyboard shortcuts, file drop, cursors, timers and animation, a custom-drawing widget |
 | Text | selection, undo/redo, inline IME, Turkish, emoji and CJK; font sizes and weights, styled text, a Markdown view |
-| Look | light, dark and high-contrast themes, following the system; rounded corners; per-widget styles |
+| Look | light, dark and high-contrast themes, following the system; rounded corners; CSS-like stylesheets with per-widget styles |
 | Platforms | Windows, Linux and macOS on x86-64 and arm64; native backends on Windows, Linux (X11) and macOS |
 | Quality | screen-reader support on Windows and macOS, packaging guides, API reference, tutorial, examples gallery |
 
@@ -158,11 +158,10 @@ month whose items run out early starts the next one.
 2. feat: minimum and maximum sizes.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
-5. feat: metrics (padding, spacing, sizes) in the theme next to the palette.
+5. feat: stylesheets, stage 2: border widths, shadows and state transitions.
 6. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?`).
-7. feat: per-widget style overrides.
-8. docs: a theming guide.
+7. docs: a theming guide.
 
 ### May 2027: widgets
 

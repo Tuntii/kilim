@@ -102,6 +102,10 @@ pub class ListView < Widget
     invalidate
   end
 
+  pub def style_type : String
+    "list-view"
+  end
+
   pub def preferred(c : Canvas) : Size
     measure_rows(c)
     Size.new(TEXTBOX_MIN_W, @tops.last)
@@ -114,12 +118,15 @@ pub class ListView < Widget
   end
 
   def measure_rows(c : Canvas) : Nil
-    return unless @dirty || c.line_height != @lh
+    p = style.padding
+    vpad = p.t + p.b
+    return unless @dirty || c.line_height != @lh || vpad != @vpad
     @lh = c.line_height
+    @vpad = vpad
     @tops = [0_f32]
     y = 0_f32
     @rows.each do |r|
-      y += (r.header || r.detail.empty?) ? @lh + PADDING : 2 * @lh + PADDING
+      y += (r.header || r.detail.empty?) ? @lh + vpad : 2 * @lh + vpad
       @tops << y
     end
     @dirty = false
@@ -204,7 +211,7 @@ pub class ListView < Widget
     y = @bounds.y + @tops[at] - 1
     y = @bounds.y if y < @bounds.y
     y = @bounds.y + @bounds.h - 2 if y + 2 > @bounds.y + @bounds.h && @bounds.h >= 2
-    c.fill_rect(Rect.new(@bounds.x, y, @bounds.w, 2_f32), c.palette.accent)
+    c.fill_rect(Rect.new(@bounds.x, y, @bounds.w, 2_f32), style.accent)
   end
 
   # Where a drop at screen-y y goes: before the row whose top half it is in.
@@ -249,9 +256,11 @@ pub class ListView < Widget
 
   def draw_row(c : Canvas, i : Int32, rr : Rect) : Nil
     r = @rows[i]
-    w = rr.w - 2 * PADDING
+    s = style
+    p = s.padding
+    w = rr.w - p.l - p.r
     if r.header
-      c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), c.palette.muted)
+      c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), s.muted)
       return
     end
     if @selected == i
@@ -260,8 +269,8 @@ pub class ListView < Widget
     elsif hover_row == i
       c.fill_rect(rr, c.palette.row_hover)
     end
-    c.text(rr.x + PADDING, rr.y + PADDING / 2, ellipsize(c, r.title, w), c.palette.fg)
-    c.text(rr.x + PADDING, rr.y + PADDING / 2 + c.line_height, ellipsize(c, r.detail, w), c.palette.muted) unless r.detail.empty?
+    c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), s.color)
+    c.text(rr.x + p.l, rr.y + p.t + c.line_height, ellipsize(c, r.detail, w), s.muted) unless r.detail.empty?
   end
 
   pub def handle(e : Event, ui : Context) : Bool
@@ -329,6 +338,7 @@ pub class ListView < Widget
 
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
+  @vpad : Float32 = -1_f32
   @dirty : Bool = true
   # The insertion index the drag over this list points at.
   @drop_at : Int32? = nil

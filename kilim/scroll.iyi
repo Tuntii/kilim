@@ -13,6 +13,10 @@ pub class Scroll < Widget
   getter offset : Float32 = 0_f32
   @content_h : Float32 = 0_f32
 
+  pub def style_type : String
+    "scroll"
+  end
+
   def initialize(@child : Widget)
     @child.parent = self
     self.sizing = Sizing.fill

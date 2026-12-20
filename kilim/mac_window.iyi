@@ -10,6 +10,7 @@ import std/int
 import std/box::{Box}
 import kilim/cocoa::*
 import kilim/cg_canvas::{CgCanvas, MacClipboard}
+import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
@@ -294,6 +295,15 @@ pub class MacWindow
   # through the window's appearance (Aqua or Dark Aqua).
   pub def palette : Palette
     @ui.palette
+  end
+
+  # The app's stylesheet, over kilim's default look; nil for the default alone.
+  pub def stylesheet : Stylesheet?
+    @ui.stylesheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @ui.stylesheet = s
   end
 
   pub def palette=(p : Palette) : Nil

@@ -10,6 +10,9 @@ import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/css::{Stylesheet}
+import kilim/styler::{Styler}
+import kilim/default_sheet::{default_sheet}
 
 class Shortcut
   getter key : Key
@@ -42,6 +45,7 @@ pub class Ui < Context
     @my = 0_f32
     @mouse = false
     @list = DisplayList.new(@canvas)
+    @styler = Styler.new(default_sheet)
     @root.needs_frame = true
   end
 
@@ -71,7 +75,58 @@ pub class Ui < Context
   end
 
   pub def needs_frame? : Bool
-    @paint_pending || needs_layout?
+    @paint_pending || needs_layout? || styles_pending?
+  end
+
+  # Resolves the styles that went stale (a state, class, id or parent changed); a
+  # change that alters size invalidates its widget, one that alters only colour repaints.
+  def resolve_styles : Nil
+    return unless styles_pending?
+    changed = @styler.resolve(@root)
+    if m = @modal
+      changed = @styler.resolve(m) || changed
+    end
+    if o = @overlay
+      changed = @styler.resolve(o) || changed
+    end
+    @paint_pending = true if changed
+  end
+
+  def styles_pending? : Bool
+    return true if @root.style_stale? || @root.style_below?
+    if m = @modal
+      return true if m.style_stale? || m.style_below?
+    end
+    if o = @overlay
+      return true if o.style_stale? || o.style_below?
+    end
+    false
+  end
+
+  # The engine that applies the stylesheets (tests and benchmarks read its counters).
+  pub def styler : Styler
+    @styler
+  end
+
+  # The app's stylesheet, over kilim's default one; nil for the default look alone.
+  pub def stylesheet : Stylesheet?
+    @styler.sheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @styler.sheet = s
+    restyle_all
+  end
+
+  def restyle_all : Nil
+    @styler.stale_all(@root)
+    if m = @modal
+      @styler.stale_all(m)
+    end
+    if o = @overlay
+      @styler.stale_all(o)
+    end
+    @paint_pending = true
   end
 
   # Something changed what the widgets measure or where they sit (hover alone only repaints).
@@ -93,6 +148,8 @@ pub class Ui < Context
     cancel_drag
     @modal_prev = @focused
     @modal = w
+    # It may have been shown before, under another sheet or palette.
+    w.mark_style_stale
     # Nothing behind the modal keeps input: a drag in progress ends, hover and focus move into the modal.
     if c = @captured
       c.pressed = false
@@ -125,6 +182,7 @@ pub class Ui < Context
   pub def show_overlay(w : Widget, below : Rect) : Nil
     hide_overlay
     @overlay = w
+    w.mark_style_stale
     @anchor = below
     @root.needs_frame = true
   end
@@ -185,6 +243,7 @@ pub class Ui < Context
   # dispatch calls it before hit-testing, so a batch of mouse events that arrives
   # before the next frame hits the tree as it is now, not the last drawn one.
   def layout_pending : Nil
+    resolve_styles
     return unless needs_layout?
     # A widget whose height follows the width it got (a wrapping label) invalidates
     # itself during layout; the next pass gives it that height. Its width does not
@@ -262,6 +321,8 @@ pub class Ui < Context
   pub def palette=(p : Palette) : Nil
     @list.palette = p
     @canvas.palette = p
+    @styler.palette = p
+    restyle_all
     repaint_all
   end
 

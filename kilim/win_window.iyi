@@ -8,6 +8,7 @@ import std/float
 import std/int
 import std/box::{Box}
 import kilim/win32::*
+import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/clipboard::{Clipboard}
@@ -137,6 +138,15 @@ pub class WinWindow
   # The colours the window draws in; a dark palette also makes the title bar dark.
   pub def palette : Palette
     @ui.palette
+  end
+
+  # The app's stylesheet, over kilim's default look; nil for the default alone.
+  pub def stylesheet : Stylesheet?
+    @ui.stylesheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @ui.stylesheet = s
   end
 
   pub def palette=(p : Palette) : Nil
