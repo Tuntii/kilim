@@ -62,6 +62,8 @@ class ColorCanvas < RecordCanvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    # The default font is the plain call, as RecordCanvas has it.
+    return text(x, y, s, c) if font.default?
     calls << "text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}#{ink(c)}"
   end
 end

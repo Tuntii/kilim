@@ -10,7 +10,40 @@ pub DEFAULT_CSS = <<-CSS
   :root {
     --pill: calc(var(--radius) * 1000);
     --half-radius: calc(var(--radius) / 2);
+    --accent-hover: mix(var(--accent), black, 0.12);
+    --accent-pressed: mix(var(--accent), black, 0.25);
   }
+
+  button, dropdown {
+    background: var(--button-bg); border-color: var(--border);
+    radius: var(--radius); padding: 0 8; height: 30;
+  }
+  button:hover, dropdown:hover { background: var(--button-hover); }
+  button:active, dropdown:active { background: var(--button-pressed); }
+  button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.primary:active { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+  button:focus, dropdown:focus, button.primary:focus { border-color: var(--focus-ring); }
+
+  dropdown-list { background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
+  dropdown-option { background: var(--row-selected); radius: var(--half-radius); padding: 0 8; height: 30; }
+
+  checkbox { background: var(--button-bg); border-color: var(--border); radius: var(--half-radius); height: 30; }
+  checkbox:hover { background: var(--button-hover); }
+  checkbox:active { background: var(--button-pressed); }
+  checkbox:checked { color: var(--muted); }
+  checkbox:focus { border-color: var(--focus-ring); }
+
+  toggle { background: var(--button-pressed); radius: var(--pill); height: 30; }
+  toggle:hover { background: var(--border); }
+  toggle:focus { border-color: var(--focus-ring); }
+
+  radio-group { background: var(--button-bg); border-color: var(--border); height: 30; }
+
+  slider { background: var(--button-pressed); border-color: var(--border); radius: var(--pill); height: 30; }
+  slider:focus { border-color: var(--focus-ring); }
+
+  progress-bar { background: var(--button-bg); border-color: var(--border); radius: var(--pill); }
   CSS
 
 DEFAULT_SHEET = parse_default

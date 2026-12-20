@@ -90,7 +90,7 @@ pub class Styler
   end
 
   def compute(w : Widget) : Style
-    parent = (p = w.style_parent) ? p.style : Style.base
+    parent = (p = w.style_parent) ? p.style : @top
     dark = @palette.dark
     matched = [] of Entry
     collect(@universal, w, dark, matched)
@@ -237,6 +237,12 @@ pub class Styler
      "popup-bg" => p.popup_bg, "row-selected" => p.row_selected, "row-hover" => p.row_hover,
      "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set_color(k, c) }
     v.set_num("radius", p.radius)
+    # What a tree's top widget inherits: the palette's text colours.
+    top = Style.new
+    top.color = p.fg
+    top.muted = p.muted
+    top.accent = p.accent
+    @top = top
     define(v, @base_sheet)
     if a = @app
       define(v, a)
@@ -286,4 +292,5 @@ pub class Styler
   @cache : Hash(String, Style)
   @combinators : Bool
   @changed : Bool = false
+  @top : Style = Style.new
 end

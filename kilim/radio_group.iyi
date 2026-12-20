@@ -31,23 +31,31 @@ pub class RadioGroup < Widget
     true
   end
 
+  pub def style_type : String
+    "radio-group"
+  end
+
   pub def preferred(c : Canvas) : Size
     w = 0_f32
-    @options.each { |o| m = c.measure(o).w; w = m if m > w }
-    Size.new(RADIO + PADDING + w, @options.size * CONTROL_H)
+    @options.each { |o| m = c.measure(o, style.font).w; w = m if m > w }
+    Size.new(RADIO + PADDING + w, @options.size * style.height)
   end
 
   pub def draw(c : Canvas) : Nil
+    s = style
+    f = s.font
     p = c.palette
+    rh = s.height
     @options.each_with_index do |o, i|
-      y = bounds.y + i * CONTROL_H
-      dot = Rect.new(bounds.x, y + (CONTROL_H - RADIO) / 2, RADIO, RADIO)
+      y = bounds.y + i * rh
+      dot = Rect.new(bounds.x, y + (rh - RADIO) / 2, RADIO, RADIO)
+      # Hover, press and focus belong to one row, which a widget's state cannot say.
       under = hovered && i == @hover
-      c.fill_round_rect(dot, RADIO / 2, pressed && under ? p.button_pressed : (under ? p.button_hover : p.button_bg))
+      c.fill_round_rect(dot, RADIO / 2, pressed && under ? p.button_pressed : (under ? p.button_hover : s.background))
       mark = i == (@selected < 0 ? 0 : @selected)
-      c.stroke_round_rect(dot, RADIO / 2, focused && mark ? p.focus_ring : p.border)
-      c.fill_round_rect(dot.inset(4_f32), RADIO / 2, p.accent) if i == @selected
-      c.text(dot.x + RADIO + PADDING, y + (CONTROL_H - c.line_height) / 2, o, p.fg)
+      c.stroke_round_rect(dot, RADIO / 2, focused && mark ? p.focus_ring : s.border_color)
+      c.fill_round_rect(dot.inset(4_f32), RADIO / 2, s.accent) if i == @selected
+      c.text(dot.x + RADIO + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
     end
   end
 

@@ -19,7 +19,16 @@ pub class Checkbox < Widget
   pub def checked=(v : Bool) : Nil
     return if v == @checked
     @checked = v
+    mark_style_stale
     invalidate
+  end
+
+  pub def style_type : String
+    "checkbox"
+  end
+
+  pub def checked_state? : Bool
+    @checked
   end
 
   pub def focusable? : Bool
@@ -27,23 +36,25 @@ pub class Checkbox < Widget
   end
 
   pub def preferred(c : Canvas) : Size
-    Size.new(CHECK_BOX + PADDING + c.measure(@text).w, CONTROL_H)
+    Size.new(CHECK_BOX + PADDING + c.measure(@text, style.font).w, style.height)
   end
 
   pub def draw(c : Canvas) : Nil
+    s = style
+    f = s.font
     box = Rect.new(bounds.x, bounds.y + (bounds.h - CHECK_BOX) / 2, CHECK_BOX, CHECK_BOX)
-    c.fill_round_rect(box, c.palette.radius / 2, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_round_rect(box, c.palette.radius / 2, focused ? c.palette.focus_ring : c.palette.border)
+    c.fill_round_rect(box, s.radius, s.background)
+    c.stroke_round_rect(box, s.radius, s.border_color)
     if @checked
-      c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, c.palette.accent)
-      c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, c.palette.accent)
+      c.line(box.x + 3, box.y + 8, box.x + 7, box.y + 12, s.accent)
+      c.line(box.x + 7, box.y + 12, box.x + 13, box.y + 4, s.accent)
     end
     tx = box.x + CHECK_BOX + PADDING
-    ty = bounds.y + (bounds.h - c.line_height) / 2
-    c.text(tx, ty, @text, @checked ? c.palette.muted : c.palette.fg)
+    ty = bounds.y + (bounds.h - c.line_height(f)) / 2
+    c.text(tx, ty, @text, s.color, f)
     if @checked
-      sy = ty + c.line_height / 2
-      c.line(tx, sy, tx + c.measure(@text).w, sy, c.palette.muted)
+      sy = ty + c.line_height(f) / 2
+      c.line(tx, sy, tx + c.measure(@text, f).w, sy, s.color)
     end
   end
 

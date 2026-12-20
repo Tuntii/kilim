@@ -15,12 +15,18 @@ pub class Button < Widget
   getter primary : Bool
 
   def initialize(@text : String, @on_click : (-> Nil)? = nil, @primary : Bool = false)
+    add_class("primary") if @primary
   end
 
+  pub def style_type : String
+    "button"
+  end
+
+  # The `primary` class: the default stylesheet fills it with the accent colour.
   pub def primary=(v : Bool) : Nil
     return if v == @primary
     @primary = v
-    invalidate
+    v ? add_class("primary") : remove_class("primary")
   end
 
   pub def focusable? : Bool
@@ -28,25 +34,17 @@ pub class Button < Widget
   end
 
   pub def preferred(c : Canvas) : Size
-    Size.new(c.measure(@text).w + 2 * PADDING, CONTROL_H)
+    s = style
+    Size.new(c.measure(@text, s.font).w + s.padding.l + s.padding.r, s.height)
   end
 
   pub def draw(c : Canvas) : Nil
-    p = c.palette
-    if @primary
-      shade = Color.new(0_u8, 0_u8, 0_u8)
-      bg = pressed ? p.accent.mix(shade, 0.25_f32) : (hovered ? p.accent.mix(shade, 0.12_f32) : p.accent)
-      edge = bg
-      ink = p.on_accent
-    else
-      bg = pressed ? p.button_pressed : (hovered ? p.button_hover : p.button_bg)
-      edge = p.border
-      ink = p.fg
-    end
-    c.fill_round_rect(bounds, p.radius, bg)
-    c.stroke_round_rect(bounds, p.radius, focused ? p.focus_ring : edge)
-    # Centred: the same as PADDING in when it fits, and right in a wider slot.
-    c.text(bounds.x + (bounds.w - c.measure(@text).w) / 2, bounds.y + (bounds.h - c.line_height) / 2, @text, ink)
+    s = style
+    c.fill_round_rect(bounds, s.radius, s.background)
+    c.stroke_round_rect(bounds, s.radius, s.border_color)
+    # Centred: the same as the padding in when it fits, and right in a wider slot.
+    f = s.font
+    c.text(bounds.x + (bounds.w - c.measure(@text, f).w) / 2, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, s.color, f)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

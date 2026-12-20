@@ -37,8 +37,12 @@ pub class Slider < Widget
     true
   end
 
+  pub def style_type : String
+    "slider"
+  end
+
   pub def preferred(c : Canvas) : Size
-    Size.new(SLIDER_W, CONTROL_H)
+    Size.new(SLIDER_W, style.height)
   end
 
   # The part of the width the value covers, 0 to 1.
@@ -56,13 +60,15 @@ pub class Slider < Widget
   pub def draw(c : Canvas) : Nil
     track = Rect.new(bounds.x + SLIDER_THUMB_W / 2, bounds.y + (bounds.h - SLIDER_TRACK_H) / 2,
       bounds.w - SLIDER_THUMB_W, SLIDER_TRACK_H)
-    c.fill_round_rect(track, SLIDER_TRACK_H / 2, c.palette.button_pressed)
-    c.fill_round_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), SLIDER_TRACK_H / 2, c.palette.accent)
+    s = style
+    c.fill_round_rect(track, SLIDER_TRACK_H / 2, s.background)
+    c.fill_round_rect(Rect.new(track.x, track.y, track.w * fraction, track.h), SLIDER_TRACK_H / 2, s.accent)
     t = thumb_rect
-    # Round unless the palette wants square corners.
-    k = c.palette.radius > 0 ? SLIDER_THUMB_W : 0_f32
-    c.fill_round_rect(t, k, pressed ? c.palette.button_pressed : (hovered ? c.palette.button_hover : c.palette.button_bg))
-    c.stroke_round_rect(t, k, focused ? c.palette.focus_ring : c.palette.border)
+    # The radius rounds the thumb, up to a circle.
+    k = s.radius < SLIDER_THUMB_W ? s.radius : SLIDER_THUMB_W
+    p = c.palette
+    c.fill_round_rect(t, k, pressed ? p.button_pressed : (hovered ? p.button_hover : p.button_bg))
+    c.stroke_round_rect(t, k, s.border_color)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
