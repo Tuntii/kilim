@@ -84,8 +84,12 @@ Built something with kilim? Open a pull request to add it here.
 | `window(title, width, height, child)` | The app window; `.run` starts the event loop. |
 | `column(children, padding:, spacing:, sizing:)` | Lays its children out top to bottom. |
 | `row(children, padding:, spacing:, sizing:)` | Lays its children out left to right. |
-| `label(text, wrap:, size:, bold:)` | Text; set `label.text = ...` to change it. `size` (logical units, `FONT_SIZE` by default) and `bold` set its font; `label.font = Kilim::Canvas::Font.new(22_f32, true)` changes it later. |
-| `button(text, on_click:, sizing:)` | A clickable button. Space and Enter work when it has focus. |
+| `panel(children, padding:, spacing:, background:, border:, radius:, sizing:)` | A column on a card: the palette's `popup_bg`, `border` and `radius` unless given. A border with alpha 0 draws none. |
+| `label(text, wrap:, size:, bold:, color:, muted:)` | Text; set `label.text = ...` to change it. `size` (logical units, `FONT_SIZE` by default) and `bold` set its font; `label.font = Kilim::Canvas::Font.new(22_f32, true)` changes it later. `muted: true` draws it in the palette's secondary colour, `color:` in its own. |
+| `button(text, on_click:, primary:, sizing:)` | A clickable button. Space and Enter work when it has focus. `primary: true` fills it with the accent. |
+| `toggle(text, checked:, on_change:, sizing:)` | An on/off switch; a click or Space flips it. `checked =` does not call `on_change`. |
+| `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all shown; arrows move the choice. `selected = ` does not call `on_change`; -1 selects none. |
+| `tabs(titles, pages, selected:, on_change:, sizing:)` | A page per title under a row of tabs; only the shown page is in the tree. Left/Right switch when the bar has focus. |
 | `checkbox(text, checked:, on_change:, sizing:)` | A checkbox with a label. Checked items are drawn struck through. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field with copy and paste. From code: `text =`, `caret` / `caret =` (a character index), `select_all` and `selected_text`; none of them calls `on_change`. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps words and scrolls on its own. Enter starts a new line; Up, Down, Home and End move by visual line. `text =` shows the new text from its start; to keep the caret, `c = area.caret; area.text = s; area.caret = c`. It also has `select_all` and `selected_text`. |
@@ -305,7 +309,7 @@ Windows, Linux (x86-64 and arm64) and macOS (arm64 and Intel), and used by a
 real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
 - menu bar, context menus and multiple windows (one window per process);
-- metrics in the theme, high contrast, rounded corners, rich text, animation;
+- metrics in the theme, high contrast, rich text, animation;
 - inline IME composition on Windows and Linux: text typed through an input
   method arrives when it is committed, and until then the input method shows it
   in its own window (on macOS it is drawn in the field);

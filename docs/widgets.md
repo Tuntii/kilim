@@ -10,9 +10,12 @@ returns the widget, so you can keep it and change it later.
 | `window(title, width, height, child, show:)` | The app window; `.run` starts the event loop. See [Windows, timers and threads](windows.md). |
 | `column(children, padding:, spacing:, sizing:)` | Lays its children out top to bottom. See [Layout](layout.md). |
 | `row(children, padding:, spacing:, sizing:)` | Lays its children out left to right. |
-| `label(text, wrap:, size:, bold:)` | Text. |
-| `button(text, on_click:, sizing:)` | A clickable button. |
+| `panel(children, padding:, spacing:, background:, border:, radius:, sizing:)` | A column on a card: background, border, round corners. |
+| `label(text, wrap:, size:, bold:, color:, muted:)` | Text. |
+| `button(text, on_click:, primary:, sizing:)` | A clickable button; `primary` fills it with the accent. |
 | `checkbox(text, checked:, on_change:, sizing:)` | A checkbox with a label. |
+| `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
+| `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
@@ -20,6 +23,7 @@ returns the widget, so you can keep it and change it later.
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
+| `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, &on_ok)` | A modal confirmation dialog. |
 
@@ -36,6 +40,14 @@ to fit its width and grows to as many lines as that takes; give it its width
 (a column, or `fill` in a row). `size` and `bold` set its font, and `font =`
 changes it later: see [Text and fonts](text.md#fonts).
 
+```iyi
+hint = Kilim.label("Saved two minutes ago", muted: true)
+brand = Kilim.label("kilim", bold: true, color: Kilim.hex("#0f766e"))
+```
+
+`muted: true` draws it in the palette's secondary colour, for captions and
+hints; `color:` gives it a colour of its own, which it keeps in every palette.
+
 ## Button
 
 ```iyi
@@ -44,6 +56,31 @@ save = Kilim.button("Save", -> { save_file; nil })
 
 Space and Enter click it when it has focus. The block runs on the UI thread
 and may change any widget.
+
+```iyi
+send = Kilim.button("Send", -> { send_mail; nil }, primary: true)
+```
+
+A primary button is filled with the palette's accent and written in
+`on_accent`: give it to the one action a screen leads to. `primary =` changes
+it later.
+
+## Toggle and radio group
+
+```iyi
+wifi = Kilim.toggle("Wi-Fi", checked: true, on_change: ->(on : Bool) { set_wifi(on); nil })
+size = Kilim.radio_group(["Small", "Medium", "Large"], selected: 1,
+  on_change: ->(i : Int32) { set_size(i); nil })
+wifi.checked = false   # neither calls on_change
+size.selected = 2
+```
+
+A toggle is a checkbox drawn as a switch: a click or Space flips it, and it has
+the same `checked` and `on_change`. A radio group is one widget for the whole
+column and takes the focus as one: Up and Down (or Left and Right) move the
+choice, Home and End go to the ends. `selected: -1` starts with none chosen.
+
+<!-- shot: choices | Toggles, a radio group and a primary button -->
 
 ## Checkbox
 
@@ -133,6 +170,38 @@ so read `selected` after it. `selected = i` selects from code without calling
 
 `Kilim.scroll(child)` shows `child` in a vertically scrolling viewport with a
 scrollbar. See [Layout](layout.md#scrolling).
+
+## Tabs
+
+```iyi
+settings = Kilim.tabs(["General", "Appearance"], [general_page, appearance_page] of Kilim::Widget::Widget,
+  on_change: ->(i : Int32) { remember_tab(i); nil })
+settings.selected = 1   # does not call on_change
+```
+
+A click on a tab shows its page; with the focus on the tab bar, Left and Right
+switch, Home and End go to the first and last. Only the page in view is in the
+widget tree, so a field on a hidden page loses the focus and costs nothing to
+lay out. Tabs fill the space they are given, like a scroll.
+
+<!-- shot: tabs | Settings in three tabs, the first one shown -->
+
+## Panel
+
+```iyi
+card = Kilim.panel([
+  Kilim.label("Storage", bold: true),
+  Kilim.label("12.4 GB of 50 GB used", muted: true),
+  Kilim.progress_bar(0.25_f32),
+] of Kilim::Widget::Widget)
+```
+
+A panel is a column (padding and spacing 12 unless given) drawn on a card: the
+palette's `popup_bg` with its `border`, corners rounded by its `radius`. Give
+`background:`, `border:` or `radius:` to set them yourself; a border with alpha
+0 (`Kilim.rgb(0, 0, 0, 0)`) draws none. See [Theming](theming.md#shape-and-colour).
+
+<!-- shot: panels | Two cards: the default one and one with its own colours -->
 
 ## Confirmation dialog
 

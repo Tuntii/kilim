@@ -43,10 +43,32 @@ A `Palette` (in `kilim/canvas`) names each colour by its role:
 
 `Palette.new(dark, bg, fg, muted, border, accent, on_accent, button_bg,
 button_hover, button_pressed, focus_ring, scrollbar, popup_bg, row_selected,
-selection, scrim, row_hover)` makes your own; `dark` says whether the title bar
-should be dark, and `row_hover` may be left out (it is then halfway between
-`bg` and `row_selected`). `Palette.light` and `Palette.dark` are the built-in
-ones, also as `LIGHT` and `DARK` in `kilim/theme`.
+selection, scrim, row_hover, radius)` makes your own; `dark` says whether the
+title bar should be dark, `row_hover` may be left out (it is then halfway
+between `bg` and `row_selected`) and so may `radius` (6). `Palette.light` and
+`Palette.dark` are the built-in ones, also as `LIGHT` and `DARK` in
+`kilim/theme`.
+
+## Shape and colour
+
+A palette also says how round corners are: `radius`, 6 by default. Buttons,
+fields, dropdowns, panels and dialogs use it; a slider's thumb, a toggle and a
+progress bar are fully round unless it is 0.
+
+```iyi
+win.palette = LIGHT.with_radius(0)    # square corners everywhere
+win.palette = DARK.with_radius(10)    # softer ones
+```
+
+Colours come from `Kilim.hex("#2563eb")` (also `"#rrggbbaa"`), `Kilim.rgb(37,
+99, 235)` (and an alpha) or `Color.new` with `UInt8` channels. `a.mix(b, t)`
+is the colour `t` of the way from `a` to `b`, which is how a primary button
+darkens under the pointer.
+
+```iyi
+brand = Kilim.hex("#0f766e")
+pressed = brand.mix(Kilim.rgb(0, 0, 0), 0.2_f32)
+```
 
 ## Colours in your own widgets
 
@@ -56,5 +78,5 @@ its own colour keeps it. The old constants (`FG`, `BG`, ...) in `kilim/theme`
 are the light palette's colours.
 
 Metrics (padding, control height, scrollbar width) are constants in
-`kilim/theme` for now; moving them into the theme, rounded corners and
-per-widget styles are on the [roadmap](../ROADMAP.md).
+`kilim/theme` for now; moving them into the theme and per-widget styles are on
+the [roadmap](../ROADMAP.md).

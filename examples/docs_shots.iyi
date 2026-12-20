@@ -127,6 +127,28 @@ def main : Int32
   shoot(dir, "dropdown", 300, 190, Kilim.column([Kilim.label("Status"), Kilim.row([dd] of Widget)] of Widget,
     padding: 16, spacing: 8)) { |win| click(win, dd); nil }
 
+  # Toggles, a radio group, a primary button.
+  wifi = Kilim.toggle("Wi-Fi", checked: true)
+  size = Kilim.radio_group(["Small", "Medium", "Large"], selected: 1)
+  actions = Kilim.row([Kilim.button("Cancel"), Kilim.button("Save", primary: true)] of Widget, spacing: 8)
+  shoot(dir, "choices", 320, 250, Kilim.column([wifi, Kilim.toggle("Bluetooth"), size, actions] of Widget,
+    padding: 16, spacing: 6)) { |win| win.ui.focus(size); nil }
+
+  # Tabs.
+  general = Kilim.column([Kilim.toggle("Open at login", checked: true), Kilim.toggle("Check for updates")] of Widget,
+    padding: 12, spacing: 4)
+  settings = Kilim.tabs(["General", "Appearance", "Advanced"], [general, Kilim.label("Appearance"), Kilim.label("Advanced")] of Widget)
+  shoot(dir, "tabs", 380, 150, Kilim.column([settings] of Widget, padding: 12)) { |_| nil }
+
+  # Panels: one in the palette's colours, one in its own.
+  teal = Kilim.hex("#0f766e")
+  white = Kilim.rgb(255, 255, 255)
+  storage = Kilim.panel([Kilim.label("Storage", bold: true), Kilim.label("12.4 GB of 50 GB used", muted: true),
+    Kilim.progress_bar(0.25_f32, sizing: Kilim.fill)] of Widget, sizing: Kilim.fill)
+  plan = Kilim.panel([Kilim.label("Pro plan", bold: true, color: white), Kilim.label("Renews on 1 March", color: white.mix(teal, 0.3_f32)),
+    Kilim.button("Manage", primary: true)] of Widget, background: teal, border: Kilim.rgb(0, 0, 0, 0), radius: 12, sizing: Kilim.fill)
+  shoot(dir, "panels", 480, 170, Kilim.row([storage, plan] of Widget, padding: 16, spacing: 16)) { |_| nil }
+
   # Slider and progress bar.
   vol_label = Kilim.label("Volume: 40")
   vol = Kilim.slider(0, 100, value: 40, step: 5, sizing: Kilim.fill)

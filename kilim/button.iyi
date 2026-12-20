@@ -45,7 +45,8 @@ pub class Button < Widget
     end
     c.fill_round_rect(bounds, p.radius, bg)
     c.stroke_round_rect(bounds, p.radius, focused ? p.focus_ring : edge)
-    c.text(bounds.x + PADDING, bounds.y + (bounds.h - c.line_height) / 2, @text, ink)
+    # Centred: the same as PADDING in when it fits, and right in a wider slot.
+    c.text(bounds.x + (bounds.w - c.measure(@text).w) / 2, bounds.y + (bounds.h - c.line_height) / 2, @text, ink)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

@@ -51,6 +51,7 @@ it, in logical pixels.
 | Call | Draws |
 |---|---|
 | `fill_rect(r, colour)`, `stroke_rect(r, colour)` | A filled or outlined rectangle. |
+| `fill_round_rect(r, radius, colour)`, `stroke_round_rect(r, radius, colour)` | The same with round corners; the radius is at most half the shorter side, so `r.h / 2` makes a pill and a square's half a circle. Use `c.palette.radius` to match the other widgets. |
 | `line(x1, y1, x2, y2, colour)` | A line. |
 | `text(x, y, s, colour, font)` | Text, its top-left at x, y; the font may be left out. |
 | `measure(s, font)`, `line_height(font)` | Text size, to lay text out. |

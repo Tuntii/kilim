@@ -32,6 +32,8 @@ pub import kilim/geom
 pub import kilim/event
 pub import kilim/window
 
+import kilim/theme::{PANEL_PAD}
+
 pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
   Kilim::Window::Window.new(title, width, height, child, show)
 end
@@ -131,7 +133,7 @@ end
 
 # A column on a background with a border and round corners. nil follows the palette;
 # a colour with alpha 0 (`Kilim.rgb(0, 0, 0, 0)`) draws no border.
-pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = Kilim::Theme::PANEL_PAD, spacing : Float32 = Kilim::Theme::PANEL_PAD,
+pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32 = PANEL_PAD, spacing : Float32 = PANEL_PAD,
               background : Kilim::Canvas::Color? = nil, border : Kilim::Canvas::Color? = nil, radius : Float32? = nil,
               sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit) : Kilim::Panel::Panel
   Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)
