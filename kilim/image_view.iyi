@@ -16,6 +16,9 @@ pub class ImageView < Widget
   # The size it asks for, whatever the image's; nil: the image's own.
   getter size : Size?
 
+  # Corner radius of the drawn image; nil: the style's (border-radius).
+  property radius : Float32? = nil
+
   pub def style_type : String
     "image"
   end
@@ -50,7 +53,7 @@ pub class ImageView < Widget
     return if img.nil?
     b = bounds
     return if b.w <= 0 || b.h <= 0
-    c.draw_image(img, ImageView.fit(img, b))
+    c.draw_image(img, ImageView.fit(img, b), @radius || style.radius)
   end
 
   # The largest rect with img's aspect ratio that fits in b, centred in it.

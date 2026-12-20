@@ -139,7 +139,7 @@ pub abstract class Widget
     w = scrollbar_w
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      c.fill_round_rect(Rect.new(x_right - w, y, w, h), part_radius(sb.radius, w / 2), sb.background)
+      sb.paint_background(c, Rect.new(x_right - w, y, w, h), part_radius(sb.radius, w / 2))
     else
       c.fill_round_rect(Rect.new(x_right - w, y, w, h), w / 2, c.palette.scrollbar)
     end

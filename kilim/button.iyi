@@ -41,7 +41,7 @@ pub class Button < Widget
   pub def draw(c : Canvas) : Nil
     s = style
     draw_shadow(c, bounds, s.radius, s)
-    c.fill_round_rect(bounds, s.radius, s.background)
+    s.paint_background(c, bounds, s.radius)
     draw_border(c, bounds, s.radius, s.border_color, s)
     # Centred: the same as the padding in when it fits, and right in a wider slot.
     f = s.font

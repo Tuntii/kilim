@@ -9,6 +9,7 @@ import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
 import kilim/style::{Style, Insets}
+import kilim/gradient::{Gradient}
 
 pub enum Axis
   Row
@@ -41,6 +42,11 @@ pub class Box < Widget
   # What it draws behind and around its children; transparent draws nothing.
   def fill_color(s : Style) : Color
     s.background
+  end
+
+  # The gradient drawn instead of fill_color; nil: none.
+  def fill_gradient(s : Style) : Gradient?
+    s.gradient
   end
 
   def edge_color(s : Style) : Color
@@ -185,9 +191,14 @@ pub class Box < Widget
     s = style
     k = corner(s)
     bg = fill_color(s)
+    g = fill_gradient(s)
     # A shadow shows only under a background (inside a bare row it would be a grey slab).
-    draw_shadow(c, bounds, k, s) if bg.a > 0
-    c.fill_round_rect(bounds, k, bg) if bg.a > 0
+    draw_shadow(c, bounds, k, s) if bg.a > 0 || g
+    if g
+      c.fill_gradient(bounds, k, g)
+    elsif bg.a > 0
+      c.fill_round_rect(bounds, k, bg)
+    end
     # Children outside the clip (scrolled away) are skipped.
     @kids.each { |w| w.draw(c) if c.visible?(w.bounds) }
     edge = edge_color(s)
