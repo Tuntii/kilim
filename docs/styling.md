@@ -60,6 +60,11 @@ APP_STYLE = <<-STYLE
 
   toggle
     accent-color brand
+    ::track
+      width 40
+      height 22
+    ::knob
+      shadow 0 1 2 #0003
   STYLE
 
 def main : Int32
@@ -200,6 +205,7 @@ A colour, font, padding or spacing given to a builder directly
 | `font-weight` | `normal`, `bold` or a number (600 and up is bold) | yes |
 | `height` | a number | no |
 | `min-width` | a number | no |
+| `width` | a number (a part's width; see Parts) | no |
 | `border-width` | a number (0: no outline) | no |
 | `border` | a width and a colour, in either order: `border 2 #ddd` | no |
 | `shadow` (`box-shadow`) | `x y blur [spread] colour`, or `none` | no |
@@ -260,7 +266,8 @@ button
 | `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
-| `scroll`, `image` | nothing yet: they can be matched (`scroll label { ... }`) |
+| `scroll` | its `scrollbar` part (see Parts) |
+| `image` | nothing yet: it can be matched (`image` inside a `row`, ...) |
 
 Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `textbox`,
@@ -272,6 +279,60 @@ only `*`, classes and ids reach it) and reads its resolved values from
 `style` (`style.background`, `style.padding.l`, `style.font`, ...). Name your
 types when you parse the sheet: `Kilim.css(text, ["meter"])`; an unknown type
 is an error otherwise, so a typo does not go unnoticed.
+
+## Parts
+
+The pieces of a widget, its slider thumb, toggle knob, list rows, scroll thumb,
+are reached the way CSS reaches pseudo-elements: `widget::part`.
+
+```
+slider
+  ::thumb
+    width 20
+    height 20
+    radius pill
+    background brand
+    shadow 0 1 3 #0003
+    :hover
+      background brand darker 10%
+
+list-view::row:selected { background: brand-soft; color: brand; }
+toggle::knob { shadow: 0 1 2 #0003; }
+```
+
+| Widget | Parts |
+|---|---|
+| `slider` | `track`, `fill` (the part before the thumb), `thumb` |
+| `toggle` | `track` (`:checked` when on), `knob` |
+| `checkbox` | `box`, `mark` (the tick: `color`) |
+| `radio-group` | `option` (each circle), `dot` (inside the checked one) |
+| `progress-bar` | `track`, `fill` |
+| `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
+| `list-view` | `row`, `header` |
+| `scroll`, `text-area`, `dropdown-list` | `scrollbar` (the thumb); a list's is its `scroll`'s |
+| `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
+| `dropdown` | `arrow` (`color`) |
+
+A part reads `background`, `color`, `border-color`, `border-width`, `radius`,
+`shadow`, and `width` and `height`. Sizes are in units; a size or radius a part
+does not set is worked out as before (a toggle's knob from its track, a radio's
+dot from its circle), so making a track bigger makes what sits in it bigger. A
+part inherits text colour, font and accent from its widget.
+
+**States.** States written before `::` are the widget's (`slider:hover::thumb`);
+after it they are the part's (`list-view::row:hover`). For a slider thumb or a
+toggle knob the two are the same. A list row, a tab and a radio option have
+their own: `:hover`, `:active`, `:focus`, `:checked` (a radio option) and
+`:selected` (a row, a tab; also the chosen `dropdown-option`). A state may change
+colours, outlines, corners and shadows, never sizes or padding: a list does not
+measure its rows again when the pointer moves.
+
+**Older sheets.** A widget's own properties still paint the parts they painted
+before (`toggle { accent-color: red }` colours the track when on), because kilim's
+default sheet binds each part to them with `widget(<property>)`, the value of that
+property on the part's widget. You can use it too:
+`slider::fill { background: widget(accent-color) darker 10%; }`. A part rule beats
+it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
 
 ## Colours and values
 
@@ -349,7 +410,7 @@ yourself: `Kilim::Css::Stylesheet.parse(text)` returns the sheet or a
 
 ## Not yet
 
-Stylesheets set colours, corners, spacing, sizes, fonts, outlines, shadows
-and colour transitions. Layout (positions, flex) is not in them yet. A
-slider's thumb, a toggle's knob, a radio row under the pointer and the
-scrollbars follow the palette (`--button-*`, `--on-accent`, `--scrollbar`).
+Stylesheets set colours, corners, spacing, sizes, fonts, outlines, shadows,
+colour transitions and widget parts. Next: outlines and corners per side,
+letter spacing, line height, text alignment, opacity and the pointer's cursor.
+Layout (positions, flex) and transitions on parts are not in them yet.

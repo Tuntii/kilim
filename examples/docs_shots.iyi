@@ -131,6 +131,11 @@ STYLED_CSS = <<-CSS
 
   toggle
     accent-color brand
+    ::track
+      width 40
+      height 22
+    ::knob
+      shadow 0 1 2 #0003
   CSS
 
 def main : Int32
