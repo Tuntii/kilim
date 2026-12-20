@@ -111,6 +111,7 @@ pub class Style
     s.tr_color = @tr_color
     s.tr_border = @tr_border
     s.tr_accent = @tr_accent
+    s.gradient = @gradient
     s
   end
 
@@ -160,6 +161,9 @@ pub class Style
       {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
       {@width, @border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
       b << @bold
+      if g = @gradient
+        b << ';' << g.key
+      end
     end
   end
 
@@ -168,7 +172,14 @@ pub class Style
       @radius == o.radius && @border_width == o.border_width && @shadow_color == o.shadow_color &&
       @shadow_x == o.shadow_x && @shadow_y == o.shadow_y && @shadow_blur == o.shadow_blur &&
       @shadow_spread == o.shadow_spread && @tr_background == o.tr_background && @tr_color == o.tr_color &&
-      @tr_border == o.tr_border && @tr_accent == o.tr_accent
+      @tr_border == o.tr_border && @tr_accent == o.tr_accent && same_gradient?(o)
+  end
+
+  def same_gradient?(o : Style) : Bool
+    a = @gradient
+    b = o.gradient
+    return b.nil? if a.nil?
+    !b.nil? && a.key == b.key
   end
 end
 

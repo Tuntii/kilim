@@ -8,6 +8,7 @@ import std/float
 import std/text
 import std/math::{Math}
 import kilim/canvas::{Color}
+import kilim/gradient::{Gradient, Stop}
 
 # The largest number a value can hold; anything beyond is clamped to it.
 pub NUM_MAX = 100000_f32
@@ -255,6 +256,75 @@ pub class MixExpr < Expr
   @t : Expr
 end
 
+# linear-gradient(<angle>deg, <colour> [<pos>%], ...): only background takes it.
+pub class GradientExpr < Expr
+  # Degrees; 180 when left out.
+  getter angle : Float32
+  # Each colour and its position as a fraction; nil: spread between its neighbours.
+  getter stops : Array(Tuple(Expr, Float32?))
+
+  def initialize(@angle : Float32, @stops : Array(Tuple(Expr, Float32?)))
+  end
+
+  pub def number(v : Vars, depth : Int32 = 0) : Float32?
+    nil
+  end
+
+  # A gradient is not one colour.
+  pub def color(v : Vars, depth : Int32 = 0) : Color?
+    nil
+  end
+
+  pub def kind : Int32
+    KIND_COLOR
+  end
+
+  pub def widget_expr : WidgetExpr?
+    @stops.each do |s|
+      if w = s[0].widget_expr
+        return w
+      end
+    end
+    nil
+  end
+
+  # The gradient with every colour resolved; nil if one does not resolve. Stops with
+  # no position are spread as CSS spreads them: the first at 0, the last at 1, the
+  # ones between evenly between their placed neighbours.
+  pub def gradient(v : Vars) : Gradient?
+    n = @stops.size
+    pos = Array(Float32?).new(n) { |i| @stops[i][1] }
+    pos[0] = 0_f32 if pos[0].nil?
+    pos[n - 1] = 1_f32 if pos[n - 1].nil?
+    i = 0
+    while i < n
+      if pos[i].nil?
+        a = i - 1
+        b = i
+        while pos[b].nil?
+          b += 1
+        end
+        pa = pos[a] || 0_f32
+        pb = pos[b] || 1_f32
+        j = i
+        while j < b
+          pos[j] = pa + (pb - pa) * (j - a).to_f32 / (b - a).to_f32
+          j += 1
+        end
+        i = b
+      end
+      i += 1
+    end
+    out_stops = [] of Stop
+    @stops.each_with_index do |s, idx|
+      c = s[0].color(v, 1)
+      return nil if c.nil?
+      out_stops << Stop.new(c, pos[idx] || 0_f32)
+    end
+    Gradient.new(@angle, out_stops)
+  end
+end
+
 # A calc() operation: + - * /, or '<' for min and '>' for max.
 pub class CalcExpr < Expr
   pub def widget_expr : WidgetExpr?
@@ -313,6 +383,7 @@ pub class Scanner
     @easy = false
     @percent_ok = false
     @in_transition = false
+    @deg_ok = false
   end
 
   # Fails if a declaration reads widget() and a selector has no part (nil: inline).
@@ -651,7 +722,7 @@ pub class Scanner
       fail(l, k, "#{u} goes only in transition")
       return placeholder
     end
-    unless unit.empty? || u == "px" || dur
+    unless unit.empty? || u == "px" || dur || (u == "deg" && @deg_ok)
       fail(l, k, "unknown unit '#{unit}'")
       return placeholder
     end
@@ -684,6 +755,7 @@ pub class Scanner
       @percent_ok = false
       close(l, k, "mix() takes two colours and a number")
       MixExpr.new(a, b, t)
+    when "linear-gradient" then linear_gradient(l, k, depth)
     when "calc"
       outer = @fn
       @fn = name
@@ -708,6 +780,61 @@ pub class Scanner
       fail(l, k, "unknown function '#{name}()'")
       placeholder
     end
+  end
+
+  # linear-gradient([<angle>deg,] <colour> [<pos>%], <colour> [<pos>%], ...): 2 to 8 stops.
+  def linear_gradient(l : Int32, k : Int32, depth : Int32) : Expr
+    msg = "linear-gradient() takes an angle and 2 to 8 colours"
+    angle = 180_f32
+    skip_space
+    c = peek
+    if c.ascii_number? || c == '.' || ((c == '-' || c == '+') && (peek(1).ascii_number? || peek(1) == '.'))
+      al = @line
+      ak = @col
+      @deg_ok = true
+      a = number(al, ak)
+      @deg_ok = false
+      return placeholder if failed?
+      unless @i >= 3 && @chars[@i - 3].downcase == 'd' && @chars[@i - 2].downcase == 'e' && @chars[@i - 1].downcase == 'g'
+        fail(al, ak, "a gradient's angle is in deg")
+        return placeholder
+      end
+      angle = a.number(Vars.new) || 180_f32
+      comma(l, k, msg)
+    end
+    stops = [] of Tuple(Expr, Float32?)
+    loop do
+      return placeholder if failed?
+      col = arg(depth)
+      return placeholder if failed?
+      pos = nil
+      skip_space
+      if peek.ascii_number? || peek == '.'
+        pl = @line
+        pk = @col
+        outer = @percent_ok
+        @percent_ok = true
+        p = number(pl, pk)
+        @percent_ok = outer
+        return placeholder if failed?
+        unless @chars[@i - 1] == '%'
+          fail(pl, pk, msg)
+          return placeholder
+        end
+        pos = p.number(Vars.new)
+      end
+      stops << {col, pos}
+      skip_space
+      break unless peek == ','
+      advance
+    end
+    close(l, k, msg)
+    return placeholder if failed?
+    if stops.size < 2 || stops.size > 8
+      fail(l, k, msg)
+      return placeholder
+    end
+    GradientExpr.new(angle, stops)
   end
 
   def widget_call(l : Int32, k : Int32) : Expr
@@ -2070,6 +2197,10 @@ class SheetParser < Scanner
 
   # Checks a declaration's values and puts them in their stored form.
   def decl(prop : Prop, name : String, values : Array(Expr), l : Int32, k : Int32) : Decl?
+    if values.any?(&.is_a?(GradientExpr)) && !(prop == Prop::Background && values.size == 1)
+      fail(l, k, "only background takes a gradient")
+      return nil
+    end
     case prop
     when Prop::Padding
       if !(values.size == 1 || values.size == 2 || values.size == 4) || values.any? { |v| v.kind == KIND_COLOR || v.kind == KIND_IDENT }

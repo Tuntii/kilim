@@ -386,8 +386,14 @@ pub class Styler
     v = d.values
     case d.prop
     when Prop::Background
-      if c = v[0].color(@vars)
+      if (ge = v[0]).is_a?(GradientExpr)
+        if g = ge.gradient(@vars)
+          s.gradient = g
+          s.background = g.stops[0].color
+        end
+      elsif c = v[0].color(@vars)
         s.background = c
+        s.gradient = nil
       end
     when Prop::Color
       if c = v[0].color(@vars)

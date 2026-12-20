@@ -196,6 +196,9 @@ pub EXACT_CODES = {
   "one part per selector" => "css.one_part",
   "widget() goes only in a part's rule" => "css.widget_outside_part",
   "widget() takes a property" => "css.widget_property",
+  "linear-gradient() takes an angle and N to N colours" => "css.gradient_values",
+  "only background takes a gradient" => "css.gradient_property",
+  "a gradient's angle is in deg" => "css.gradient_angle",
 }
 
 # Templates that start with something of the developer's or kilim's (a quoted name, a
