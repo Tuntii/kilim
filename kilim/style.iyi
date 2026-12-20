@@ -31,6 +31,19 @@ pub class Style
   property min_width : Float32 = 0_f32
   property bold : Bool = false
   property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
+  # The outline's width: 1 is the one-pixel outline, 0 none.
+  property border_width : Float32 = 1_f32
+  # One outer shadow; a transparent colour is none.
+  property shadow_x : Float32 = 0_f32
+  property shadow_y : Float32 = 0_f32
+  property shadow_blur : Float32 = 0_f32
+  property shadow_spread : Float32 = 0_f32
+  property shadow_color : Color = CLEAR
+  # How long (ms) a change of each colour takes to show; 0 at once.
+  property tr_background : Float32 = 0_f32
+  property tr_color : Float32 = 0_f32
+  property tr_border : Float32 = 0_f32
+  property tr_accent : Float32 = 0_f32
 
   pub def font : Font
     Font.new(@font_size, @bold)
@@ -67,15 +80,19 @@ pub class Style
   # Every value, as text: equal styles have equal keys.
   pub def content_key : String
     String.build do |b|
-      {@background, @color, @border_color, @accent, @muted}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
+      {@background, @color, @border_color, @accent, @muted, @shadow_color}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
       {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
+      {@border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
       b << @bold
     end
   end
 
   pub def same?(o : Style) : Bool
     layout_same?(o) && inherit_same?(o) && @background == o.background && @border_color == o.border_color &&
-      @radius == o.radius
+      @radius == o.radius && @border_width == o.border_width && @shadow_color == o.shadow_color &&
+      @shadow_x == o.shadow_x && @shadow_y == o.shadow_y && @shadow_blur == o.shadow_blur &&
+      @shadow_spread == o.shadow_spread && @tr_background == o.tr_background && @tr_color == o.tr_color &&
+      @tr_border == o.tr_border && @tr_accent == o.tr_accent
   end
 end
 

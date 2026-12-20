@@ -263,6 +263,47 @@ pub class Styler
       if n = v[0].number(@vars)
         s.min_width = Math.max(n, 0_f32)
       end
+    when Prop::BorderWidth
+      if n = v[0].number(@vars)
+        s.border_width = n.clamp(0_f32, 100_f32)
+      end
+    when Prop::Border
+      n = v[0].number(@vars)
+      c = v[1].color(@vars)
+      if n && c
+        s.border_width = n.clamp(0_f32, 100_f32)
+        s.border_color = c
+      end
+    when Prop::Shadow
+      if v.size == 1
+        s.shadow_color = Color.new(0_u8, 0_u8, 0_u8, 0_u8)
+      else
+        x = v[0].number(@vars)
+        y = v[1].number(@vars)
+        b = v[2].number(@vars)
+        sp = v[3].number(@vars)
+        c = v[4].color(@vars)
+        if x && y && b && sp && c
+          s.shadow_x = x
+          s.shadow_y = y
+          s.shadow_blur = b.clamp(0_f32, 200_f32)
+          s.shadow_spread = sp
+          s.shadow_color = c
+        end
+      end
+    when Prop::Transition
+      s.tr_background = s.tr_color = s.tr_border = s.tr_accent = 0_f32
+      i = 0
+      while i + 1 < v.size
+        name = (e = v[i]).is_a?(IdentExpr) ? e.name : ""
+        ms = (v[i + 1].number(@vars) || 0_f32).clamp(0_f32, 10000_f32)
+        all = name == "all"
+        s.tr_background = ms if all || name == "background" || name == "background-color"
+        s.tr_color = ms if all || name == "color"
+        s.tr_border = ms if all || name == "border-color"
+        s.tr_accent = ms if all || name == "accent-color"
+        i += 2
+      end
     when Prop::Padding
       t = v[0].number(@vars)
       r = v[1].number(@vars)

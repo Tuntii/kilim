@@ -72,7 +72,7 @@ CSS_COLOUR_NAMES = ["red", "green", "blue", "yellow", "orange", "purple", "pink"
                     "cyan", "magenta", "aqua", "fuchsia", "lime", "maroon", "navy", "olive", "silver", "teal"]
 
 # Words a value means by themselves: never variable names.
-pub KEYWORDS = ["black", "white", "transparent", "normal", "bold", "darker", "lighter"]
+pub KEYWORDS = ["black", "white", "transparent", "normal", "bold", "darker", "lighter", "none"]
 
 # What a literal is, so a property can refuse the wrong kind when the sheet is parsed.
 pub KIND_ANY = 0
@@ -107,6 +107,10 @@ pub class NumExpr < Expr
   pub def kind : Int32
     KIND_NUM
   end
+end
+
+# A duration in milliseconds (`150ms`, `0.2s`), only in transition.
+pub class DurExpr < NumExpr
 end
 
 pub class ColorExpr < Expr
@@ -252,6 +256,12 @@ pub class Scanner
     @var_uses = [] of Tuple(String, Int32, Int32, String)
     @easy = false
     @percent_ok = false
+    @in_transition = false
+  end
+
+  # Parsing a transition's values: durations and property names are allowed.
+  pub def in_transition=(v : Bool) : Nil
+    @in_transition = v
   end
 
   # In the easy form a line ends a declaration: skip_space stops before a newline.
@@ -446,11 +456,13 @@ pub class Scanner
     when "transparent" then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8, 0_u8))
     when "white"       then ColorExpr.new(Color.new(255_u8, 255_u8, 255_u8))
     when "black"       then ColorExpr.new(Color.new(0_u8, 0_u8, 0_u8))
-    when "normal", "bold" then IdentExpr.new(name.downcase)
+    when "normal", "bold", "none" then IdentExpr.new(name.downcase)
     when "darker", "lighter"
       fail(l, k, "#{name.downcase} goes after a colour")
       placeholder
     else
+      # In transition, names are the properties it animates.
+      return IdentExpr.new(name.downcase) if @in_transition
       # A bare name is a variable: `brand` is var(--brand).
       @var_uses << {name, l, k, name}
       VarExpr.new(name, nil)
@@ -557,7 +569,13 @@ pub class Scanner
       pct = true
     end
     unit = pct ? "" : ident
-    unless unit.empty? || unit.downcase == "px"
+    u = unit.downcase
+    dur = u == "ms" || u == "s"
+    if dur && !@in_transition
+      fail(l, k, "#{u} goes only in transition")
+      return placeholder
+    end
+    unless unit.empty? || u == "px" || dur
       fail(l, k, "unknown unit '#{unit}'")
       return placeholder
     end
@@ -568,6 +586,10 @@ pub class Scanner
     exp.abs.times { p *= 10 }
     r = exp < 0 ? m / p : m * p
     r = r / 100 if pct
+    if dur
+      ms = u == "s" ? r * 1000 : r
+      return DurExpr.new(clamp_num(neg ? -ms : ms) || 0_f32)
+    end
     NumExpr.new(clamp_num(neg ? -r : r) || 0_f32)
   end
 
@@ -773,6 +795,10 @@ pub enum Prop
   MinWidth
   AccentColor
   MutedColor
+  BorderWidth
+  Border
+  Shadow
+  Transition
 end
 
 # Property names, aliases included.
@@ -781,8 +807,12 @@ PROPS = {
   "border-color" => Prop::BorderColor, "radius" => Prop::Radius, "border-radius" => Prop::Radius,
   "padding" => Prop::Padding, "gap" => Prop::Gap, "font-size" => Prop::FontSize, "font-weight" => Prop::FontWeight,
   "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
-  "muted-color" => Prop::MutedColor,
+  "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
+  "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
 }
+
+# What transition can animate, as written: background, color, border-color, accent-color.
+TRANSITIONS = ["background", "background-color", "color", "border-color", "accent-color"]
 
 # The types a selector may name; an app adds its own widgets' through `types`.
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "text-area", "dropdown",
@@ -1261,7 +1291,9 @@ class SheetParser < Scanner
       end
       skip_space
       advance if peek == ':'
+      self.in_transition = !var && name == "transition"
       values = line_values
+      self.in_transition = false
       return if failed?
       if values.empty?
         fail(l, k, "a value is missing")
@@ -1307,6 +1339,11 @@ class SheetParser < Scanner
     loop do
       skip_space
       break if failed? || eof? || eol? || peek == ';' || peek == '}'
+      if @in_transition && peek == ','
+        advance
+        values << IdentExpr.new(",")
+        next
+      end
       values << value
     end
     values
@@ -1750,11 +1787,18 @@ class SheetParser < Scanner
       end
       advance
       values = [] of Expr
+      self.in_transition = !var && name == "transition"
       loop do
         skip_space
         break if failed? || eof? || peek == ';' || peek == '}'
+        if @in_transition && peek == ','
+          advance
+          values << IdentExpr.new(",")
+          next
+        end
         values << value
       end
+      self.in_transition = false
       return acc if failed?
       if values.empty?
         fail(l, k, "a value is missing")
@@ -1779,6 +1823,42 @@ class SheetParser < Scanner
     end
   end
 
+  # `150ms`, `background 0.2s, color 100ms` or `none`, stored as pairs: a property
+  # name ("all" for none given) and a duration.
+  def transition(values : Array(Expr), l : Int32, k : Int32) : Decl?
+    v = values[0]
+    return Decl.new(Prop::Transition, values) if values.size == 1 && v.is_a?(IdentExpr) && v.name == "none"
+    acc = [] of Expr
+    group = [] of Expr
+    i = 0
+    while i <= values.size
+      e = i < values.size ? values[i] : nil
+      if e.nil? || (e.is_a?(IdentExpr) && e.name == ",")
+        d = group.size > 0 ? group[group.size - 1] : nil
+        unless d.is_a?(DurExpr) && group.size <= 2
+          fail(l, k, "transition takes a duration (150ms, 0.2s)")
+          return nil
+        end
+        name = "all"
+        if group.size == 2
+          p = group[0]
+          unless p.is_a?(IdentExpr) && TRANSITIONS.includes?(p.name)
+            fail(l, k, "transition animates background, color, border-color or accent-color")
+            return nil
+          end
+          name = p.name
+        end
+        acc << IdentExpr.new(name)
+        acc << d
+        group = [] of Expr
+      else
+        group << e
+      end
+      i += 1
+    end
+    Decl.new(Prop::Transition, acc)
+  end
+
   # Checks a declaration's values and puts them in their stored form.
   def decl(prop : Prop, name : String, values : Array(Expr), l : Int32, k : Int32) : Decl?
     case prop
@@ -1791,6 +1871,32 @@ class SheetParser < Scanner
       v = [v[0], v[0], v[0], v[0]] if v.size == 1
       v = [v[0], v[1], v[0], v[1]] if v.size == 2
       Decl.new(prop, v)
+    when Prop::Border
+      a = values[0]
+      b = values.size == 2 ? values[1] : a
+      if values.size == 2 && (a.kind == KIND_COLOR || b.kind == KIND_NUM)
+        a, b = b, a
+      end
+      if values.size != 2 || a.kind == KIND_COLOR || a.kind == KIND_IDENT || b.kind == KIND_NUM || b.kind == KIND_IDENT
+        fail(l, k, "border takes a width and a colour")
+        return nil
+      end
+      Decl.new(prop, [a, b] of Expr)
+    when Prop::Shadow
+      v = values[0]
+      return Decl.new(prop, values) if values.size == 1 && v.is_a?(IdentExpr) && v.name == "none"
+      n = values.size
+      ok = (n == 4 || n == 5) && values[n - 1].kind != KIND_NUM && values[n - 1].kind != KIND_IDENT
+      (n - 1).times { |i| ok = false if values[i].kind == KIND_COLOR || values[i].kind == KIND_IDENT } if ok
+      unless ok
+        fail(l, k, "shadow takes x y blur [spread] colour, or none")
+        return nil
+      end
+      v = values
+      v = [v[0], v[1], v[2], NumExpr.new(0_f32), v[3]] of Expr if n == 4
+      Decl.new(prop, v)
+    when Prop::Transition
+      transition(values, l, k)
     when Prop::FontWeight
       v = values[0]
       if values.size == 1 && v.is_a?(IdentExpr) && (v.name == "normal" || v.name == "bold")
