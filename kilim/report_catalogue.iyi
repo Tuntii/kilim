@@ -8,7 +8,6 @@
 module kilim/report_catalogue
 
 import std/set
-import kilim/css::{PROPS, KNOWN_TYPES, KEYWORDS}
 import kilim/report_text::{normalise, slug, EXACT_CODES, PREFIX_CODES, SUFFIX_CODES}
 
 # The reasons each backend's fatal path names, as written at its call.
@@ -55,10 +54,13 @@ pub def known_code?(kind : String, code : String) : Bool
   end
 end
 
-# Every word of message is one kilim's messages use, a hex error code or a placeholder
-# (N, NxN, '…', <path>, <id>).
-pub def known_words?(message : String) : Bool
+# Every word of message is one kilim's messages use (these tables, plus extra: the
+# receiver adds the stylesheet's property, type and keyword names, which this module
+# cannot import without a cycle), a hex error code or a placeholder (N, NxN, '…',
+# <path>, <id>).
+pub def known_words?(message : String, extra : Array(String) = [] of String) : Bool
   vocab = vocabulary
+  extra.each { |t| words(t).each { |w| vocab << w.downcase } }
   words(message).all? { |w| vocab.includes?(w.downcase) || number_word?(w) || hex_word?(w) }
 end
 
@@ -70,9 +72,6 @@ def vocabulary : Set(String)
   SUFFIX_CODES.each { |p| texts << p[0] }
   PLATFORM_REASONS.each { |area, reasons| texts << area; reasons.each { |r| texts << r } }
   MISUSE.each_value { |m| texts << m }
-  PROPS.each_key { |k| texts << k }
-  KNOWN_TYPES.each { |t| texts << t }
-  KEYWORDS.each { |k| texts << k }
   texts.each { |t| words(t).each { |w| v << w.downcase } }
   v
 end
