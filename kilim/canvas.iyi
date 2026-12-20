@@ -8,6 +8,7 @@ pub import kilim/color
 # Color lives in kilim/color (Image needs it too); the name stays here for importers.
 pub alias Color = Kilim::Color::Color
 import kilim/image::{Image}
+import kilim/gradient::{Gradient}
 import kilim/report::{Report}
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
@@ -271,4 +272,78 @@ pub abstract class Canvas
   pub abstract def pop_clip : Nil
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?
   pub abstract def visible?(r : Rect) : Bool
+
+  # --- gradients and rounded images: rendered once per size, then drawn as images ---
+
+  # Device pixels per logical unit; the backends that scale answer their own.
+  pub def density : Float32
+    1_f32
+  end
+
+  # Most pixels one gradient is rendered at; a larger area gets a smaller render,
+  # stretched by draw_image.
+  GRADIENT_CAP = 4_194_304
+  # How many renders (and rounded copies) are kept.
+  PAINT_CACHE = 32
+
+  @gradients = {} of String => Image
+  @gradient_keys = [] of String
+  @rounded = {} of String => Tuple(Image, Image)
+  @rounded_keys = [] of String
+  getter gradient_renders : Int32 = 0
+  getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
+
+  pub def gradient_cache_size : Int32
+    @gradients.size
+  end
+
+  # g over r with its corners rounded by radius.
+  pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
+    return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
+    return if g.stops.empty?
+    d = density
+    fw = r.w * d
+    fh = r.h * d
+    f = fw * fh > GRADIENT_CAP ? Math.sqrt(GRADIENT_CAP / (fw * fh)) : 1_f32
+    pw = Math.max(1, (fw * f).floor.to_i)
+    ph = Math.max(1, (fh * f).floor.to_i)
+    rp = Canvas.corner(r, radius) * d * f
+    key = "#{g.key}|#{pw}x#{ph}|#{rp}"
+    img = @gradients[key]?
+    unless img
+      img = g.render(pw, ph, rp)
+      @gradient_renders += 1
+      remember(@gradients, @gradient_keys, key, img)
+    end
+    @last_gradient_size = {pw, ph}
+    draw_image(img, r)
+  end
+
+  # img scaled into r with its corners rounded by radius (logical units).
+  pub def draw_image(img : Image, r : Rect, radius : Float32) : Nil
+    return unless r.w > 0 && r.h > 0
+    rad = Canvas.corner(r, radius)
+    return draw_image(img, r) if rad <= 0
+    rx = rad * img.width / r.w
+    ry = rad * img.height / r.h
+    # The entry keeps its source, so the object_id it is filed under is not reused.
+    key = "#{img.object_id}|#{rx}|#{ry}"
+    if e = @rounded[key]?
+      return draw_image(e[1], r)
+    end
+    cut = img.rounded(rx, ry)
+    @rounded[key] = {img, cut}
+    @rounded_keys << key
+    if @rounded_keys.size > PAINT_CACHE
+      @rounded.delete(@rounded_keys.shift)
+    end
+    draw_image(cut, r)
+  end
+
+  def remember(h : Hash(String, Image), keys : Array(String), key : String, img : Image) : Nil
+    h[key] = img
+    keys << key
+    h.delete(keys.shift) if keys.size > PAINT_CACHE
+  end
+
 end

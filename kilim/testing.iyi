@@ -67,7 +67,11 @@ pub class RecordCanvas < Canvas
     end
   end
 
+  # The last image drawn, to check which one it was.
+  getter last_image : Image = Image.new(1, 1, "\0\0\0\0")
+
   pub def draw_image(img : Image, r : Rect) : Nil
+    @last_image = img
     record("image #{img.width}x#{img.height} #{r.x},#{r.y},#{r.w},#{r.h}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
   end
 
