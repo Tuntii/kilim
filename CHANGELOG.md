@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.0](https://github.com/Tuntii/kilim/compare/v0.12.0...v0.13.0) (2026-12-21)
+
+### Features
+
+* **paint:** vector paths, filled and stroked, anti-aliased on every backend ([1df8b51](https://github.com/Tuntii/kilim/commit/1df8b5107f01057ed2e7f43abd1bf4b24bd2a936))
+
+### Bug Fixes
+
+* **image:** a growing copy is bilinear, not nearest pixel ([977807e](https://github.com/Tuntii/kilim/commit/977807e53ff7d4dc44f3ab37177ddf7eec5fd0e3))
+
+### Performance
+
+* image, paint and text caches drop the least lately used, not everything ([8e713c0](https://github.com/Tuntii/kilim/commit/8e713c00b5e7ae4ddd381dd671117e2d43640849))
+* **win32:** smooth curves, a 1 ms timer for frame waits, a larger text cache, frame stats ([f966185](https://github.com/Tuntii/kilim/commit/f966185904e6bdb82372e902451167c1118e725d))
+
 ## [0.12.0](https://github.com/Tuntii/kilim/compare/v0.11.0...v0.12.0) (2026-12-20)
 
 ### Features
