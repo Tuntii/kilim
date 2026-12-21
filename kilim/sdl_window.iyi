@@ -13,6 +13,7 @@ import kilim/canvas::{Palette}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
+import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
@@ -42,6 +43,10 @@ import std/shared_proc::{SharedProc}
   end
 {% end %}
 
+# The SDL_SystemCursor of each Cursor, in its order: DEFAULT, POINTER, TEXT, CROSSHAIR,
+# MOVE, NOT_ALLOWED, EW_RESIZE, NS_RESIZE.
+CURSOR_IDS = [0, 11, 1, 3, 9, 10, 7, 8]
+
 pub class SdlWindow
   getter ui : Ui
   # Raw SDL_Window*; for SDL calls kilim does not bind.
@@ -70,6 +75,8 @@ pub class SdlWindow
     @pacer = Pacer.new
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
+    @cursors = CURSOR_IDS.map { |id| LibSDL3.SDL_CreateSystemCursor(id) }
+    @cursor = Cursor::Default
     # The event every inbox pushes to wake the loop.
     @wake_type = LibSDL3.SDL_RegisterEvents(1)
     sdl_fatal("SDL_RegisterEvents") if @wake_type == 0_u32
@@ -261,7 +268,10 @@ pub class SdlWindow
     # so a frame that changed anything repaints the whole window.
     # shortcut: draw into a target texture and repaint only the damage when SDL's
     # software renderer matters (it pays ~2.7 ms per 480x420 frame on CI).
-    return unless @ui.prepare
+    changed = @ui.prepare
+    # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
+    sync_cursor
+    return unless changed
     @ui.paint(@ui.surface)
     LibSDL3.SDL_RenderPresent(@renderer)
   end
@@ -271,6 +281,13 @@ pub class SdlWindow
     w = h = 0
     LibSDL3.SDL_GetWindowSize(@handle, pointerof(w), pointerof(h))
     @ui.resize(w.to_f32, h.to_f32)
+  end
+
+  def sync_cursor : Nil
+    c = @ui.cursor
+    return if c == @cursor
+    @cursor = c
+    LibSDL3.SDL_SetCursor(@cursors[c.value])
   end
 
   def sync_text_input : Nil
@@ -384,4 +401,7 @@ pub class SdlWindow
   @wake_type : UInt32
   @watch : LibSDL3::EventFilter
   @watch_box : Void*
+  @cursors : Array(Void*)
+  # The cursor last shown.
+  @cursor : Cursor
 end

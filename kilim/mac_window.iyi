@@ -17,6 +17,7 @@ import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/geom::{Rect}
 import kilim/ui::{Ui}
+import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
@@ -46,6 +47,9 @@ MOD_COMMAND = 1_u64 << 20
 # Titled, closable, miniaturizable, resizable; buffered backing.
 WINDOW_STYLE = 15_u64
 BACKING_BUFFERED = 2_u64
+# The NSCursor of each Cursor, in its order.
+CURSOR_NAMES = ["arrowCursor", "pointingHandCursor", "IBeamCursor", "crosshairCursor",
+  "openHandCursor", "operationNotAllowedCursor", "resizeLeftRightCursor", "resizeUpDownCursor"]
 
 # What every window shares: the app is set up once, the view class registered once.
 class Shared
@@ -260,6 +264,7 @@ pub class MacWindow
     @handle = null
     @number = 0_i64
     @marked = ""
+    @cursor = Cursor::Default
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the view's copy is invisible to the GC.
     @box = null
@@ -488,7 +493,10 @@ pub class MacWindow
   # Only what changed is drawn into the bitmap, which keeps the rest, and copied to the screen.
   def present : Nil
     sync_ime
-    return unless r = @ui.prepare
+    r = @ui.prepare
+    # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
+    sync_cursor
+    return unless r
     @canvas.begin_frame
     @ui.paint(r)
     @canvas.end_frame
@@ -630,6 +638,13 @@ pub class MacWindow
     get_rect(@handle, "convertRectToScreen:", w, null, false)
   end
 
+  def sync_cursor : Nil
+    c = @ui.cursor
+    return if c == @cursor
+    @cursor = c
+    send(send(cls("NSCursor"), CURSOR_NAMES[c.value]), "set")
+  end
+
   # Ui dropped the preedit (focus moved): the input method drops its composition too.
   def sync_ime : Nil
     return if @marked.empty? || @ui.preedit == @marked
@@ -694,4 +709,6 @@ pub class MacWindow
   @box : Void*
   # The input method's marked text, as last set (NSTextInputClient).
   @marked : String
+  # The cursor last shown.
+  @cursor : Cursor
 end

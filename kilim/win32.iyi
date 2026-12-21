@@ -103,6 +103,7 @@ lib ::LibWin
   fun SetWindowLongPtrW(hwnd : Void*, index : Int32, value : Int64) : Int64
   fun GetWindowLongPtrW(hwnd : Void*, index : Int32) : Int64
   fun LoadCursorW(inst : Void*, name : UInt64) : Void*
+  fun SetCursor(cursor : Void*) : Void*
   fun SetProcessDpiAwarenessContext(ctx : Int64) : Int32
   fun GetDpiForWindow(hwnd : Void*) : UInt32
   fun PeekMessageW(msg : Msg*, hwnd : Void*, min : UInt32, max : UInt32, remove : UInt32) : Int32
@@ -353,6 +354,8 @@ pub SWP_NOZORDER        = 0x0004_u32
 pub SWP_NOACTIVATE      = 0x0010_u32
 pub SIZE_MINIMIZED      = 1_u64
 pub IDC_ARROW           = 32512_u64
+pub WM_SETCURSOR        = 0x0020_u32
+pub HTCLIENT            = 1_i64
 pub PM_REMOVE           = 1_u32
 pub QS_ALLINPUT         = 0x04FF_u32
 pub MWMO_INPUTAVAILABLE = 4_u32

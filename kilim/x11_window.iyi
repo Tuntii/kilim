@@ -14,6 +14,7 @@ import kilim/bmp::{save_bmp}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
+import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
@@ -50,6 +51,10 @@ POLLIN = 1_i16
 
 # WM_CLASS: instance and class name, each NUL-terminated.
 WM_CLASS = "kilim\0Kilim\0"
+
+# The cursor font's shape of each Cursor, in its order: left_ptr, hand2, xterm, crosshair,
+# fleur, circle, sb_h_double_arrow, sb_v_double_arrow.
+CURSOR_SHAPES = [68_u32, 60_u32, 152_u32, 34_u32, 52_u32, 24_u32, 108_u32, 116_u32]
 
 # A press within this long and this close (pixels) of the last one counts as its next click.
 DOUBLE_CLICK_MS = 400_u64
@@ -204,6 +209,8 @@ pub class X11Window
     @last_px = 0
     @last_py = 0
     @clicks = 0
+    @cursors = CURSOR_SHAPES.map { |s| LibX11.XCreateFontCursor(@dpy, s) }
+    @cursor = Cursor::Default
     relayout
   end
 
@@ -434,7 +441,10 @@ pub class X11Window
   end
 
   def present : Nil
-    return unless r = @ui.prepare
+    r = @ui.prepare
+    # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
+    sync_cursor
+    return unless r
     @ui.paint(r)
     LibX11.cairo_surface_flush(@surface)
     # Only r (logical units) changed: the window still holds the rest, and an Expose
@@ -451,6 +461,18 @@ pub class X11Window
     return if x1 <= x0 || y1 <= y0
     LibX11.XPutImage(@dpy, @window, @gc, @image, x0, y0, x0, y0, (x1 - x0).to_u32, (y1 - y0).to_u32)
     LibX11.XFlush(@dpy)
+  end
+
+  # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.
+  def sync_cursor : Nil
+    c = @ui.cursor
+    return if c == @cursor
+    @cursor = c
+    if c == Cursor::Default
+      LibX11.XUndefineCursor(@dpy, @window)
+    else
+      LibX11.XDefineCursor(@dpy, @window, @cursors[c.value])
+    end
   end
 
   # Hands the window's logical size to Ui (always requests a redraw).
@@ -750,4 +772,7 @@ pub class X11Window
   @last_px : Int32
   @last_py : Int32
   @clicks : Int32
+  @cursors : Array(UInt64)
+  # The cursor last shown.
+  @cursor : Cursor
 end
