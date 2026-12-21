@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="334" viewBox="0 0 760 334" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How long an action takes in a 10 000-row kilim app</title>
+<desc id="d">Window resized: everything laid out again: 2.3 ms; One row's text changed, then a frame: 0.509 ms; Keystroke in a 10 000-line text area: 0.238 ms; Keystroke in a text box, then a frame: 0.108 ms; A frame where nothing changed: 0.085 ms; 10 000-row list view drawn: 0.003 ms; Pointer moved: hit test and hover: 0.002 ms; one frame at 60 Hz is 16.7 ms.</desc>
+<line x1="300.0" y1="38" x2="300.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="300.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">0.001 ms</text>
+<line x1="376.0" y1="38" x2="376.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="376.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">0.01 ms</text>
+<line x1="452.0" y1="38" x2="452.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="452.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">0.1 ms</text>
+<line x1="528.0" y1="38" x2="528.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="528.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">1 ms</text>
+<line x1="604.0" y1="38" x2="604.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="604.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">10 ms</text>
+<line x1="680.0" y1="38" x2="680.0" y2="282" stroke="#30363d" stroke-width="1"/>
+<text x="680.0" y="300" font-size="12" fill="#9c9c9c" text-anchor="middle">100 ms</text>
+<line x1="620.9" y1="30" x2="620.9" y2="282" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="614.9" y="24" font-size="12" fill="#9c9c9c" text-anchor="end">one frame at 60 Hz: 16.7 ms</text>
+<path d="M300.0,52.0 H551.4 Q555.4,52.0 555.4,56.0 V66.0 Q555.4,70.0 551.4,70.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="65.5" font-size="13" fill="#efefef" text-anchor="end">Window resized: everything laid out again</text>
+<text x="563.4" y="65.5" font-size="13" font-weight="600" fill="#efefef">2.3 ms</text>
+<path d="M300.0,86.0 H501.7 Q505.7,86.0 505.7,90.0 V100.0 Q505.7,104.0 501.7,104.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="99.5" font-size="13" fill="#efefef" text-anchor="end">One row's text changed, then a frame</text>
+<text x="513.7" y="99.5" font-size="13" font-weight="600" fill="#efefef">0.509 ms</text>
+<path d="M300.0,120.0 H476.6 Q480.6,120.0 480.6,124.0 V134.0 Q480.6,138.0 476.6,138.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="133.5" font-size="13" fill="#efefef" text-anchor="end">Keystroke in a 10 000-line text area</text>
+<text x="488.6" y="133.5" font-size="13" font-weight="600" fill="#efefef">0.238 ms</text>
+<path d="M300.0,154.0 H450.5 Q454.5,154.0 454.5,158.0 V168.0 Q454.5,172.0 450.5,172.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="167.5" font-size="13" fill="#efefef" text-anchor="end">Keystroke in a text box, then a frame</text>
+<text x="462.5" y="167.5" font-size="13" font-weight="600" fill="#efefef">0.108 ms</text>
+<path d="M300.0,188.0 H442.6 Q446.6,188.0 446.6,192.0 V202.0 Q446.6,206.0 442.6,206.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="201.5" font-size="13" fill="#efefef" text-anchor="end">A frame where nothing changed</text>
+<text x="454.6" y="201.5" font-size="13" font-weight="600" fill="#efefef">0.085 ms</text>
+<path d="M300.0,222.0 H332.3 Q336.3,222.0 336.3,226.0 V236.0 Q336.3,240.0 332.3,240.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="235.5" font-size="13" fill="#efefef" text-anchor="end">10 000-row list view drawn</text>
+<text x="344.3" y="235.5" font-size="13" font-weight="600" fill="#efefef">0.003 ms</text>
+<path d="M300.0,256.0 H318.9 Q322.9,256.0 322.9,260.0 V270.0 Q322.9,274.0 318.9,274.0 H300.0 Z" fill="#338ced"/>
+<text x="290" y="269.5" font-size="13" fill="#efefef" text-anchor="end">Pointer moved: hit test and hover</text>
+<text x="330.9" y="269.5" font-size="13" font-weight="600" fill="#efefef">0.002 ms</text>
+<text x="300" y="322" font-size="12" fill="#9c9c9c">Release build, Linux x86-64, best of 3 runs of bench/core.iyi; log scale.</text>
+</svg>

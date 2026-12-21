@@ -1,0 +1,342 @@
+# The README's pictures: a styled showcase (light and dark), a motion clip (hover
+# transitions, a slider dragged, rows under the pointer) and a 10 000-row list scrolled,
+# each frame timed. Run under X11 or any backend; frames are BMPs, made into PNG and GIF
+# by scripts/readme_media.py.
+#
+#   iyi run examples/readme_media.iyi -- <dir>
+
+module examples/readme_media
+
+import std/float
+import std/dir::{Dir}
+import std/file::{File}
+import std/time::{Time}
+import kilim
+import kilim/widget::{Widget}
+import kilim/window::{Window}
+import kilim/event::*
+import kilim/list_view::{ListRow}
+import kilim/theme::{DARK, LIGHT}
+
+SHEET = <<-CSS
+  brand = #6d28d9
+  brand-soft = #ede9fe
+  ink = #2e1065
+
+  @dark
+    brand = #a78bfa
+    brand-soft = #2e1065
+    ink = #ede9fe
+
+  column#app
+    padding 24
+    gap 16
+
+  label.title
+    font-size 22
+    font-weight bold
+
+  label.muted
+    color muted
+
+  panel.card
+    padding 18
+    gap 12
+    radius 16
+    border-color transparent
+    shadow 0 6 24 #0f172a24
+
+  button
+    radius pill
+    padding 0 16
+    height 34
+    transition background 140ms, border-color 140ms
+
+  button.primary
+    background brand
+    border-color brand
+    color white
+    shadow 0 4 12 #6d28d94d
+    :hover
+      background brand darker 14%
+      border-color brand darker 14%
+
+  slider
+    height 34
+    ::track
+      height 6
+      background brand-soft
+    ::fill
+      background brand
+    ::thumb
+      width 22
+      height 22
+      background white
+      border-color brand
+      border-width 2
+      shadow 0 2 6 #0004
+    :active::thumb
+      background brand-soft
+
+  toggle
+    accent-color brand
+    transition background 160ms
+    ::track
+      width 42
+      height 24
+    ::knob
+      shadow 0 1 3 #0005
+
+  radio-group
+    accent-color brand
+    :focus::option
+      border-color brand
+
+  progress-bar
+    ::track
+      height 10
+      background brand-soft
+      border-width 0
+    ::fill
+      background brand
+
+  tabs
+    ::indicator
+      height 3
+      background brand
+    ::tab
+      :selected
+        color brand
+
+  list-view
+    ::row
+      height 44
+      :hover
+        background brand-soft lighter 45%
+      :selected
+        background brand-soft
+        color ink
+
+  scroll
+    ::scrollbar
+      width 5
+      background brand lighter 30%
+  CSS
+
+def sheet : Kilim::Css::Stylesheet
+  Kilim.css(SHEET)
+end
+
+def tasks : Array(ListRow)
+  [
+    ListRow.new("Launch plan", "kilim 0.11 · due Friday", key: "1"),
+    ListRow.new("Review the parts PR", "three comments", key: "2"),
+    ListRow.new("Çiçekleri sula", "ev · her gün", key: "3"),
+    ListRow.new("Record the README clip", "assets/readme", key: "4"),
+  ]
+end
+
+def showcase(dir : String) : Nil
+  slider = Kilim.slider(0_f32, 100_f32, value: 64_f32, sizing: Kilim.fill)
+  list = Kilim.list_view(sizing: Kilim.fit)
+  list.rows = tasks
+  list.selected = 0
+  appearance = Kilim.column([
+    Kilim.label("Accent strength"),
+    slider,
+    Kilim.toggle("Rounded corners", checked: true),
+    Kilim.toggle("Reduce motion"),
+    Kilim.radio_group(["Compact", "Comfortable", "Spacious"], selected: 1),
+  ] of Widget, padding: 14, spacing: 10)
+  tabs = Kilim.tabs(["Appearance", "Sharing", "Advanced"], [appearance, Kilim.label("Sharing"), Kilim.label("Advanced")] of Widget)
+  settings = Kilim.panel([tabs] of Widget, classes: "card", sizing: Kilim.fill)
+  storage = Kilim.progress_bar(0.62_f32, sizing: Kilim.fill)
+  recent = Kilim.panel([
+    Kilim.label("Recent", bold: true),
+    list,
+    Kilim.label("Storage · 6.2 of 10 GB", classes: "muted"),
+    storage,
+  ] of Widget, classes: "card", sizing: Kilim.fill)
+  page = Kilim.column([
+    Kilim.row([
+      Kilim.label("Studio", classes: "title"),
+      Kilim.row([] of Widget, sizing: Kilim.fill),
+      Kilim.button("Share"),
+      Kilim.button("Publish", primary: true),
+    ] of Widget, spacing: 10),
+    Kilim.row([settings, recent] of Widget, spacing: 16),
+  ] of Widget, id: "app")
+  win = Kilim.window("kilim", 760, 460, page)
+  win.stylesheet = sheet
+  win.ui.animations = false
+  {"light" => LIGHT, "dark" => DARK}.each do |theme, palette|
+    win.palette = palette
+    win.step
+    win.screenshot("#{dir}/showcase-#{theme}.bmp")
+  end
+  win.close
+  puts "showcase: ok"
+end
+
+# Frames at 30 a second on the Ui's own clock, the pointer's place written beside them.
+class Clip
+  getter frame = 0
+  # How long the last frame took to lay out and draw (no screenshot), in ms.
+  getter last_ms = 0.0
+
+  def initialize(@win : Window, @dir : String, @name : String)
+    @t = 0_i64
+    @x = -100_f32
+    @y = -100_f32
+    @log = [] of String
+    @win.ui.now_ms = 0_i64
+  end
+
+  def shot(n : Int32 = 1) : Nil
+    n.times do
+      @t += 33
+      @win.ui.now_ms = @t
+      t0 = Time.monotonic_nanoseconds
+      @win.step
+      @last_ms = (Time.monotonic_nanoseconds - t0).to_f / 1_000_000
+      name = @frame < 10 ? "00#{@frame}" : (@frame < 100 ? "0#{@frame}" : @frame.to_s)
+      @win.screenshot("#{@dir}/#{@name}-#{name}.bmp")
+      @log << "#{@x} #{@y}"
+      @frame += 1
+    end
+  end
+
+  # Glides the pointer to (x, y) over n frames.
+  def move(x : Float32, y : Float32, n : Int32) : Nil
+    sx = @x < 0 ? x : @x
+    sy = @y < 0 ? y : @y
+    (1..n).each do |i|
+      f = i.to_f32 / n.to_f32
+      e = 1 - (1 - f) * (1 - f)
+      @x = sx + (x - sx) * e
+      @y = sy + (y - sy) * e
+      @win.inject MouseMove.new(@x, @y)
+      shot
+    end
+  end
+
+  def down : Nil
+    @win.inject MouseDown.new(@x, @y, MouseButton::Left)
+  end
+
+  def up : Nil
+    @win.inject MouseUp.new(@x, @y, MouseButton::Left)
+  end
+
+  def save : Nil
+    File.write?("#{@dir}/#{@name}-pointer.txt", @log.join("\n") + "\n")
+  end
+end
+
+def centre(w : Widget) : {Float32, Float32}
+  {w.bounds.x + w.bounds.w / 2, w.bounds.y + w.bounds.h / 2}
+end
+
+def motion(dir : String) : Nil
+  cancel = Kilim.button("Cancel")
+  draft = Kilim.button("Save draft")
+  publish = Kilim.button("Publish", primary: true)
+  slider = Kilim.slider(0_f32, 100_f32, value: 30_f32, sizing: Kilim.fill)
+  autosave = Kilim.toggle("Auto-save drafts")
+  list = Kilim.list_view(sizing: Kilim.fit)
+  list.rows = tasks
+  list.selected = 1
+  card = Kilim.panel([
+    Kilim.label("Publish post", bold: true),
+    slider,
+    autosave,
+    list,
+    Kilim.row([cancel, draft, publish] of Widget, spacing: 10),
+  ] of Widget, classes: "card", sizing: Kilim.fill)
+  win = Kilim.window("kilim", 460, 460, Kilim.column([card] of Widget, id: "app"))
+  win.stylesheet = sheet
+  win.step
+  c = Clip.new(win, dir, "motion")
+  c.shot(6)
+  x, y = centre(cancel)
+  c.move(x, y, 10)
+  c.shot(6)
+  x, y = centre(draft)
+  c.move(x, y, 8)
+  c.shot(6)
+  x, y = centre(publish)
+  c.move(x, y, 8)
+  c.shot(10)
+  # Drag the slider's thumb from 30 to 85.
+  tb = slider.bounds
+  c.move(tb.x + 11 + (tb.w - 22) * 0.3_f32, tb.y + tb.h / 2, 12)
+  c.down
+  c.shot(3)
+  c.move(tb.x + 11 + (tb.w - 22) * 0.85_f32, tb.y + tb.h / 2, 16)
+  c.up
+  c.shot(4)
+  x, y = centre(autosave)
+  c.move(autosave.bounds.x + 20, y, 10)
+  c.shot(6)
+  c.down
+  c.up
+  c.shot(6)
+  # Down the list, row by row.
+  4.times do |i|
+    r = list.row_rect(i)
+    c.move(r.x + 120, r.y + r.h / 2, 6)
+    c.shot(3)
+  end
+  c.save
+  win.close
+  puts "motion: ok (#{c.frame} frames)"
+end
+
+def scroll(dir : String) : Nil
+  list = Kilim.list_view
+  list.rows = (0...10_000).map { |i| ListRow.new("Row #{i + 1}", "kilim draws only the rows it shows", key: i.to_s) }
+  list.selected = 2
+  status = Kilim.label("10 000 rows", classes: "muted")
+  timing = Kilim.label("", bold: true)
+  win = Kilim.window("kilim", 460, 420, Kilim.column([
+    Kilim.row([status, timing] of Widget, spacing: 12),
+    Kilim.scroll(list),
+  ] of Widget, id: "app"))
+  win.stylesheet = sheet
+  win.step
+  c = Clip.new(win, dir, "scroll")
+  vp = list.bounds
+  c.move(vp.x + 160, vp.y + 120, 6)
+  worst = 0.0
+  times = [] of Float64
+  90.times do |i|
+    # Faster and faster, then a long throw to the end.
+    dy = i < 30 ? -1_f32 : (i < 60 ? -4_f32 : -40_f32)
+    win.inject Wheel.new(vp.x + 160, vp.y + 120, dy)
+    c.shot
+    ms = c.last_ms
+    times << ms
+    worst = ms if ms > worst && i > 2
+    # The median of the last ten frames: steady to read, and one busy moment on a
+    # shared machine does not stand for the rest.
+    recent = times.last(10).sorted
+    med = recent[recent.size // 2]
+    timing.text = "frame #{(med * 10).round / 10} ms"
+  end
+  c.shot(8)
+  c.save
+  File.write?("#{dir}/scroll-times.txt", times.map { |t| ((t * 100).round / 100).to_s }.join(" ") + "\n")
+  win.close
+  puts "scroll: ok (#{c.frame} frames, worst #{(worst * 100).round / 100} ms)"
+end
+
+def main : Int32
+  dir = Program.args.first? || "media"
+  Dir.mkdir_p(dir)
+  showcase(dir)
+  motion(dir)
+  scroll(dir)
+  0
+end
+
+exit main
