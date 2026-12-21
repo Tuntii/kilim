@@ -62,6 +62,7 @@ lib ::LibX11
   fun XPending(dpy : Void*) : Int32
   fun XFlush(dpy : Void*) : Int32
   fun XCreateFontCursor(dpy : Void*, shape : UInt32) : UInt64
+  fun XFreeCursor(dpy : Void*, cursor : UInt64) : Int32
   fun XDefineCursor(dpy : Void*, win : UInt64, cursor : UInt64) : Int32
   fun XUndefineCursor(dpy : Void*, win : UInt64) : Int32
   fun XConnectionNumber(dpy : Void*) : Int32

@@ -250,6 +250,7 @@ pub class SdlWindow
     @canvas.close
     LibSDL3.SDL_DestroyRenderer(@renderer)
     LibSDL3.SDL_DestroyWindow(@handle)
+    @cursors.each { |c| LibSDL3.SDL_DestroyCursor(c) }
     LibTTF.TTF_Quit
     LibSDL3.SDL_Quit
   end

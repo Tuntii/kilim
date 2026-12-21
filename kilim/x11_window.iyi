@@ -52,9 +52,10 @@ POLLIN = 1_i16
 # WM_CLASS: instance and class name, each NUL-terminated.
 WM_CLASS = "kilim\0Kilim\0"
 
-# The cursor font's shape of each Cursor, in its order: left_ptr, hand2, xterm, crosshair,
-# fleur, circle, sb_h_double_arrow, sb_v_double_arrow.
-CURSOR_SHAPES = [68_u32, 60_u32, 152_u32, 34_u32, 52_u32, 24_u32, 108_u32, 116_u32]
+# The cursor font's shape of each Cursor, in its order: none for Default (the parent's
+# pointer, see sync_cursor), hand2, xterm, crosshair, fleur, circle, sb_h_double_arrow,
+# sb_v_double_arrow.
+CURSOR_SHAPES = [0_u32, 60_u32, 152_u32, 34_u32, 52_u32, 24_u32, 108_u32, 116_u32]
 
 # A press within this long and this close (pixels) of the last one counts as its next click.
 DOUBLE_CLICK_MS = 400_u64
@@ -209,7 +210,7 @@ pub class X11Window
     @last_px = 0
     @last_py = 0
     @clicks = 0
-    @cursors = CURSOR_SHAPES.map { |s| LibX11.XCreateFontCursor(@dpy, s) }
+    @cursors = CURSOR_SHAPES.map { |s| s == 0 ? 0_u64 : LibX11.XCreateFontCursor(@dpy, s) }
     @cursor = Cursor::Default
     relayout
   end
@@ -396,6 +397,7 @@ pub class X11Window
     LibX11.XDestroyIC(@xic) if @xic.address != 0
     LibX11.XCloseIM(@xim) if @xim.address != 0
     LibX11.XDestroyWindow(@dpy, @window)
+    @cursors.each { |c| LibX11.XFreeCursor(@dpy, c) if c != 0 }
     LibX11.XCloseDisplay(@dpy)
     LibX11.close(@wake_r)
     LibX11.close(@wake_w)

@@ -189,6 +189,7 @@ lib ::LibSDL3
   fun SDL_SyncWindow(window : Void*) : Bool
   fun SDL_GetWindowPixelDensity(window : Void*) : Float32
   fun SDL_CreateSystemCursor(id : Int32) : Void*
+  fun SDL_DestroyCursor(cursor : Void*) : Void
   fun SDL_SetCursor(cursor : Void*) : Bool
   fun SDL_CreateRenderer(window : Void*, name : UInt8*) : Void*
   fun SDL_GetRenderer(window : Void*) : Void*
