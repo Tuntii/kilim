@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://kilim.rustapi.cloud">Documentation</a> ·
+  <a href="https://kilim.tuntii.com">Documentation</a> ·
   <a href="docs/quick-start.md">Quick start</a> ·
   <a href="#widgets">Widgets</a> ·
   <a href="#installation">Installation</a> ·
@@ -47,7 +47,7 @@
   widget by type, class, id or state (`button.primary:hover { ... }`), down to
   its parts (`slider::thumb`, `list-view::row:selected`), with shadows, outline
   widths, colour transitions and variables that follow light and dark; no web
-  view. See [Styling](https://kilim.rustapi.cloud/styling.html).
+  view. See [Styling](https://kilim.tuntii.com/styling.html).
 - **Fast where it counts.** A frame where nothing changed costs under a tenth
   of a millisecond with 10 000 rows, a list draws only the rows on screen, and
   only the part of the window that changed is painted again.
@@ -115,7 +115,7 @@ pictures are made by [`examples/readme_media.iyi`](examples/readme_media.iyi).
 ## Documentation
 
 Guides and the API reference, generated from the source, are at
-**[kilim.rustapi.cloud](https://kilim.rustapi.cloud)**.
+**[kilim.tuntii.com](https://kilim.tuntii.com)**.
 
 While you develop (never in `--release` builds), kilim sends anonymous reports of
 errors inside it, so its authors can see where it is hard to use:

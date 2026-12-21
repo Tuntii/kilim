@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the documentation site (kilim.rustapi.cloud) into _site/.
+"""Builds the documentation site (kilim.tuntii.com) into _site/.
 
 The guides are the Markdown files in docs/, plus ROADMAP.md and CHANGELOG.md;
 the API reference comes from `iyi doc --json`. Needs Python 3 with the
