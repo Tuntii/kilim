@@ -9,6 +9,7 @@ pub import kilim/color
 pub alias Color = Kilim::Color::Color
 import kilim/image::{Image}
 import kilim/gradient::{Gradient}
+import kilim/path::{Path, LineCap, coverage}
 import kilim/report::{Report}
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
@@ -305,6 +306,7 @@ pub abstract class Canvas
   getter gradient_renders : Int32 = 0
   getter rounded_renders : Int32 = 0
   getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
+  getter path_renders : Int32 = 0
 
   # The native copy a backend made of img is no longer needed: kilim will not draw
   # img again. Backends that keep one release it.
@@ -326,6 +328,81 @@ pub abstract class Canvas
     end
     @last_gradient_size = {pw, ph}
     draw_image(img, r)
+  end
+
+  # Most device pixels one path is rendered at; a larger one is not drawn.
+  PATH_CAP = 4_194_304
+
+  # p filled with c, moved by (x, y): the nonzero rule, or even-odd.
+  pub def fill_path(p : Path, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, even_odd : Bool = false) : Nil
+    return if p.empty? || c.a == 0
+    draw_path(p, c, x, y, 0_f32, "f#{even_odd ? 1 : 0}") do |s, dx, dy, w, h|
+      coverage(shift(p.fill_polygons(s), dx, dy), w, h, even_odd)
+    end
+  end
+
+  # p's outline width units wide in c, moved by (x, y); joins are round.
+  pub def stroke_path(p : Path, width : Float32, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, cap : LineCap = LineCap::Round) : Nil
+    return if p.empty? || c.a == 0 || !width.finite? || width <= 0
+    draw_path(p, c, x, y, width / 2, "s#{width}#{cap}") do |s, dx, dy, w, h|
+      coverage(shift(p.stroke_polygons(s, width, cap), dx, dy), w, h, false)
+    end
+  end
+
+  # Renders a path once for each colour, kind and quarter-pixel offset, and
+  # draws it at its place. The block answers its coverage of a w x h image,
+  # given the scale and where the path's origin falls in that image.
+  def draw_path(p : Path, c : Color, x : Float32, y : Float32, grow : Float32, kind : String, & : Float32, Float32, Float32, Int32, Int32 -> Array(Float32)) : Nil
+    return unless x.finite? && y.finite?
+    d = density
+    b = p.bounds
+    # The origin in device pixels: whole pixels move the image; the rest, to a
+    # quarter, is part of what is rendered.
+    ox = x * d
+    oy = y * d
+    ix = ox.floor
+    iy = oy.floor
+    fx = ((ox - ix) * 4).round / 4
+    fy = ((oy - iy) * 4).round / 4
+    e = grow * d
+    gx0 = (b.x * d + fx - e).floor
+    gy0 = (b.y * d + fy - e).floor
+    w = ((b.x + b.w) * d + fx + e).ceil - gx0
+    h = ((b.y + b.h) * d + fy + e).ceil - gy0
+    return if w <= 0 || h <= 0 || w * h > PATH_CAP
+    wi = w.to_i
+    hi = h.to_i
+    key = "path|#{p.key}|#{kind}|#{d}|#{fx},#{fy}|#{c.r},#{c.g},#{c.b},#{c.a}"
+    img = recall(key)
+    unless img
+      cov = yield d, fx - gx0, fy - gy0, wi, hi
+      img = tint(cov, wi, hi, c)
+      @path_renders += 1
+      remember(key, nil, img)
+    end
+    draw_image(img, Rect.new((ix + gx0) / d, (iy + gy0) / d, w / d, h / d))
+  end
+
+  def shift(polys : Array(Array(Float32)), dx : Float32, dy : Float32) : Array(Array(Float32))
+    polys.map do |pts|
+      out_ = Array(Float32).new(pts.size, 0_f32)
+      pts.size.times { |i| out_[i] = pts[i] + (i.even? ? dx : dy) }
+      out_
+    end
+  end
+
+  # c at each pixel's coverage, as a premultiplied image.
+  def tint(cov : Array(Float32), w : Int32, h : Int32, c : Color) : Image
+    bytes = String.build(w * h * 4) do |io|
+      cov.each do |v|
+        a = v * c.a
+        io.write_byte((c.b * a / 255).round.to_u8)
+        io.write_byte((c.g * a / 255).round.to_u8)
+        io.write_byte((c.r * a / 255).round.to_u8)
+        io.write_byte(a.round.to_u8)
+      end
+    end
+    Image.new(w, h, bytes)
   end
 
   # img scaled into r with its corners rounded by radius (logical units). The
