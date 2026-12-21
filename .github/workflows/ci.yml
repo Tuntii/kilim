@@ -406,7 +406,7 @@ jobs:
 
   # The documentation site: screenshots from real windows (Xvfb, Xft.dpi 192 for 2x),
   # the guides and the API reference. Every run uploads it as an artifact; a push to
-  # master publishes it to kilim.rustapi.cloud after the release, so the quick start
+  # master publishes it to kilim.tuntii.com after the release, so the quick start
   # shows the new version.
   docs:
     name: docs
@@ -461,4 +461,5 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/docs_key && chmod 600 ~/.ssh/docs_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          tar -czf - -C _site . | ssh -i ~/.ssh/docs_key -o IdentitiesOnly=yes root@kilim.rustapi.cloud
+          # Same host as the site's first name: DOCS_KNOWN_HOSTS holds its key under that name.
+          tar -czf - -C _site . | ssh -i ~/.ssh/docs_key -o IdentitiesOnly=yes -o HostKeyAlias=kilim.rustapi.cloud root@kilim.tuntii.com

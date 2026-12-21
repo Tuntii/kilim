@@ -224,7 +224,7 @@ month whose items run out early starts the next one.
 1. refactor!: API review and the last breaking renames.
 2. feat: short names from a single import, if iyi allows it by then.
 3. docs: a tutorial from an empty folder to a packaged app (the API reference
-   is generated on [kilim.rustapi.cloud](https://kilim.rustapi.cloud)).
+   is generated on [kilim.tuntii.com](https://kilim.tuntii.com)).
 4. example: an examples gallery (five apps).
 5. chore: move to the newest iyi release (a deliberate, tested upgrade).
 6. test: fuzz text input and layout with random trees.
