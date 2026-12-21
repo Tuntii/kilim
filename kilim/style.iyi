@@ -18,6 +18,18 @@ end
 
 CLEAR = Color.new(0_u8, 0_u8, 0_u8, 0_u8)
 
+# The pointer shape over a widget.
+pub enum Cursor
+  Default
+  Pointer
+  Text
+  Crosshair
+  Move
+  NotAllowed
+  EwResize
+  NsResize
+end
+
 # Equal styles are one shared object (the styler interns them): never change one
 # after the styler has handed it out.
 pub class Style
@@ -32,6 +44,12 @@ pub class Style
   property height : Float32 = 0_f32
   property min_width : Float32 = 0_f32
   property bold : Bool = false
+  # Extra space after each letter, and a line's height (0: the font's own).
+  property letter_spacing : Float32 = 0_f32
+  property line_height : Float32 = 0_f32
+  # 0 left, 1 center, 2 right.
+  property text_align : UInt8 = 0_u8
+  property cursor : Cursor = Cursor::Default
   property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
   # The outline's width: 1 is the one-pixel outline, 0 none.
   property border_width : Float32 = 1_f32
@@ -61,7 +79,7 @@ pub class Style
   end
 
   pub def font : Font
-    Font.new(@font_size, @bold)
+    Font.new(@font_size, @bold, @letter_spacing, @line_height)
   end
 
   # Any colour transition?
@@ -100,6 +118,10 @@ pub class Style
     s.height = @height
     s.min_width = @min_width
     s.bold = @bold
+    s.letter_spacing = @letter_spacing
+    s.line_height = @line_height
+    s.text_align = @text_align
+    s.cursor = @cursor
     s.padding = @padding
     s.border_width = @border_width
     s.width = @width
@@ -141,27 +163,32 @@ pub class Style
     s.accent = @accent
     s.font_size = @font_size
     s.bold = @bold
+    s.letter_spacing = @letter_spacing
+    s.line_height = @line_height
+    s.text_align = @text_align
+    s.cursor = @cursor
     s
   end
 
   # Would a widget with o instead measure the same?
   pub def layout_same?(o : Style) : Bool
     @padding == o.padding && @gap == o.gap && @font_size == o.font_size && @bold == o.bold &&
-      @height == o.height && @min_width == o.min_width && @width == o.width
+      @letter_spacing == o.letter_spacing && @line_height == o.line_height && @height == o.height && @min_width == o.min_width && @width == o.width
   end
 
   # Would its children inherit the same?
   pub def inherit_same?(o : Style) : Bool
-    @color == o.color && @muted == o.muted && @accent == o.accent && @font_size == o.font_size && @bold == o.bold
+    @color == o.color && @muted == o.muted && @accent == o.accent && @font_size == o.font_size && @bold == o.bold &&
+      @letter_spacing == o.letter_spacing && @line_height == o.line_height && @text_align == o.text_align && @cursor == o.cursor
   end
 
   # Every value, as text: equal styles have equal keys.
   pub def content_key : String
     String.build do |b|
       {@background, @color, @border_color, @accent, @muted, @shadow_color}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
-      {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l}.each { |n| b << n << ';' }
+      {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l, @letter_spacing, @line_height}.each { |n| b << n << ';' }
       {@width, @border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
-      b << @bold
+      b << @bold << ';' << @text_align << ';' << @cursor.value
       if g = @gradient
         b << ';' << g.key
       end

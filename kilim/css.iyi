@@ -420,7 +420,8 @@ pub class Scanner
     end
   end
 
-  # Parsing a transition's values: durations and property names are allowed.
+  # Parsing the values of a property that takes bare words (transition, text-align,
+  # cursor): names stay words, and transition's durations are allowed.
   pub def in_transition=(v : Bool) : Nil
     @in_transition = v
   end
@@ -622,7 +623,7 @@ pub class Scanner
       fail(l, k, "#{name.downcase} goes after a colour")
       placeholder
     else
-      # In transition, names are the properties it animates.
+      # Where words are values (transition's properties, cursor names), not variables.
       return IdentExpr.new(name.downcase) if @in_transition
       # A bare name is a variable: `brand` is var(--brand).
       @var_uses << {name, l, k, name}
@@ -1036,12 +1037,27 @@ pub enum Prop
   Shadow
   Transition
   Width
+  LetterSpacing
+  LineHeight
+  TextAlign
+  Cursor
 end
+
+# The properties whose values are bare words.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub WORD_PROPS = ["transition", "text-align", "cursor"]
+
+# The words text-align and cursor take, in the order of their values.
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub TEXT_ALIGNS = ["left", "center", "right"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub CURSORS = ["default", "pointer", "text", "crosshair", "move", "not-allowed", "ew-resize", "ns-resize"]
 
 # What widget() can read: a widget's colours and single numbers.
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub WIDGET_READABLE = [Prop::Background, Prop::Color, Prop::BorderColor, Prop::AccentColor, Prop::MutedColor,
-                       Prop::Radius, Prop::Gap, Prop::FontSize, Prop::Height, Prop::MinWidth, Prop::BorderWidth, Prop::Width]
+                       Prop::Radius, Prop::Gap, Prop::FontSize, Prop::Height, Prop::MinWidth, Prop::BorderWidth, Prop::Width,
+                       Prop::LetterSpacing, Prop::LineHeight]
 
 # The properties that take a colour.
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -1056,7 +1072,8 @@ pub PROPS = {
   "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
   "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
-  "width" => Prop::Width,
+  "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
+  "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor,
 }
 
 # The parts each widget type has (`slider::thumb`); the rest have none.
@@ -1598,7 +1615,7 @@ class SheetParser < Scanner
       end
       skip_space
       advance if peek == ':'
-      self.in_transition = !var && name == "transition"
+      self.in_transition = !var && WORD_PROPS.includes?(name)
       values = line_values
       self.in_transition = false
       return if failed?
@@ -2135,7 +2152,7 @@ class SheetParser < Scanner
       end
       advance
       values = [] of Expr
-      self.in_transition = !var && name == "transition"
+      self.in_transition = !var && WORD_PROPS.includes?(name)
       loop do
         skip_space
         break if failed? || eof? || peek == ';' || peek == '}'
@@ -2215,6 +2232,10 @@ class SheetParser < Scanner
       fail(l, k, "only background takes a gradient")
       return nil
     end
+    if prop == Prop::LineHeight && values.size == 1 && (n = values[0]).is_a?(NumExpr) && n.value < 0
+      fail(l, k, "line-height takes a number of 0 or more")
+      return nil
+    end
     case prop
     when Prop::Padding
       if !(values.size == 1 || values.size == 2 || values.size == 4) || values.any? { |v| v.kind == KIND_COLOR || v.kind == KIND_IDENT }
@@ -2251,6 +2272,14 @@ class SheetParser < Scanner
       Decl.new(prop, v)
     when Prop::Transition
       transition(values, l, k)
+    when Prop::TextAlign, Prop::Cursor
+      v = values[0]
+      words = prop == Prop::TextAlign ? TEXT_ALIGNS : CURSORS
+      unless values.size == 1 && v.is_a?(IdentExpr) && words.includes?(v.name)
+        fail(l, k, prop == Prop::TextAlign ? "text-align takes left, center or right" : "cursor takes #{words[0, words.size - 1].join(", ")} or #{words[words.size - 1]}")
+        return nil
+      end
+      Decl.new(prop, values)
     when Prop::FontWeight
       v = values[0]
       if values.size == 1 && v.is_a?(IdentExpr) && (v.name == "normal" || v.name == "bold")
