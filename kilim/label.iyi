@@ -86,11 +86,17 @@ pub class Label < Widget
   end
 
   # Where a line starts: the style's text-align (0 left, 1 centre, 2 right), never left of the bounds.
-  # shortcut: a wrapped line's trailing space counts in its width, so a centred line sits a half space left.
+  # Trailing spaces (a wrapped line keeps the ones after its last word) don't count in its width.
   def line_x(c : Canvas, s : String, f : Font) : Float32
     k = style.text_align
     return bounds.x if k == 0_u8
-    d = bounds.w - c.measure(s, f).w
+    chars = [] of Char
+    s.each_char { |ch| chars << ch }
+    n = chars.size
+    while n > 0 && chars[n - 1] == ' '
+      n -= 1
+    end
+    d = bounds.w - c.measure(String.build { |b| (0...n).each { |i| b << chars[i] } }, f).w
     return bounds.x if d <= 0_f32
     bounds.x + (k == 1_u8 ? d / 2_f32 : d)
   end

@@ -1,4 +1,4 @@
-# Label text-align, letter-spacing and line-height.
+# Label text-align (plain, wrapped, soft-wrapped), letter-spacing and line-height.
 
 module test/label_align_test
 
@@ -36,10 +36,12 @@ def main : Int32
   expect_eq drawn(Label.new("ab\ncdef", nil, true), "label { text-align: right }"), ["text 184.0,0.0,ab", "text 168.0,16.0,cdef"], "wrapped right"
   expect_eq drawn(Label.new("ab\ncdef", nil, true), "label { text-align: center }"), ["text 92.0,0.0,ab", "text 84.0,16.0,cdef"], "wrapped centre"
 
+  # A soft-wrapped line keeps its trailing space; it does not count: "aa" (16 px) in 32 px.
+  expect_eq drawn(Label.new("aa bb", nil, true), "label { text-align: right }", 32_f32), ["text 16.0,0.0,aa ", "text 16.0,16.0,bb"], "soft-wrapped right"
+  expect_eq drawn(Label.new("aa bb", nil, true), "label { text-align: center }", 32_f32), ["text 8.0,0.0,aa ", "text 8.0,16.0,bb"], "soft-wrapped centre"
+
   # Spacing widens, leading heightens.
   rc = RecordCanvas.new
-  l = Label.new("abcd")
-  Ui.new(Box.new(Axis::Column, [l] of Widget), rc, MemoryClipboard.new)
   l2 = Label.new("abcd", nil, false, Font.new(spacing: 2_f32))
   expect_eq l2.preferred(rc).w, 38_f32, "letter-spacing 2"
   w = Label.new("aaa bbb ccc", nil, true, Font.new(leading: 24_f32))
