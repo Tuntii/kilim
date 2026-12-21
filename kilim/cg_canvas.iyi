@@ -283,6 +283,10 @@ pub class CgCanvas < Canvas
 
   # The whole image in r. The CTM is flipped and CGContextDrawImage draws with
   # y up, so it is flipped back around r.
+  pub def forget_image(img : Image) : Nil
+    @images.delete(img) { |v| LibMac.CGImageRelease(v) }
+  end
+
   pub def draw_image(img : Image, r : Rect) : Nil
     cg = cg_image(img)
     return if cg.address == 0

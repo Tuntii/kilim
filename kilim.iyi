@@ -70,8 +70,8 @@ def styled(w : Kilim::Widget::Widget, id : String?, classes : String, style : St
   end
 end
 
-pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true) : Kilim::Window::Window
-  Kilim::Window::Window.new(title, width, height, child, show)
+pub def window(title : String, width : Int32, height : Int32, child : Kilim::Widget::Widget, show : Bool = true, transparent : Bool = false) : Kilim::Window::Window
+  Kilim::Window::Window.new(title, width, height, child, show, transparent)
 end
 
 pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box
@@ -209,8 +209,9 @@ end
 # Shows an image scaled to fit, aspect kept; nil shows nothing until `image =`. It asks for
 # size if given, else for the image's own size. An Image comes from `Kilim::Image::Image.from_png(bytes)`
 # or `.from_rgba(w, h, bytes)`.
-pub def image(img : Kilim::Image::Image? = nil, size : Kilim::Geom::Size? = nil, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::ImageView::ImageView
+pub def image(img : Kilim::Image::Image? = nil, size : Kilim::Geom::Size? = nil, radius : Float32? = nil, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::ImageView::ImageView
   w = Kilim::ImageView::ImageView.new(img, size)
+  w.radius = radius
   styled(w, id, classes, style)
   w
 end

@@ -48,7 +48,7 @@ class Popup < Scroll
   pub def draw(c : Canvas) : Nil
     s = style
     draw_shadow(c, bounds, s.radius, s)
-    c.fill_round_rect(bounds, s.radius, s.background)
+    s.paint_background(c, bounds, s.radius)
     super
     draw_border(c, bounds, s.radius, s.border_color, s)
   end
@@ -72,7 +72,7 @@ class OptionRow < Widget
   pub def draw(c : Canvas) : Nil
     s = style
     f = s.font
-    c.fill_round_rect(bounds.inset(2_f32), s.radius, s.background) if hovered || @owner_dd.highlight == @index
+    s.paint_background(c, bounds.inset(2_f32), s.radius) if hovered || @owner_dd.highlight == @index
     c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, @owner_dd.selected == @index ? s.accent : s.color, f)
   end
 
@@ -141,7 +141,7 @@ pub class Dropdown < Widget
     s = style
     f = s.font
     draw_shadow(c, bounds, s.radius, s)
-    c.fill_round_rect(bounds, s.radius, s.background)
+    s.paint_background(c, bounds, s.radius)
     draw_border(c, bounds, s.radius, s.border_color, s)
     if @selected >= 0 && @selected < @options.size
       c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @options[@selected], s.color, f)

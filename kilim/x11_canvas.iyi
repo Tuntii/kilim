@@ -203,6 +203,10 @@ pub class X11Canvas < Canvas
     LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
   end
 
+  pub def forget_image(img : Image) : Nil
+    @images.delete(img) { |v| LibX11.cairo_surface_destroy(v) }
+  end
+
   pub def draw_image(img : Image, r : Rect) : Nil
     surface = image_surface(img)
     return if surface.address == 0

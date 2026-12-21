@@ -67,7 +67,8 @@ def main : Nil
   dl.replay(rec, surface, false)
   expect(!rec.calls.any?(&.starts_with?("image")), "a clipped-away image is not kept")
 
-  # The cache drops everything once full, through the block.
+  # Once full, the cache drops the image used least lately, through the
+  # block: a was asked for after b was put, so b goes.
   cache = ImageCache.new(2)
   dropped = [] of UInt64
   cache.put(a, Pointer(Void).new(1_u64)) { |v| dropped << v.address }
@@ -76,8 +77,18 @@ def main : Nil
   expect_eq(got ? got.address : 0_u64, 1_u64, "cached")
   c = Image.from_rgba(1, 1, raw([0, 0, 0, 255])) || raise_none
   cache.put(c, Pointer(Void).new(3_u64)) { |v| dropped << v.address }
-  expect_eq(dropped.sorted, [1_u64, 2_u64], "full cache dropped")
-  expect_eq(cache.size, 1, "one left")
+  expect_eq(dropped, [2_u64], "the least lately used dropped")
+  expect_eq(cache.size, 2, "two left")
+  expect(!cache[a].nil? && cache[b].nil? && !cache[c].nil?, "a and c kept")
+  # And by bytes: a 64x64 image (16,384 bytes) over a 16,000-byte budget
+  # is kept, alone, until the next one comes.
+  small = ImageCache.new(10, 16_000)
+  big = Image.from_rgba(64, 64, "\u{0}" * (64 * 64 * 4)) || raise_none
+  gone = [] of UInt64
+  small.put(a, Pointer(Void).new(1_u64)) { |v| gone << v.address }
+  small.put(big, Pointer(Void).new(4_u64)) { |v| gone << v.address }
+  small.put(b, Pointer(Void).new(2_u64)) { |v| gone << v.address }
+  expect_eq(gone, [1_u64, 4_u64], "dropped by bytes, oldest first")
 
   # ImageView: centred fit with the aspect kept; the image's size, or none.
   wide = Image.from_rgba(4, 2, "\u{0}" * 32) || raise_none

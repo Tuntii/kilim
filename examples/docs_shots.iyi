@@ -18,6 +18,7 @@ import kilim/geom::{Rect, Size}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
+import kilim/image::{Image}
 import std/file::{File}
 import examples/notes_app::{NotesApp}
 
@@ -80,6 +81,35 @@ def shoot(dir : String, name : String, w : Int32, h : Int32, root : Widget, &set
   end
   win.close
   puts "#{name}: ok"
+end
+
+# The gradient example from docs/styling.md.
+PAINT_CSS = <<-CSS
+  panel.hero
+    padding 18
+    gap 14
+    radius 16
+    border-color transparent
+    background linear-gradient(160deg, #4f46e5, #0b0b10 75%)
+    color white
+
+  slider::fill
+    background linear-gradient(90deg, #22d3ee, #a855f7, #ec4899)
+  CSS
+
+# A made-up 64 x 64 cover: diagonal colour bands, nothing to decode.
+def cover : Image
+  rgba = String.build(64 * 64 * 4) do |io|
+    64.times do |y|
+      64.times do |x|
+        io.write_byte((250 - x * 2).to_u8)
+        io.write_byte((90 + y * 2).to_u8)
+        io.write_byte((120 + x + y).clamp(0, 255).to_u8)
+        io.write_byte(255_u8)
+      end
+    end
+  end
+  Image.from_rgba(64, 64, rgba) || Image.new(1, 1, "\0\0\0\0")
 end
 
 # The stylesheet from docs/styling.md.
@@ -222,6 +252,16 @@ def main : Int32
   shoot(dir, "styled", 440, 340, page) do |win|
     win.stylesheet = Kilim.css(STYLED_CSS)
     win.ui.focus(email)
+    nil
+  end
+
+  # A gradient panel, a rounded cover and a gradient slider fill.
+  art = Kilim.image(cover, size: Size.new(72_f32, 72_f32), radius: 14_f32)
+  info = Kilim.column([Kilim.label("Midnight Drive", size: 18, bold: true), Kilim.label("Neon Avenue")] of Widget, spacing: 4)
+  hero = Kilim.panel([Kilim.row([art, info] of Widget, spacing: 14),
+    Kilim.slider(0, 100, value: 62, sizing: Kilim.fill)] of Widget, classes: "hero", sizing: Kilim.fill)
+  shoot(dir, "paint", 400, 170, Kilim.column([hero] of Widget, padding: 16)) do |win|
+    win.stylesheet = Kilim.css(PAINT_CSS)
     nil
   end
 

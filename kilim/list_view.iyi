@@ -306,7 +306,7 @@ pub class ListView < Widget
       if rs.radius < 0
         c.fill_rect(rr, rs.background)
       else
-        c.fill_round_rect(rr, rs.radius, rs.background)
+        rs.paint_background(c, rr, rs.radius)
       end
     end
     c.stroke_rect(rr, rs.border_color) if on && focused && rs.border_color.a > 0

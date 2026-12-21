@@ -20,6 +20,7 @@ import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
 import kilim/label::{Label}
+import kilim/panel::{Panel}
 import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
@@ -539,6 +540,55 @@ def main : Int32
   hw.run
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
+
+  # A see-through window: outside a rounded panel stays transparent, the panel shows,
+  # and both hold after a resize (the DIB is made again at the new size).
+  see_label = Label.new("see-through")
+  see = Panel.new([see_label] of Widget, padding: 12_f32, background: Color.new(0_u8, 0_u8, 0_u8, 204_u8),
+    radius: 24_f32, sizing: Sizing.fill)
+  tw = Window.new("smoke transparent", 200, 120, see, transparent: true)
+  fail("transparent? is false") unless tw.transparent?
+  tw.step
+  2.times do |round|
+    LibWin.GetClientRect(tw.handle, pointerof(r))
+    corner = tw.layered_alpha(2, 2)
+    middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+    fail("see-through corner alpha is #{corner}, expected 0 (#{r.right}x#{r.bottom} px)") unless corner == 0
+    fail("see-through middle alpha is #{middle}, expected about 204") unless middle >= 200
+    if round == 0
+      LibWin.SetWindowPos(tw.handle, null, 0, 0, 260, 140, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+      tw.step
+    end
+  end
+  # A partial frame (only the label changes) keeps the rest of the last frame.
+  see_label.text = "changed"
+  tw.step
+  LibWin.GetClientRect(tw.handle, pointerof(r))
+  low = tw.layered_alpha(r.right // 2, r.bottom - 8)
+  fail("after a partial frame the panel's alpha is #{low}, expected about 204") unless low >= 200
+  fail("after a partial frame the corner's alpha is #{tw.layered_alpha(2, 2)}") unless tw.layered_alpha(2, 2) == 0
+  # A move to a 150 % display: the DIB follows the new client size.
+  suggested = LibWin::RectI.new
+  suggested.left = 50
+  suggested.top = 50
+  suggested.right = 50 + 330
+  suggested.bottom = 50 + 200
+  LibWin.SendMessageW(tw.handle, WM_DPICHANGED, (144_u64 << 16) | 144_u64, pointerof(suggested).address.unsafe_to_i64)
+  tw.step
+  LibWin.GetClientRect(tw.handle, pointerof(r))
+  fail("see-through density is #{tw.density}, expected 1.5") unless tw.density == 1.5_f32
+  fail("the DIB does not cover the new client area") unless tw.layered_alpha(r.right - 1, r.bottom - 1) >= 0
+  fail("at 150 % the corner's alpha is #{tw.layered_alpha(2, 2)}") unless tw.layered_alpha(2, 2) == 0
+  fail("at 150 % the middle's alpha is #{tw.layered_alpha(r.right // 2, r.bottom // 2)}") unless tw.layered_alpha(r.right // 2, r.bottom // 2) >= 200
+  # A lost device: the next frame makes the target again, with no WM_PAINT needed.
+  tw.canvas.lose_device
+  see_label.text = "lost"
+  tw.step
+  fail("the see-through target survived a lost device") if tw.canvas.attached?
+  tw.step
+  fail("the see-through window did not draw again after a lost device") unless tw.layered_alpha(r.right // 2, r.bottom // 2) >= 200
+  tw.close
+  puts "transparent window ok"
   puts "smoke ok"
   0
 end

@@ -51,6 +51,9 @@
 - **Fast where it counts.** A frame where nothing changed costs under a tenth
   of a millisecond with 10 000 rows, a list draws only the rows on screen, and
   only the part of the window that changed is painted again.
+- **Room to design.** Gradient backgrounds, soft shadows, round-cornered and
+  blurred images, and see-through windows on Windows for floating panels and
+  pills.
 - **Idle means idle.** kilim redraws only when something changes (a running
   transition asks for frames until it ends, then the loop sleeps), and the
   layout follows live while you drag-resize the window.
