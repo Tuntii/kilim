@@ -587,6 +587,7 @@ pub class D2dCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     color(c)
     t = layout(s, font)
@@ -641,6 +642,7 @@ pub class D2dCanvas < Canvas
   end
 
   pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
     layout(s, font).size
   end
 
@@ -649,6 +651,9 @@ pub class D2dCanvas < Canvas
   end
 
   pub def line_height(font : Font) : Float32
+    return font.leading if font.leading > 0
+    # The core face: a spacing-only font has the same height, not a second face.
+    font = font.core
     return @line_h if font.default?
     key = {font.size, font.bold}
     if h = @heights[key]?

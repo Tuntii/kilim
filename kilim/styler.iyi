@@ -9,7 +9,7 @@ import std/set
 import std/math::{Math}
 import kilim/canvas::{Color, Palette}
 import kilim/css::*
-import kilim/style::{Style, Insets}
+import kilim/style::{Style, Insets, Cursor}
 import kilim/widget::{Widget}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
@@ -307,7 +307,8 @@ pub class Styler
     {Prop::Background => ws.background, Prop::Color => ws.color, Prop::BorderColor => ws.border_color,
      Prop::AccentColor => ws.accent, Prop::MutedColor => ws.muted, Prop::Radius => ws.radius,
      Prop::Gap => ws.gap, Prop::FontSize => ws.font_size, Prop::Height => ws.height,
-     Prop::MinWidth => ws.min_width, Prop::BorderWidth => ws.border_width, Prop::Width => ws.width} of Prop => Color | Float32
+     Prop::MinWidth => ws.min_width, Prop::BorderWidth => ws.border_width, Prop::Width => ws.width,
+     Prop::LetterSpacing => ws.letter_spacing, Prop::LineHeight => ws.line_height} of Prop => Color | Float32
   end
 
   def intern(s : Style) : Style
@@ -441,6 +442,22 @@ pub class Styler
     when Prop::Width
       if n = v[0].number(@vars)
         s.width = n.clamp(0_f32, 10_000_f32)
+      end
+    when Prop::LetterSpacing
+      if n = v[0].number(@vars)
+        s.letter_spacing = n.clamp(-50_f32, 100_f32)
+      end
+    when Prop::LineHeight
+      if n = v[0].number(@vars)
+        s.line_height = n.clamp(0_f32, 500_f32)
+      end
+    when Prop::TextAlign
+      if (e = v[0]).is_a?(IdentExpr)
+        s.text_align = (TEXT_ALIGNS.index(e.name) || 0).to_u8
+      end
+    when Prop::Cursor
+      if (e = v[0]).is_a?(IdentExpr)
+        s.cursor = Cursor.from_value?(CURSORS.index(e.name) || 0) || Cursor::Default
       end
     when Prop::BorderWidth
       if n = v[0].number(@vars)

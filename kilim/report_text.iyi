@@ -199,6 +199,9 @@ pub EXACT_CODES = {
   "linear-gradient() takes an angle and N to N colours" => "css.gradient_values",
   "only background takes a gradient" => "css.gradient_property",
   "a gradient's angle is in deg" => "css.gradient_angle",
+  "line-height takes a number of N or more" => "css.line_height",
+  "text-align takes left, center or right" => "css.text_align",
+  "cursor takes default, pointer, text, crosshair, move, not-allowed, ew-resize or ns-resize" => "css.cursor",
 }
 
 # Templates that start with something of the developer's or kilim's (a quoted name, a

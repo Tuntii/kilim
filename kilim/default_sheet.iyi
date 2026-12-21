@@ -103,7 +103,7 @@ pub DEFAULT_CSS = <<-CSS
 
   textbox, text-area {
     background: var(--button-bg); border-color: var(--border); radius: var(--radius);
-    padding: 8; min-width: 120; height: 30;
+    padding: 8; min-width: 120; height: 30; cursor: text;
   }
   text-area { height: 90; }
   textbox:focus, text-area:focus { border-color: var(--focus-ring); }

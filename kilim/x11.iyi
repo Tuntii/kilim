@@ -61,6 +61,10 @@ lib ::LibX11
   fun XNextEvent(dpy : Void*, ev : XEvent*) : Int32
   fun XPending(dpy : Void*) : Int32
   fun XFlush(dpy : Void*) : Int32
+  fun XCreateFontCursor(dpy : Void*, shape : UInt32) : UInt64
+  fun XFreeCursor(dpy : Void*, cursor : UInt64) : Int32
+  fun XDefineCursor(dpy : Void*, win : UInt64, cursor : UInt64) : Int32
+  fun XUndefineCursor(dpy : Void*, win : UInt64) : Int32
   fun XConnectionNumber(dpy : Void*) : Int32
   fun XDefaultVisual(dpy : Void*, screen : Int32) : Void*
   fun XDefaultDepth(dpy : Void*, screen : Int32) : Int32

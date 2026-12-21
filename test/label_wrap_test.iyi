@@ -9,6 +9,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/label::{Label}
 import kilim/button::{Button}
+import kilim/canvas::{Font}
 import kilim/testing::*
 
 def main : Int32
@@ -58,6 +59,20 @@ def main : Int32
   ui3.frame
   expect_eq wl.bounds.w, 120_f32, "a fit slot stays narrow"
   expect_eq wl.bounds.h, 48_f32, "and the row grows to its three lines"
+
+  # Letter spacing: the wrap measures spaced, so no character is drawn past the edge.
+  sl = Label.new("aa bb cc dd ee ff", nil, true, Font.new(spacing: 2_f32))
+  rc4 = RecordCanvas.new
+  ui4 = Ui.new(Box.new(Axis::Column, [sl] of Widget), rc4, MemoryClipboard.new)
+  ui4.resize(72_f32, 300_f32)
+  ui4.frame
+  ink = rc4.calls.select { |s| s.starts_with?("text ") && !s.ends_with?(", ") }
+  expect !ink.empty?, "the spaced label draws"
+  ink.each do |s|
+    x = s[5...(s.index(',') || 5)].to_f.to_f32
+    expect x + 8_f32 <= sl.bounds.x + sl.bounds.w, "#{s} ends inside the label"
+  end
+  expect_eq sl.bounds.h, 48_f32, "three lines: \"aa bb \", \"cc dd \", \"ee ff\""
 
   puts "label wrap ok"
   0

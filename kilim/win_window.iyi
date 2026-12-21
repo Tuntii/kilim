@@ -16,6 +16,7 @@ import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
+import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/theme::*
@@ -50,6 +51,9 @@ def windows_dark? : Bool
 end
 
 CLASS_NAME = wide("kilim")
+
+# The system cursor of each Cursor, in its order: arrow, hand, I-beam, cross, size-all, no, size-WE, size-NS.
+CURSOR_IDS = [32512_u64, 32649_u64, 32513_u64, 32515_u64, 32646_u64, 32648_u64, 32644_u64, 32645_u64]
 
 # Ctrl+Alt together is AltGr on Windows (Polish AltGr+C = ć): not a shortcut.
 def primary_down? : Bool
@@ -92,6 +96,8 @@ pub class WinWindow
     @inboxes = [] of -> Nil
     @high_surrogate = 0_u16
     @hook = nil
+    @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
+    @cursor = Cursor::Default
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
@@ -302,6 +308,12 @@ pub class WinWindow
     when WM_SIZE
       redraw unless wp == SIZE_MINIMIZED
       return 0_i64
+    when WM_SETCURSOR
+      # The client area shows the hovered widget's cursor; the frame keeps its resize arrows.
+      if lp & 0xFFFF == HTCLIENT
+        LibWin.SetCursor(@cursors[@cursor.value])
+        return 1_i64
+      end
     when WM_DPICHANGED
       @canvas.set_density((wp & 0xFFFF_u64).to_f32 / 96_f32)
       r = Pointer(LibWin::RectI).new(lp.unsafe_to_u64).value
@@ -404,6 +416,8 @@ pub class WinWindow
 
   def present : Nil
     sync_text_input
+    # A release that repaints nothing still ends the pressed widget's cursor.
+    sync_cursor
     return unless @ui.needs_frame?
     # Hidden: no frame (and no device yet, for a window started hidden). Showing it
     # sends WM_PAINT, which repaints everything.
@@ -419,7 +433,10 @@ pub class WinWindow
     end
     # Only what changed is drawn and presented; the swap chain keeps the rest.
     t0 = Time.monotonic
-    return unless r = @ui.prepare
+    r = @ui.prepare
+    # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
+    sync_cursor
+    return unless r
     @canvas.begin_frame
     @ui.paint(r)
     place_ime
@@ -430,6 +447,13 @@ pub class WinWindow
       LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
     end
     @ui.note_frame((Time.monotonic - t0).total_milliseconds)
+  end
+
+  def sync_cursor : Nil
+    c = @ui.cursor
+    return if c == @cursor
+    @cursor = c
+    LibWin.SetCursor(@cursors[c.value])
   end
 
   # The IME has a context only while a text field is focused, so keys typed elsewhere
@@ -541,6 +565,9 @@ pub class WinWindow
   @inboxes : Array(-> Nil)
   @high_surrogate : UInt16
   @box : Void*
+  @cursors : Array(Void*)
+  # The cursor last shown.
+  @cursor : Cursor
 end
 
 # The system clipboard as UTF-16 text (CF_UNICODETEXT).

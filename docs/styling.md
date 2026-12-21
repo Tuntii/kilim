@@ -210,10 +210,38 @@ A colour, font, padding or spacing given to a builder directly
 | `border` | a width and a colour, in either order: `border 2 #ddd` | no |
 | `shadow` (`box-shadow`) | `x y blur [spread] colour`, or `none` | no |
 | `transition` | a duration, or a list of `property duration`; or `none` | no |
+| `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
+| `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
+| `text-align` | `left`, `center` or `right` (a `label` only) | yes |
+| `cursor` | `default`, `pointer`, `text`, `crosshair`, `move`, `not-allowed`, `ew-resize` or `ns-resize` | yes |
 
 Numbers are logical units (`12` and `12px` are the same). An inherited property
 set on a container reaches every widget inside it that does not set its own:
 `color #334155` under `#sidebar` recolours all the text in the sidebar.
+
+### Text spacing, alignment and the cursor
+
+```
+label.title
+  letter-spacing 2
+  line-height 24
+  text-align center
+
+button
+  cursor pointer
+```
+
+- `letter-spacing 2` adds two units after each character; `line-height 24` sets the
+  distance between wrapped lines (`0` keeps the font's own).
+- `text-align` moves each wrapped line of a `label` by its ink, so a trailing space
+  does not push it off centre.
+- `cursor` is the pointer's shape over a widget. `textbox` and `text-area` already ask
+  for `text`; the pointer takes the cursor of the widget under it.
+
+These do not reach everything: a text box, a text area and a list row draw in the
+default font, so `letter-spacing` and `line-height` skip them (like `font-size`), and
+text fields and list rows are not aligned. Letter spacing is drawn one character at a
+time, so there is no kerning across characters and joined scripts such as Arabic come apart.
 
 ### Borders, shadows and transitions
 
@@ -372,7 +400,8 @@ default sheet binds each part to them with `widget(<property>)`, the value of th
 property on the part's widget. You can use it too:
 `slider::fill { background: widget(accent-color) darker 10%; }`. It reads a colour
 or a single number (not padding, font-weight, border, shadow or transition), and only
-in a part's rule, never in a widget's rule or a variable. A part rule beats it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
+in a part's rule, never in a widget's rule or a variable. The numbers include
+`widget(letter-spacing)` and `widget(line-height)`. A part rule beats it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
 A widget's colour transition (`transition: background 150ms`) eases the parts its
 properties paint as well. A widget of your own built on a kilim widget, with a
 `style_type` of its own, keeps that widget's parts and kilim's rules for them.

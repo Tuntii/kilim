@@ -198,6 +198,7 @@ pub class CgCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ct(font)
     key = {s, c.r, c.g, c.b, c.a, font.size, font.bold}
@@ -221,6 +222,7 @@ pub class CgCanvas < Canvas
 
   # A stroke does not move the glyphs: bold measures as wide as regular.
   pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
     key = {s, font.size}
     if m = @sizes[key]?
       return m
@@ -241,6 +243,7 @@ pub class CgCanvas < Canvas
   end
 
   pub def line_height(font : Font) : Float32
+    return font.leading if font.leading > 0
     ct(font).height.to_f32
   end
 

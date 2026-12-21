@@ -44,7 +44,10 @@ pub struct Words
     chars = [] of Char
     @text.each_char { |ch| chars << ch }
     @size = chars.size
-    space = c.measure(" ", @font).w
+    # A spaced measure is the core widths plus spacing between characters, so each
+    # space carries the gap after it and a word with spaces after it one more.
+    gap = @font.spacing
+    space = c.measure(" ", @font).w + gap
     s = 0
     while s < chars.size
       e = s
@@ -56,7 +59,9 @@ pub struct Words
         n += 1
       end
       ink = e > s ? c.measure(chars_between(chars, s, e), @font).w : 0_f32
-      @words << Word.new(s, e, ink, ink + (n - e) * space)
+      full = ink + (n - e) * space
+      full += gap if e > s && n > e
+      @words << Word.new(s, e, ink, full)
       s = n
     end
   end

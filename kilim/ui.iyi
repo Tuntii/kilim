@@ -5,7 +5,7 @@ module kilim/ui
 import std/float
 import std/time::{Time}
 import std/math::{Math}
-import kilim/style::{Style}
+import kilim/style::{Style, Cursor}
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Palette}
 import kilim/display_list::{DisplayList}
@@ -42,6 +42,15 @@ pub class Ui < Context
   getter preedit : String = ""
   # The drag in progress, if any.
   getter dragging : DragData? = nil
+
+  # The pointer's shape: the pressed widget's while a button is held (a drag out of a
+  # textbox keeps the text cursor), else the hovered widget's.
+  pub def cursor : Cursor
+    if h = @captured || @hovered
+      return h.style.cursor
+    end
+    Cursor::Default
+  end
 
   @now : Int64? = nil
   @transitions = [] of {Widget, Style, Int64}

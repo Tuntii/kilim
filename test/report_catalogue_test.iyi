@@ -39,11 +39,13 @@ def main : Int32
          ":root { gap: 1 }\nlabel { }\n:root { x: 1 }", "label { color: var(x) }",
          "label { gap: calc(1 + 2 }", "label { gap: (1 + 2 }", "label { color: mix(#fff, #000) }",
          "label { color: var(--x }", "label.\n", "label { color: #fff #000 }", "label #a#b { }",
-         "@light { @dark { } }", "label { @light { } }", "label { x = 1 }", "label\n  gap\n"]
+         "@light { @dark { } }", "label { @light { } }", "label { x = 1 }", "label\n  gap\n",
+         "label { line-height: -1 }", "label { text-align: justify }", "label { cursor: hand }"]
   bad.each do |t|
     r = Stylesheet.parse(t)
     next unless r.is_a?(StyleError)
     m = normalise(r.to_s)
+    expect code_for("style_error", m) != "other", "a named code for #{m}" if t.includes?("line-height") || t.includes?("text-align") || t.includes?("cursor")
     expect known_code?("style_error", code_for("style_error", m)), "code of #{m}"
     expect known_words?(m, PROPS.keys + KNOWN_TYPES + KEYWORDS), "words of #{m}"
   end

@@ -175,6 +175,7 @@ pub class X11Canvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ft(font)
     n = shape(s, f)
@@ -260,6 +261,7 @@ pub class X11Canvas < Canvas
   end
 
   pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold}
     if m = @sizes[key]?
       return m
@@ -286,7 +288,8 @@ pub class X11Canvas < Canvas
   end
 
   pub def line_height(font : Font) : Float32
-    (ft(font).line_h / @density).to_f32
+    return font.leading if font.leading > 0
+    (ft(font.core).line_h / @density).to_f32
   end
 
   # The FtFont for *font*, made on first use and kept until close.
