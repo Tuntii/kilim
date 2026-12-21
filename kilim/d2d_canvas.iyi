@@ -652,6 +652,8 @@ pub class D2dCanvas < Canvas
 
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
+    # The core face: a spacing-only font has the same height, not a second face.
+    font = font.core
     return @line_h if font.default?
     key = {font.size, font.bold}
     if h = @heights[key]?

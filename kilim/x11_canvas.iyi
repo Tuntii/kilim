@@ -289,7 +289,7 @@ pub class X11Canvas < Canvas
 
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
-    (ft(font).line_h / @density).to_f32
+    (ft(font.core).line_h / @density).to_f32
   end
 
   # The FtFont for *font*, made on first use and kept until close.

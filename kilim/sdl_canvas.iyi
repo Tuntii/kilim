@@ -179,7 +179,7 @@ pub class SdlCanvas < Canvas
 
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
-    LibTTF.TTF_GetFontHeight(ttf(font)) / @density
+    LibTTF.TTF_GetFontHeight(ttf(font.core)) / @density
   end
 
   pub def push_clip(r : Rect) : Nil
