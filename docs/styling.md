@@ -400,7 +400,8 @@ default sheet binds each part to them with `widget(<property>)`, the value of th
 property on the part's widget. You can use it too:
 `slider::fill { background: widget(accent-color) darker 10%; }`. It reads a colour
 or a single number (not padding, font-weight, border, shadow or transition), and only
-in a part's rule, never in a widget's rule or a variable. A part rule beats it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
+in a part's rule, never in a widget's rule or a variable. The numbers include
+`widget(letter-spacing)` and `widget(line-height)`. A part rule beats it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
 A widget's colour transition (`transition: background 150ms`) eases the parts its
 properties paint as well. A widget of your own built on a kilim widget, with a
 `style_type` of its own, keeps that widget's parts and kilim's rules for them.
