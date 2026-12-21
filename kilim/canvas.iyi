@@ -22,17 +22,30 @@ pub DEFAULT_FONT_SIZE = 15_f32
 pub struct Font
   getter size : Float32
   getter bold : Bool
+  # Extra space after each character, and a line height of its own (0: the face's).
+  getter spacing : Float32
+  getter leading : Float32
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false)
+  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32)
   end
 
   pub def default? : Bool
-    @size == DEFAULT_FONT_SIZE && !@bold
+    @size == DEFAULT_FONT_SIZE && !@bold && plain?
+  end
+
+  # No spacing and no leading: a backend draws it whole.
+  pub def plain? : Bool
+    @spacing == 0 && @leading == 0
+  end
+
+  # The same size and weight without spacing or leading.
+  pub def core : Font
+    Font.new(@size, @bold)
   end
 
   # The same font, bold.
   pub def bolder : Font
-    Font.new(@size, true)
+    Font.new(@size, true, @spacing, @leading)
   end
 
   # How much larger than the default size.
@@ -142,17 +155,50 @@ pub abstract class Canvas
   # Text in a font. The backends set it in that font; a canvas that knows only
   # one font draws it in that one, and measures it scaled by the font's size.
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     text(x, y, s, c)
   end
 
   pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
     m = measure(s)
     return m if font.default?
     Size.new(m.w * font.scale, m.h * font.scale)
   end
 
   pub def line_height(font : Font) : Float32
+    return font.leading if font.leading > 0
     font.default? ? line_height : line_height * font.scale
+  end
+
+  # Text with letter spacing and/or leading, drawn on the core font (the backends'
+  # `text` hands a non-plain font here). Without spacing it is one call, shifted
+  # to centre the line in its leading.
+  # shortcut: splits by character, so clusters split and there is no kerning across
+  # characters; upgrade to the platform's native tracking if asked.
+  pub def spaced_text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    core = font.core
+    y += (line_height(font) - line_height(core)) / 2 if font.leading > 0
+    return text(x, y, s, c, core) if font.spacing == 0
+    s.each_char do |ch|
+      t = ch.to_s
+      text(x, y, t, c, core)
+      x += measure(t, core).w + font.spacing
+    end
+  end
+
+  pub def spaced_measure(s : String, font : Font) : Size
+    core = font.core
+    # Whole, as spaced_text draws it, when there is no spacing.
+    return Size.new(measure(s, core).w, line_height(font)) if font.spacing == 0
+    w = 0_f32
+    n = 0
+    s.each_char do |ch|
+      w += measure(ch.to_s, core).w
+      n += 1
+    end
+    w += font.spacing * (n - 1) if n > 0
+    Size.new(Math.max(0_f32, w), line_height(font))
   end
   # The corner radius r can take: at most half its shorter side, never negative.
   pub def self.corner(r : Rect, radius : Float32) : Float32

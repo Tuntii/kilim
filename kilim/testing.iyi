@@ -60,6 +60,7 @@ pub class RecordCanvas < Canvas
 
   # Text in another font is recorded with its size, and "bold".
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     if font.default?
       text(x, y, s, c)
     else

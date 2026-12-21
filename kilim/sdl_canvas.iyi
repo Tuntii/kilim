@@ -109,6 +109,7 @@ pub class SdlCanvas < Canvas
   end
 
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty? || @font.address == 0
     key = {s, c.r, c.g, c.b, c.a, font.size, font.bold}
     t = @textures[key]?
@@ -159,6 +160,7 @@ pub class SdlCanvas < Canvas
   end
 
   pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold}
     if m = @sizes[key]?
       return m
@@ -176,6 +178,7 @@ pub class SdlCanvas < Canvas
   end
 
   pub def line_height(font : Font) : Float32
+    return font.leading if font.leading > 0
     LibTTF.TTF_GetFontHeight(ttf(font)) / @density
   end
 
