@@ -39,10 +39,13 @@ struct TextLayout
 end
 
 # shortcut: cleared whole when full (no LRU), as in SdlCanvas.
-LAYOUT_CACHE_MAX = 1024
+LAYOUT_CACHE_MAX = 4096
 
-# D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges, same look as SDL_Renderer.
+# D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges, same look as SDL_Renderer;
+# PER_PRIMITIVE: smooth curves and slants. Square edges take the first, rounded
+# corners and slanted lines the second.
 ALIASED = 1_u32
+SMOOTH = 0_u32
 
 pub class D2dCanvas < Canvas
   getter density : Float32
@@ -366,6 +369,9 @@ pub class D2dCanvas < Canvas
     @clips.clear
     # ID2D1RenderTarget::BeginDraw
     com(Proc(Void*, Nil), slot(@target, 48)).call(@target)
+    # The target may be new (a resize, a lost device): crisp until a curve asks.
+    com(Proc(Void*, UInt32, Nil), slot(@target, 32)).call(@target, ALIASED)
+    @smooth = false
   end
 
   # Ends the frame and, on the window, presents `dirty` (logical units; nil: all of
@@ -495,6 +501,7 @@ pub class D2dCanvas < Canvas
 
   pub def fill_rect(r : Rect, c : Color) : Nil
     color(c)
+    smooth(false)
     rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
     # ID2D1RenderTarget::FillRectangle
     com(Proc(Void*, LibD2D::RectF*, Void*, Nil), slot(@target, 17)).call(@target, pointerof(rf), @brush)
@@ -503,6 +510,7 @@ pub class D2dCanvas < Canvas
   # One device pixel wide, inside r (as SDL_RenderRect draws it).
   pub def stroke_rect(r : Rect, c : Color) : Nil
     color(c)
+    smooth(false)
     px = 1_f32 / @density
     half = px / 2
     rf = rectf(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half)
@@ -512,7 +520,9 @@ pub class D2dCanvas < Canvas
 
   pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     color(c)
-    rr = rounded(r.x, r.y, r.x + r.w, r.y + r.h, Canvas.corner(r, radius))
+    rad = Canvas.corner(r, radius)
+    smooth(rad > 0)
+    rr = rounded(r.x, r.y, r.x + r.w, r.y + r.h, rad)
     # ID2D1RenderTarget::FillRoundedRectangle
     com(Proc(Void*, LibD2D::RoundedRect*, Void*, Nil), slot(@target, 19)).call(@target, pointerof(rr), @brush)
   end
@@ -523,6 +533,7 @@ pub class D2dCanvas < Canvas
     px = 1_f32 / @density
     half = px / 2
     rad = Canvas.corner(r, radius) - half
+    smooth(rad > 0)
     rr = rounded(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half, rad < 0 ? 0_f32 : rad)
     # ID2D1RenderTarget::DrawRoundedRectangle
     com(Proc(Void*, LibD2D::RoundedRect*, Void*, Float32, Void*, Nil), slot(@target, 18)).call(@target, pointerof(rr), @brush, px, null)
@@ -536,9 +547,18 @@ pub class D2dCanvas < Canvas
     color(c)
     half = w / 2
     rad = Canvas.corner(r, radius) - half
+    smooth(rad > 0)
     rr = rounded(r.x + half, r.y + half, r.x + r.w - half, r.y + r.h - half, rad < 0 ? 0_f32 : rad)
     # ID2D1RenderTarget::DrawRoundedRectangle
     com(Proc(Void*, LibD2D::RoundedRect*, Void*, Float32, Void*, Nil), slot(@target, 18)).call(@target, pointerof(rr), @brush, w, null)
+  end
+
+  # Anti-aliased shapes from here (curves, slants) or crisp ones (square edges).
+  def smooth(on : Bool) : Nil
+    return if on == @smooth
+    @smooth = on
+    # ID2D1RenderTarget::SetAntialiasMode
+    com(Proc(Void*, UInt32, Nil), slot(@target, 32)).call(@target, on ? SMOOTH : ALIASED)
   end
 
   def rounded(l : Float32, t : Float32, r : Float32, b : Float32, rad : Float32) : LibD2D::RoundedRect
@@ -557,6 +577,7 @@ pub class D2dCanvas < Canvas
     color(c)
     px = 1_f32 / @density
     half = px / 2
+    smooth(x1 != x2 && y1 != y2)
     # ID2D1RenderTarget::DrawLine
     com(Proc(Void*, UInt64, UInt64, Void*, Float32, Void*, Nil), slot(@target, 15)).call(@target, point(x1 + half, y1 + half), point(x2 + half, y2 + half), @brush, px, null)
   end
@@ -789,6 +810,7 @@ pub class D2dCanvas < Canvas
   @h : Float32
   @line_h : Float32
   @clips : Array(Rect)
+  @smooth : Bool = false
   @layouts : Hash(Tuple(String, Float32, Bool), TextLayout)
   # Formats of fonts other than the default, and their line heights.
   @formats : Hash(Tuple(Float32, Bool), Void*)

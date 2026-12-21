@@ -7,6 +7,7 @@ module kilim/win_window
 import std/float
 import std/int
 import std/box::{Box}
+import std/time::{Time}
 import kilim/win32::*
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
@@ -26,6 +27,14 @@ import std/shared_proc::{SharedProc}
 @[Link("advapi32")]
 lib ::LibAdvapi
   fun RegGetValueW(key : Void*, subkey : UInt16*, value : UInt16*, flags : UInt32, type : UInt32*, data : Void*, size : UInt32*) : Int32
+end
+
+# A 1 ms timer while the loop runs: Windows' default 15.6 ms step stretches a
+# 16 ms frame wait to 31 ms, so animations ran at about 32 frames a second.
+@[Link("winmm")]
+lib ::LibWinmm
+  fun timeBeginPeriod(ms : UInt32) : UInt32
+  fun timeEndPeriod(ms : UInt32) : UInt32
 end
 
 # Lives here, not in win32.iyi: that one is also built on other systems
@@ -181,6 +190,7 @@ pub class WinWindow
   pub def run : Nil
     Report.notice_once
     present
+    LibWinmm.timeBeginPeriod(1_u32)
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       timeout = wait < 0 ? INFINITE : wait.to_u32
@@ -192,6 +202,7 @@ pub class WinWindow
       deliver
       present
     end
+    LibWinmm.timeEndPeriod(1_u32)
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -407,6 +418,7 @@ pub class WinWindow
       @ui.repaint_all
     end
     # Only what changed is drawn and presented; the swap chain keeps the rest.
+    t0 = Time.monotonic
     return unless r = @ui.prepare
     @canvas.begin_frame
     @ui.paint(r)
@@ -417,6 +429,7 @@ pub class WinWindow
       @ui.repaint_all
       LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
     end
+    @ui.note_frame((Time.monotonic - t0).total_milliseconds)
   end
 
   # The IME has a context only while a text field is focused, so keys typed elsewhere
