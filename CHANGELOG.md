@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.14.0](https://github.com/Tuntii/kilim/compare/v0.13.0...v0.14.0) (2026-12-21)
+
+### Features
+
+* **canvas:** letter spacing and line height in Font ([bcb06e8](https://github.com/Tuntii/kilim/commit/bcb06e8d5570908427bb40ca43ee8bd787e35d8b))
+* **css:** letter-spacing, line-height, text-align and cursor ([091f23c](https://github.com/Tuntii/kilim/commit/091f23ce30e8e470efdc6c58d6659e3db48fcd52))
+* **label:** text-align ([8ddce4b](https://github.com/Tuntii/kilim/commit/8ddce4b2c2effb8e48b74cf797a1a8b14ed0069a))
+* **window:** the pointer takes the hovered widget's cursor ([72bdb56](https://github.com/Tuntii/kilim/commit/72bdb56456238016aa6ed10e5379b2d03daa52a2))
+
+### Bug Fixes
+
+* **canvas:** a spacing-only font's line height comes from the core face ([0fe9e1a](https://github.com/Tuntii/kilim/commit/0fe9e1ae946dedc1dd62788318dff506600ba477))
+* **label:** align wrapped lines by their ink, not trailing spaces ([1f7bd2f](https://github.com/Tuntii/kilim/commit/1f7bd2f5e5b12af941c2becf5796acc3fb7a8027))
+* **mac:** set the cursor again on every pointer move ([8a0824e](https://github.com/Tuntii/kilim/commit/8a0824e217c366f566c3383d9aeca9a3fdeaefa0))
+* **paint:** text ink covers glyphs a tight leading or negative spacing moves ([6f668fb](https://github.com/Tuntii/kilim/commit/6f668fbca71f83a74f3abb6355602b25b330432f))
+* **report:** catalogue the stage-3 stylesheet errors ([9a44904](https://github.com/Tuntii/kilim/commit/9a449044ad9ea445a7f3bfc9a37e47d8ccb47d5a))
+* **ui:** the pressed widget keeps its cursor while the button is held ([aa08280](https://github.com/Tuntii/kilim/commit/aa08280af44ff5ed0da9950a5192728d4e5432de))
+* **window:** free the native cursors on close ([ea11397](https://github.com/Tuntii/kilim/commit/ea11397e35c46e484f3700c546e5a6e9cf501d31))
+* **wrap:** count letter spacing between words ([c6578a6](https://github.com/Tuntii/kilim/commit/c6578a665877ad51892427a2e021fbe6f0d72976))
+
 ## [0.13.0](https://github.com/Tuntii/kilim/compare/v0.12.0...v0.13.0) (2026-12-21)
 
 ### Features
