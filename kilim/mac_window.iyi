@@ -550,6 +550,9 @@ pub class MacWindow
     x, y = position(e)
     case t
     when EV_MOVED, EV_LEFT_DRAGGED, EV_RIGHT_DRAGGED, EV_OTHER_DRAGGED
+      # AppKit resets the cursor behind sync_cursor's cache (the window becoming key,
+      # the pointer back from the title bar): set the current one again on every move.
+      send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
       @ui.dispatch MouseMove.new(x, y)
     when EV_LEFT_DOWN, EV_RIGHT_DOWN, EV_OTHER_DOWN
       if b = button(t, e)
