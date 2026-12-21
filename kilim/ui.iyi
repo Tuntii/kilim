@@ -43,9 +43,10 @@ pub class Ui < Context
   # The drag in progress, if any.
   getter dragging : DragData? = nil
 
-  # The pointer's shape: the hovered widget's, so it follows hover wherever it moves.
+  # The pointer's shape: the pressed widget's while a button is held (a drag out of a
+  # textbox keeps the text cursor), else the hovered widget's.
   pub def cursor : Cursor
-    if h = @hovered
+    if h = @captured || @hovered
       return h.style.cursor
     end
     Cursor::Default

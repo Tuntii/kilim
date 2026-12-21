@@ -416,6 +416,8 @@ pub class WinWindow
 
   def present : Nil
     sync_text_input
+    # A release that repaints nothing still ends the pressed widget's cursor.
+    sync_cursor
     return unless @ui.needs_frame?
     # Hidden: no frame (and no device yet, for a window started hidden). Showing it
     # sends WM_PAINT, which repaints everything.

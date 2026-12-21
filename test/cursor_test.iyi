@@ -1,4 +1,5 @@
-# Ui#cursor: the hovered widget's style cursor, following hover wherever it moves.
+# Ui#cursor: the hovered widget's style cursor, following hover wherever it moves;
+# while a button is held, the pressed widget's.
 
 module test/cursor_test
 
@@ -44,6 +45,19 @@ def main : Int32
   ui.frame
   expect_eq ui.cursor, Cursor::Default, "off every widget"
 
+  # A press in the textbox dragged over the button keeps the text cursor until release.
+  move_to(ui, text)
+  ui.dispatch MouseDown.new(text.bounds.x + 4_f32, text.bounds.y + 4_f32, MouseButton::Left)
+  ui.frame
+  move_to(ui, btn)
+  expect ui.hovered == btn, "the button is under the pointer"
+  expect_eq ui.cursor, Cursor::Text, "the held press keeps the textbox's cursor"
+  ui.dispatch MouseUp.new(btn.bounds.x + 4_f32, btn.bounds.y + 4_f32, MouseButton::Left)
+  ui.frame
+  expect_eq ui.cursor, Cursor::Pointer, "released over the button: its pointer"
+  ui.dispatch MouseMove.new(500_f32, 400_f32)
+  ui.frame
+
   # The hovered widget leaves the tree: the textbox moves up under the resting pointer.
   move_to(ui, btn)
   root.remove(btn)
@@ -60,7 +74,7 @@ def main : Int32
   field = Textbox.new("y")
   ui.show_modal(Box.new(Axis::Column, [field] of Widget))
   ui.frame
-  expect ui.cursor != Cursor::Pointer, "the button behind no longer decides"
+  expect_eq ui.cursor, Cursor::Default, "the button behind no longer decides"
   move_to(ui, field)
   expect_eq ui.cursor, Cursor::Text, "the modal's textbox decides"
 
