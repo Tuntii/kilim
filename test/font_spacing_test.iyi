@@ -5,7 +5,8 @@
 module test/font_spacing_test
 
 import kilim/canvas::{Font, Color}
-import kilim/geom::{Size}
+import kilim/geom::{Rect, Size}
+import kilim/display_list::{DisplayList}
 import kilim/testing::*
 
 def main : Int32
@@ -38,6 +39,35 @@ def main : Int32
   rc3 = RecordCanvas.new
   rc3.text(1_f32, 2_f32, "ab", black, Font.new(leading: 10_f32))
   expect_eq rc3.calls, ["text 1.0,-1.0,ab"], "a tight leading moves the text up"
+
+  # The display list's ink covers where the glyphs really go.
+  surface = Rect.new(0_f32, 0_f32, 400_f32, 200_f32)
+  # Leading 10 under a 16 px face: "abc" at y 50 is drawn from 47 to 63.
+  dl = DisplayList.new(RecordCanvas.new)
+  dl.begin(surface)
+  dl.begin(surface)
+  dl.text(10_f32, 50_f32, "abc", black, Font.new(leading: 10_f32))
+  if d = dl.damage
+    expect d.y <= 47_f32 && d.y + d.h >= 63_f32, "a tight leading's ink covers the glyphs (#{d.y}, #{d.h})"
+  else
+    expect false, "new text is damage"
+  end
+  # Spacing -20: "abc" at x 100 draws its characters at 100, 88 and 76, so from 76 to 108.
+  dl = DisplayList.new(RecordCanvas.new)
+  dl.begin(surface)
+  dl.begin(surface)
+  dl.text(100_f32, 50_f32, "abc", black, Font.new(spacing: -20_f32))
+  if d = dl.damage
+    expect d.x <= 76_f32 && d.x + d.w >= 108_f32, "a negative spacing's ink covers the glyphs (#{d.x}, #{d.w})"
+  else
+    expect false, "new text is damage"
+  end
+  # A plain font's ink is as before: the advance and line, padded by 2.
+  dl = DisplayList.new(RecordCanvas.new)
+  dl.begin(surface)
+  dl.begin(surface)
+  dl.text(10_f32, 50_f32, "abc", black)
+  expect_eq dl.damage, Rect.new(8_f32, 48_f32, 28_f32, 20_f32), "plain ink unchanged"
 
   puts "font spacing ok"
   0

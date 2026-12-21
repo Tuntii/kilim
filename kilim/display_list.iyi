@@ -4,6 +4,7 @@
 module kilim/display_list
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
 import kilim/image::{Image}
@@ -169,7 +170,13 @@ pub class DisplayList < Canvas
   # Bold glyphs reach a little further: the ink is padded by more.
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
-    ink = Rect.new(x, y, measure(s, font).w, line_height(font)).inset(font.bold ? -3_f32 : -2_f32)
+    # A leading below the face's own draws glyphs above and below the line (spaced_text
+    # centres them); a negative spacing draws characters past both ends of the measure.
+    lh = line_height(font)
+    core = line_height(font.core)
+    out = font.spacing < 0 ? -font.spacing * (s.size - 1) : 0_f32
+    ink = Rect.new(x - out, y + Math.min(0_f32, (lh - core) / 2), measure(s, font).w + 2 * out, Math.max(lh, core))
+    ink = ink.inset(font.bold ? -3_f32 : -2_f32)
     add(TEXT, x, y, 0_f32, 0_f32, c, s, ink, font)
   end
 
