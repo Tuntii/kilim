@@ -106,6 +106,27 @@ pub class Ui < Context
     @now = t
   end
 
+  # Frames drawn since `take_frame_stats`, their total and longest time in ms
+  # (from preparing the frame to presenting it; the Windows backend measures).
+  @stat_frames = 0
+  @stat_total = 0.0
+  @stat_max = 0.0
+
+  pub def note_frame(ms : Float64) : Nil
+    @stat_frames += 1
+    @stat_total += ms
+    @stat_max = ms if ms > @stat_max
+  end
+
+  # {frames, average ms, longest ms} since the last call; starts counting anew.
+  pub def take_frame_stats : Tuple(Int32, Float64, Float64)
+    t = {@stat_frames, @stat_frames > 0 ? @stat_total / @stat_frames : 0.0, @stat_max}
+    @stat_frames = 0
+    @stat_total = 0.0
+    @stat_max = 0.0
+    t
+  end
+
   # Is a colour transition running? Then the window draws a frame every FRAME_MS.
   pub def animating? : Bool
     !@transitions.empty?

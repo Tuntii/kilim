@@ -28,7 +28,7 @@ Each of these answers a new image and leaves the original as it was:
 
 | Call | Answers |
 |---|---|
-| `img.scaled(w, h)` | The image at w x h pixels: averaged when it shrinks, nearest pixel when it grows. |
+| `img.scaled(w, h)` | The image at w x h pixels: averaged when it shrinks, bilinear when it grows. |
 | `img.blurred(radius)` | A blurred copy (three box blurs, close to a Gaussian). It costs about the image's size times three, whatever the radius, so shrink first: `cover.scaled(48, 48).blurred(6)` makes a soft backdrop from a cover. |
 | `img.average_color` | The colour the image reads as. Saturated pixels count more, so a white cover with a red logo reads red-ish. Transparent for a transparent image. |
 | `img.rounded(rx, ry)` | A copy with its corners cut to radii rx and ry, in pixels, with smooth edges. |

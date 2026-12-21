@@ -58,6 +58,7 @@ it, in logical pixels.
 | `draw_image(img, r)` | An image scaled to fill r. |
 | `draw_image(img, r, radius)` | The same with its corners rounded (smoothly, on every backend); the rounded copy is kept for the next frames. |
 | `fill_gradient(r, radius, gradient)` | A `Kilim::Gradient::Gradient` (an angle and `Stop`s) over r; drawn once per size and kept. |
+| `fill_path(path, colour, x, y)`, `stroke_path(path, width, colour, x, y)` | A vector path (below), filled or outlined, moved by x, y; anti-aliased on every backend. |
 | `style.paint_background(c, r, radius)` | The style's background, gradient or colour, as kilim's own widgets paint it. |
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
@@ -65,6 +66,33 @@ it, in logical pixels.
 
 `Color.new(r, g, b, a = 255)` makes a colour, but prefer the palette's, so the
 widget follows light and dark.
+
+### Vector paths
+
+A `Kilim::Path::Path` is lines, curves and arcs: icons, ticks, a chart's line.
+
+```iyi
+import github.com/tuntii/kilim/kilim/path::{Path, LineCap}
+
+# A heart on a 20-unit square, built once.
+HEART = Path.new.move_to(10, 17)
+  .cubic_to(2, 11, 1, 6, 5, 4).cubic_to(7.5, 3, 9.5, 4.5, 10, 6)
+  .cubic_to(10.5, 4.5, 12.5, 3, 15, 4).cubic_to(19, 6, 18, 11, 10, 17).close
+
+def draw(c : Canvas) : Nil
+  b = bounds
+  c.stroke_path(HEART, 1.5, c.palette.fg, b.x, b.y)
+end
+```
+
+- `move_to`, `line_to`, `quad_to`, `cubic_to`, `arc(cx, cy, r, from, to)` (radians,
+  clockwise on screen) and `close`; each returns the path, so calls chain.
+- `fill_path` fills by the nonzero rule (`even_odd: true` for the other one);
+  `stroke_path` has round joins and round or flat ends (`cap: LineCap::Butt`).
+- A path is rendered in software at the device's pixels and kept as an image, one
+  per colour and quarter-pixel offset: build it once (a constant) and move it with
+  x, y, and moving it by whole pixels renders nothing again. Paths change shape
+  freely too; each new shape is one more render.
 
 ## Changing state
 

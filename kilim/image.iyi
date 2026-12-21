@@ -74,13 +74,50 @@ pub class Image
 
   # --- copies for painting: all pure, none changes self ---------------------------
 
+  # A larger copy, bilinear: each new pixel blends the four source pixels
+  # around its centre (premultiplied, so edges do not darken).
+  def grown(w : Int32, h : Int32) : Image
+    sw = @width
+    sh = @height
+    src = @bgra
+    fx = sw.to_f64 / w
+    fy = sh.to_f64 / h
+    bytes = String.build(w * h * 4) do |io|
+      h.times do |y|
+        v = ((y + 0.5) * fy - 0.5).clamp(0.0, (sh - 1).to_f64)
+        y0 = v.floor.to_i
+        y1 = Math.min(y0 + 1, sh - 1)
+        ty = v - y0
+        w.times do |x|
+          u = ((x + 0.5) * fx - 0.5).clamp(0.0, (sw - 1).to_f64)
+          x0 = u.floor.to_i
+          x1 = Math.min(x0 + 1, sw - 1)
+          tx = u - x0
+          4.times do |ch|
+            a = src.byte_at((y0 * sw + x0) * 4 + ch).to_f64
+            b = src.byte_at((y0 * sw + x1) * 4 + ch).to_f64
+            c = src.byte_at((y1 * sw + x0) * 4 + ch).to_f64
+            d = src.byte_at((y1 * sw + x1) * 4 + ch).to_f64
+            top = a + (b - a) * tx
+            bot = c + (d - c) * tx
+            io.write_byte((top + (bot - top) * ty).round.clamp(0.0, 255.0).to_u8)
+          end
+        end
+      end
+    end
+    Image.new(w, h, bytes)
+  end
+
   # A copy w x h pixels big (each at least 1): the average of the pixels each new
-  # one covers when it shrinks, the nearest one when it grows.
+  # one covers when it shrinks, a blend of the four nearest when it grows.
   pub def scaled(w : Int32, h : Int32) : Image
     w = 1 if w < 1
     h = 1 if h < 1
     return self if w == @width && h == @height
     return Image.new(w, h, "\0" * (w * h * 4)) if @width == 0 || @height == 0
+    return grown(w, h) if w >= @width && h >= @height
+    # Shrinks one side and grows the other: shrink first, then grow.
+    return scaled(Math.min(w, @width), Math.min(h, @height)).grown(w, h) if w > @width || h > @height
     sw = @width
     sh = @height
     src = @bgra
