@@ -38,7 +38,7 @@ struct TextLayout
   end
 end
 
-# shortcut: cleared whole when full (no LRU), as in SdlCanvas.
+# Text layouts kept, the least lately used dropped first.
 LAYOUT_CACHE_MAX = 4096
 
 # D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges, same look as SDL_Renderer;
@@ -727,12 +727,17 @@ pub class D2dCanvas < Canvas
 
   def layout(s : String, font : Font = Font.new) : TextLayout
     key = {s, font.size, font.bold}
-    if t = @layouts[key]?
+    # A hit moves to the end; the first entry is the one used least lately.
+    if t = @layouts.delete(key)
+      @layouts[key] = t
       return t
     end
     if @layouts.size >= LAYOUT_CACHE_MAX
-      @layouts.each_value { |o| release(o.layout) }
-      @layouts.clear
+      @layouts.each do |k, o|
+        release(o.layout)
+        @layouts.delete(k)
+        break
+      end
     end
     ws = wide(s)
     tl = null

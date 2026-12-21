@@ -299,9 +299,9 @@ pub abstract class Canvas
   # the object_id in the key is not reused while the entry lives.
   # shortcut: a kept entry also keeps its source alive; fine while apps hold their
   # images anyway, a weak reference if one day they do not.
+  # The hash keeps insertion order and a hit is moved to the end, so its first
+  # entry is the one drawn least lately.
   @paint = {} of String => Tuple(Image?, Image)
-  # Keys, least recently drawn first.
-  @paint_order = [] of String
   getter paint_bytes : Int32 = 0
   getter gradient_renders : Int32 = 0
   getter rounded_renders : Int32 = 0
@@ -437,22 +437,26 @@ pub abstract class Canvas
   end
 
   def recall(key : String) : Image?
-    e = @paint[key]?
+    e = @paint.delete(key)
     return nil unless e
-    if @paint_order.last? != key
-      @paint_order.delete(key)
-      @paint_order << key
-    end
+    @paint[key] = e
     e[1]
   end
 
   def remember(key : String, src : Image?, img : Image) : Nil
+    if old = @paint.delete(key)
+      @paint_bytes -= old[1].width * old[1].height * 4
+      forget_image(old[1])
+    end
     @paint[key] = {src, img}
-    @paint_order << key
     @paint_bytes += img.width * img.height * 4
-    while @paint_bytes > PAINT_BYTES && @paint_order.size > 1
-      old = @paint_order.shift
-      if e = @paint.delete(old)
+    while @paint_bytes > PAINT_BYTES && @paint.size > 1
+      oldest = ""
+      @paint.each_key do |k|
+        oldest = k
+        break
+      end
+      if e = @paint.delete(oldest)
         @paint_bytes -= e[1].width * e[1].height * 4
         forget_image(e[1])
       end
