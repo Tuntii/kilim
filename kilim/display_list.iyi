@@ -22,6 +22,16 @@ CLEAR  = 9_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
+# `parts` keeps at most this many areas, and joins two if that adds no more than
+# PART_WASTE square units: painting those costs less than one more pass over the list.
+PARTS_MAX  =        8
+PART_WASTE = 4096_f32
+# Past this many bytes of images, those no longer on screen are forgotten: a canvas
+# keeps its own copy of each it drew. About two 4K screens.
+IMAGES_MAX = 64_000_000_i64
+# How far `parts` looks for the next command two frames share.
+RESYNC = 8
+
 struct Cmd
   getter kind : UInt8
   # A rect's x, y, w, h; a line's x1, y1, x2, y2; text's x, y.
@@ -51,39 +61,77 @@ pub class DisplayList < Canvas
   def initialize(@real : Canvas)
     @cmds = [] of Cmd
     @was = [] of Cmd
+    @parts = [] of Rect
     @clips = [] of Rect
+    @images = {} of UInt64 => Tuple(Image, Int64)
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
   pub def begin(surface : Rect) : Nil
+    trim_images
+    @frame += 1
     @was, @cmds = @cmds, @was
     @cmds.clear
     @clips.clear
     @clips << surface
   end
 
-  # Where this frame differs from the last: the ink of every command between their
-  # common start and their common end, in both frames. nil if they are the same.
-  # shortcut: one rect around all changes; two far apart repaint everything between.
-  # Keep a list of rects if that shows up in profiles.
+  # Where this frame differs from the last, as one rect; nil if they are the same.
   pub def damage : Rect?
-    n = @was.size < @cmds.size ? @was.size : @cmds.size
-    i = 0
-    while i < n && @was[i] == @cmds[i]
+    d : Rect? = nil
+    parts.each { |r| d = (a = d) ? join(a, r) : r }
+    d
+  end
+
+  # Where this frame differs from the last: the ink of every command only one of them
+  # has. Two changes far apart are two parts. The array is reused by the next call.
+  pub def parts : Array(Rect)
+    @parts.clear
+    i = j = 0
+    while i < @was.size && j < @cmds.size
+      if @was[i] == @cmds[j]
+        i += 1
+        j += 1
+        next
+      end
+      # The nearest commands that are the same again; without any, one replaced the other.
+      di = dj = 1
+      near = RESYNC * 2 + 1
+      p = 0
+      while p <= RESYNC && i + p < @was.size
+        q = 0
+        while q <= RESYNC && p + q < near && j + q < @cmds.size
+          if @was[i + p] == @cmds[j + q]
+            near = p + q
+            di = p
+            dj = q
+          end
+          q += 1
+        end
+        p += 1
+      end
+      di.times { |k| changed(@was[i + k].ink) }
+      dj.times { |k| changed(@cmds[j + k].ink) }
+      i += di
+      j += dj
+    end
+    while i < @was.size
+      changed(@was[i].ink)
       i += 1
     end
-    return nil if i == @was.size && i == @cmds.size
-    j = 0
-    while j < n - i && @was[@was.size - 1 - j] == @cmds[@cmds.size - 1 - j]
+    while j < @cmds.size
+      changed(@cmds[j].ink)
       j += 1
     end
-    d = join(nil, @was, i, @was.size - j)
-    join(d, @cmds, i, @cmds.size - j)
+    @parts
   end
 
   # Draws on c, inside r, the commands of this frame whose ink reaches r.
   pub def replay(c : Canvas, r : Rect, clip : Bool) : Nil
-    c.push_clip(r) if clip
+    if clip
+      r = whole_pixels(r)
+      c.push_clip(r)
+    end
     @cmds.each do |m|
       case m.kind
       when CLIP
@@ -121,11 +169,23 @@ pub class DisplayList < Canvas
     c.pop_clip if clip
   end
 
+  # r out to the edges of the device pixels it reaches, as a canvas clips: a neighbour with
+  # a part of such a pixel is drawn there again too. Short of the edge by 1/256 of a pixel,
+  # or rounding could take the canvas one further.
+  def whole_pixels(r : Rect) : Rect
+    d = density
+    e = 1_f32 / 256
+    x = ((r.x * d).floor + e) / d
+    y = ((r.y * d).floor + e) / d
+    Rect.new(x, y, (((r.x + r.w) * d).ceil - e) / d - x, (((r.y + r.h) * d).ceil - e) / d - y)
+  end
+
   pub def clear_transparent(r : Rect) : Nil
     add(CLEAR, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8, 0_u8), "", r)
   end
 
   pub def forget_image(img : Image) : Nil
+    @image_bytes -= image_cost(img) if @images.delete(img.object_id)
     @real.forget_image(img)
   end
 
@@ -184,6 +244,9 @@ pub class DisplayList < Canvas
     ink = r.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0
     @cmds << Cmd.new(IMAGE, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, img)
+    # To the end of the hash: its first entry left the screen longest ago.
+    @image_bytes += image_cost(img) unless @images.delete(img.object_id)
+    @images[img.object_id] = {img, @frame}
   end
 
   pub def measure(s : String) : Size
@@ -223,28 +286,68 @@ pub class DisplayList < Canvas
     @cmds << Cmd.new(kind, a, b, c, d, color, s, ink, nil, font, radius, width)
   end
 
-  def join(acc : Rect?, cmds : Array(Cmd), from : Int32, to : Int32) : Rect?
-    k = from
-    while k < to
-      r = cmds[k].ink
-      if r.w > 0 && r.h > 0
-        if a = acc
-          x = a.x < r.x ? a.x : r.x
-          y = a.y < r.y ? a.y : r.y
-          rr = a.x + a.w > r.x + r.w ? a.x + a.w : r.x + r.w
-          bb = a.y + a.h > r.y + r.h ? a.y + a.h : r.y + r.h
-          acc = Rect.new(x, y, rr - x, bb - y)
-        else
-          acc = r
-        end
+  # Lets go of the frames and their images: the window closed, and its canvas has
+  # released its copies.
+  pub def close : Nil
+    @cmds.clear
+    @was.clear
+    @images.clear
+    @image_bytes = 0_i64
+  end
+
+  # Forgets the images that left the screen longest ago, past IMAGES_MAX. Those of the
+  # last frame stay, however large.
+  def trim_images : Nil
+    while @image_bytes > IMAGES_MAX
+      oldest : Image? = nil
+      @images.each_value do |e|
+        oldest = e[0] if e[1] != @frame
+        break
       end
-      k += 1
+      return unless img = oldest
+      forget_image(img)
     end
-    acc
+  end
+
+  def image_cost(img : Image) : Int64
+    img.width.to_i64 * img.height * 4
+  end
+
+  # Adds r to the parts: joined to the one it fits best, or on its own.
+  def changed(r : Rect) : Nil
+    return unless r.w > 0 && r.h > 0
+    best = -1
+    least = 0_f32
+    @parts.each_with_index do |a, k|
+      j = join(a, r)
+      waste = j.w * j.h - a.w * a.h - r.w * r.h
+      if best < 0 || waste < least
+        best = k
+        least = waste
+      end
+    end
+    if best >= 0 && (least <= PART_WASTE || @parts.size >= PARTS_MAX)
+      @parts[best] = join(@parts[best], r)
+    else
+      @parts << r
+    end
+  end
+
+  def join(a : Rect, r : Rect) : Rect
+    x = a.x < r.x ? a.x : r.x
+    y = a.y < r.y ? a.y : r.y
+    rr = a.x + a.w > r.x + r.w ? a.x + a.w : r.x + r.w
+    bb = a.y + a.h > r.y + r.h ? a.y + a.h : r.y + r.h
+    Rect.new(x, y, rr - x, bb - y)
   end
 
   @real : Canvas
   @cmds : Array(Cmd)
   @was : Array(Cmd)
+  @parts : Array(Rect)
   @clips : Array(Rect)
+  # The images drawn and not forgotten, each with the last frame that drew it.
+  @images : Hash(UInt64, Tuple(Image, Int64))
+  @image_bytes : Int64 = 0_i64
+  @frame : Int64 = 0_i64
 end

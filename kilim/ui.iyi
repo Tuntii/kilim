@@ -81,6 +81,11 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
+  # Lets go of the last frame's images. A window calls it as it closes.
+  pub def close : Nil
+    @list.close
+  end
+
   # After a font size or pixel density change: every widget measures again.
   pub def drop_caches : Nil
     @root.drop_caches
@@ -399,6 +404,8 @@ pub class Ui < Context
     # Content moved under a resting pointer; draw already shows the right hover.
     if @mouse
       set_hover(hit_at(@mx, @my))
+      # In its hover style, too, not the one before the move.
+      layout_pending
       if h = @hovered
         h.pointer_move(@mx, @my) unless @dragging || @captured
       end
@@ -408,16 +415,33 @@ pub class Ui < Context
     whole = surface
     @list.begin(whole)
     draw(@list)
+    @damage_parts.clear
     if @fresh
       @fresh = false
+      @damage_parts << whole
       return whole
     end
-    return nil unless d = @list.damage
-    # Whole units and two more on each side, so pixels cut by the clip edge hold no change.
-    x = (d.x - 2).floor
-    y = (d.y - 2).floor
-    r = Rect.new(x, y, (d.x + d.w + 2).ceil - x, (d.y + d.h + 2).ceil - y).intersect(whole)
-    r.w > 0 && r.h > 0 ? r : nil
+    all : Rect? = nil
+    @list.parts.each do |d|
+      # Whole units and two more on each side, so pixels cut by the clip edge hold no change.
+      x = (d.x - 2).floor
+      y = (d.y - 2).floor
+      r = Rect.new(x, y, (d.x + d.w + 2).ceil - x, (d.y + d.h + 2).ceil - y).intersect(whole)
+      next unless r.w > 0 && r.h > 0
+      @damage_parts << r
+      all = (a = all) ? @list.join(a, r) : r
+    end
+    all
+  end
+
+  # The areas that changed, inside the rect prepare returned. Two changes far apart are
+  # two areas. The array is reused by the next prepare.
+  getter damage_parts : Array(Rect) = [] of Rect
+
+  # Paints damage_parts from the recorded frame: all that a canvas which keeps its
+  # pixels, and a window which keeps its picture, have to draw and present.
+  pub def paint_damage : Nil
+    @damage_parts.each { |r| paint(r) }
   end
 
   # Paints r, from prepare, from the recorded frame; the canvas keeps its other pixels.

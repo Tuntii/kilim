@@ -1,5 +1,6 @@
 # Partial repaint: after every change, painting only the area Ui#prepare returns
-# leaves the same pixels as repainting the whole window.
+# leaves the same pixels as repainting the whole window, also where a unit is not a
+# whole number of pixels.
 
 module test/damage_test
 
@@ -13,6 +14,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
+import kilim/display_list::{DisplayList}
 import kilim/button::{Button}
 import kilim/checkbox::{Checkbox}
 import kilim/label::{Label}
@@ -24,23 +26,30 @@ import kilim/testing::*
 W = 320
 H = 240
 
-# One cell per logical unit; a cell belongs to a shape if its centre is inside it.
-# Text and translucent fills mix with what is under them (as antialiasing does),
-# so drawing them twice over the same pixels shows.
+# One cell per device pixel. One that a shape covers in part mixes with what is under it,
+# as antialiasing does, and so do text and translucent fills: drawing them twice over the
+# same pixels shows.
 class PixelCanvas < Canvas
-  getter cells : Array(Int64) = Array(Int64).new(W * H, 0_i64)
+  getter density : Float32
+  getter cells : Array(Int64)
 
-  pub def fill_rect(r : Rect, c : Color) : Nil
-    each_cell(r) { |i| @cells[i] = c.a == 255_u8 ? code(c) : mix(@cells[i], code(c)) }
+  def initialize(@density : Float32)
+    @pw = (W * @density).ceil.to_i
+    @ph = (H * @density).ceil.to_i
+    @cells = Array(Int64).new(@pw * @ph, 0_i64)
   end
 
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    each_cell(r) { |i, whole| @cells[i] = whole && c.a == 255_u8 ? code(c) : mix(@cells[i], code(c)) }
+  end
+
+  # One pixel wide, inside r.
   pub def stroke_rect(r : Rect, c : Color) : Nil
-    inner = r.inset(1_f32)
-    each_cell(r) do |i|
-      x = (i % W).to_f32 + 0.5_f32
-      y = (i // W).to_f32 + 0.5_f32
-      @cells[i] = code(c) unless inner.contains?(x, y)
-    end
+    px = 1_f32 / @density
+    fill_rect(Rect.new(r.x, r.y, r.w, px), c)
+    fill_rect(Rect.new(r.x, r.y + r.h - px, r.w, px), c)
+    fill_rect(Rect.new(r.x, r.y + px, px, r.h - 2 * px), c)
+    fill_rect(Rect.new(r.x + r.w - px, r.y + px, px, r.h - 2 * px), c)
   end
 
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
@@ -51,12 +60,15 @@ class PixelCanvas < Canvas
     (0..steps).each do |k|
       x = x1 + dx * k / steps.to_f32
       y = y1 + dy * k / steps.to_f32
-      each_cell(Rect.new(x.floor, y.floor, 1_f32, 1_f32)) { |i| @cells[i] = code(c) }
+      fill_rect(Rect.new(x.floor, y.floor, 1_f32, 1_f32), c)
     end
   end
 
+  # It starts on a whole pixel, as on Cairo.
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     h = code(c)
+    x = (x * @density).round / @density
+    y = (y * @density).round / @density
     s.each_byte { |b| h = (h * 31 + b) % 1_000_003 }
     each_cell(Rect.new(x, y, s.size * 8_f32, 16_f32)) { |i| @cells[i] = mix(@cells[i], h) }
   end
@@ -87,19 +99,25 @@ class PixelCanvas < Canvas
     r.overlaps?(@clips.last)
   end
 
-  # Only the cells under r are looked at.
-  def each_cell(r : Rect, & : Int32 -> Nil) : Nil
+  # The cells of r inside the clip, and whether r covers all of each. The clip is whole
+  # pixels, as every canvas's; less than 1/256 of a pixel (Cairo's grid) is nothing.
+  def each_cell(r : Rect, & : (Int32, Bool) -> Nil) : Nil
     clip = @clips.last
-    x0 = Math.max(0, r.x.floor.to_i)
-    x1 = Math.min(W, (r.x + r.w).ceil.to_i)
-    y = Math.max(0, r.y.floor.to_i)
-    y1 = Math.min(H, (r.y + r.h).ceil.to_i)
+    d = @density
+    e = 1_f32 / 256
+    left = r.x * d
+    top = r.y * d
+    right = (r.x + r.w) * d
+    bottom = (r.y + r.h) * d
+    x0 = Math.max(Math.max(0, (left + e).floor.to_i), (clip.x * d).floor.to_i)
+    x1 = Math.min(Math.min(@pw, (right - e).ceil.to_i), ((clip.x + clip.w) * d).ceil.to_i)
+    y = Math.max(Math.max(0, (top + e).floor.to_i), (clip.y * d).floor.to_i)
+    y1 = Math.min(Math.min(@ph, (bottom - e).ceil.to_i), ((clip.y + clip.h) * d).ceil.to_i)
     while y < y1
+      inside = y >= top - e && y + 1 <= bottom + e
       x = x0
       while x < x1
-        cx = x.to_f32 + 0.5_f32
-        cy = y.to_f32 + 0.5_f32
-        yield y * W + x if r.contains?(cx, cy) && clip.contains?(cx, cy)
+        yield y * @pw + x, inside && x >= left - e && x + 1 <= right + e
         x += 1
       end
       y += 1
@@ -114,21 +132,21 @@ class PixelCanvas < Canvas
     (under * 7 + over) % 1_000_000_007
   end
 
+  @pw : Int32
+  @ph : Int32
   @clips : Array(Rect) = [Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32)]
 end
 
 # Paints what prepare returns, then checks it against a repaint of the whole window.
 def check(ui : Ui, pc : PixelCanvas, what : String) : Rect?
   r = ui.prepare
-  if d = r
-    ui.paint(d)
-  end
+  ui.paint_damage if r
   partial = pc.cells.dup
   ui.repaint_all
   if f = ui.prepare
     ui.paint(f)
   end
-  expect pc.cells == partial, "#{what}: the partial repaint matches a full one"
+  expect pc.cells == partial, "#{what} at density #{pc.density}: the partial repaint matches a full one"
   r
 end
 
@@ -142,7 +160,7 @@ def centre(w : Widget) : Tuple(Float32, Float32)
   {w.bounds.x + w.bounds.w / 2, w.bounds.y + w.bounds.h / 2}
 end
 
-def main : Int32
+def run(density : Float32) : Nil
   tb = Textbox.new("name")
   one = Button.new("One")
   two = Button.new("Two")
@@ -154,7 +172,7 @@ def main : Int32
   scroll = Scroll.new(list)
   scroll.sizing = Sizing.fill
   root = Box.new(Axis::Column, [tb, Box.new(Axis::Row, [one, two, chk] of Widget), dd, status, scroll] of Widget)
-  pc = PixelCanvas.new
+  pc = PixelCanvas.new(density)
   ui = Ui.new(root, pc, MemoryClipboard.new)
   ui.resize(W.to_f32, H.to_f32)
 
@@ -200,6 +218,14 @@ def main : Int32
   ui.dispatch Wheel.new(x, y, 1_f32)
   check(ui, pc, "scrolled up")
 
+  # The wheel takes the pointer elsewhere before the frame: the hover it leaves behind
+  # goes in this frame, with its style.
+  x, y = centre(dd)
+  ui.dispatch MouseMove.new(x, y)
+  x, y = centre(scroll)
+  ui.dispatch Wheel.new(x, y, 1_f32)
+  check(ui, pc, "hover, then a wheel elsewhere")
+
   x, y = centre(dd)
   press(ui, x, y)
   check(ui, pc, "dropdown opened")
@@ -216,11 +242,80 @@ def main : Int32
   ui.close_modal
   check(ui, pc, "modal closed")
 
+  # The top and the bottom change at once: two small areas, not all between them.
+  bottom = Label.new("bottom")
+  root.add(bottom)
+  check(ui, pc, "label added")
+  tb.text = "top"
+  bottom.text = "changed"
+  if check(ui, pc, "top and bottom changed")
+    # check repainted everything after it: the same change again, to look at its parts.
+    tb.text = "again"
+    bottom.text = "and again"
+    ui.prepare
+    area = ui.damage_parts.sum { |r| r.w * r.h }
+    expect ui.damage_parts.size == 2, "two changes far apart are two parts (#{ui.damage_parts.inspect})"
+    expect area < W * H / 4, "which leave most of the window alone (#{area} of #{W * H})"
+    ui.paint_damage
+  else
+    expect false, "changing two labels repaints them"
+  end
+
+  # Many changes in a frame, of all sizes and places.
+  seed = 7_u32
+  120.times do |i|
+    3.times do
+      seed = seed &* 1103515245_u32 &+ 12345_u32
+      k = ((seed >> 16) % 6_u32).to_i32
+      n = ((seed >> 20) % 30_u32).to_i32
+      case k
+      when 0 then status.text = "s" * (n + 1)
+      when 1 then bottom.text = "b" * (n // 2 + 1)
+      when 2 then list.children[n % list.children.size].as(Label).text = "row #{i}"
+      when 3 then ui.dispatch Wheel.new(100_f32, 150_f32, n % 2 == 0 ? 1_f32 : -1_f32)
+      when 4 then ui.dispatch MouseMove.new((n * 10).to_f32, (n * 7).to_f32)
+      else        list.children.size > 20 ? list.remove(list.children[n % 20]) : list.add(Label.new("added #{i}"))
+      end
+    end
+    check(ui, pc, "random changes #{i}")
+  end
+
   list.remove(list.children[0])
   check(ui, pc, "row removed")
 
   ui.resize(300_f32, 220_f32)
   expect_eq check(ui, pc, "resized"), Rect.new(0_f32, 0_f32, 300_f32, 220_f32), "a resize repaints everything"
+end
+
+# Three boxes side by side, where only the first changes. At a fractional density they
+# share a column of pixels with it: the second touches it, inside a clip of its own, and
+# the third (below) is a tenth of a unit away.
+def neighbours(density : Float32) : Nil
+  pc = PixelCanvas.new(density)
+  list = DisplayList.new(pc)
+  all = Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32)
+  2.times do |k|
+    list.begin(all)
+    list.fill_rect(all, Color.new(240_u8, 240_u8, 240_u8))
+    list.fill_rect(Rect.new(10_f32, 10_f32, 21_f32, 41_f32), Color.new((k * 200).to_u8, 0_u8, 0_u8))
+    beside = Rect.new(31_f32, 10_f32, 20_f32, 20_f32)
+    list.push_clip(beside)
+    list.fill_rect(beside, Color.new(0_u8, 200_u8, 0_u8))
+    list.pop_clip
+    list.fill_rect(Rect.new(31.1_f32, 31_f32, 20_f32, 20_f32), Color.new(0_u8, 0_u8, 200_u8))
+    list.replay(pc, all, false) if k == 0
+  end
+  list.parts.each { |r| list.replay(pc, r, true) }
+  partial = pc.cells.dup
+  list.replay(pc, all, false)
+  expect pc.cells == partial, "neighbours that share a pixel at density #{density}: the partial repaint matches a full one"
+end
+
+def main : Int32
+  [1_f32, 1.25_f32, 1.5_f32].each do |d|
+    neighbours(d)
+    run(d)
+  end
   0
 end
 
