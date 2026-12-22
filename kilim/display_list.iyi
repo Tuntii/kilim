@@ -128,7 +128,10 @@ pub class DisplayList < Canvas
 
   # Draws on c, inside r, the commands of this frame whose ink reaches r.
   pub def replay(c : Canvas, r : Rect, clip : Bool) : Nil
-    c.push_clip(r) if clip
+    if clip
+      r = whole_pixels(r)
+      c.push_clip(r)
+    end
     @cmds.each do |m|
       case m.kind
       when CLIP
@@ -164,6 +167,17 @@ pub class DisplayList < Canvas
       end
     end
     c.pop_clip if clip
+  end
+
+  # r out to the edges of the device pixels it reaches, as a canvas clips: a neighbour with
+  # a part of such a pixel is drawn there again too. Short of the edge by 1/256 of a pixel,
+  # or rounding could take the canvas one further.
+  def whole_pixels(r : Rect) : Rect
+    d = density
+    e = 1_f32 / 256
+    x = ((r.x * d).floor + e) / d
+    y = ((r.y * d).floor + e) / d
+    Rect.new(x, y, (((r.x + r.w) * d).ceil - e) / d - x, (((r.y + r.h) * d).ceil - e) / d - y)
   end
 
   pub def clear_transparent(r : Rect) : Nil
