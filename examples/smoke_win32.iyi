@@ -30,7 +30,8 @@ import kilim/menu::{Menu, MenuItem}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
-import kilim/canvas::{Color, Font, Face}
+import kilim/canvas::{Canvas, Color, Font, Face}
+import kilim/d2d_canvas::{D2dCanvas}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -44,6 +45,23 @@ WM_SYSCOMMAND = 0x0112_u32
 
 class Counter
   property n = 0
+end
+
+# Loses the window's GPU device in each of its first three frames.
+class LossProbe < Widget
+  getter frames = 0
+  property canvas : D2dCanvas? = nil
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    @frames += 1
+    if canvas = @canvas
+      canvas.lose_device if @frames <= 3
+    end
+  end
 end
 
 @[Link("user32")]
@@ -154,6 +172,32 @@ def dark_ink(px : Array(UInt32), w : Int32, d : Float32, r : Rect) : Int32
     y += 1_f32 / d
   end
   n
+end
+
+# Loses the GPU device in a frame, and then the one attach makes for the next frame. The
+# window must draw nothing and wait before it tries again, or it would keep the CPU busy
+# for as long as the device is gone.
+def lose_twice(win : Window) : Nil
+  win.canvas.lose_device
+  win.ui.repaint_all
+  win.step
+  win.canvas.lose_device
+  win.ui.take_frame_stats
+  id = win.after(1) { nil }
+  win.step
+  fail("a frame was drawn on a device lost in attach") unless win.ui.take_frame_stats[0] == 0
+  fail("the target survived a device lost in attach") if win.canvas.attached?
+  # Ids go up by one: the timer that wakes run for the next try has the one in between.
+  fail("no timer wakes run after a device lost in attach") unless win.after(1) { nil } == id + 2
+  t0 = LibWin.GetTickCount64
+  win.step
+  fail("a device lost in attach was made again at once") if win.canvas.attached?
+  while !win.canvas.attached? && LibWin.GetTickCount64 - t0 < 5000_u64
+    win.step
+    sleep(5)
+  end
+  fail("no target 5 s after a device lost in attach") unless win.canvas.attached?
+  fail("no frame was drawn after a device lost in attach") if win.ui.needs_frame?
 end
 
 def main : Int32
@@ -279,6 +323,10 @@ def main : Int32
   fail("render target was not recreated after a lost device") unless canvas.attached?
   fail("no frame was drawn after a lost device") if win.ui.needs_frame?
   puts "device lost: recreated"
+
+  # And lost again while it is made anew.
+  lose_twice(win)
+  puts "device lost in attach: recreated"
 
   # Live resize: SetWindowPos sends WM_SIZE synchronously, and the window procedure
   # must lay out and draw before the loop runs. The button fills the client width.
@@ -732,8 +780,23 @@ def main : Int32
   middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
   corner = tw.layered_alpha(r.right - 1, r.bottom - 1)
   fail("after a resize on a lost device the see-through alphas are #{middle} and #{corner}, expected about 204 and 0") unless middle >= 200 && corner == 0
+  # And one lost again while it is made anew.
+  lose_twice(tw)
+  middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+  fail("after a device lost in attach the see-through middle alpha is #{middle}, expected about 204") unless middle >= 200
   tw.close
   puts "transparent window ok"
+
+  # A new device lost in its first frame is not made again at once either.
+  probe = LossProbe.new
+  lw = Window.new("smoke lost device", 200, 100, probe, show: false)
+  probe.canvas = lw.canvas
+  lw.show
+  2.times { lw.step }
+  fail("the target survived a device lost in its first frame") if lw.canvas.attached?
+  fail("a window whose new devices are lost drew #{probe.frames} frames at once, expected 1") unless probe.frames == 1
+  lw.close
+  puts "device lost in its first frame: ok"
   puts "smoke ok"
   0
 end
