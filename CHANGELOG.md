@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.0](https://github.com/Tuntii/kilim/compare/v0.16.0...v0.17.0) (2026-12-22)
+
+### Features
+
+* **window:** on_close can keep a window open ([2f8c734](https://github.com/Tuntii/kilim/commit/2f8c7346366e51311b3a60b0d48f15b1a64e806d))
+
+### Bug Fixes
+
+* **dialog:** a long message wraps, and Cancel can be renamed ([6be05b3](https://github.com/Tuntii/kilim/commit/6be05b38579ca7d543f7c30e3c32c50426d98a18))
+* **dialog:** a sheet can fade a message that does not scroll ([ea73ef4](https://github.com/Tuntii/kilim/commit/ea73ef42d4fea6fb4b39618c3cf4342cdb7fedfc))
+* **text:** one key, one character, also for emoji and accents ([c059801](https://github.com/Tuntii/kilim/commit/c059801edd217144320e01fba252ae2218d3a476))
+* **window:** close from a handler ends run ([b146b1a](https://github.com/Tuntii/kilim/commit/b146b1a9b95d2181e2996dae5274cb55f896a187))
+* **window:** the hover ends when the pointer leaves the window ([b7cd8d4](https://github.com/Tuntii/kilim/commit/b7cd8d433a59992677b07b1a4d30973e5145855a))
+
 ## [0.16.0](https://github.com/Tuntii/kilim/compare/v0.15.2...v0.16.0) (2026-12-22)
 
 ### Features
