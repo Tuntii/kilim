@@ -9,68 +9,10 @@ import std/float
 import kilim
 import kilim/widget::{Widget}
 import kilim/window::{Window}
-import kilim/box::{Box}
-import kilim/button::{Button}
-import kilim/checkbox::{Checkbox}
-import kilim/textbox::{Textbox}
-import kilim/scroll::{Scroll}
 import kilim/event::*
 import kilim/canvas::{Color}
 import kilim/theme::{PADDING, SELECTION}
-
-# The Delete button's closure only learns its own row after the row is built.
-class Slot
-  property row : Widget? = nil
-end
-
-class App
-  getter input : Textbox
-  getter list : Box
-  getter scroll : Scroll
-  getter root : Box
-  # For the self-test: a checkbox and a Delete button per row (deleted ones stay).
-  getter checks = [] of Checkbox
-  getter dels = [] of Button
-  # Set once the window exists; Delete asks through it.
-  property ui : Kilim::Widget::Context? = nil
-
-  def initialize
-    @list = Kilim.column(spacing: 4)
-    @scroll = Kilim.scroll(@list)
-    @input = Kilim.textbox("New task...", on_submit: ->(s : String) { add_text(s) })
-    add_btn = Kilim.button("Add", -> { add_text(@input.text) })
-    top = Kilim.row([@input, add_btn] of Widget, spacing: 8)
-    @root = Kilim.column([top, @scroll] of Widget, padding: 12, spacing: 8)
-  end
-
-  def add_text(raw : String) : Nil
-    text = raw.strip
-    return if text.empty?
-    slot = Slot.new
-    check = Kilim.checkbox(text, sizing: Kilim.fill)
-    del = Kilim.button("Delete", -> { confirm_remove(slot) })
-    row = Kilim.row([check, del] of Widget, spacing: 8)
-    slot.row = row
-    @checks << check
-    @dels << del
-    @list.add(row)
-    @input.text = ""
-  end
-
-  def confirm_remove(slot : Slot) : Nil
-    if u = @ui
-      Kilim.confirm(u, "Delete task", "Delete this task?", "Delete") { remove(slot) }
-    else
-      remove(slot)
-    end
-  end
-
-  def remove(slot : Slot) : Nil
-    if r = slot.row
-      @list.remove(r)
-    end
-  end
-end
+import examples/todo_app::{TodoApp}
 
 # Same colour, within 2 per channel (colour conversion may round).
 def near?(p : UInt32, c : Color) : Bool
@@ -96,14 +38,14 @@ def wheel(win : Window, w : Widget, dy : Float32) : Nil
   win.inject Wheel.new(w.bounds.x + w.bounds.w / 2, w.bounds.y + w.bounds.h / 2, dy)
 end
 
-def modal?(app : App) : Bool
+def modal?(app : TodoApp) : Bool
   if u = app.ui
     return !u.modal.nil?
   end
   false
 end
 
-def selftest(win : Window, app : App, bmp : String) : Nil
+def selftest(win : Window, app : TodoApp, bmp : String) : Nil
   win.step
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not focus the textbox") unless app.input.focused
@@ -173,7 +115,7 @@ def selftest(win : Window, app : App, bmp : String) : Nil
 end
 
 def main : Int32
-  app = App.new
+  app = TodoApp.new
   win = Kilim.window("kilim todo", 480, 420, app.root)
   app.ui = win.ui
   if bmp = ENV["KILIM_SELFTEST"]?

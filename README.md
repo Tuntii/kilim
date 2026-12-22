@@ -96,9 +96,9 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
       kilim asks for frames only while something moves.
     </td>
     <td width="50%" valign="top">
-      <img src="assets/readme/scroll.gif" alt="A list of 10 000 rows scrolled faster and faster, with the time of each frame shown above it, about 3 ms" width="100%"><br>
+      <img src="assets/readme/scroll.gif" alt="A list of 10 000 rows scrolled faster and faster, with the time of each frame shown above it, between 1 and 2 ms" width="100%"><br>
       <b>10 000 rows.</b> The list lays out and draws only the rows on screen. The
-      number above it is the frame time measured in the clip itself, about 3 ms:
+      number above it is the frame time measured in the clip itself, 1 to 2 ms:
       software rendering at 2x on a Linux server, so a desktop GPU does better.
     </td>
   </tr>
@@ -127,7 +127,7 @@ errors inside it, so its authors can see where it is hard to use:
 Install iyi, add one line to your `iyi.mod`, and a counter app is about ten
 lines of code: see the **[quick start](docs/quick-start.md)**.
 
-For a bigger example, see [`examples/todo.iyi`](examples/todo.iyi): a to-do
+For a bigger example, see [`examples/todo_app.iyi`](examples/todo_app.iyi): a to-do
 list with a textbox, buttons, checkboxes, scrolling and Turkish text.
 
 <p align="center">
@@ -371,7 +371,7 @@ The README's pictures come from a real window under X11 (`xvfb-run` works):
 
 ```sh
 iyi run --release examples/readme_media.iyi -- media   # frames as BMP
-python3 scripts/readme_media.py media                   # showcase.png, motion.gif, scroll.gif
+python3 scripts/readme_media.py media                   # showcase.png, todo.png, motion.gif, scroll.gif, demo.gif
 python3 scripts/perf_chart.py                           # performance-{light,dark}.svg
 ```
 

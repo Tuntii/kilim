@@ -1,7 +1,7 @@
 # The README's pictures: a styled showcase (light and dark), a motion clip (hover
-# transitions, a slider dragged, rows under the pointer) and a 10 000-row list scrolled,
-# each frame timed. Run under X11 or any backend; frames are BMPs, made into PNG and GIF
-# by scripts/readme_media.py.
+# transitions, a slider dragged, rows under the pointer), a 10 000-row list scrolled,
+# each frame timed, and the to-do example used. Run under X11 or any backend; frames are
+# BMPs, made into PNG and GIF by scripts/readme_media.py.
 #
 #   iyi run examples/readme_media.iyi -- <dir>
 
@@ -17,6 +17,7 @@ import kilim/window::{Window}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
+import examples/todo_app::{TodoApp}
 
 SHEET = <<-CSS
   brand = #6d28d9
@@ -220,6 +221,23 @@ class Clip
     end
   end
 
+  # Types text a letter at a time, then Enter.
+  def type(text : String) : Nil
+    text.each_char do |ch|
+      @win.inject TextInput.new(ch.to_s)
+      shot(2)
+    end
+    shot(4)
+    @win.inject KeyDown.new(Key::Enter, Mods.new)
+    shot(5)
+  end
+
+  def click : Nil
+    down
+    shot(2)
+    up
+  end
+
   def down : Nil
     @win.inject MouseDown.new(@x, @y, MouseButton::Left)
   end
@@ -330,12 +348,62 @@ def scroll(dir : String) : Nil
   puts "scroll: ok (#{c.frame} frames, worst #{(worst * 100).round / 100} ms)"
 end
 
+# The to-do example (examples/todo_app.iyi), used by hand: two tasks typed, one ticked,
+# the list scrolled down and back, a row deleted. Its last frame is todo.png.
+def demo(dir : String) : Nil
+  app = TodoApp.new
+  win = Kilim.window("kilim todo", 480, 420, app.root)
+  app.ui = win.ui
+  win.step
+  c = Clip.new(win, dir, "demo")
+  c.move(300, 330, 1)
+  c.shot(8)
+  x, y = centre(app.input)
+  c.move(x, y, 12)
+  c.click
+  c.shot(4)
+  c.type("Write the README")
+  c.type("Çiçekleri sula")
+  ["Profile the renderer", "Linux arm64 in CI", "Intel macOS in CI", "Text selection", "IME support",
+   "Dark theme", "Menu bar", "File dialogs", "Şemayı gözden geçir", "Tree view", "Date picker",
+   "Screen readers", "Packaging guide", "Ship 1.0"].each { |t| app.add_text(t) }
+  c.shot(10)
+  b = app.checks[0].bounds
+  c.move(b.x + 8, b.y + b.h / 2, 12)
+  c.shot(4)
+  c.click
+  c.shot(12)
+  sb = app.scroll.bounds
+  c.move(sb.x + sb.w / 2, sb.y + sb.h / 2, 12)
+  {-1_f32, 1_f32}.each do |dy|
+    8.times do
+      win.inject Wheel.new(sb.x + sb.w / 2, sb.y + sb.h / 2, dy)
+      c.shot(2)
+    end
+    c.shot(8)
+  end
+  x, y = centre(app.dels[2])
+  c.move(x, y, 14)
+  c.shot(4)
+  c.click
+  c.shot(14)
+  win.inject KeyDown.new(Key::Enter, Mods.new)
+  c.shot(8)
+  # Between the text box and the first row, for a still that shows no hover.
+  c.move(300, 46, 10)
+  c.shot(10)
+  c.save
+  win.close
+  puts "demo: ok (#{c.frame} frames)"
+end
+
 def main : Int32
   dir = Program.args.first? || "media"
   Dir.mkdir_p(dir)
   showcase(dir)
   motion(dir)
   scroll(dir)
+  demo(dir)
   0
 end
 
