@@ -8,6 +8,7 @@ import kilim/file_dialog::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/button::{Button}
+import kilim/list_view::*
 import kilim/event::*
 import kilim/ui::{Ui}
 import kilim/testing::*
@@ -141,11 +142,56 @@ def window_test : Nil
   expect_eq ui.blocked, false, "input is back at once"
 end
 
+# The pointer goes to the dialog, and no move tells the window that it left.
+def pointer_test : Nil
+  col = Box.new(Axis::Column)
+  ui = Ui.new(col, RecordCanvas.new, MemoryClipboard.new)
+  w = FakeWindow.new(ui)
+  b = Button.new("Aç", -> { w.open_file { |p| nil }; nil })
+  list = ListView.new(->(i : Int32) { w.open_file { |p| nil }; nil })
+  list.rows = [ListRow.new("Başka dosya")]
+  list.sizing = Sizing.fixed(40_f32)
+  col.add b
+  col.add list
+  ui.resize(200_f32, 100_f32)
+  ui.frame
+
+  x = b.bounds.x + 2_f32
+  y = b.bounds.y + 2_f32
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  expect b.hovered, "the button is hovered"
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  ui.frame
+  expect ui.blocked && !b.hovered, "not while the dialog it opened is there"
+  w.file_dialog_done([] of String)
+  ui.frame
+  expect !b.hovered, "nor once that has closed"
+  ui.dispatch MouseMove.new(x, y)
+  expect b.hovered, "but on the next move"
+
+  # Opened by a timer, say: no event follows.
+  ui.frame
+  w.open_file { |p| nil }
+  expect ui.needs_frame?, "a dialog no click opened: a frame"
+  ui.frame
+  expect !b.hovered, "takes the hover off"
+  w.file_dialog_done([] of String)
+
+  # A list acts on the press itself, before it gets the focus.
+  y = list.bounds.y + 5_f32
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  expect ui.blocked && !list.hovered, "the same for a list"
+  expect ui.focused == list, "which still gets the focus"
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+end
+
 def main : Int32
   types_test
   uri_test
   ext_test
   window_test
+  pointer_test
   puts "file dialog ok"
   0
 end
