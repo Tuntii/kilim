@@ -5,8 +5,8 @@
 # embedded font, round-trips the pasteboard (and puts back the text it held), resizes,
 # switches to a Retina scale, saves smoke_macos.bmp at 2x and checks its pixels, and
 # hands values sent from other threads to the UI thread (Inbox), ending the run loop
-# with a close sent that way, with the CPU it used while idle. Prints `smoke ok` and
-# exits 0, or the reason and 1.
+# with a close sent that way, and counts how often the loop woke while idle. Prints
+# `smoke ok` and exits 0, or the reason and 1.
 
 @[Unsafe("posts AppKit events through the Objective-C runtime")]
 module examples/smoke_macos
@@ -42,6 +42,16 @@ MOD_CONTROL = 1_u64 << 18
 
 class Counter
   property n = 0
+end
+
+# Counts the run loop's passes: it hands over inbox values once in each.
+class CountedWindow < Window
+  getter passes = 0
+
+  def deliver : Nil
+    @passes += 1
+    super
+  end
 end
 
 def fail(why : String) : NoReturn
@@ -134,7 +144,7 @@ def main : Int32
   shown = ImageView.new(picture, Size.new(16_f32, 16_f32))
   head = Box.new(Axis::Row, [title, shown] of Widget, spacing: 8_f32)
   root = Box.new(Axis::Column, [head, hint, button, input, notes, status] of Widget, padding: PAD, spacing: 8_f32)
-  win = Window.new("smoke", 320, 260, root)
+  win = CountedWindow.new("smoke", 320, 260, root)
   win.step
   puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
   fail("text is drawn in #{win.canvas.font_family}, expected the embedded Kilim Sans") unless win.canvas.font_family == "Kilim Sans"
@@ -422,8 +432,7 @@ def main : Int32
   handle = win.handle
   win.after(2000) { send(handle, "performClose:", null); nil }
   t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
-  # CLOCK_PROCESS_CPUTIME_ID: what the loop costs while it waits.
-  cpu0 = LibMac.clock_gettime_nsec_np(12)
+  passes0 = win.passes
   closer = win.inbox(String) { |_s| took = (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0).to_i64; send(handle, "performClose:", null); nil }
   {% if flag?(:aarch64) %}
     group do |g|
@@ -436,10 +445,13 @@ def main : Int32
     win.after(300) { closer.send("close"); nil }
     win.run
   {% end %}
-  cpu = (LibMac.clock_gettime_nsec_np(12) - cpu0) // 1_000_000_u64
+  passes = win.passes - passes0
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 1000
-  fail("the loop used #{cpu} ms of CPU in #{took} ms, mostly idle") if cpu > 50_u64
-  puts "inbox wake: #{took} ms, CPU while idle #{cpu} ms"
+  # Passes, not CPU time: that also counts AppKit's own threads, and a slow runner's idle
+  # window used more of it than a loop woken every millisecond. A quiet loop makes 1 to 3
+  # passes here, one woken every 10 ms at least 8.
+  fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 5
+  puts "inbox wake: #{took} ms, #{passes} loop passes while idle"
 
   closer.send("late")
   results.send("late")
