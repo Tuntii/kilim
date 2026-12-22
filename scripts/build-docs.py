@@ -73,7 +73,7 @@ API_GROUPS = [
                  "kilim/dialog"]),
     ("Core", ["kilim/widget", "kilim/ui", "kilim/canvas", "kilim/event", "kilim/geom", "kilim/theme",
               "kilim/image", "kilim/inbox", "kilim/timers", "kilim/clipboard", "kilim/testing"]),
-    ("Windows", ["kilim/win_window", "kilim/mac_window", "kilim/x11_window", "kilim/sdl_window"]),
+    ("Windows", ["kilim/file_dialog", "kilim/win_window", "kilim/mac_window", "kilim/x11_window", "kilim/sdl_window"]),
 ]
 
 

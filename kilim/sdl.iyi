@@ -179,14 +179,32 @@ lib ::LibSDL3
     integer_y : Int32
   end
 
+  # An event of a registered type; data1 is ours to fill.
+  struct UserEvent
+    type : UInt32
+    reserved : UInt32
+    timestamp : UInt64
+    window_id : UInt32
+    code : Int32
+    data1 : Void*
+    data2 : Void*
+  end
+
   # `typedef bool (*SDL_EventFilter)(void *userdata, SDL_Event *event)`
   alias EventFilter = (Void*, Event*) -> Bool
+  # `typedef void (*SDL_DialogFileCallback)(void *userdata, const char * const *filelist, int filter)`
+  alias DialogFileCallback = (Void*, UInt8**, Int32) -> Void
 
   fun SDL_SetHint(name : UInt8*, value : UInt8*) : Bool
   fun SDL_Init(flags : UInt32) : Bool
   fun SDL_Quit : Void
   fun SDL_GetError : UInt8*
+  fun SDL_malloc(size : UInt64) : Void*
+  fun SDL_calloc(n : UInt64, size : UInt64) : Void*
   fun SDL_free(mem : Void*) : Void
+  fun SDL_memcpy(to : Void*, from : Void*, n : UInt64) : Void*
+  fun SDL_strlen(s : UInt8*) : UInt64
+  fun SDL_strdup(s : UInt8*) : UInt8*
   fun SDL_CreateWindow(title : UInt8*, w : Int32, h : Int32, flags : UInt64) : Void*
   fun SDL_DestroyWindow(window : Void*) : Void
   fun SDL_ShowWindow(window : Void*) : Bool
@@ -241,6 +259,15 @@ lib ::LibSDL3
   fun SDL_StopTextInput(window : Void*) : Bool
   fun SDL_SetClipboardText(text : UInt8*) : Bool
   fun SDL_GetClipboardText : UInt8*
+  fun SDL_CreateProperties : UInt32
+  fun SDL_DestroyProperties(props : UInt32) : Void
+  fun SDL_SetPointerProperty(props : UInt32, name : UInt8*, value : Void*) : Bool
+  fun SDL_SetStringProperty(props : UInt32, name : UInt8*, value : UInt8*) : Bool
+  fun SDL_SetNumberProperty(props : UInt32, name : UInt8*, value : Int64) : Bool
+  fun SDL_SetBooleanProperty(props : UInt32, name : UInt8*, value : Bool) : Bool
+  fun SDL_ShowFileDialogWithProperties(type : Int32, callback : DialogFileCallback, userdata : Void*, props : UInt32) : Void
+  # info: an SDL_PathInfo to fill, or null.
+  fun SDL_GetPathInfo(path : UInt8*, info : Void*) : Bool
 end
 
 @[Link("SDL3_ttf")]

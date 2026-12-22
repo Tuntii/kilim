@@ -44,6 +44,20 @@ pub class Ui < Context
   getter preedit : String = ""
   # The drag in progress, if any.
   getter dragging : DragData? = nil
+  # Set while a system dialog is open over the window: input stops here. Only a button's
+  # release passes, so that no press stays held.
+  getter blocked : Bool = false
+
+  pub def blocked=(on : Bool) : Nil
+    @blocked = on
+    # A frame, for sanitize to end the hover: it may be a timer that opened the dialog.
+    @paint_pending = true if on
+    # On Windows no one hears of a button let go over the dialog: its press ends here.
+    if !on && (c = @captured)
+      c.pressed = false
+      @captured = nil
+    end
+  end
 
   # The pointer's shape: the pressed widget's while a button is held (a drag out of a
   # textbox keeps the text cursor), else the hovered widget's.
@@ -315,6 +329,8 @@ pub class Ui < Context
 
   pub def show_overlay(w : Widget, below : Rect) : Nil
     hide_overlay
+    # Not under a system dialog: the press that asks for w may have opened one first.
+    return if @blocked
     @overlay = w
     w.mark_style_moved
     @anchor = below
@@ -779,6 +795,7 @@ pub class Ui < Context
   end
 
   pub def dispatch(e : Event) : Nil
+    return if @blocked && !e.is_a?(MouseUp) && !e.is_a?(Resize)
     sanitize
     case e
     when MouseMove
@@ -1057,6 +1074,11 @@ pub class Ui < Context
     # Added to a tree from outside: it is no longer a root of its own.
     if m = @modal
       close_modal if m.parent
+    end
+    # The pointer goes to the dialog, and no event tells the window that it left.
+    if @blocked
+      @mouse = false
+      set_hover(nil)
     end
   end
 

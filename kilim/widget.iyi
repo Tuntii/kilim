@@ -754,6 +754,7 @@ pub abstract class Context
   pub abstract def overlay : Widget?
   # Shows w above everything, at the bottom-left of `below` (above it if that would leave the window).
   # A click outside it, Escape, a Wheel or a resize hides it; the click or wheel does not go further.
+  # Nothing is shown while a file dialog is open.
   pub abstract def show_overlay(w : Widget, below : Rect) : Nil
   pub abstract def hide_overlay : Nil
   # The modal currently shown (one at a time); it is centred over a dimmed window and owns input and Tab.

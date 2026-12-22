@@ -61,8 +61,8 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
 - **Text that works**: selection, word moves, undo and redo, copy and paste,
   Turkish and other non-ASCII text in kilim's own typeface or yours, inline IME on
   macOS. See [Text and fonts](text.md).
-- **App plumbing**: timers, window shortcuts, a typed inbox for results from
-  background threads, hidden windows for tray apps. See
+- **App plumbing**: timers, window shortcuts, the system's file dialogs, a typed
+  inbox for results from background threads, hidden windows for tray apps. See
   [Windows, timers and threads](windows.md).
 - **Light and dark** palettes, and the system's dark mode setting. See
   [Theming](theming.md).

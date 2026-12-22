@@ -19,6 +19,8 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+import kilim/win_file_dialog::{WinFileDialog, FileReply}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -100,6 +102,8 @@ pub class WinWindow
     @pacer = Pacer.new
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
+    @file_replies = nil
+    @file_dialog = nil
     @high_surrogate = 0_u16
     @hook = nil
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
@@ -261,6 +265,18 @@ pub class WinWindow
     @inboxes.each { |d| d.call }
   end
 
+  def show_file_dialog(r : FileRequest) : String?
+    return "the window has closed" if @closed
+    replies = @file_replies ||= inbox(FileReply) { |a| file_replied(a) }
+    @file_dialog = WinFileDialog.new(@handle, r, replies)
+    nil
+  end
+
+  def file_replied(a : FileReply) : Nil
+    @file_dialog = nil
+    file_dialog_done(a.paths.to_a, a.why)
+  end
+
   def clock_ms : Int64
     LibWin.GetTickCount64.unsafe_to_i64
   end
@@ -307,6 +323,9 @@ pub class WinWindow
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
+    if d = @file_dialog
+      d.cancel
+    end
     @canvas.close
     @ui.close
     LibWin.DestroyWindow(@handle)
@@ -627,11 +646,17 @@ pub class WinWindow
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
   @inboxes : Array(-> Nil)
+  # Made with the first file dialog.
+  @file_replies : Inbox(FileReply)?
+  @file_dialog : WinFileDialog?
   @high_surrogate : UInt16
   @box : Void*
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor
+end
+
+impl FileDialogs for WinWindow
 end
 
 # The system clipboard as UTF-16 text (CF_UNICODETEXT).

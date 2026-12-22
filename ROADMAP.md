@@ -204,7 +204,6 @@ month whose items run out early starts the next one.
 1. feat: menu bar (native on Windows and macOS), and menus inside menus.
 2. feat: toolbar and status bar.
 3. feat: multiple windows per process.
-4. feat: file open and save dialogs (native on Windows and macOS).
 5. feat: dropping files onto a window.
 6. feat: window options (minimum size, icon, title changes).
 7. feat: mouse cursors (I-beam over text, hand over links).
