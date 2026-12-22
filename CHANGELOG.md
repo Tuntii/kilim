@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.1](https://github.com/Tuntii/kilim/compare/v0.15.0...v0.15.1) (2026-12-22)
+
+### Bug Fixes
+
+* **font:** redraw the cedilla, the foot of 2 and the spine of S ([5475995](https://github.com/Tuntii/kilim/commit/547599567657a883a2c5db4c77ef96539349e613))
+
 ## [0.15.0](https://github.com/Tuntii/kilim/compare/v0.14.0...v0.15.0) (2026-12-22)
 
 ### Features
