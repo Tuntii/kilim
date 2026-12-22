@@ -111,6 +111,7 @@ lib ::LibMac
   fun CGContextSetTextMatrix(ctx : Void*, t : CGAffineTransform) : Void
   fun CGContextSetTextPosition(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextSetShouldSmoothFonts(ctx : Void*, b : Bool) : Void
+  fun CGContextSetShouldSubpixelPositionFonts(ctx : Void*, b : Bool) : Void
 
   fun CTFontManagerCreateFontDescriptorFromData(data : Void*) : Void*
   fun CTFontCreateWithFontDescriptor(desc : Void*, size : Float64, matrix : Void*) : Void*

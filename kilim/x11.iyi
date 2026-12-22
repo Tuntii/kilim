@@ -152,6 +152,8 @@ lib ::LibX11
   fun cairo_pattern_set_extend(pattern : Void*, extend : Int32) : Void
   fun cairo_font_options_create : Void*
   fun cairo_font_options_set_antialias(opts : Void*, mode : Int32) : Void
+  fun cairo_font_options_set_hint_style(opts : Void*, style : Int32) : Void
+  fun cairo_font_options_set_hint_metrics(opts : Void*, mode : Int32) : Void
   fun cairo_font_options_destroy(opts : Void*) : Void
   fun cairo_set_font_options(cr : Void*, opts : Void*) : Void
   fun cairo_set_font_face(cr : Void*, face : Void*) : Void

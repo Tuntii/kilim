@@ -240,6 +240,8 @@ lib ::LibTTF
   fun TTF_SetFontSize(font : Void*, ptsize : Float32) : Bool
   # TTF_STYLE_BOLD (1): SDL_ttf emboldens the glyphs itself.
   fun TTF_SetFontStyle(font : Void*, style : UInt32) : Void
+  # TTF_HINTING_LIGHT_SUBPIXEL (4): fitted to the pixel rows only, at fractional positions.
+  fun TTF_SetFontHinting(font : Void*, hinting : Int32) : Void
   fun TTF_GetFontHeight(font : Void*) : Int32
   fun TTF_GetStringSize(font : Void*, text : UInt8*, length : UInt64, w : Int32*, h : Int32*) : Bool
   fun TTF_RenderText_Blended(font : Void*, text : UInt8*, length : UInt64, fg : LibSDL3::Color) : Void*

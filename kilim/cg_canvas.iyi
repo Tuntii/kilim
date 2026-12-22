@@ -108,6 +108,9 @@ pub class CgCanvas < Canvas
     @bits = Pointer(UInt32).malloc((pw * ph).to_u64)
     @ctx = LibMac.CGBitmapContextCreate(@bits.as(Void*), pw.to_u64, ph.to_u64, 8_u64, (pw * 4).to_u64, @space, BGRA)
     mac_fatal("CGBitmapContextCreate #{pw}x#{ph}") if @ctx.address == 0
+    # As on the other platforms: glyphs at fractional positions, not thickened.
+    LibMac.CGContextSetShouldSubpixelPositionFonts(@ctx, true)
+    LibMac.CGContextSetShouldSmoothFonts(@ctx, false)
   end
 
   # Ui#frame goes between begin_frame and end_frame.

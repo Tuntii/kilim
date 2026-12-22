@@ -367,11 +367,16 @@ pub class X11Canvas < Canvas
   # The font state of a new context: the face, its pixel size, and grayscale antialiasing
   # (CAIRO_ANTIALIAS_GRAY = 2) for text, not subpixel, so glyphs have no colour fringes.
   # cairo_set_antialias would not do: it covers shapes, not text.
+  # Slight hinting (CAIRO_HINT_STYLE_SLIGHT = 2) fits glyphs to the pixel rows only; the
+  # default flattens a breve and joins a dieresis at 14 px. Metrics are not hinted
+  # (CAIRO_HINT_METRICS_OFF = 1): HarfBuzz's advances are not either.
   def apply_font : Nil
     LibX11.cairo_set_font_face(@cr, @font.cairo_face)
     LibX11.cairo_set_font_size(@cr, @font.px.to_f64)
     opts = LibX11.cairo_font_options_create
     LibX11.cairo_font_options_set_antialias(opts, 2)
+    LibX11.cairo_font_options_set_hint_style(opts, 2)
+    LibX11.cairo_font_options_set_hint_metrics(opts, 1)
     # The context keeps a copy.
     LibX11.cairo_set_font_options(@cr, opts)
     LibX11.cairo_font_options_destroy(opts)

@@ -53,6 +53,7 @@ pub class SdlCanvas < Canvas
     io = LibSDL3.SDL_IOFromConstMem(data.to_unsafe.as(Void*), data.bytesize.to_u64)
     f = io.address == 0 ? io : LibTTF.TTF_OpenFontIO(io, true, size * @density)
     return open_font(size, bold, KILIM_SANS) if f.address == 0 && face != KILIM_SANS
+    LibTTF.TTF_SetFontHinting(f, 4) if f.address != 0
     LibTTF.TTF_SetFontStyle(f, 1_u32) if bold && face.bold.nil? && f.address != 0
     f
   end
