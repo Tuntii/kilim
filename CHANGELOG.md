@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.15.0](https://github.com/Tuntii/kilim/compare/v0.14.0...v0.15.0) (2026-12-22)
+
+### Features
+
+* **font:** draw text in Kilim Sans and let an app choose its typeface ([ef734fd](https://github.com/Tuntii/kilim/commit/ef734fd19f39ad310dd235a646a0b03804ee8c74))
+
+### Bug Fixes
+
+* **d2d:** keep the weight of what stands in for an unreadable font ([525c474](https://github.com/Tuntii/kilim/commit/525c474a5b5c3a4e54c44854d524cd11d53bbedd))
+* **font:** draw diagonals as heavy as the stems, not heavier ([bca1db9](https://github.com/Tuntii/kilim/commit/bca1db9c214e881f4b1acde825d4d3958283e1fc))
+* **memory:** let go of images that left the screen ([9cf1170](https://github.com/Tuntii/kilim/commit/9cf1170a5f20820a9c347886317ac6e4aae2cf42))
+* **text:** smooth glyphs the same way on every backend ([8a1fb94](https://github.com/Tuntii/kilim/commit/8a1fb94318fbb945487cffd6481a5b22b9c3de88))
+* **ui:** draw a hover the frame itself moved in its own style ([9f6cebf](https://github.com/Tuntii/kilim/commit/9f6cebf473cd0c4c158065d7d28bb1599483bd16))
+* **ui:** repaint the neighbours that share a pixel with a change ([4c17aa9](https://github.com/Tuntii/kilim/commit/4c17aa9b346ff0184bff510e6024d2a30b55b4fd))
+* **x11:** clip to whole pixels ([4f1ecde](https://github.com/Tuntii/kilim/commit/4f1ecde82eea209f8aadfecdda7c961cace61258))
+* **x11:** keep line heights as they were with hinted metrics ([501b242](https://github.com/Tuntii/kilim/commit/501b24226ea2374c1d05db97a879c5adc390f931))
+* **x11:** let Cairo free the fonts it still knows ([f7649a2](https://github.com/Tuntii/kilim/commit/f7649a20053f068507f6cc9b3962ae16beba2b2b))
+
+### Performance
+
+* **macos:** copy a font file once, not for every size and weight ([79c671c](https://github.com/Tuntii/kilim/commit/79c671cf8dd98acb851b16030cd96137d250f0e1))
+* **ui:** repaint and present each change on its own, not all between two ([edcb507](https://github.com/Tuntii/kilim/commit/edcb5071a67612037160fe7d19f2455a82e518f9))
+* **x11:** shape a text once, not in every frame ([5638655](https://github.com/Tuntii/kilim/commit/56386559d8fd692ea0d4e27a28f3ba5df1980011))
+
 ## [0.14.0](https://github.com/Tuntii/kilim/compare/v0.13.0...v0.14.0) (2026-12-21)
 
 ### Features

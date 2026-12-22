@@ -2,4 +2,4 @@
 
 module kilim/version
 
-pub VERSION = "0.14.0"
+pub VERSION = "0.15.0"
