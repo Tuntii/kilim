@@ -120,6 +120,29 @@ lib ::LibX11
   fun write(fd : Int32, buf : UInt8*, n : UInt64) : Int64
   fun close(fd : Int32) : Int32
 
+  # The file dialogs: the session bus's socket, and starting zenity or kdialog. On Windows
+  # only `iyi doc` compiles this file, together with std/socket, where Winsock's functions
+  # have the same names and other arguments.
+  {% begin %}
+    {% unix = flag?(:win32) ? "unix_" : "" %}
+    fun socket = {{unix.id}}socket(domain : Int32, type : Int32, protocol : Int32) : Int32
+    fun connect = {{unix.id}}connect(fd : Int32, addr : Void*, len : UInt32) : Int32
+    fun send = {{unix.id}}send(fd : Int32, buf : Void*, n : UInt64, flags : Int32) : Int64
+    fun bind = {{unix.id}}bind(fd : Int32, addr : Void*, len : UInt32) : Int32
+    fun listen = {{unix.id}}listen(fd : Int32, backlog : Int32) : Int32
+  {% end %}
+  fun accept4(fd : Int32, addr : Void*, len : UInt32*, flags : Int32) : Int32
+  fun getuid : UInt32
+  fun access(path : UInt8*, mode : Int32) : Int32
+  fun posix_spawnp(pid : Int32*, file : UInt8*, actions : Void*, attrs : Void*, argv : UInt8**, envp : UInt8**) : Int32
+  fun posix_spawn_file_actions_init(actions : Void*) : Int32
+  fun posix_spawn_file_actions_adddup2(actions : Void*, fd : Int32, to : Int32) : Int32
+  fun posix_spawn_file_actions_addopen(actions : Void*, fd : Int32, path : UInt8*, flags : Int32, mode : UInt32) : Int32
+  fun posix_spawn_file_actions_destroy(actions : Void*) : Int32
+  fun waitpid(pid : Int32, status : Int32*, options : Int32) : Int32
+  fun kill(pid : Int32, signal : Int32) : Int32
+  $environ : UInt8**
+
   # Cairo
   fun cairo_image_surface_create(format : Int32, w : Int32, h : Int32) : Void*
   fun cairo_image_surface_get_data(surface : Void*) : UInt8*

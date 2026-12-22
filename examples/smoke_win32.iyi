@@ -5,14 +5,16 @@
 # the text it held), recovers from a (simulated) lost GPU device, exercises the live
 # resize path (WM_SIZE redraws from the window procedure) and a move to a 150 %
 # display (WM_DPICHANGED), saves smoke_win32.bmp at that scale and checks its pixels,
-# checks that a frame repainting only what changed matches a full repaint, and
-# hands values sent from other threads to the UI thread (Inbox), ending the run loop
-# with a WM_CLOSE sent that way. Last, a window opened hidden, shown, and hidden by a
-# message hook that takes its WM_CLOSE. Prints `smoke ok` and exits 0, or the reason and 1.
+# checks that a frame repainting only what changed matches a full repaint, presses the
+# buttons of the system's file dialogs, and hands values sent from other threads to the
+# UI thread (Inbox), ending the run loop with a WM_CLOSE sent that way. Last, a window
+# opened hidden, shown, and hidden by a message hook that takes its WM_CLOSE. Prints
+# `smoke ok` and exits 0, or the reason and 1.
 
 @[Unsafe("posts window messages through the Win32 API")]
 module examples/smoke_win32
 
+import std/dir::{Dir}
 import std/float
 import std/int
 import kilim/win32::*
@@ -52,6 +54,20 @@ lib LibDwm
   fun DwmFlush : Int32
 end
 
+@[Link("user32")]
+lib LibDialog
+  fun GetWindow(hwnd : Void*, cmd : UInt32) : Void*
+  fun IsWindow(hwnd : Void*) : Int32
+end
+
+GW_ENABLEDPOPUP = 6_u32
+WM_COMMAND = 0x111_u32
+TDM_CLICK_BUTTON = 0x466_u32
+IDOK = 1_u64
+IDCANCEL = 2_u64
+IDYES = 6_u64
+IDNO = 7_u64
+
 # The client area as it is on screen (PW_CLIENTONLY | PW_RENDERFULLCONTENT), 0xRRGGBB.
 # The window's D2D target cannot be read back.
 def window_pixels(win : Window) : Array(UInt32)
@@ -88,6 +104,41 @@ end
 
 def post(win : Window, msg : UInt32, wp : UInt64, lp : Int64) : Nil
   fail("PostMessageW") if LibWin.PostMessageW(win.handle, msg, wp, lp) == 0
+end
+
+# Steps the window until the block is true.
+def wait_for(win : Window, what : String, & : -> Bool) : Nil
+  t0 = LibWin.GetTickCount64
+  until yield
+    fail("no #{what} in 20 s") if LibWin.GetTickCount64 - t0 > 20_000_u64
+    win.step
+  end
+end
+
+# The dialog on top of the window, once there is one; besides: not this one.
+def file_dialog(win : Window, besides : Void* = null) : Void*
+  fail("an open file dialog does not hold the window's input") unless win.ui.blocked
+  d = null
+  wait_for(win, "file dialog") do
+    d = LibDialog.GetWindow(win.handle, GW_ENABLEDPOPUP)
+    d.address != 0 && d != win.handle && d != besides && LibWin.IsWindowVisible(d) != 0
+  end
+  d
+end
+
+# Presses one of its buttons and steps the window until it is gone.
+def end_file_dialog(win : Window, button : UInt64) : Nil
+  LibWin.PostMessageW(file_dialog(win), WM_COMMAND, button, 0_i64)
+  wait_for(win, "answer from the file dialog") { !win.ui.blocked }
+end
+
+# Presses Save, and then answer in the question about overwriting the file.
+def save_over(win : Window, answer : UInt64) : Nil
+  d = file_dialog(win)
+  LibWin.PostMessageW(d, WM_COMMAND, IDOK, 0_i64)
+  q = file_dialog(win, besides: d)
+  LibWin.PostMessageW(q, TDM_CLICK_BUTTON, answer, 0_i64)
+  wait_for(win, "end of the question") { LibDialog.IsWindow(q) == 0 }
 end
 
 # Does the window have an IME context right now?
@@ -508,6 +559,34 @@ def main : Int32
   end
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
   puts "inbox: ok"
+
+  # File dialogs: the suggested name comes back with the folder, its Turkish letters and
+  # its type's extension, Cancel runs no block, and one closes with its window.
+  picked = [] of String
+  home = ENV["USERPROFILE"]? || ""
+  win.save_file("şöğüt", types: {"Text" => ["txt"], "All files" => ["*"]}, folder: home) { |p| picked << p }
+  end_file_dialog(win, IDOK)
+  fail("the save dialog gave #{picked}, expected #{home}\\şöğüt.txt") unless picked == ["#{home}\\şöğüt.txt"]
+  win.open_files(types: {"Images" => ["png", "jpg"]}) { |l| picked.concat(l) }
+  end_file_dialog(win, IDCANCEL)
+  win.open_file { |p| picked << p }
+  end_file_dialog(win, IDCANCEL)
+  fail("cancelled dialogs gave #{picked}") unless picked.size == 1
+  # With its extension the name is a file that is there: Windows asks about that one, and
+  # No goes back to the dialog.
+  File.write("smoke_win32.txt", "")
+  win.save_file("smoke_win32", types: {"Text" => ["txt"]}, folder: Dir.current) { |p| picked << p }
+  save_over(win, IDNO)
+  save_over(win, IDYES)
+  wait_for(win, "answer from the save dialog") { !win.ui.blocked }
+  File.delete("smoke_win32.txt")
+  fail("saving over a file gave #{picked[1]?}") unless picked.size == 2 && picked[1].ends_with?("\\smoke_win32.txt")
+  under = Window.new("smoke dialog", 320, 200, Label.new("dialog"))
+  under.open_folder { |p| picked << p }
+  d = file_dialog(under)
+  under.close
+  fail("a closed window's file dialog stayed open") unless LibDialog.IsWindow(d) == 0 && picked.size == 2
+  puts "file dialogs: ok"
 
   # run's loop must end on WM_CLOSE (and close the window). The first timer shows a
   # timer wakes the wait; after it only a send from another thread can, and that

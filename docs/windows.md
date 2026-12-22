@@ -63,6 +63,33 @@ After the window closes, sends are dropped.
 On Intel Macs iyi 0.22.0 has no `group` or `spawn`, so there an app cannot send
 from another thread.
 
+## File dialogs
+
+```iyi
+win.open_file(types: {"Images" => ["png", "jpg"], "All files" => ["*"]}) { |path| load(path) }
+win.open_files { |paths| paths.each { |p| add(p) } }
+win.save_file("notes.txt", types: {"Text" => ["txt"]}) { |path| save(path) }
+win.open_folder(title: "Export to", folder: last_folder) { |path| export(path) }
+```
+
+These are the system's own dialogs. Each call returns at once; the block runs on
+the UI thread with the full path when the user has picked, and not at all when
+they cancel. While a dialog is open the window takes no input, but its timers,
+its inboxes and drawing go on. Only one can be open: another call does nothing.
+
+- **`types`** fills the type menu: a name, and its extensions without the dot.
+  `"*"` is every file. macOS shows no names and allows all the extensions
+  together.
+- **`folder`** is the full path to start in. Without it, or when it is gone, the
+  system picks.
+- **`title`** replaces the dialog's own. macOS shows it above the files.
+- **Saving** asks before a file is overwritten. A name typed without an
+  extension gets its type's, unless that is a file the user was not asked about.
+
+On Linux kilim asks xdg-desktop-portal, which most desktops have, then zenity or
+kdialog. Without any of them the block does not run and stderr says why. With
+`-Dsdl`, a dialog stays open when its window closes.
+
 ## Hidden windows and tray apps
 
 ```iyi

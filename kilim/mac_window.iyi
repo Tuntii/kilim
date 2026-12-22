@@ -20,6 +20,8 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -141,6 +143,16 @@ def on_backing(v : Void*) : Nil
   end
 end
 
+# The completion handler of a file panel: NSModalResponseOK is 1.
+def on_panel_end(block : Void*, response : Int64) : Nil
+  v = block_object(block)
+  if w = window_of(v)
+    w.panel_ended(response == 1)
+  end
+  # The hold show_file_dialog put on it.
+  send(v, "release")
+end
+
 # NSApplication with a menu whose Quit (Cmd+Q) closes the key window, so `run`
 # returns and the program ends the way the close button ends it.
 def setup_app : Nil
@@ -260,6 +272,9 @@ pub class MacWindow
     @pacer = Pacer.new
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
+    @panel = null
+    @request = nil
+    @picked = nil
     @view = null
     @handle = null
     @number = 0_i64
@@ -408,6 +423,35 @@ pub class MacWindow
   # Hands values sent since the last pass to their handlers.
   def deliver : Nil
     @inboxes.each { |d| d.call }
+    if paths = @picked
+      @picked = nil
+      file_dialog_done(paths)
+    end
+  end
+
+  def show_file_dialog(r : FileRequest) : String?
+    return "the window has closed" if @closed
+    pool = LibMac.objc_autoreleasePoolPush
+    @panel = send(file_panel(r), "retain")
+    if @panel.address != 0
+      @request = r
+      # Its answer may come after the window has closed: the view must still be there.
+      send(@view, "retain")
+      begin_panel(@panel, visible? ? @handle : null, @view, imp(->(block : Void*, response : Int64) { on_panel_end(block, response); nil }))
+    end
+    LibMac.objc_autoreleasePoolPop(pool)
+    @panel.address == 0 ? "AppKit has no panel for it" : nil
+  end
+
+  # From inside AppKit, which is not done with the panel: the app's block waits for deliver.
+  def panel_ended(ok : Bool) : Nil
+    r = @request
+    @picked = ok && r ? panel_paths(@panel, r) : [] of String
+    # It can still be on the screen, over what the block shows.
+    send(@panel, "orderOut:", null)
+    send(@panel, "release")
+    @panel = null
+    post_wake(@number)
   end
 
   def clock_ms : Int64
@@ -449,6 +493,11 @@ pub class MacWindow
     @gone.update { |_g| true }
     # Callbacks from here on find no window behind the view.
     (@view.as(UInt8*) + SHARED.box_offset).as(Void**).value = null
+    if @panel.address != 0
+      send(@panel, "cancel:", null)
+      send(@panel, "release")
+      @panel = null
+    end
     send(@handle, "setDelegate:", null)
     send(@handle, "close")
     send(@handle, "release")
@@ -712,9 +761,17 @@ pub class MacWindow
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
   @inboxes : Array(-> Nil)
+  # The open file panel, or null, and what it asks for.
+  @panel : Void*
+  @request : FileRequest?
+  # What it answered, until deliver.
+  @picked : Array(String)?
   @box : Void*
   # The input method's marked text, as last set (NSTextInputClient).
   @marked : String
   # The cursor last shown.
   @cursor : Cursor
+end
+
+impl FileDialogs for MacWindow
 end

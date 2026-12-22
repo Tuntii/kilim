@@ -43,6 +43,9 @@ pub class Ui < Context
   getter preedit : String = ""
   # The drag in progress, if any.
   getter dragging : DragData? = nil
+  # Set while a system dialog is open over the window: input stops here. Only a button's
+  # release passes, so that no press stays held.
+  property blocked : Bool = false
 
   # The pointer's shape: the pressed widget's while a button is held (a drag out of a
   # textbox keeps the text cursor), else the hovered widget's.
@@ -679,6 +682,7 @@ pub class Ui < Context
   end
 
   pub def dispatch(e : Event) : Nil
+    return if @blocked && !e.is_a?(MouseUp) && !e.is_a?(Resize)
     sanitize
     case e
     when MouseMove

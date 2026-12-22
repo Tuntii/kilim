@@ -8,6 +8,7 @@ module examples/smoke_x11
 
 import kilim/x11::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_files::{check_file_dialogs}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -695,6 +696,8 @@ def main : Int32
   expect(!w6.visible? && st == 0, "after hide the map state is #{st}, expected 0")
   w6.close
   puts "hidden window: ok"
+
+  check_file_dialogs
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to

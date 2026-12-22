@@ -137,6 +137,7 @@ lib ::LibMac
   $cg_color_space_srgb = kCGColorSpaceSRGB : Void*
   $ns_default_run_loop_mode = NSDefaultRunLoopMode : Void*
   $ns_pasteboard_type_string = NSPasteboardTypeString : Void*
+  $ns_concrete_stack_block = _NSConcreteStackBlock : Void*
 end
 
 pub UTF8 = 0x08000100_u32
