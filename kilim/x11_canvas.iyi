@@ -18,10 +18,10 @@ import std/time::{Time}
 import std/static_array
 import kilim/report::{Report}
 
-# shortcut: the cache is cleared whole when full (no LRU), like SdlCanvas; a frame needs
-# far fewer entries. Shaped runs are not cached: shaping a short label is cheap next to
-# the glyph rasterization Cairo already caches per (font, glyph).
+# shortcut: both caches are cleared whole when full (no LRU), like SdlCanvas; a frame
+# needs far fewer entries. Shaping was about a third of a full repaint.
 MEASURE_CACHE_MAX = 4096
+RUN_CACHE_MAX     = 1024
 
 def x11_fatal(why : String) : NoReturn
   Report.platform("x11", why)
@@ -111,6 +111,7 @@ pub class X11Canvas < Canvas
     @clips = [] of Rect
     @saved = [] of FtFont
     @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
+    @runs = {} of Tuple(String, UInt64) => Array(Float64)
     @images = ImageCache.new
 
     @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
@@ -203,30 +204,50 @@ pub class X11Canvas < Canvas
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ft(font)
-    n = shape(s, f)
-    return if n == 0
-    cnt = n.to_i32
+    run = shaped(s, f)
+    cnt = run.size // 3
+    return if cnt == 0
     if cnt > @glyph_cap
       @glyph_cap = cnt * 2
-      @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64) # the old buffer is leaked: rare, tiny
+      @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64)
     end
-    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
-    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
-    idx = @glyphs.as(UInt64*)
     pen = (x * @density).round.to_f64
     base = (y * @density).round.to_f64 + f.ascent
     i = 0
-    while i < cnt
-      # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
-      idx[i * 3] = infos[i * 5].to_u64
-      @glyphs[i * 3 + 1] = pen + pos[i * 5 + 2] / 64.0
-      @glyphs[i * 3 + 2] = base - pos[i * 5 + 3] / 64.0
-      pen += (pos[i * 5] + f.extra) / 64.0
-      i += 1
+    while i < run.size
+      @glyphs[i] = run.unsafe_fetch(i)
+      @glyphs[i + 1] = pen + run.unsafe_fetch(i + 1)
+      @glyphs[i + 2] = base + run.unsafe_fetch(i + 2)
+      i += 3
     end
     color(c)
     use(f)
     LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+  end
+
+  # s shaped in f: for each glyph its index (a UInt64's bits, as cairo_glyph_t has it)
+  # and its offset from the start of the baseline in pixels.
+  def shaped(s : String, f : FtFont) : Array(Float64)
+    key = {s, f.object_id}
+    if run = @runs[key]?
+      return run
+    end
+    n = shape(s, f)
+    run = Array(Float64).new(n.to_i32 * 3)
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+    pen = 0.0
+    n.to_i32.times do |i|
+      # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
+      index = infos[i * 5].to_u64
+      run << pointerof(index).as(Float64*).value
+      run << pen + pos[i * 5 + 2] / 64.0
+      run << -pos[i * 5 + 3] / 64.0
+      pen += (pos[i * 5] + f.extra) / 64.0
+    end
+    @runs.clear if @runs.size >= RUN_CACHE_MAX
+    @runs[key] = run
+    run
   end
 
   pub def forget_image(img : Image) : Nil
@@ -368,6 +389,7 @@ pub class X11Canvas < Canvas
     metrics(@font)
     @fonts.each_value { |f| metrics(f) }
     @sizes.clear
+    @runs.clear
   end
 
   # Points the canvas at a new image surface (a window resize makes one): the old context
@@ -459,6 +481,7 @@ pub class X11Canvas < Canvas
   # The font set on the context at each push_clip, for pop_clip.
   @saved : Array(FtFont)
   @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
+  @runs : Hash(Tuple(String, UInt64), Array(Float64))
   # Cairo surfaces of images, by image.
   @images : ImageCache
   # The default font, the others by size and boldness, and the one set on the context.
