@@ -566,6 +566,13 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
+  # close from a handler ends run.
+  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.after(10) { cw.close }
+  cw.after(2000) { fail("close from a handler did not end run") }
+  cw.run
+  puts "close from a handler: ok"
+
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).
   see_label = Label.new("see-through")

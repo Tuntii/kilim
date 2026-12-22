@@ -256,6 +256,7 @@ pub class MacWindow
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
     @quit = false
+    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -352,6 +353,7 @@ pub class MacWindow
   pub def run : Nil
     Report.notice_once
     present
+    @running = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
@@ -367,6 +369,7 @@ pub class MacWindow
       present
       LibMac.objc_autoreleasePoolPop(pool)
     end
+    @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -442,8 +445,13 @@ pub class MacWindow
     @canvas.density
   end
 
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
+    if @running
+      @quit = true
+      return
+    end
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
@@ -493,6 +501,8 @@ pub class MacWindow
 
   # Only what changed is drawn into the bitmap, which keeps the rest, and copied to the screen.
   def present : Nil
+    # A handler of this `step` closed it.
+    return if @closed
     sync_ime
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
@@ -707,6 +717,7 @@ pub class MacWindow
   @view : Void*
   @number : Int64
   @quit : Bool
+  @running : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

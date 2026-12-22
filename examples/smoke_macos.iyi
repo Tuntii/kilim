@@ -490,6 +490,13 @@ def main : Int32
   fail("hide did not hide the window") if hw.visible?
   hw.close
   puts "hidden window: ok"
+
+  # close from a handler ends run.
+  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.after(10) { cw.close }
+  cw.after(2000) { fail("close from a handler did not end run") }
+  cw.run
+  puts "close from a handler: ok"
   puts "smoke ok"
   0
 end

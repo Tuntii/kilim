@@ -195,6 +195,7 @@ pub class X11Window
     @event = uninitialized LibX11::XEvent
     @xfd = LibX11.XConnectionNumber(@dpy)
     @quit = false
+    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -274,24 +275,22 @@ pub class X11Window
     -1
   end
 
-  # Waits for and handles events until closed, then closes. A timer or inbox handler may
-  # quit (or close) the window, so @quit is checked before each step that touches it.
+  # Waits for and handles events until closed, then closes.
   pub def run : Nil
     Report.notice_once
     present
+    @running = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       woke = block(wait)
       now = clock_ms
       @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)
       @pacer.timers.fire(now)
-      break if @quit
       drain
-      break if @quit
       deliver
-      break if @quit
       present
     end
+    @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -385,11 +384,13 @@ pub class X11Window
     pixels
   end
 
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
-    @closed = true
-    # Ends run's loop if close is called from within a handler it drives.
+    # Also stops a `step` whose handler this is.
     @quit = true
+    return if @running
+    @closed = true
     # From here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
     @canvas.close
@@ -761,6 +762,7 @@ pub class X11Window
   @event : LibX11::XEvent
   @xfd : Int32
   @quit : Bool
+  @running : Bool
   @shown : Bool
   @closed : Bool
   @pacer : Pacer
