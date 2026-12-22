@@ -155,9 +155,10 @@ Parts combine: `button.primary#save:hover:focus`.
 `:hover` and `:active` are on the widget under the pointer only, and `:focus`
 on the focused widget only, not on the containers around them: with the
 pointer on a button inside a row, `row:hover` does not match (the button is
-hovered, not the row). A dropdown's open list is
-inside the dropdown for selectors, so `#toolbar dropdown-option` reaches its
-rows.
+hovered, not the row). In a context menu the arrow keys move `:hover` too. A
+dropdown's open list is inside the dropdown for selectors, so
+`#toolbar dropdown-option` reaches its rows, and a context menu is inside the
+widget it belongs to: `#tasks menu-item`.
 
 `:disabled` is on a disabled widget and on everything inside a disabled
 container. Such a widget is never `:hover`, `:active` or `:focus`.
@@ -294,7 +295,8 @@ slider::track
   it is not drawn but keeps its place and takes input; to take it out, remove it.
 - On a part it fades that part alone (`slider::track` leaves the thumb on it whole; a
   list row or a tab fades with its text). `transition` eases a widget's opacity; a part's
-  switches at once. A dropdown's open list is not inside the dropdown and has its own.
+  switches at once. A dropdown's open list and a context menu are not inside their
+  widget and have their own.
 - An `opacity` below 1 draws its widget on a layer first. One on a card or a dialog costs
   little; for a hundred small things a translucent colour is cheaper.
 
@@ -374,6 +376,7 @@ slider::fill
 | `slider` | `::track`: background; `::fill`: accent-color; `::thumb`: border-color, border-width, radius; height |
 | `progress-bar` | `::track`: background, border-color, border-width, radius; `::fill`: accent-color |
 | `dropdown` | as a button; its open list `dropdown-list`: background, border-color, radius; each row `dropdown-option`: background (under the pointer or the keys), color, accent-color (the chosen one), radius, padding, height |
+| `menu` | background, border-color, radius, padding, min-width; each row `menu-item`: background (under the pointer or the keys), color, font, radius, padding, gap, height; the line `menu-separator`: border-color, border-width, padding (left and right), height |
 | `label` | color, font |
 | `textbox`, `text-area` | background, color, border-color, radius, padding, muted-color (the placeholder), min-width, height |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
@@ -385,9 +388,10 @@ slider::fill
 | `image` | nothing yet: it can be matched (`image` inside a `row`, ...) |
 
 Every widget that reads border-color also reads border-width (a toggle's focus
-ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `textbox`,
-`text-area`, `panel` and `dialog` draw a shadow; `row` and `column` only when
-they have a background.
+ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
+`textbox`, `text-area`, `panel` and `dialog` draw a shadow; `row` and `column`
+only when they have a background. A context menu has the font of the widget it
+belongs to, but the window's colours.
 
 A widget of your own has the type its `style_type` returns (`""` by default:
 only `*`, classes and ids reach it) and reads its resolved values from
@@ -426,9 +430,10 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `progress-bar` | `track`, `fill` |
 | `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
 | `list-view` | `row`, `header` |
-| `scroll`, `text-area`, `dropdown-list` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
+| `scroll`, `text-area`, `dropdown-list`, `menu` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `dropdown` | `arrow` (`color`) |
+| `menu-item` | `mark` (the tick: `color`), `shortcut` (`color`, font, and padding on its left) |
 
 A part reads `background`, `color`, `border-color`, `border-width`, `radius`, `opacity`,
 `shadow`, and `width` and `height`. Sizes are in units; a size or radius a part

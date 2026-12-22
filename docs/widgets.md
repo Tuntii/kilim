@@ -19,6 +19,8 @@ returns the widget, so you can keep it and change it later.
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
+| `menu(&rows)` | The menu a right click on a widget opens. |
+| `menu_item(text, on_click:, shortcut:, checked:)`, `menu_separator` | A row of a menu, and a line between two rows. |
 | `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
@@ -27,10 +29,11 @@ returns the widget, so you can keep it and change it later.
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, &on_ok)` | A modal confirmation dialog. |
 
-Every builder but `window` and `confirm` also takes `id:`, `classes:` and
-`style:`, for [stylesheets](styling.md): `Kilim.button("Save", classes:
-"wide", style: "radius: 999")`. Those of the widgets that take input also have
-`disabled:`: see [Disabled widgets](#disabled-widgets).
+Every builder but `window`, `menu`, `menu_separator` and `confirm` also takes
+`id:`, `classes:` and `style:`, for [stylesheets](styling.md):
+`Kilim.button("Save", classes: "wide", style: "radius: 999")`. Those of the
+widgets that take input also have `disabled:`: see
+[Disabled widgets](#disabled-widgets).
 
 ## Label
 
@@ -207,6 +210,40 @@ palette's `popup_bg` with its `border`, corners rounded by its `radius`. Give
 0 (`Kilim.rgb(0, 0, 0, 0)`) draws none. See [Theming](theming.md#shape-and-colour).
 
 <!-- shot: panels | Two cards: the default one and one with its own colours -->
+
+## Context menu
+
+```iyi
+tasks.menu = Kilim.menu do
+  [
+    Kilim.menu_item("Open", -> { open_task; nil }, shortcut: "Enter"),
+    Kilim.menu_item("Urgent", -> { toggle_urgent; nil }, checked: urgent?),
+    Kilim.menu_separator,
+    Kilim.menu_item("Delete", -> { delete_task; nil }, shortcut: "Del", disabled: locked?),
+  ]
+end
+```
+
+Every widget has a `menu`. A right click opens it (on macOS a Ctrl+click too),
+and so do the Menu key and Shift+F10 when the widget has the focus. A widget
+without one opens the menu of the container it is in. `menu = nil` takes it away.
+
+The block makes the rows each time the menu opens, so ticks and grey rows are up
+to date. With no rows, no menu opens. A list first selects the row under the
+pointer, so the block can ask it for `selected`; its headers have no menu.
+
+- `checked: true` draws a tick before the row, `false` leaves room for one.
+- `disabled: true` draws the row grey, and the arrow keys pass over it.
+- `shortcut:` is only text. [`win.shortcut`](windows.md#keyboard-shortcuts) makes
+  the key work, and `Kilim.keys(Key::D)` writes it as the platform does: "Ctrl+D",
+  or "⌘D" on macOS.
+- `style:` and `classes:` are for a row that stands out, say a red "Delete".
+
+Up, Down, Home and End move, Enter or Space picks, Escape or a click outside
+closes. The menu does not take the focus. It stays inside the window, and scrolls
+when it is too long for it.
+
+<!-- shot: menu | The menu of a list's row, with a ticked row, a disabled one and a red Delete -->
 
 ## Confirmation dialog
 

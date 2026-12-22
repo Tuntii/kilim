@@ -53,8 +53,8 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
 
 - **Widgets**: labels (wrapping, sizes, bold), buttons, checkboxes, text
   fields, multi-line text areas, lists with drag and drop, dropdowns, sliders,
-  progress bars, toggles, radio groups, tabs, panels, images, modal dialogs and
-  scrolling. See [Widgets](widgets.md).
+  progress bars, toggles, radio groups, tabs, panels, images, context menus,
+  modal dialogs and scrolling. See [Widgets](widgets.md).
 - **Stylesheets**: CSS-like rules by type, class, id and state, down to a widget's
   parts, with variables, gradients, shadows, uneven corners and borders, opacity
   and transitions. See [Styling](styling.md).

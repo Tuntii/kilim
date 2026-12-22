@@ -23,6 +23,7 @@ import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/canvas::{Color, Font, Face}
 import kilim/noto_sans::{NOTO_SANS}
@@ -37,8 +38,13 @@ PAD = 12_f32
 LEFT_DOWN = 1_u64
 LEFT_UP   = 2_u64
 KEY_DOWN  = 10_u64
+RIGHT_DOWN = 3_u64
+RIGHT_UP   = 4_u64
 VK_RETURN = 36_u16
 VK_TAB    = 48_u16
+VK_SPACE  = 49_u16
+VK_F10    = 109_u16
+VK_MENU   = 110_u16
 MOD_CONTROL = 1_u64 << 18
 
 class Counter
@@ -70,11 +76,11 @@ def post(e : Void*) : Nil
 end
 
 # A mouse event at logical (x, y), origin top left (AppKit's window origin is bottom left).
-def post_mouse(win : Window, type : UInt64, x : Float32, y : Float32, clicks : Int64 = 1_i64) : Nil
+def post_mouse(win : Window, type : UInt64, x : Float32, y : Float32, clicks : Int64 = 1_i64, flags : UInt64 = 0_u64) : Nil
   h = win.canvas.ph / win.density
   post msg(Proc(Void*, Void*, UInt64, Float64, Float64, UInt64, Float64, Int64, Void*, Int64, Int64, Float32, Void*)).call(
     cls("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-    type, x.to_f64, (h - y).to_f64, 0_u64, 0.0, send_i64(win.handle, "windowNumber"), null, 0_i64, clicks, 1_f32)
+    type, x.to_f64, (h - y).to_f64, flags, 0.0, send_i64(win.handle, "windowNumber"), null, 0_i64, clicks, 1_f32)
 end
 
 def post_key(win : Window, code : UInt16, chars : String, flags : UInt64 = 0_u64, repeat : Bool = false) : Nil
@@ -271,6 +277,35 @@ def main : Int32
   win.step
   fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
   puts "dropdown: ok"
+
+  # Context menu: a right click and a Ctrl+click open it, and a click on a row picks it.
+  # The Menu key opens it too; the Space that picks there types nothing. F10 is mapped.
+  picked = [] of String
+  input.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  { {RIGHT_DOWN, RIGHT_UP, 0_u64}, {LEFT_DOWN, LEFT_UP, MOD_CONTROL} }.each do |b|
+    post_mouse(win, b[0], input.bounds.x + 10, input.bounds.y + 10, flags: b[2])
+    post_mouse(win, b[1], input.bounds.x + 10, input.bounds.y + 10)
+    win.step
+    pop = win.ui.overlay
+    fail("a right click (event #{b[0]}, flags #{b[2]}) did not open the menu") unless pop
+    row = pop.children[0].children[1].bounds
+    click(win, row.x + 10, row.y + 10)
+    win.step
+  end
+  held = input.text
+  win.ui.focus(input)
+  post_key(win, VK_MENU, "\u{F735}")
+  post_key(win, VK_SPACE, " ")
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"two\", \"one\"]") unless picked == ["two", "two", "one"]
+  fail("Space in the menu typed: #{input.text.inspect}") unless input.text == held
+  input.menu = nil
+  win.shortcut(Key::F10, primary: false) { picked << "F10"; nil }
+  win.ui.focus(button)
+  post_key(win, VK_F10, "\u{F70D}")
+  win.step
+  fail("F10 did not reach the app") unless picked.last == "F10"
+  puts "menu: ok"
 
   saved = win.ui.clipboard.get
   clip = "Merhaba şöğüt 😀"

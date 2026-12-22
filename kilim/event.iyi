@@ -49,6 +49,9 @@ pub enum Key
   X
   Y
   Z
+  F10
+  # The key that opens a context menu, on keyboards that have one.
+  Menu
   Other
 end
 
