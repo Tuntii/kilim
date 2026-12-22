@@ -67,8 +67,8 @@ pub class WinWindow
   getter canvas : D2dCanvas
   # Sees every window message before kilim does (msg, wParam, lParam). Returning true
   # marks it handled: kilim skips it and the window procedure returns 0. For messages
-  # kilim has no API for: a tray icon's callback, WM_CLOSE to hide instead of quit,
-  # TaskbarCreated, a message from a second instance.
+  # kilim has no API for: a tray icon's callback, TaskbarCreated, a message from a
+  # second instance.
   property hook : Proc(UInt32, UInt64, Int64, Bool)?
 
   # show false: the window starts hidden (see `show`) and makes no Direct3D device
@@ -89,6 +89,7 @@ pub class WinWindow
     @handle = null
     @msg = LibWin::Msg.new
     @quit = false
+    @running = false
     @closed = false
     @text_input = false
     @pacer = Pacer.new
@@ -198,6 +199,7 @@ pub class WinWindow
     Report.notice_once
     present
     LibWinmm.timeBeginPeriod(1_u32)
+    @running = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       timeout = wait < 0 ? INFINITE : wait.to_u32
@@ -209,6 +211,7 @@ pub class WinWindow
       deliver
       present
     end
+    @running = false
     LibWinmm.timeEndPeriod(1_u32)
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
@@ -278,8 +281,24 @@ pub class WinWindow
     pixels
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
+    if @running
+      @quit = true
+      return
+    end
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
@@ -296,7 +315,7 @@ pub class WinWindow
     end
     case msg
     when WM_CLOSE
-      @quit = true
+      @quit = true if may_close?
       return 0_i64
     when WM_ERASEBKGND
       return 1_i64
@@ -431,6 +450,8 @@ pub class WinWindow
   end
 
   def present : Nil
+    # A handler of this `step` closed it.
+    return if @closed
     sync_text_input
     # A release that repaints nothing still ends the pressed widget's cursor.
     sync_cursor
@@ -572,7 +593,9 @@ pub class WinWindow
   @canvas : D2dCanvas
   @clipboard : WinClipboard
   @msg : LibWin::Msg
+  @on_close : (-> Bool)? = nil
   @quit : Bool
+  @running : Bool
   @closed : Bool
   @text_input : Bool
   @pacer : Pacer

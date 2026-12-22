@@ -126,6 +126,13 @@ def on_first_rect(v : Void*) : LibMac::CGRect
   cgrect(0.0, 0.0, 0.0, 0.0)
 end
 
+def on_should_close(v : Void*) : Bool
+  if w = window_of(v)
+    return w.may_close?
+  end
+  true
+end
+
 def on_will_close(v : Void*) : Nil
   if w = window_of(v)
     w.closing
@@ -212,6 +219,7 @@ def setup_app : Nil
   # Commands (insertNewline:, deleteBackward:, moveLeft: ...): KeyDown has handled the key.
   ok &&= LibMac.class_addMethod(vc, sel("doCommandBySelector:"), imp(->(v : Void*, s : Void*, c : Void*) { nil }), "v@::")
   # The view is also the window's delegate.
+  ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
@@ -259,6 +267,7 @@ pub class MacWindow
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
     @quit = false
+    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -360,6 +369,7 @@ pub class MacWindow
   pub def run : Nil
     Report.notice_once
     present
+    @running = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
@@ -375,6 +385,7 @@ pub class MacWindow
       present
       LibMac.objc_autoreleasePoolPop(pool)
     end
+    @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -450,8 +461,24 @@ pub class MacWindow
     @canvas.density
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
+    if @running
+      @quit = true
+      return
+    end
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
@@ -501,6 +528,8 @@ pub class MacWindow
 
   # Only what changed is drawn into the bitmap, which keeps the rest, and copied to the screen.
   def present : Nil
+    # A handler of this `step` closed it.
+    return if @closed
     sync_ime
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
@@ -716,7 +745,9 @@ pub class MacWindow
   @canvas : CgCanvas
   @view : Void*
   @number : Int64
+  @on_close : (-> Bool)? = nil
   @quit : Bool
+  @running : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

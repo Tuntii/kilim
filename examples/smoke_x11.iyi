@@ -217,6 +217,20 @@ def send_configure(dpy : Void*, win : UInt64, cw : Int32, ch : Int32) : Nil
   LibX11.XSendEvent(dpy, win, 0, 131072_i64, pointerof(ev)) # StructureNotifyMask
 end
 
+# What a window manager's close button sends (XClientMessageEvent: window w4, type w5, format w6, data w7).
+def send_close(w : X11Window) : Nil
+  ev = uninitialized LibX11::XEvent
+  d = pointerof(ev).as(UInt64*)
+  24.times { |i| d[i] = 0_u64 }
+  d[0] = 33_u64 # ClientMessage
+  d[3] = w.handle.address
+  d[4] = w.window
+  d[5] = LibX11.XInternAtom(w.handle, "WM_PROTOCOLS", 0)
+  d[6] = 32_u64
+  d[7] = LibX11.XInternAtom(w.handle, "WM_DELETE_WINDOW", 0)
+  LibX11.XSendEvent(w.handle, w.window, 0, 0_i64, pointerof(ev))
+end
+
 # Lit pixels of s drawn white on black in font, on a surface of its own.
 def ink(s : String, font : Font) : Int32
   surf = LibX11.cairo_image_surface_create(0, 240, 80)
@@ -705,6 +719,24 @@ def main : Int32
     w4.run
   end
   puts "window ok"
+
+  # on_close can keep the window open; close from a handler ends run and does not ask.
+  asked = 0
+  kept = false
+  cw = X11Window.new("smoke x11 close", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget))
+  cw.on_close { asked += 1; asked == 2 }
+  cw.after(10) { send_close(cw) }
+  cw.after(60) { kept = true; send_close(cw) }
+  cw.after(2000) { expect(false, "on_close was asked #{asked} times and run went on") }
+  cw.run
+  expect(kept && asked == 2, "the window closed though on_close said no")
+  cw = X11Window.new("smoke x11 close", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget))
+  cw.on_close { asked += 1; false }
+  cw.after(10) { cw.close }
+  cw.after(2000) { expect(false, "close from a handler did not end run") }
+  cw.run
+  expect(asked == 2, "close asked on_close")
+  puts "on_close, close from a handler: ok"
 
   # A window can start unmapped; show maps it and hide withdraws it.
   w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
