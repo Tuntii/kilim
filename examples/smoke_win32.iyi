@@ -47,6 +47,19 @@ lib LibPrint
   fun PrintWindow(hwnd : Void*, dc : Void*, flags : UInt32) : Int32
 end
 
+@[Link("user32")]
+lib LibPointer
+  fun GetCursorPos(p : LibWin::Point*) : Int32
+  fun WindowFromPoint(p : LibWin::Point) : Void*
+end
+
+# Does the real pointer rest on the window?
+def pointer_on?(win : Window) : Bool
+  p = LibWin::Point.new
+  LibPointer.GetCursorPos(pointerof(p))
+  LibPointer.WindowFromPoint(p) == win.handle
+end
+
 @[Link("dwmapi")]
 lib LibDwm
   fun DwmFlush : Int32
@@ -454,6 +467,32 @@ def main : Int32
   fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
   fail("the list stayed open after a pick") unless win.ui.overlay.nil?
   puts "dropdown: ok"
+
+  # The hover ends when the pointer leaves the window. The real pointer is not where the
+  # posted move says, so Windows reports the leave at once.
+  left = false
+  hovered = false
+  win.hook = ->(m : UInt32, _w : UInt64, _l : Int64) do
+    if m == WM_MOUSELEAVE
+      left = true
+      hovered = button.hovered
+    end
+    false
+  end
+  post(win, WM_MOUSEMOVE, 0_u64, at(win, button.bounds.x + 5, button.bounds.y + 5))
+  t0 = LibWin.GetTickCount64
+  while !left && LibWin.GetTickCount64 - t0 < 500_u64
+    win.step
+  end
+  win.hook = nil
+  if left
+    fail("the posted move did not hover the button") unless hovered
+    fail("the button stays hovered after the pointer left") if button.hovered
+    puts "pointer leave: ok"
+  else
+    fail("no WM_MOUSELEAVE came") unless pointer_on?(win)
+    puts "pointer leave: not checked, the pointer rests on the window"
+  end
 
   # Drag and drop with real mouse messages: the first row of a list dragged below the
   # second. The button-up is dispatched before ReleaseCapture, whose WM_CAPTURECHANGED

@@ -29,6 +29,8 @@ KEY_RELEASE       =  3
 BUTTON_PRESS      =  4
 BUTTON_RELEASE    =  5
 MOTION_NOTIFY     =  6
+ENTER_NOTIFY      =  7
+LEAVE_NOTIFY      =  8
 FOCUS_IN          =  9
 FOCUS_OUT         = 10
 EXPOSE            = 12
@@ -42,6 +44,8 @@ KEY_PRESS_MASK        =       1_i64
 KEY_RELEASE_MASK      =       2_i64
 BUTTON_PRESS_MASK     =       4_i64
 BUTTON_RELEASE_MASK   =       8_i64
+ENTER_WINDOW_MASK     =      16_i64
+LEAVE_WINDOW_MASK     =      32_i64
 POINTER_MOTION_MASK   =      64_i64
 EXPOSURE_MASK         =   32768_i64
 STRUCTURE_NOTIFY_MASK =  131072_i64
@@ -172,7 +176,7 @@ pub class X11Window
       end
     end
 
-    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
+    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
@@ -524,9 +528,12 @@ pub class X11Window
           @ui.dispatch MouseUp.new(x, y, mb)
         end
       end
-    when MOTION_NOTIFY
+    when MOTION_NOTIFY, ENTER_NOTIFY
+      # The move that enters the window comes as the EnterNotify alone.
       d = @canvas.density
       @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
+    when LEAVE_NOTIFY
+      @ui.dispatch MouseLeave.new
     when KEY_PRESS
       state = w[10] & 0xFFFF_FFFF_u64
       @pacer.restart_blink(clock_ms)

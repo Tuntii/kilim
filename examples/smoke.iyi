@@ -321,6 +321,17 @@ def main : Int32
   fail("drops after a real drag are #{drops}, expected [\"r0 2\"]") unless drops == ["r0 2"]
   puts "drag and drop: ok"
 
+  # The hover ends when the pointer leaves the window.
+  push_motion(button.bounds.x + 5, button.bounds.y + 5)
+  win.step
+  fail("the button is not hovered") unless button.hovered
+  leave = LibSDL3::Event.new
+  leave.type = LibSDL3::EVENT_WINDOW_MOUSE_LEAVE
+  push(leave)
+  win.step
+  fail("the button stays hovered after the pointer left") if button.hovered
+  puts "pointer leave: ok"
+
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0
   id = win.every(10) { ticks += 1; nil }

@@ -98,6 +98,7 @@ pub class WinWindow
     @hook = nil
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
     @cursor = Cursor::Default
+    @tracking = false
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
@@ -321,7 +322,12 @@ pub class WinWindow
       LibWin.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE)
       return 0_i64
     when WM_MOUSEMOVE
+      track_leave unless @tracking
       @ui.dispatch MouseMove.new(lx(lp), ly(lp))
+      return 0_i64
+    when WM_MOUSELEAVE
+      @tracking = false
+      @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
       # Captured so the release arrives even outside the window (SDL does the same).
@@ -364,6 +370,15 @@ pub class WinWindow
       return 0_i64
     end
     LibWin.DefWindowProcW(hwnd, msg, wp, lp)
+  end
+
+  # Asks for a WM_MOUSELEAVE. Windows sends it once, so the first move after it asks again.
+  def track_leave : Nil
+    t = LibWin::TrackMouse.new
+    t.cb_size = sizeof(LibWin::TrackMouse).to_u32
+    t.flags = TME_LEAVE
+    t.hwnd = @handle
+    @tracking = LibWin.TrackMouseEvent(pointerof(t)) != 0
   end
 
   # One UTF-16 unit of typed text; a surrogate pair arrives as two messages.
