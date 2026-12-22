@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.18.0](https://github.com/Tuntii/kilim/compare/v0.17.0...v0.18.0) (2026-12-22)
+
+### Features
+
+* **menu:** context menus ([6802b18](https://github.com/Tuntii/kilim/commit/6802b184daacec5620f83d80d0febb6e016f76ee))
+* **widget:** disabled widgets ([de8faca](https://github.com/Tuntii/kilim/commit/de8facacb578c203d23a6179122dcab9950a95fc))
+* **window:** file and folder dialogs ([b64f89d](https://github.com/Tuntii/kilim/commit/b64f89d3758d0b952f29954cbd8a3491532a0af4))
+
+### Bug Fixes
+
+* **d2d:** losing the GPU device twice in a row no longer closes the app ([0bbf45b](https://github.com/Tuntii/kilim/commit/0bbf45b9c6ad18e62ba60c18b388c01edeb7abcb))
+* **d2d:** resizing after a graphics driver reset no longer closes the app ([d545c2a](https://github.com/Tuntii/kilim/commit/d545c2af1d33e8c2dc948cbbdbc9a03180b09b3b))
+* **window:** a file saved to a USB drive gets its extension ([d630182](https://github.com/Tuntii/kilim/commit/d6301825aac4f35c461136b77fab14f6097b364a))
+* **window:** a press let go over a file dialog has ended ([9d03251](https://github.com/Tuntii/kilim/commit/9d0325143608d10f04e593060dd2aff0d1649008))
+* **window:** keep the shell's DLLs loaded after a file dialog ([1dc7b15](https://github.com/Tuntii/kilim/commit/1dc7b1508501edebf58d077f53bd20cd3ae50d2b))
+* **window:** no popup opens under a file dialog ([b001fb5](https://github.com/Tuntii/kilim/commit/b001fb5f1c0ef2be0e348ca346ddb29b19b324d5))
+* **window:** the hover ends when a file dialog opens ([84bb98e](https://github.com/Tuntii/kilim/commit/84bb98e19d768c48fbb97744955f9c2386c9d9df))
+
 ## [0.17.0](https://github.com/Tuntii/kilim/compare/v0.16.0...v0.17.0) (2026-12-22)
 
 ### Features
