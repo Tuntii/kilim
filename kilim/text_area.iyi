@@ -262,7 +262,8 @@ pub class TextArea < Widget
             xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
             xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
-            c.fill_rect(Rect.new(xa, y, xb - xa, @lh), part_style("selection").background) if xb > xa
+            sp = part_style("selection")
+            sp.faded(c) { c.fill_rect(Rect.new(xa, y, xb - xa, @lh), sp.background) } if xb > xa
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)

@@ -142,7 +142,7 @@ pub class Ui < Context
     t
   end
 
-  # Is a colour transition running? Then the window draws a frame every FRAME_MS.
+  # Is a transition running? Then the window draws a frame every FRAME_MS.
   pub def animating? : Bool
     !@transitions.empty?
   end
@@ -168,9 +168,7 @@ pub class Ui < Context
       # Until the next frame it shows where it starts, so a resolve before then
       # eases from what was drawn, not from a target never shown.
       show(w, w.resolved_style.eased(from, 0_f32))
-      s = w.resolved_style
-      d = Math.max(Math.max(s.tr_background, s.tr_color), Math.max(s.tr_border, s.tr_accent))
-      @transitions_end = Math.max(@transitions_end, now + d.to_i64)
+      @transitions_end = Math.max(@transitions_end, now + w.resolved_style.longest_transition.to_i64)
     end
   end
 

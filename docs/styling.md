@@ -195,7 +195,7 @@ A colour, font, padding or spacing given to a builder directly
 |---|---|---|
 | `background` (`background-color`) | a colour, or a `linear-gradient(...)` | no |
 | `color` | a colour | yes |
-| `border-color` | a colour | no |
+| `border-color` | 1, 2 or 4 colours, as `padding` | no |
 | `accent-color` | a colour | yes |
 | `muted-color` | a colour | yes |
 | `radius` (`border-radius`) | 1, 2 or 4 numbers: all corners, or top-left top-right bottom-right bottom-left | no |
@@ -258,20 +258,29 @@ panel.note
   border-color #6d28d9
   border-width 0 0 0 4
 
+panel.tab
+  border-color #6d28d9 #e2e8f0 transparent #e2e8f0
+
 button.off
   opacity 0.5
+  transition opacity 150ms
+
+slider::track
+  opacity 0.6
 ```
 
-- Two numbers are top and bottom, then left and right, for `border-width`; for `radius`
-  they are the two opposite corners, as in CSS.
+- Two values are top and bottom, then left and right, for `border-width` and
+  `border-color`; for `radius` they are the two opposite corners, as in CSS.
 - The background, the gradient, the shadow, the outline and an `image` follow uneven
-  corners. The outline has one colour all round. A `radius:` given in code rounds every
-  corner alike.
+  corners. Sides of two colours meet on the corner's diagonal. A one-pixel focus ring
+  (a toggle's, a tab's, a list row's) has one colour, the first that shows. A `radius:`
+  given in code rounds every corner alike.
 - `opacity` fades a widget with everything inside it as one picture: a button on a faded
   card does not show the card through it. A faded widget in a faded one fades twice. At 0
   it is not drawn but keeps its place and takes input; to take it out, remove it.
-- `opacity` is for whole widgets, not parts, and switches at once: `transition` moves
-  only colours. A dropdown's open list is not inside the dropdown and has its own.
+- On a part it fades that part alone (`slider::track` leaves the thumb on it whole; a
+  list row or a tab fades with its text). `transition` eases a widget's opacity; a part's
+  switches at once. A dropdown's open list is not inside the dropdown and has its own.
 - An `opacity` below 1 draws its widget on a layer first. One on a card or a dialog costs
   little; for a hundred small things a translucent colour is cheaper.
 
@@ -297,10 +306,10 @@ button
   layers; the colour's alpha is how dark its middle is. `none` removes one a
   wider rule set. Inset and multiple shadows are not supported.
 - `transition 150ms` (or `all 150ms`) eases every colour a state or class
-  change touches; `transition background 0.2s, color 100ms` names them. Durations are `ms` or
-  `s` and appear only here. Only colours move (`background`, `color`,
-  `border-color`, `accent-color`), with an ease-out curve; sizes and spacing
-  change at once. A new palette or stylesheet never animates, nor does a
+  change touches, and the opacity; `transition background 0.2s, opacity 100ms` names them.
+  Durations are `ms` or `s` and appear only here. Only `background`, `color`,
+  `border-color`, `accent-color` and `opacity` move, with an ease-out curve; sizes and
+  spacing change at once. A new palette or stylesheet never animates, nor does a
   widget that moves to another parent, a dialog or popup shown again, or a
   widget outside the window. While a
   transition runs the window draws about 60 frames a second, and none once it
@@ -407,7 +416,7 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `dropdown` | `arrow` (`color`) |
 
-A part reads `background`, `color`, `border-color`, `border-width`, `radius`,
+A part reads `background`, `color`, `border-color`, `border-width`, `radius`, `opacity`,
 `shadow`, and `width` and `height`. Sizes are in units; a size or radius a part
 does not set is worked out as before (a toggle's knob from its track, a radio's
 dot from its circle), so making a track bigger makes what sits in it bigger. A
@@ -516,5 +525,5 @@ yourself: `Kilim::Css::Stylesheet.parse(text)` returns the sheet or a
 ## Not yet
 
 Stylesheets set colours, gradients, corners, spacing, sizes, fonts, text spacing and
-alignment, outlines, shadows, opacity, colour transitions, widget parts and the
+alignment, outlines, shadows, opacity, transitions, widget parts and the
 pointer's cursor. Layout (positions, flex) and transitions on parts are not in them yet.

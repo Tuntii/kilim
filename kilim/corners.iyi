@@ -64,10 +64,27 @@ pub struct Corners
   end
 end
 
+# The colours of a box's sides.
+pub struct SideColors
+  getter t : Color
+  getter r : Color
+  getter b : Color
+  getter l : Color
+
+  def initialize(@t : Color, @r : Color, @b : Color, @l : Color)
+  end
+
+  # The first side that shows, or the top.
+  pub def first : Color
+    {@t, @r, @b, @l}.each { |c| return c if c.a > 0 }
+    @t
+  end
+end
+
 # An outline inside r with a width of its own on each side, 0 for none and 1 for one
-# device pixel, as in an even outline. Straight stretches are rects and each round
+# device pixel, as in an even outline, and a colour of its own. Straight stretches are rects and each round
 # corner is a small path, the same one whatever r's size, so a large box costs no more.
-pub def draw_sides(c : Canvas, r : Rect, k : Corners, top : Float32, right : Float32, bottom : Float32, left : Float32, col : Color) : Nil
+pub def draw_sides(c : Canvas, r : Rect, k : Corners, top : Float32, right : Float32, bottom : Float32, left : Float32, col : SideColors) : Nil
   d = c.density
   # On whole device pixels, or a hairline blurs.
   x0 = (r.x * d).round / d
@@ -80,14 +97,14 @@ pub def draw_sides(c : Canvas, r : Rect, k : Corners, top : Float32, right : Flo
   box = Rect.new(x0, y0, x1 - x0, y1 - y0)
   # A corner takes at most half the box, in whole pixels, and what a wide side facing it leaves.
   half = (Math.min(box.w, box.h) * d / 2 + 0.01_f32).floor / d
-  tl = corner(c, box, Math.min(k.tl, Math.min(half, Math.min(box.w - e, box.h - b))), l, t, false, false, col)
-  tr = corner(c, box, Math.min(k.tr, Math.min(half, Math.min(box.w - l, box.h - b))), e, t, true, false, col)
-  br = corner(c, box, Math.min(k.br, Math.min(half, Math.min(box.w - l, box.h - t))), e, b, true, true, col)
-  bl = corner(c, box, Math.min(k.bl, Math.min(half, Math.min(box.w - e, box.h - t))), l, b, false, true, col)
-  bar(c, x0 + tl[0], y0, x1 - tr[0], y0 + t, col)
-  bar(c, x0 + bl[0], y1 - b, x1 - br[0], y1, col)
-  bar(c, x0, y0 + tl[1], x0 + l, y1 - bl[1], col)
-  bar(c, x1 - e, y0 + tr[1], x1, y1 - br[1], col)
+  tl = corner(c, box, Math.min(k.tl, Math.min(half, Math.min(box.w - e, box.h - b))), l, t, false, false, col.t, col.l)
+  tr = corner(c, box, Math.min(k.tr, Math.min(half, Math.min(box.w - l, box.h - b))), e, t, true, false, col.t, col.r)
+  br = corner(c, box, Math.min(k.br, Math.min(half, Math.min(box.w - l, box.h - t))), e, b, true, true, col.b, col.r)
+  bl = corner(c, box, Math.min(k.bl, Math.min(half, Math.min(box.w - e, box.h - t))), l, b, false, true, col.b, col.l)
+  bar(c, x0 + tl[0], y0, x1 - tr[0], y0 + t, col.t)
+  bar(c, x0 + bl[0], y1 - b, x1 - br[0], y1, col.b)
+  bar(c, x0, y0 + tl[1], x0 + l, y1 - bl[1], col.l)
+  bar(c, x1 - e, y0 + tr[1], x1, y1 - br[1], col.r)
 end
 
 def side(w : Float32, d : Float32) : Float32
@@ -102,24 +119,26 @@ def fit(a : Float32, b : Float32, room : Float32) : {Float32, Float32}
 end
 
 def bar(c : Canvas, x0 : Float32, y0 : Float32, x1 : Float32, y1 : Float32, col : Color) : Nil
-  c.fill_rect(Rect.new(x0, y0, x1 - x0, y1 - y0), col) if x1 > x0 && y1 > y0
+  c.fill_rect(Rect.new(x0, y0, x1 - x0, y1 - y0), col) if x1 > x0 && y1 > y0 && col.a > 0
 end
 
 # How far a control point sits from a quarter circle's end, of its radius.
 ARC = 0.44771525_f32
 
 # The outline where two sides meet around a corner of box rounded by q: sx is the
-# upright side's width, sy the level one's. Answers how much of each side it drew: the
-# rest is straight. A square corner is left to the level side.
-def corner(c : Canvas, box : Rect, q : Float32, sx : Float32, sy : Float32, right : Bool, low : Bool, col : Color) : {Float32, Float32}
+# upright side's width and side its colour, sy the level one's and level its colour.
+# Answers how much of each side it drew: the rest is straight. A square corner in one
+# colour is left to the level side.
+def corner(c : Canvas, box : Rect, q : Float32, sx : Float32, sy : Float32, right : Bool, low : Bool, level : Color, side : Color) : {Float32, Float32}
   d = c.density
-  return {0_f32, sy} if q * d < 1 || (sx <= 0 && sy <= 0)
+  q = 0_f32 if q * d < 1
+  return {0_f32, sy} if (sx <= 0 && sy <= 0) || (q == 0 && (level == side || sx <= 0 || sy <= 0))
   w = Math.max((q * d - 0.01_f32).ceil / d, sx)
   h = Math.max((q * d - 0.01_f32).ceil / d, sy)
   which = (right ? 1_u8 : 0_u8) | (low ? 2_u8 : 0_u8)
   x = right ? box.x + box.w - w : box.x
   y = low ? box.y + box.h - h : box.y
-  c.fill_corner({q, sx, sy, which}, col, x, y, w, h) { corner_path(q, sx, sy, w, h, right, low) }
+  c.fill_corner({q, sx, sy, which}, level, side, x, y, w, h) { corner_path(q, sx, sy, w, h, right, low) }
   {w, h}
 end
 

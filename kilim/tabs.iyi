@@ -108,7 +108,7 @@ pub class Tabs < Widget
     th = tab_h
     dv = part_style("divider")
     dh = part_size(dv.height, 1_f32)
-    c.fill_rect(Rect.new(bounds.x, bounds.y + th - dh, bounds.w, dh), dv.background)
+    dv.faded(c) { c.fill_rect(Rect.new(bounds.x, bounds.y + th - dh, bounds.w, dh), dv.background) }
     ind = part_style("indicator")
     lh = part_size(ind.height, TAB_LINE)
     @titles.each_with_index do |t, i|
@@ -121,11 +121,13 @@ pub class Tabs < Widget
       st |= FOCUS if focused && on
       ts = part_style("tab", st)
       k = part_radius(ts.radius, 0_f32)
-      ts.paint_background(c, tab.inset(2_f32), k) if ts.background.a > 0
-      c.text(tab.x + tab_padding.l, tab.y + (th - c.line_height) / 2, t, ts.color)
+      ts.faded(c) do
+        ts.paint_background(c, tab.inset(2_f32), k) if ts.background.a > 0
+        c.text(tab.x + tab_padding.l, tab.y + (th - c.line_height) / 2, t, ts.color)
+      end
       if on
         iw = part_size(ind.width, Math.max(tab.w - 8, 0_f32)).clamp(0_f32, tab.w)
-        ind.paint_background(c, Rect.new(tab.x + (tab.w - iw) / 2, tab.y + th - lh, iw, lh), part_radius(ind.radius, lh / 2))
+        ind.faded(c) { ind.paint_background(c, Rect.new(tab.x + (tab.w - iw) / 2, tab.y + th - lh, iw, lh), part_radius(ind.radius, lh / 2)) }
         c.stroke_round_rect(tab.inset(2_f32), k, ts.border_color) if focused
       end
     end

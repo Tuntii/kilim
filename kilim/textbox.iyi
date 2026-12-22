@@ -106,7 +106,8 @@ pub class Textbox < Widget
       x0 = bounds.x + style.padding.l - @scroll_x
       xa = x0 + c.measure(@edit.prefix(sel[0])).w
       xb = x0 + c.measure(@edit.prefix(sel[1])).w
-      c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), part_style("selection").background)
+      sp = part_style("selection")
+      sp.faded(c) { c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), sp.background) }
     end
     if @edit.size == 0
       c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)

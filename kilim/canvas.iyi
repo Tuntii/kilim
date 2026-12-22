@@ -447,12 +447,14 @@ pub abstract class Canvas
   CORNERS_MAX = 1024
 
   # A small path for a corner of a box, w x h units with its top left at x, y, all of them
-  # on whole device pixels. key and c name it, and the block makes it only when it is not
+  # on whole device pixels: level where the level side reaches and side where the upright
+  # one does. key (radius, the upright side's width, the level one's, and 1 for right plus
+  # 2 for bottom) and the colours name it, and the block makes it only when it is not
   # kept: a window of boxes asks for the same few each frame, where building the path and
   # its text key again would cost more than the rest of the frame.
-  pub def fill_corner(key : {Float32, Float32, Float32, UInt8}, c : Color, x : Float32, y : Float32, w : Float32, h : Float32, & : -> Path) : Nil
+  pub def fill_corner(key : {Float32, Float32, Float32, UInt8}, level : Color, side : Color, x : Float32, y : Float32, w : Float32, h : Float32, & : -> Path) : Nil
     d = density
-    k = {key, c, d}
+    k = {key, level, side, d}
     img = @corner_images[k]?
     unless img
       if @corner_images.size >= CORNERS_MAX
@@ -462,14 +464,15 @@ pub abstract class Canvas
       pw = (w * d).round.to_i
       ph = (h * d).round.to_i
       p = yield
-      img = tint(coverage(p.fill_polygons(d), pw, ph, false), pw, ph, c)
+      cov = coverage(p.fill_polygons(d), pw, ph, false)
+      img = level == side ? tint(cov, pw, ph, level) : mitre(cov, pw, ph, key, level, side)
       @path_renders += 1
       @corner_images[k] = img
     end
     draw_image(img, Rect.new(x, y, w, h))
   end
 
-  @corner_images = {} of { {Float32, Float32, Float32, UInt8}, Color, Float32 } => Image
+  @corner_images = {} of { {Float32, Float32, Float32, UInt8}, Color, Color, Float32 } => Image
 
   def shift(polys : Array(Array(Float32)), dx : Float32, dy : Float32) : Array(Array(Float32))
     polys.map do |pts|
@@ -488,6 +491,31 @@ pub abstract class Canvas
         io.write_byte((c.g * a / 255).round.to_u8)
         io.write_byte((c.r * a / 255).round.to_u8)
         io.write_byte(a.round.to_u8)
+      end
+    end
+    Image.new(w, h, bytes)
+  end
+
+  # A corner in two colours, which meet on the line from its outer point to its inner one.
+  def mitre(cov : Array(Float32), w : Int32, h : Int32, key : {Float32, Float32, Float32, UInt8}, level : Color, side : Color) : Image
+    _, sx, sy, which = key
+    long = Math.sqrt(sx * sx + sy * sy)
+    i = 0
+    bytes = String.build(w * h * 4) do |io|
+      cov.each do |v|
+        x = i % w + 0.5_f32
+        y = i // w + 0.5_f32
+        x = w - x if which & 1_u8 != 0
+        y = h - y if which & 2_u8 != 0
+        # How much of the pixel is on the level side's part.
+        t = (0.5_f32 + (x * sy - y * sx) / long).clamp(0_f32, 1_f32)
+        a = v * level.a * t
+        b = v * side.a * (1 - t)
+        io.write_byte(((level.b * a + side.b * b) / 255).round.to_u8)
+        io.write_byte(((level.g * a + side.g * b) / 255).round.to_u8)
+        io.write_byte(((level.r * a + side.r * b) / 255).round.to_u8)
+        io.write_byte((a + b).round.to_u8)
+        i += 1
       end
     end
     Image.new(w, h, bytes)

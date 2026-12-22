@@ -1092,8 +1092,8 @@ def any_part?(name : String) : Bool
   PARTS.any? { |_, ps| ps.includes?(name) }
 end
 
-# What transition can animate, as written: background, color, border-color, accent-color.
-TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color"]
+# What transition can animate, as written: background, color, border-color, accent-color, opacity.
+TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color", "opacity"]
 
 # The types a selector may name; an app adds its own widgets' through `types`.
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -1109,7 +1109,7 @@ pub CHECKED = 8_u8
 pub SELECTED = 16_u8
 
 # One declaration. Padding always holds four values (top right bottom left), and so do
-# border-width and radius (top-left top-right bottom-right bottom-left) unless they give
+# border-width, border-color and radius (top-left top-right bottom-right bottom-left) unless they give
 # one; font-weight holds a number (400 regular, 700 bold).
 pub class Decl
   getter prop : Prop
@@ -2212,7 +2212,7 @@ class SheetParser < Scanner
         if group.size == 2
           p = group[0]
           unless p.is_a?(IdentExpr) && TRANSITIONS.includes?(p.name)
-            fail(l, k, "transition animates background, color, border-color or accent-color")
+            fail(l, k, "transition animates background, color, border-color, accent-color or opacity")
             return nil
           end
           name = p.name
@@ -2252,13 +2252,14 @@ class SheetParser < Scanner
       v = [v[0], v[0], v[0], v[0]] if v.size == 1
       v = [v[0], v[1], v[0], v[1]] if v.size == 2
       Decl.new(prop, v)
-    when Prop::Radius, Prop::BorderWidth
-      if values.any? { |v| v.kind == KIND_COLOR || v.kind == KIND_IDENT }
-        fail(l, k, "#{name} takes a number")
+    when Prop::Radius, Prop::BorderWidth, Prop::BorderColor
+      colour = prop == Prop::BorderColor
+      if values.any? { |v| v.kind == (colour ? KIND_NUM : KIND_COLOR) || v.kind == KIND_IDENT }
+        fail(l, k, "#{name} takes #{colour ? "a colour" : "a number"}")
         return nil
       end
       unless values.size == 1 || values.size == 2 || values.size == 4
-        fail(l, k, "#{name} takes 1, 2 or 4 numbers")
+        fail(l, k, "#{name} takes 1, 2 or 4 #{colour ? "colours" : "numbers"}")
         return nil
       end
       v = values
