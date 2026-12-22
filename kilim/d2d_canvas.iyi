@@ -156,7 +156,9 @@ pub class D2dCanvas < Canvas
       return f
     end
     f = load(cut)
-    f ||= face == KILIM_SANS ? DwFace.new(null, SYSTEM_FAMILY) : face(KILIM_SANS, bold)
+    # Not kept under cut: a face without a bold is the same cut for both weights.
+    return face(KILIM_SANS, bold) if f.nil? && face != KILIM_SANS
+    f ||= DwFace.new(null, SYSTEM_FAMILY)
     @faces[cut] = f
     f
   end
@@ -725,8 +727,7 @@ pub class D2dCanvas < Canvas
     release(@format)
     @formats.each_value { |f| release(f) }
     @formats.clear
-    # A face that failed shares Kilim Sans's collection: each is released once.
-    @faces.values.map(&.collection).uniq.each { |c| release(c) }
+    @faces.each_value { |f| release(f.collection) }
     @faces.clear
     unless @font_loader.address == 0
       # IDWriteFactory::UnregisterFontFileLoader

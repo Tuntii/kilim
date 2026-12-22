@@ -340,7 +340,10 @@ def main : Int32
       expect(again == want, "text has ink #{again} in a later canvas, #{want} before: another font's glyphs")
     end
   end
-  broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new("no font")))
+  # Bold first: what stands in for it must not become the regular's too.
+  none = Face.new("no font")
+  expect(canvas.measure("Merhaba", Font.new(FONT_SIZE, true, face: none)) == canvas.measure("Merhaba", bold), "a broken face's bold is not Kilim Sans's")
+  broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   expect(broken == m, "a broken face measures #{broken}, expected #{m}")
   after = ink_after_clip("Merhaba")
   expect(after == regular, "regular text after a clip has ink #{after}, want #{regular} (a bold face left set)")
