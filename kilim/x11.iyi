@@ -164,10 +164,10 @@ lib ::LibX11
   # CAIRO_FT_SYNTHESIZE_BOLD (1): Cairo emboldens the outlines (FT_GlyphSlot_Embolden).
   fun cairo_ft_font_face_set_synthesize(face : Void*, flags : UInt32) : Void
   fun cairo_font_face_destroy(face : Void*) : Void
+  fun cairo_font_face_set_user_data(face : Void*, key : Void*, data : Void*, destroy : (Void*) -> Void) : Int32
 
   # FreeType
   fun FT_Init_FreeType(lib : Void**) : Int32
-  fun FT_Done_FreeType(lib : Void*) : Int32
   fun FT_New_Memory_Face(lib : Void*, data : UInt8*, size : Int64, index : Int64, face : Void**) : Int32
   fun FT_Set_Pixel_Sizes(face : Void*, w : UInt32, h : UInt32) : Int32
   fun FT_Done_Face(face : Void*) : Int32

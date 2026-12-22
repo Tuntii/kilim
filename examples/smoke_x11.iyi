@@ -332,6 +332,14 @@ def main : Int32
   thin = ink("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   thick = ink("Merhaba", Font.new(FONT_SIZE, true, face: NOTO_SANS))
   expect(thin > 0 && thick > thin + thin // 8, "Noto Sans has ink #{thin}, emboldened #{thick}")
+  # Each from a new canvas, as windows that open and close: Cairo knows a font by its
+  # address, and a freed one can come back as another font.
+  3.times do
+    [{Font.new, regular}, {bold, heavy}, {Font.new(FONT_SIZE, face: NOTO_SANS), thin}, {Font.new(FONT_SIZE, true, face: NOTO_SANS), thick}].each do |f, want|
+      again = ink("Merhaba", f)
+      expect(again == want, "text has ink #{again} in a later canvas, #{want} before: another font's glyphs")
+    end
+  end
   broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new("no font")))
   expect(broken == m, "a broken face measures #{broken}, expected #{m}")
   after = ink_after_clip("Merhaba")
