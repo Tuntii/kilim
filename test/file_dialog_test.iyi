@@ -183,7 +183,9 @@ def pointer_test : Nil
   ui.dispatch MouseDown.new(x, y, MouseButton::Left)
   expect ui.blocked && !list.hovered, "the same for a list"
   expect ui.focused == list, "which still gets the focus"
-  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  # Windows tells no one of a button let go over the dialog.
+  w.file_dialog_done([] of String)
+  expect ui.captured.nil?, "and is not held after the dialog"
 end
 
 def main : Int32

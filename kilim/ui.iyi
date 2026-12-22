@@ -51,6 +51,11 @@ pub class Ui < Context
     @blocked = on
     # A frame, for sanitize to end the hover: it may be a timer that opened the dialog.
     @paint_pending = true if on
+    # On Windows no one hears of a button let go over the dialog: its press ends here.
+    if !on && (c = @captured)
+      c.pressed = false
+      @captured = nil
+    end
   end
 
   # The pointer's shape: the pressed widget's while a button is held (a drag out of a
