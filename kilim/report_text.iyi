@@ -187,7 +187,7 @@ pub EXACT_CODES = {
   "s goes only in transition" => "css.duration_outside_transition",
   "transition takes a duration (Nms, N.Ns)" => "css.transition_duration",
   "transition takes a duration (Nms, Ns)" => "css.transition_duration",
-  "transition animates background, color, border-color or accent-color" => "css.transition_property",
+  "transition animates background, color, border-color, accent-color or opacity" => "css.transition_property",
   "shadow takes x y blur [spread] colour, or none" => "css.shadow_values",
   "border takes a width and a colour" => "css.border_values",
   "'…' has no part '…'" => "css.unknown_part",
@@ -200,6 +200,7 @@ pub EXACT_CODES = {
   "only background takes a gradient" => "css.gradient_property",
   "a gradient's angle is in deg" => "css.gradient_angle",
   "line-height takes a number of N or more" => "css.line_height",
+  "opacity takes a number from N to N" => "css.opacity",
   "text-align takes left, center or right" => "css.text_align",
   "cursor takes default, pointer, text, crosshair, move, not-allowed, ew-resize or ns-resize" => "css.cursor",
 }
@@ -230,6 +231,8 @@ pub SUFFIX_CODES = [
   {" takes a colour", "css.takes_colour"},
   {" takes a number", "css.takes_number"},
   {" takes one value", "css.takes_one_value"},
+  {" takes N, N or N numbers", "css.takes_one_two_or_four"},
+  {" takes N, N or N colours", "css.takes_one_two_or_four"},
   {"() takes N numbers", "css.function_arguments"},
   {" takes a percentage", "css.takes_percentage"},
 ]

@@ -180,6 +180,22 @@ lib ::LibD2D
     bottom : Float32
   end
 
+  # D2D1_LAYER_PARAMETERS; the matrix is the identity for a layer without a mask.
+  struct LayerParams
+    bounds : RectF
+    mask : Void*
+    antialias : UInt32
+    m11 : Float32
+    m12 : Float32
+    m21 : Float32
+    m22 : Float32
+    dx : Float32
+    dy : Float32
+    opacity : Float32
+    brush : Void*
+    options : UInt32
+  end
+
   # D2D1_ROUNDED_RECT: a RectF and the corners' x and y radii.
   struct RoundedRect
     left : Float32

@@ -262,7 +262,8 @@ pub class TextArea < Widget
             xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
             xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
-            c.fill_rect(Rect.new(xa, y, xb - xa, @lh), part_style("selection").background) if xb > xa
+            sp = part_style("selection")
+            sp.faded(c) { c.fill_rect(Rect.new(xa, y, xb - xa, @lh), sp.background) } if xb > xa
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)
@@ -284,24 +285,28 @@ pub class TextArea < Widget
     case e
     when MouseDown
       return false unless e.button.left?
-      if e.clicks >= 2
+      if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
+        @held = e.y - t.y
+        self.pressed = true
+      elsif e.clicks >= 2
         double_click(e.x, e.y, c)
       else
         click(e.x, e.y, false, c)
       end
       true
     when MouseMove
-      click(e.x, e.y, true, c)
+      # Pressed only while the thumb is held.
+      if pressed
+        scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
+      else
+        click(e.x, e.y, true, c)
+      end
       true
     when MouseUp
+      self.pressed = false
       true
     when Wheel
-      old = @offset
-      @offset -= e.dy * WHEEL_STEP
-      clamp
-      return false if @offset == old
-      invalidate
-      true
+      scroll_to(@offset - e.dy * WHEEL_STEP)
     when TextInput
       @edit.insert(e.text)
       edited
@@ -480,6 +485,16 @@ pub class TextArea < Widget
     clamp
   end
 
+  # False if nothing moved.
+  def scroll_to(y : Float32) : Bool
+    old = @offset
+    @offset = y
+    clamp
+    return false if @offset == old
+    invalidate
+    true
+  end
+
   def clamp : Nil
     max = @lines.size * @lh - view_h
     max = 0_f32 if max < 0
@@ -517,4 +532,6 @@ pub class TextArea < Widget
   @lh : Float32 = 16_f32
   @upstream : Bool = false
   @want_x : Float32? = nil
+  # How far below the scroll thumb's top the pointer holds it.
+  @held : Float32 = 0_f32
 end

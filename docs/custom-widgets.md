@@ -61,6 +61,7 @@ it, in logical pixels.
 | `fill_path(path, colour, x, y)`, `stroke_path(path, width, colour, x, y)` | A vector path (below), filled or outlined, moved by x, y; anti-aliased on every backend. |
 | `style.paint_background(c, r, radius)` | The style's background, gradient or colour, as kilim's own widgets paint it. |
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
+| `push_opacity(a)`, `pop_opacity` | Draw what is between them as one picture and fade it to a (0 to 1). Clip to its area first: the layer is as large as the clip. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
 | `palette` | The window's colours: see [Theming](theming.md). |
 
@@ -112,7 +113,7 @@ Override what your widget needs; the defaults do nothing.
 | `focusable? : Bool` | Whether Tab stops here and a click focuses it. |
 | `focus_changed` | Focus came or went (also on the caret blink timer). |
 | `pointer_move(x, y) : Bool` | The pointer moved over the widget with no button held. Return `true` when what you mark under the pointer changed: Ui then paints a frame. |
-| `layout(r, c)` | Layout gave the widget its rect. Containers place their children here. |
+| `layout(r, c)` | Layout gave the widget its rect. Containers place their children here. They draw them with `child.paint(c)`, which is `draw` with the child's `opacity`. |
 | `wants_text_input? : Bool`, `caret_rect` | For text entry: turn on text input and the IME, and say where the caret is. |
 | `drag_start`, `accepts_drop?`, `drop`, ... | Drag and drop: see [Drag and drop](drag-and-drop.md). |
 

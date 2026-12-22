@@ -19,6 +19,8 @@ IMAGE  = 6_u8
 RFILL  = 7_u8
 RSTROKE = 8_u8
 CLEAR  = 9_u8
+FADE   = 10_u8
+UNFADE = 11_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
@@ -34,14 +36,15 @@ RESYNC = 8
 
 struct Cmd
   getter kind : UInt8
-  # A rect's x, y, w, h; a line's x1, y1, x2, y2; text's x, y.
+  # A rect's x, y, w, h; a line's x1, y1, x2, y2; text's x, y; a fade's opacity.
   getter a : Float32
   getter b : Float32
   getter c : Float32
   getter d : Float32
   getter color : Color
   getter text : String
-  # Where it can put pixels, inside the clip it was drawn in (empty for clips).
+  # Where it can put pixels, inside the clip it was drawn in (empty for clips; for both
+  # ends of a fade, where all between them can).
   getter ink : Rect
   # An image command's image; two are the same command only with the same Image.
   getter image : Image?
@@ -74,6 +77,7 @@ pub class DisplayList < Canvas
     @cmds.clear
     @clips.clear
     @clips << surface
+    @fades.clear
   end
 
   # Where this frame differs from the last, as one rect; nil if they are the same.
@@ -132,8 +136,26 @@ pub class DisplayList < Canvas
       r = whole_pixels(r)
       c.push_clip(r)
     end
+    # Fades open that do not reach r: nothing in them is drawn, and no layer is made.
+    skip = 0
     @cmds.each do |m|
+      if skip > 0
+        skip += 1 if m.kind == FADE
+        skip -= 1 if m.kind == UNFADE
+        next
+      end
       case m.kind
+      when FADE
+        if m.ink.overlaps?(r)
+          # A layer is as large as the clip.
+          c.push_clip(m.ink)
+          c.push_opacity(m.a)
+        else
+          skip = 1
+        end
+      when UNFADE
+        c.pop_opacity
+        c.pop_clip
       when CLIP
         c.push_clip(Rect.new(m.a, m.b, m.c, m.d))
       when UNCLIP
@@ -275,6 +297,30 @@ pub class DisplayList < Canvas
     @cmds << Cmd.new(UNCLIP, 0_f32, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
   end
 
+  pub def push_opacity(a : Float32) : Nil
+    @fades << @cmds.size
+    @cmds << Cmd.new(FADE, a, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
+  end
+
+  # Both ends get the ink of what is between them: a change of opacity repaints that.
+  pub def pop_opacity : Nil
+    return unless start = @fades.pop?
+    all : Rect? = nil
+    i = start + 1
+    while i < @cmds.size
+      k = @cmds[i].ink
+      all = (a = all) ? join(a, k) : k if k.w > 0 && k.h > 0
+      i += 1
+    end
+    unless ink = all
+      @cmds.truncate(0, start)
+      return
+    end
+    black = Color.new(0_u8, 0_u8, 0_u8)
+    @cmds[start] = Cmd.new(FADE, @cmds[start].a, 0_f32, 0_f32, 0_f32, black, "", ink)
+    @cmds << Cmd.new(UNFADE, 0_f32, 0_f32, 0_f32, 0_f32, black, "", ink)
+  end
+
   pub def visible?(r : Rect) : Bool
     r.overlaps?(@clips.last)
   end
@@ -346,6 +392,8 @@ pub class DisplayList < Canvas
   @was : Array(Cmd)
   @parts : Array(Rect)
   @clips : Array(Rect)
+  # Where in @cmds each open fade starts.
+  @fades = [] of Int32
   # The images drawn and not forgotten, each with the last frame that drew it.
   @images : Hash(UInt64, Tuple(Image, Int64))
   @image_bytes : Int64 = 0_i64

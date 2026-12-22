@@ -74,6 +74,21 @@ def main : Int32
   expect_eq d.highlight, 9, "highlight on the last option"
   press_bottom(ui)
   expect_eq log.picks, [9], "the highlighted row is the visible one at the bottom"
+
+  # the list's scroll thumb drags, and picks nothing
+  log = Log.new
+  d, ui = setup(log)
+  if o = ui.overlay
+    p = o.bounds
+    ui.dispatch MouseDown.new(p.x + p.w - 2, p.y + 3, MouseButton::Left)
+    ui.dispatch MouseMove.new(p.x + p.w - 2, p.y + p.h)
+    ui.frame
+    ui.dispatch MouseUp.new(p.x + p.w - 2, p.y + p.h - 5, MouseButton::Left)
+    ui.frame
+  end
+  expect !ui.overlay.nil? && log.picks.empty?, "the list stays open"
+  press_bottom(ui)
+  expect_eq log.picks, [9], "scrolled to its end"
   puts "dropdown popup fit ok"
   0
 end

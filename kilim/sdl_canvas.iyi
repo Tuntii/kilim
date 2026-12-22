@@ -39,6 +39,9 @@ pub class SdlCanvas < Canvas
     sdl_fatal("TTF_OpenFontIO") if @font.address == 0
     @fonts = {} of Tuple(Float32, Bool, Face?) => Void*
     @clips = [] of Rect
+    @fades = [] of {Void*, Void*, Float32}
+    @layers = [] of Void*
+    @layer_size = {0, 0}
     @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
     @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?) => TextTexture
     @images = ImageCache.new
@@ -130,7 +133,13 @@ pub class SdlCanvas < Canvas
     end
     # Rounded to whole pixels: at a fractional position the texture gets filtered and the text blurs.
     dst = LibSDL3::FRect.new(x: (x * @density).round, y: (y * @density).round, w: t.w, h: t.h)
+    # SDL's software renderer copies a texture that never changes through run-length code
+    # that marks all it touches of a layer as opaque, so soft edges turn dark. It blends one
+    # with an alpha of its own, and 254 of 255 looks the same.
+    faded = !@fades.empty?
+    LibSDL3.SDL_SetTextureAlphaModFloat(t.texture, 254_f32 / 255) if faded
     LibSDL3.SDL_RenderTexture(@renderer, t.texture, Pointer(LibSDL3::FRect).new(0_u64), pointerof(dst))
+    LibSDL3.SDL_SetTextureAlphaModFloat(t.texture, 1_f32) if faded
   end
 
   pub def forget_image(img : Image) : Nil
@@ -195,6 +204,54 @@ pub class SdlCanvas < Canvas
     apply_clip
   end
 
+  # Drawn on a texture as large as the output, so nothing has to move; the clip bounds
+  # what is copied back.
+  pub def push_opacity(a : Float32) : Nil
+    t = layer(@fades.size)
+    @fades << {LibSDL3.SDL_GetRenderTarget(@renderer), t, a}
+    # No texture, no fade: it is drawn as it is.
+    return if t.address == 0
+    LibSDL3.SDL_SetRenderTarget(@renderer, t)
+    LibSDL3.SDL_SetRenderDrawColor(@renderer, 0_u8, 0_u8, 0_u8, 0_u8)
+    LibSDL3.SDL_RenderClear(@renderer)
+    # A target has a clip of its own.
+    apply_clip
+  end
+
+  pub def pop_opacity : Nil
+    return unless f = @fades.pop?
+    return if f[1].address == 0
+    LibSDL3.SDL_SetRenderTarget(@renderer, f[0])
+    apply_clip
+    # Blending on a clear texture leaves premultiplied colours: all four are scaled.
+    LibSDL3.SDL_SetTextureColorModFloat(f[1], f[2], f[2], f[2])
+    LibSDL3.SDL_SetTextureAlphaModFloat(f[1], f[2])
+    all = Pointer(LibSDL3::FRect).new(0_u64)
+    LibSDL3.SDL_RenderTexture(@renderer, f[1], all, all)
+  end
+
+  # The texture for a fade inside n others, kept for the next frame.
+  def layer(n : Int32) : Void*
+    w = h = 0
+    LibSDL3.SDL_GetCurrentRenderOutputSize(@renderer, pointerof(w), pointerof(h))
+    drop_layers if n == 0 && @layer_size != {w, h}
+    @layer_size = {w, h}
+    if t = @layers[n]?
+      return t
+    end
+    t = LibSDL3.SDL_CreateTexture(@renderer, LibSDL3::PIXELFORMAT_ARGB8888, LibSDL3::TEXTUREACCESS_TARGET, w, h)
+    return t if t.address == 0
+    LibSDL3.SDL_SetTextureBlendMode(t, LibSDL3::BLENDMODE_BLEND_PREMULTIPLIED)
+    @layers << t
+    t
+  end
+
+  # Not while one is drawn on.
+  pub def drop_layers : Nil
+    @layers.each { |t| LibSDL3.SDL_DestroyTexture(t) }
+    @layers.clear
+  end
+
   # Without a clip: the renderer's output, in logical units.
   pub def visible?(r : Rect) : Bool
     return r.overlaps?(@clips.last) unless @clips.empty?
@@ -206,6 +263,7 @@ pub class SdlCanvas < Canvas
   # Before the renderer is destroyed: the textures belong to it.
   pub def close : Nil
     drop_textures
+    drop_layers
     @fonts.each_value { |f| LibTTF.TTF_CloseFont(f) }
     @fonts.clear
     return if @font.address == 0

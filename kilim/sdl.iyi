@@ -26,6 +26,7 @@ lib ::LibSDL3
   # SDL_PIXELFORMAT_ARGB8888: B, G, R, A in memory on a little-endian machine.
   PIXELFORMAT_ARGB8888 = 0x16362004_u32
   TEXTUREACCESS_STATIC = 0
+  TEXTUREACCESS_TARGET = 2
 
   EVENT_QUIT                         = 0x100_u32
   EVENT_WINDOW_EXPOSED               = 0x204_u32
@@ -210,6 +211,10 @@ lib ::LibSDL3
   fun SDL_CreateTexture(renderer : Void*, format : UInt32, access : Int32, w : Int32, h : Int32) : Void*
   fun SDL_UpdateTexture(texture : Void*, rect : Rect*, pixels : Void*, pitch : Int32) : Bool
   fun SDL_SetTextureBlendMode(texture : Void*, mode : UInt32) : Bool
+  fun SDL_SetTextureColorModFloat(texture : Void*, r : Float32, g : Float32, b : Float32) : Bool
+  fun SDL_SetTextureAlphaModFloat(texture : Void*, a : Float32) : Bool
+  fun SDL_SetRenderTarget(renderer : Void*, texture : Void*) : Bool
+  fun SDL_GetRenderTarget(renderer : Void*) : Void*
   fun SDL_GetTextureSize(texture : Void*, w : Float32*, h : Float32*) : Bool
   fun SDL_DestroyTexture(texture : Void*) : Void
   fun SDL_SaveBMP(surface : Void*, file : UInt8*) : Bool

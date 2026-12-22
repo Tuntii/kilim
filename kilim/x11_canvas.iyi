@@ -110,6 +110,7 @@ pub class X11Canvas < Canvas
     @cr = LibX11.cairo_create(@surface)
     @clips = [] of Rect
     @saved = [] of FtFont
+    @fades = [] of Float32
     @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
     @runs = {} of Tuple(String, UInt64) => Array(Float64)
     @images = ImageCache.new
@@ -443,6 +444,20 @@ pub class X11Canvas < Canvas
     LibX11.cairo_restore(@cr)
     # cairo_restore also put back the font set at push_clip; text drawn inside may have changed it.
     @set = @saved.pop
+  end
+
+  pub def push_opacity(a : Float32) : Nil
+    @fades << a
+    @saved << @set
+    LibX11.cairo_push_group(@cr)
+  end
+
+  pub def pop_opacity : Nil
+    return unless a = @fades.pop?
+    LibX11.cairo_pop_group_to_source(@cr)
+    # As in pop_clip: the group was a cairo_save too.
+    @set = @saved.pop
+    LibX11.cairo_paint_with_alpha(@cr, a.to_f64)
   end
 
   # Without a clip: the whole surface, which the canvas does not know the size of, so

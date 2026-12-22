@@ -131,6 +131,9 @@ lib ::LibX11
   fun cairo_destroy(cr : Void*) : Void
   fun cairo_set_source_rgb(cr : Void*, r : Float64, g : Float64, b : Float64) : Void
   fun cairo_paint(cr : Void*) : Void
+  fun cairo_paint_with_alpha(cr : Void*, a : Float64) : Void
+  fun cairo_push_group(cr : Void*) : Void
+  fun cairo_pop_group_to_source(cr : Void*) : Void
   fun cairo_set_source_rgba(cr : Void*, r : Float64, g : Float64, b : Float64, a : Float64) : Void
   fun cairo_rectangle(cr : Void*, x : Float64, y : Float64, w : Float64, h : Float64) : Void
   fun cairo_fill(cr : Void*) : Void

@@ -12,6 +12,7 @@ import kilim/display_list::{DisplayList}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::*
+import kilim/scroll::{Scroll}
 import kilim/theme::*
 import kilim/css::{Stylesheet}
 import kilim/styler::{Styler}
@@ -141,7 +142,7 @@ pub class Ui < Context
     t
   end
 
-  # Is a colour transition running? Then the window draws a frame every FRAME_MS.
+  # Is a transition running? Then the window draws a frame every FRAME_MS.
   pub def animating? : Bool
     !@transitions.empty?
   end
@@ -167,9 +168,7 @@ pub class Ui < Context
       # Until the next frame it shows where it starts, so a resolve before then
       # eases from what was drawn, not from a target never shown.
       show(w, w.resolved_style.eased(from, 0_f32))
-      s = w.resolved_style
-      d = Math.max(Math.max(s.tr_background, s.tr_color), Math.max(s.tr_border, s.tr_accent))
-      @transitions_end = Math.max(@transitions_end, now + d.to_i64)
+      @transitions_end = Math.max(@transitions_end, now + w.resolved_style.longest_transition.to_i64)
     end
   end
 
@@ -498,13 +497,13 @@ pub class Ui < Context
     else
       c.fill_rect(surface, c.palette.bg)
     end
-    @root.draw(c)
+    @root.paint(c)
     if m = @modal
       c.fill_rect(surface, c.palette.scrim)
-      m.draw(c)
+      m.paint(c)
     end
     if o = @overlay
-      o.draw(c)
+      o.paint(c)
     end
     draw_preedit(c)
     draw_ghost(c)
@@ -722,8 +721,8 @@ pub class Ui < Context
           @press_y = e.y
           @press_button = e.button
           @drag_asked = false
-          # Popup rows are not focus targets: the owner keeps focus.
-          focus(focus_target(@hovered)) unless in_overlay?(@hovered)
+          # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb.
+          focus(focus_target(@hovered)) unless in_overlay?(@hovered) || handler.is_a?(Scroll)
         end
       end
     when MouseUp

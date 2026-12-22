@@ -61,12 +61,12 @@ def main : Int32
   expect s.tr_background == 200_f32 && s.tr_color == 100_f32 && s.tr_border == 0_f32, "a list"
   expect_eq styled("label\n  transition 150ms\n  transition none\n").tr_color, 0_f32, "transition none"
   s = styled("label { transition: all 150ms }")
-  expect s.tr_background == 150_f32 && s.tr_accent == 150_f32, "transition all (review #10)"
+  expect s.tr_background == 150_f32 && s.tr_accent == 150_f32 && s.tr_opacity == 150_f32, "transition all (review #10)"
 
   # test_errors
   expect_eq err("label\n  gap 150ms\n"), "ms goes only in transition", "a duration elsewhere"
   expect_eq err("label\n  transition 150\n"), "transition takes a duration (150ms, 0.2s)", "no unit"
-  expect_eq err("label\n  transition height 150ms\n"), "transition animates background, color, border-color or accent-color", "not a colour"
+  expect_eq err("label\n  transition height 150ms\n"), "transition animates background, color, border-color, accent-color or opacity", "not a colour"
   expect_eq err("label\n  shadow 1 2\n"), "shadow takes x y blur [spread] colour, or none", "too few"
   expect_eq err("label\n  shadow 1 2 3 4\n"), "shadow takes x y blur [spread] colour, or none", "no colour"
   expect_eq err("label\n  border 2\n"), "border takes a width and a colour", "border without colour"

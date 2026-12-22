@@ -6,6 +6,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
 import kilim/box::*
 import kilim/style::{Style}
+import kilim/corners::{Corners}
 import kilim/gradient::{Gradient}
 
 # Padding, spacing, colours and radius given here beat the stylesheet's (`panel`
@@ -55,5 +56,9 @@ pub class Panel < Box
 
   def corner(s : Style) : Float32
     @radius || s.radius
+  end
+
+  def corners(s : Style) : Corners?
+    @radius ? nil : s.corners
   end
 end
