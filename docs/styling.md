@@ -146,7 +146,7 @@ braces can also sit inside an indented block (`label { color: muted }` under
 | `.primary` | a widget with that class |
 | `#sidebar` | the widget with that id |
 | `*` | every widget |
-| `:hover`, `:active`, `:focus`, `:checked` | a widget under the pointer, pressed, focused, or a checked checkbox or toggle |
+| `:hover`, `:active`, `:focus`, `:checked`, `:disabled` | a widget under the pointer, pressed, focused, a checked checkbox or toggle, or a [disabled](widgets.md#disabled-widgets) widget |
 | `column#sidebar button` | a button anywhere inside `#sidebar` |
 | `row > button` | a button that is a direct child of a row |
 
@@ -159,6 +159,9 @@ hovered, not the row). A dropdown's open list is
 inside the dropdown for selectors, so `#toolbar dropdown-option` reaches its
 rows.
 
+`:disabled` is on a disabled widget and on everything inside a disabled
+container. Such a widget is never `:hover`, `:active` or `:focus`.
+
 ### Which rule wins
 
 The rule with more ids wins, then the one with more classes and states, then
@@ -170,6 +173,17 @@ The default sheet styles states with their own rules (`button:hover`,
 `button:active`, ...). A rule like `button { background: ... }` in your sheet
 changes the resting colour but not those: restyle `:hover` and `:active` too
 if you change a button's background.
+
+A disabled button is grey by such a rule too. One with a class that sets its
+colours keeps them, so say how it looks disabled; fading it is enough:
+
+```
+button.danger
+  background #dc2626
+  color white
+  :disabled
+    opacity 0.5
+```
 
 ## Ids, classes and inline styles
 
@@ -427,7 +441,8 @@ after it they are the part's (`list-view::row:hover`). For a slider thumb or a
 toggle knob the two are the same. A list row and a tab have their own `:hover`,
 `:selected` and `:focus` (the selected one, while the widget has focus); a radio
 option has `:hover`, `:active`, `:checked` and `:focus`; the chosen
-`dropdown-option` is `:selected`. `list-view:focus::row` is every row while the
+`dropdown-option` is `:selected`. The rows, tabs and options of a disabled
+widget are `:disabled`. `list-view:focus::row` is every row while the
 list has focus. A state may change colours, outlines, corners and shadows, never
 sizes or padding: a list does not measure its rows again when the pointer moves.
 
@@ -492,7 +507,9 @@ The window's palette is there as variables too, and follows a palette change:
 `bg`, `fg`, `muted`, `border`, `accent`, `on-accent`, `button-bg`,
 `button-hover`, `button-pressed`, `focus-ring`, `scrollbar`, `popup-bg`,
 `row-selected`, `row-hover`, `selection`, `scrim` and `radius`. The default
-sheet adds `pill`, `half-radius`, `accent-hover` and `accent-pressed`.
+sheet adds `pill`, `half-radius`, `accent-hover`, `accent-pressed`, and
+`disabled`, `disabled-bg` and `disabled-border`: the text, fill and outline of
+disabled widgets.
 `radius = 6` in your sheet rounds every widget that uses it.
 
 ### Light and dark

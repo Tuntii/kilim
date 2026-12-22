@@ -29,7 +29,8 @@ returns the widget, so you can keep it and change it later.
 
 Every builder but `window` and `confirm` also takes `id:`, `classes:` and
 `style:`, for [stylesheets](styling.md): `Kilim.button("Save", classes:
-"wide", style: "radius: 999")`.
+"wide", style: "radius: 999")`. Those of the widgets that take input also have
+`disabled:`: see [Disabled widgets](#disabled-widgets).
 
 ## Label
 
@@ -225,6 +226,27 @@ runs after the dialog closes.
 
 Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
 any widget as a modal.
+
+## Disabled widgets
+
+```iyi
+save = Kilim.button("Save", -> { save_file; nil }, disabled: true)
+title = Kilim.textbox("Title", on_change: ->(s : String) { save.disabled = s.empty?; nil })
+```
+
+A disabled widget is drawn grey and takes no clicks, keys or drops, and Tab
+passes over it. Your code can still change it.
+
+`disabled =` works on every widget. On a container it holds for all that is
+inside: `form.disabled = true` switches off a whole form, which can still be
+scrolled. A button in it that you had disabled yourself stays so when the form
+is enabled again. `enabled?` says whether a widget takes input, counting the
+containers it is in.
+
+If the widget with the focus is disabled, say by the Enter that sends the form,
+it gets the focus back when it is enabled, unless the user has moved on.
+
+<!-- shot: disabled | A form, and next to it the same form disabled -->
 
 ## Your own widgets
 

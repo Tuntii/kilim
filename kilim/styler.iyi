@@ -18,10 +18,13 @@ class Entry
   getter rule : Rule
   getter sheet : Int32
   getter key : Int64
+  # The states its widget has to be in.
+  getter states : UInt8
 
   def initialize(@rule : Rule, @sheet : Int32)
     # Specificity first, then the app's sheet over the default one, then source order.
     @key = (@rule.selector.specificity.to_i64 * 2 + @sheet) * 4294967296_i64 + @rule.order
+    @states = @rule.selector.parts.last.states
   end
 end
 
@@ -106,6 +109,10 @@ pub class Styler
       fresh = w.style_new? || w.style_epoch != @epoch
       old = w.resolved_style
       shown = w.style
+      # Its parent was resolved before it.
+      off = w.disabled || ((p = w.parent) ? p.style_disabled? : false)
+      turned = off != w.style_disabled?
+      w.style_disabled = off
       s = compute(w)
       w.style_resolved(s, @epoch, inherited(w))
       # A change of state or names eases its colours; a new widget, sheet or palette does not.
@@ -116,9 +123,9 @@ pub class Styler
         w.invalidate unless s.layout_same?(old)
       end
       resolve_parts(w, s) unless w.style_parts.empty?
-      # Children inherit from this style; and with combinators, a change in what
-      # selectors see here can change which rules match below.
-      redo_kids = forced || fresh || !s.inherit_same?(old) || (names && @combinators) ||
+      # Children inherit from this style, and being disabled; and with combinators, a
+      # change in what selectors see here can change which rules match below.
+      redo_kids = forced || fresh || turned || !s.inherit_same?(old) || (names && @combinators) ||
                   (states && @ancestor_states)
     end
     queued = w.take_style_kids
@@ -144,13 +151,14 @@ pub class Styler
     parent = inherited(w)
     dark = @palette.dark
     matched = [] of Entry
-    collect(@universal, w, dark, matched)
+    bits = w.state_bits
+    collect(@universal, w, bits, dark, matched)
     t = w.style_type
-    collect(@index[t]?, w, dark, matched) unless t.empty?
+    collect(@index[t]?, w, bits, dark, matched) unless t.empty?
     if id = w.id
-      collect(@index["#" + id]?, w, dark, matched)
+      collect(@index["#" + id]?, w, bits, dark, matched)
     end
-    w.classes.each { |c| collect(@index["." + c]?, w, dark, matched) }
+    w.classes.each { |c| collect(@index["." + c]?, w, bits, dark, matched) }
     matched.sort_in_place_by { |e| e.key }
     key = String.build do |b|
       b << parent.object_id << '|'
@@ -258,8 +266,8 @@ pub class Styler
       item = sets.size > 1 || sets[0] != 0_u8
       sets.each do |st|
         # States before `::` are the widget's; after it, the item's (or, for a plain
-        # part, the widget's again).
-        full = compute_part(m, ws, part, bits, item ? st : bits, false, keep)
+        # part, the widget's again). The items of a disabled widget are disabled.
+        full = compute_part(m, ws, part, bits, item ? st | (bits & DISABLED) : bits, false, keep)
         found[{part, st}] = sized(full, plain, keep)
       end
     end
@@ -327,9 +335,12 @@ pub class Styler
     s
   end
 
-  def collect(list : Array(Entry)?, w : Widget, dark : Bool, into : Array(Entry)) : Nil
+  # bits: w's states.
+  def collect(list : Array(Entry)?, w : Widget, bits : UInt8, dark : Bool, into : Array(Entry)) : Nil
     return if list.nil?
     list.each do |e|
+      # Most rules are for a state w is not in.
+      next unless e.states & bits == e.states
       sc = e.rule.scheme
       next if (sc == 1_u8 && dark) || (sc == 2_u8 && !dark)
       into << e if matches?(e.rule.selector, w)

@@ -7,7 +7,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/theme::{SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
 import kilim/style::{Style, Insets}
 import kilim/corners::{Corners, SideColors, draw_sides}
 import kilim/report::{Report}
@@ -71,6 +71,9 @@ pub abstract class Widget
   getter hovered : Bool = false
   getter pressed : Bool = false
   getter focused : Bool = false
+  # Takes no clicks, keys, focus or hover, and is `:disabled` in a stylesheet. On a
+  # container it holds for everything inside: `enabled?` says what it comes to.
+  getter disabled : Bool = false
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
@@ -242,6 +245,7 @@ pub abstract class Widget
     b |= ACTIVE if @pressed
     b |= FOCUS if @focused
     b |= CHECKED if checked_state?
+    b |= DISABLED if @style_disabled
     b
   end
 
@@ -289,6 +293,23 @@ pub abstract class Widget
     return if v == @focused
     @focused = v
     state_changed
+  end
+
+  pub def disabled=(v : Bool) : Nil
+    return if v == @disabled
+    @disabled = v
+    state_changed
+  end
+
+  # Neither it nor a container around it is disabled.
+  pub def enabled? : Bool
+    return false if @disabled
+    w = self
+    while p = w.parent
+      return false if p.disabled
+      w = p
+    end
+    true
   end
 
   pub def id=(s : String?) : Nil
@@ -413,6 +434,16 @@ pub abstract class Widget
   # a widget out of the tree when they changed resolves from scratch when it is back.
   pub def style_epoch : Int32
     @style_epoch
+  end
+
+  # Not `enabled?`, as of its last resolve: the styler passes it down the tree, so no
+  # rule has to look up through the parents.
+  pub def style_disabled? : Bool
+    @style_disabled
+  end
+
+  pub def style_disabled=(v : Bool) : Nil
+    @style_disabled = v
   end
 
   # Never resolved (or asked to start over): everything below resolves too.
@@ -673,6 +704,7 @@ pub abstract class Widget
   @style_state_changed : Bool = false
   @style_from : Style = Style.base
   @style_new : Bool = true
+  @style_disabled : Bool = false
   @style_epoch : Int32 = -1
   # In its style parent's list of children to walk.
   @style_queued : Bool = false

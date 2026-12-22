@@ -91,7 +91,7 @@ end
 pub PALETTE_VARS = ["bg", "fg", "muted", "border", "accent", "on-accent", "button-bg", "button-hover",
                     "button-pressed", "focus-ring", "scrollbar", "popup-bg", "row-selected", "row-hover",
                     "selection", "scrim", "radius"]
-pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed"]
+pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed", "disabled", "disabled-bg", "disabled-border"]
 # CSS colour names kilim does not have: a bare one gets a hint in its error.
 CSS_COLOUR_NAMES = ["red", "green", "blue", "yellow", "orange", "purple", "pink", "brown", "gray", "grey",
                     "cyan", "magenta", "aqua", "fuchsia", "lime", "maroon", "navy", "olive", "silver", "teal"]
@@ -1107,6 +1107,7 @@ pub ACTIVE = 2_u8
 pub FOCUS = 4_u8
 pub CHECKED = 8_u8
 pub SELECTED = 16_u8
+pub DISABLED = 32_u8
 
 # One declaration. Padding always holds four values (top right bottom left), and so do
 # border-width, border-color and radius (top-left top-right bottom-right bottom-left) unless they give
@@ -2075,6 +2076,7 @@ class SheetParser < Scanner
               when "focus"    then FOCUS
               when "checked"  then CHECKED
               when "selected" then SELECTED
+              when "disabled" then DISABLED
               else                 0_u8
               end
         if bit != 0_u8
