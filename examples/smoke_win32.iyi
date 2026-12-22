@@ -70,8 +70,8 @@ def window_pixels(win : Window) : Array(UInt32)
   dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
   fail("CreateDIBSection") if dib.address == 0
   old = LibWin.SelectObject(mem, dib)
-  # A flip-model present shows at the compositor's next frame.
-  LibDwm.DwmFlush
+  # A flip-model present shows at one of the compositor's next frames, not always the first.
+  3.times { LibDwm.DwmFlush }
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
