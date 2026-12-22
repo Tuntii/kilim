@@ -393,6 +393,7 @@ pub class X11Window
     # From here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
     @canvas.close
+    @ui.close
     LibX11.XFree(@image) if @image.address != 0
     LibX11.cairo_surface_destroy(@surface)
     LibX11.XDestroyIC(@xic) if @xic.address != 0

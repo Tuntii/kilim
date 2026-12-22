@@ -67,6 +67,26 @@ def main : Nil
   dl.replay(rec, surface, false)
   expect(!rec.calls.any?(&.starts_with?("image")), "a clipped-away image is not kept")
 
+  # Images that left the screen are forgotten once all take more than 64 MB (these are
+  # 16 MB each), the one gone longest first; what the last frame drew stays.
+  rec = RecordCanvas.new
+  dl = DisplayList.new(rec)
+  photos = (1..6).map { |i| Image.from_rgba(2000 + i, 2000, "\u{0}" * ((2000 + i) * 2000 * 4)) || raise_none }
+  at = Rect.new(0_f32, 0_f32, 50_f32, 50_f32)
+  photos.first(5).each do |p|
+    dl.begin(surface)
+    dl.draw_image(p, at)
+  end
+  dl.begin(surface)
+  expect_eq(rec.calls, ["forget 2001x2000", "forget 2002x2000"], "the images gone longest are forgotten")
+  rec.calls.clear
+  photos.each { |p| dl.draw_image(p, at) }
+  dl.begin(surface)
+  expect_eq(rec.calls, [] of String, "images on screen are kept, however large")
+  dl.draw_image(photos[0], at)
+  dl.begin(surface)
+  expect_eq(rec.calls.size, 3, "and forgotten once they are not (#{rec.calls})")
+
   # Once full, the cache drops the image used least lately, through the
   # block: a was asked for after b was put, so b goes.
   cache = ImageCache.new(2)

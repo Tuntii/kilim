@@ -248,6 +248,7 @@ pub class SdlWindow
     @gone.update { |_g| true }
     LibSDL3.SDL_RemoveEventWatch(@watch, @watch_box)
     @canvas.close
+    @ui.close
     LibSDL3.SDL_DestroyRenderer(@renderer)
     LibSDL3.SDL_DestroyWindow(@handle)
     @cursors.each { |c| LibSDL3.SDL_DestroyCursor(c) }

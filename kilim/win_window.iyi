@@ -283,6 +283,7 @@ pub class WinWindow
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
     @canvas.close
+    @ui.close
     LibWin.DestroyWindow(@handle)
   end
 

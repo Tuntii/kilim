@@ -453,6 +453,7 @@ pub class MacWindow
     send(@handle, "close")
     send(@handle, "release")
     @canvas.close
+    @ui.close
   end
 
   # windowWillClose: the close button, Cmd+Q, or performClose:.

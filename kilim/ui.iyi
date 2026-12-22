@@ -81,6 +81,11 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
+  # Lets go of the last frame's images. A window calls it as it closes.
+  pub def close : Nil
+    @list.close
+  end
+
   # After a font size or pixel density change: every widget measures again.
   pub def drop_caches : Nil
     @root.drop_caches
