@@ -60,6 +60,10 @@ pub class SdlWindow
     {% end %}
     sdl_fatal("SDL_Init") unless LibSDL3.SDL_Init(LibSDL3::INIT_VIDEO)
     sdl_fatal("TTF_Init") unless LibTTF.TTF_Init
+    # Ctrl+click is a right click on macOS; SDL leaves that to a hint.
+    {% if flag?(:darwin) %}
+      LibSDL3.SDL_SetHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1")
+    {% end %}
     flags = LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY
     flags |= LibSDL3::WINDOW_HIDDEN unless show
     @handle = LibSDL3.SDL_CreateWindow(title, width, height, flags)
@@ -386,6 +390,8 @@ pub class SdlWindow
     when LibSDL3::KEY_DOWN                        then Key::Down
     when LibSDL3::KEY_PAGEUP                      then Key::PageUp
     when LibSDL3::KEY_PAGEDOWN                    then Key::PageDown
+    when LibSDL3::KEY_F10                         then Key::F10
+    when LibSDL3::KEY_APPLICATION, LibSDL3::KEY_MENU then Key::Menu
     when LibSDL3::KEY_A..LibSDL3::KEY_Z           then letter_key((code - LibSDL3::KEY_A).to_i32)
     else                                               Key::Other
     end

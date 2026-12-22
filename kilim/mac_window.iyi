@@ -264,6 +264,7 @@ pub class MacWindow
     @handle = null
     @number = 0_i64
     @marked = ""
+    @ctrl_click = false
     @cursor = Cursor::Default
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the view's copy is invisible to the GC.
@@ -558,6 +559,7 @@ pub class MacWindow
       send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
       @ui.dispatch MouseMove.new(x, y)
     when EV_LEFT_DOWN, EV_RIGHT_DOWN, EV_OTHER_DOWN
+      @ctrl_click = modifiers(e) & MOD_CONTROL != 0 if t == EV_LEFT_DOWN
       if b = button(t, e)
         @ui.dispatch MouseDown.new(x, y, b, send_i64(e, "clickCount").to_i32)
       end
@@ -568,9 +570,10 @@ pub class MacWindow
     end
   end
 
+  # Ctrl+click is a right click on macOS; its release is one too, wherever Ctrl is by then.
   def button(t : UInt64, e : Void*) : MouseButton?
     case t
-    when EV_LEFT_DOWN, EV_LEFT_UP   then MouseButton::Left
+    when EV_LEFT_DOWN, EV_LEFT_UP   then @ctrl_click ? MouseButton::Right : MouseButton::Left
     when EV_RIGHT_DOWN, EV_RIGHT_UP then MouseButton::Right
     else
       send_i64(e, "buttonNumber") == 2 ? MouseButton::Middle : nil
@@ -588,10 +591,14 @@ pub class MacWindow
     @ui.dispatch Wheel.new(x, y, dy.to_f32)
   end
 
+  def modifiers(e : Void*) : UInt64
+    msg(Proc(Void*, Void*, UInt64)).call(e, sel("modifierFlags"))
+  end
+
   # A key, then the text it types: the view's input context (keyboard layout, dead
   # keys, input methods) turns it into insertText:, setMarkedText: or a command.
   def key_down(e : Void*) : Nil
-    flags = msg(Proc(Void*, Void*, UInt64)).call(e, sel("modifierFlags"))
+    flags = modifiers(e)
     code = msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode"))
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
@@ -694,6 +701,8 @@ pub class MacWindow
     when 125      then Key::Down
     when 116      then Key::PageUp
     when 121      then Key::PageDown
+    when 109      then Key::F10
+    when 110      then Key::Menu
     else
       if plain.size == 1
         c = plain.downcase[0]
@@ -715,6 +724,8 @@ pub class MacWindow
   @box : Void*
   # The input method's marked text, as last set (NSTextInputClient).
   @marked : String
+  # The left button went down with Ctrl held.
+  @ctrl_click : Bool
   # The cursor last shown.
   @cursor : Cursor
 end

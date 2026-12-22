@@ -317,6 +317,20 @@ pub class ListView < Widget
     end
   end
 
+  # The menu is for the selected row, so a right click selects the one under it. A header
+  # and the space below the rows have none.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    i = row_at(y - @bounds.y)
+    return false if i.nil? || @rows[i].header
+    choose(i) unless i == @selected
+    true
+  end
+
+  pub def menu_anchor : Rect?
+    i = @dirty ? nil : @selected
+    i ? row_rect(i) : nil
+  end
+
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown

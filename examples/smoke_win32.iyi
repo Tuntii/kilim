@@ -26,6 +26,7 @@ import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
@@ -37,6 +38,9 @@ import kilim/image_view::{ImageView}
 import kilim/theme::*
 
 PAD = 12_f32
+
+WM_SYSKEYUP   = 0x0105_u32
+WM_SYSCOMMAND = 0x0112_u32
 
 class Counter
   property n = 0
@@ -439,6 +443,39 @@ def main : Int32
   win.step
   fail("text area holds #{notes.text.inspect}, expected \"Çalış\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
   puts "text area: ok"
+
+  # Context menu: a right click opens it and a click on a row picks it. The Menu key opens
+  # it too; the Space that picks there types nothing.
+  picked = [] of String
+  notes.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  post(win, WM_RBUTTONDOWN, 2_u64, at(win, notes.bounds.x + 10, notes.bounds.y + 10))
+  post(win, WM_RBUTTONUP, 0_u64, at(win, notes.bounds.x + 10, notes.bounds.y + 10))
+  win.step
+  pop = win.ui.overlay
+  fail("a right click did not open the menu") unless pop
+  row = pop.children[0].children[1].bounds
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, row.x + 10, row.y + 10))
+  post(win, WM_LBUTTONUP, 0_u64, at(win, row.x + 10, row.y + 10))
+  post(win, WM_KEYDOWN, VK_APPS, 1_i64)
+  post(win, WM_KEYDOWN, VK_SPACE, 1_i64)
+  post(win, WM_CHAR, 0x20_u64, 1_i64)
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"one\"]") unless picked == ["two", "one"]
+  fail("Space in the menu typed: #{notes.text.inspect}") unless notes.text == "Çalış\nşöğüt"
+  notes.menu = nil
+  # F10 is the app's: left to Windows, its release would open the window's own menu.
+  own = false
+  win.hook = ->(m : UInt32, _w : UInt64, _l : Int64) { own = true if m == WM_SYSCOMMAND; m == WM_SYSCOMMAND }
+  win.shortcut(Key::F10, primary: false) { picked << "F10"; nil }
+  win.ui.focus(button)
+  post(win, WM_SYSKEYDOWN, VK_F10, 1_i64)
+  post(win, WM_SYSKEYUP, VK_F10, 1_i64 | (3_i64 << 30))
+  win.step
+  win.hook = nil
+  win.ui.focus(notes)
+  fail("F10 did not reach the app") unless picked.last == "F10"
+  fail("F10 opened the window's own menu") if own
+  puts "menu: ok"
 
   # Dropdown: a posted click opens the list, a click on the third option picks it.
   win.step

@@ -19,6 +19,7 @@ import kilim/scroll::{Scroll}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/ui::{Ui}
 import kilim/css::*
 import kilim/testing::*
@@ -62,7 +63,11 @@ def part_calls(type : String, css : String) : Array(String)
       when "list-view"     then ListView.new
       when "dropdown"      then Dropdown.new(["a", "b"], 0)
       when "dropdown-list" then Dropdown.new((0...20).map { |i| "o#{i}" }, 0)
-      else                      raise "no sample of #{type}"
+      when "menu", "menu-item"
+        l = Label.new("l")
+        l.menu = Menu.new { (0...20).map { |i| MenuItem.new("r#{i}", shortcut: "Del", checked: true) } }
+        l
+      else raise "no sample of #{type}"
       end
   w.rows = [ListRow.new("H", header: true), ListRow.new("r", "d")] if w.is_a?(ListView)
   rc = RecordCanvas.new
@@ -78,6 +83,7 @@ def part_calls(type : String, css : String) : Array(String)
   ui.focus(w)
   ui.dispatch KeyDown.new(Key::A, Mods.new(primary: true)) if type.starts_with?("text")
   ui.dispatch MouseDown.new(w.bounds.x + 5, w.bounds.y + 5, MouseButton::Left) if type == "dropdown-list"
+  ui.dispatch MouseDown.new(w.bounds.x + 5, w.bounds.y + 5, MouseButton::Right) if type.starts_with?("menu")
   rc.calls.clear
   ui.repaint_all
   ui.frame

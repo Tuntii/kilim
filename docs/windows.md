@@ -28,7 +28,10 @@ A shortcut runs before the focused widget sees the key. With `primary: false`
 (a plain key such as Delete) it applies only while no text field is focused,
 so typing is never taken over. `Key` is `Kilim::Event::Key`; for the short
 name, import `github.com/tuntii/kilim/kilim/event::{Key}`. Shortcuts do not
-fire while a modal dialog is open.
+fire while a modal dialog or a context menu is open.
+
+`Kilim.keys(Key::S, shift: true)` is the shortcut as text, "Ctrl+Shift+S" or
+"⇧⌘S", for a [menu's row](widgets.md#context-menu).
 
 ## Timers
 

@@ -686,6 +686,8 @@ pub class X11Window
     when 0xff54_u64              then Key::Down
     when 0xff55_u64              then Key::PageUp
     when 0xff56_u64              then Key::PageDown
+    when 0xffc7_u64              then Key::F10
+    when 0xff67_u64              then Key::Menu
     when 0x61_u64..0x7a_u64      then letter_key((ks - 0x61_u64).to_i32)
     when 0x41_u64..0x5a_u64      then letter_key((ks - 0x41_u64).to_i32)
     else                              Key::Other
