@@ -143,10 +143,11 @@ def bowl(xs, y0, x1, y1, v, h):
     return sub(half(x1, y0, y1), half(x1 - v, y0 + h, y1 - h))
 
 
-def stroke(start, w, *segs):
+def stroke(start, w, *segs, true=False):
     """A curve drawn with a width at each node, butt ends. A segment is
     (corner, end, width): a quarter turn; (None, end, width): a line; or
-    (control, control, end, width)."""
+    (control, control, end, width). With true, both edges also keep the width halfway
+    along a segment, which one that bends both ways needs."""
     left, right, p0, w0 = [], [], start, w
 
     def normal(a, b):
@@ -167,9 +168,16 @@ def stroke(start, w, *segs):
         for side, out in ((.5, left), (-.5, right)):
             a = (p0[0] + side * n0[0] * w0, p0[1] + side * n0[1] * w0)
             b = (p3[0] + side * n1[0] * w1, p3[1] + side * n1[1] * w1)
-            k = math.dist(a, b) / math.dist(p0, p3)
-            out.append((a, (a[0] + (c1[0] - p0[0]) * k, a[1] + (c1[1] - p0[1]) * k),
-                        (b[0] + (c2[0] - p3[0]) * k, b[1] + (c2[1] - p3[1]) * k), b))
+            k = l = math.dist(a, b) / math.dist(p0, p3)
+            u, v = (c1[0] - p0[0], c1[1] - p0[1]), (c2[0] - p3[0], c2[1] - p3[1])
+            turn = u[0] * v[1] - u[1] * v[0]
+            if true and abs(turn) > .1 * math.hypot(*u) * math.hypot(*v):
+                half = splitCubicAtT(p0, c1, c2, p3, .5)[0]
+                n = normal(half[2], half[3])
+                # The handles, k and l long, that take the edge through this point.
+                x, y = ((half[3][d] + side * n[d] * (w0 + w1) / 2) * 8 / 3 - (a[d] + b[d]) * 4 / 3 for d in (0, 1))
+                k, l = (max(z, .1) for z in ((x * v[1] - y * v[0]) / turn, (u[0] * y - u[1] * x) / turn))
+            out.append((a, (a[0] + u[0] * k, a[1] + u[1] * k), (b[0] + v[0] * l, b[1] + v[1] * l), b))
         p0, w0 = p3, w1
     p = pathops.Path()
     pen = p.getPen()
@@ -185,6 +193,30 @@ def stroke(start, w, *segs):
     return p
 
 
+def tidy(segs, r):
+    """Takes out what a cut left of an edge, too short to round the corners at its ends:
+    the edges beside it are taken on to where they meet."""
+    i = 0
+    while i < len(segs) and len(segs) > 3:
+        a, s, b = segs[i - 1], segs[i], segs[(i + 1) % len(segs)]
+        if math.dist(s[0], s[3]) >= r:
+            i += 1
+            continue
+        p, q = a[3], b[0]
+        u = next((p[0] - c[0], p[1] - c[1]) for c in (a[2], a[1], a[0]) if math.dist(c, p) > .1)
+        v = next((c[0] - q[0], c[1] - q[1]) for c in (b[1], b[2], b[3]) if math.dist(c, q) > .1)
+        turn = u[0] * v[1] - u[1] * v[0]
+        meet = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        if abs(turn) > .3 * math.hypot(*u) * math.hypot(*v):
+            k = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / turn
+            on = (p[0] + u[0] * k, p[1] + u[1] * k)
+            meet = on if math.dist(on, meet) < 2 * r else meet
+        segs[i - 1] = (a[0], a[1], (a[2][0] + meet[0] - p[0], a[2][1] + meet[1] - p[1]), meet, a[4])
+        segs[(i + 1) % len(segs)] = (meet, (b[1][0] + meet[0] - q[0], b[1][1] + meet[1] - q[1]), b[2], b[3], b[4])
+        del segs[i]
+    return segs
+
+
 def soften(shape, r):
     """Rounds the outer corners of a shape by about r; inner ones stay sharp."""
     rec = RecordingPen()
@@ -194,7 +226,7 @@ def soften(shape, r):
     contour, at = [], None
 
     def close():
-        segs = [s for s in contour if math.dist(s[0], s[3]) > .5]
+        segs = tidy([s for s in contour if math.dist(s[0], s[3]) > .5], r * 1.1)
         if len(segs) < 2:
             return
         n, cuts = len(segs), []
@@ -290,11 +322,12 @@ class Drawing:
         a, b = x0 + v / 2, x1 - v / 2
         ya, yb = top * .742, top * .262          # where the two bowls are widest
         mx, my = (a + b) / 2, (ya + yb) / 2
-        dx, dy = w * .2, (ya - yb) * .17         # the spine's slope at its middle
+        dx, dy = w * .23, (ya - yb) * .17        # the spine's slope at its middle
         p = stroke((x1 + w * .02, ht - top * .09), h, ((x1 - w * .13, ht - top * .026), (x1 - w * .3, ht), (x1 - w * .46, ht), h),
-                   ((a, ht), (a, ya), v), ((a, ya - (ya - yb) * .3), (mx - dx, my + dy), (mx, my), v * 1.04),
-                   ((mx + dx, my - dy), (b, yb + (ya - yb) * .3), (b, yb), v), ((b, hb), (x0 + w * .46, hb), h),
-                   ((x0 + w * .3, hb), (x0 + w * .12, hb + top * .03), (x0 - w * .04, hb + top * .098), h))
+                   ((a, ht), (a, ya), v), ((a, ya - (ya - yb) * .24), (mx - dx, my + dy), (mx, my), v * 1.04),
+                   ((mx + dx, my - dy), (b, yb + (ya - yb) * .24), (b, yb), v), ((b, hb), (x0 + w * .46, hb), h),
+                   ((x0 + w * .3, hb), (x0 + w * .12, hb + top * .03), (x0 - w * .04, hb + top * .098), h),
+                   true=True)
         return sub(p, box(x1 - w * .05, my, 1999, 999), box(-999, -99, x0 - w * .005, my))
 
     @staticmethod
@@ -465,7 +498,7 @@ class Drawing:
         gr = 636 + g * .4
         G["G"] = add(sub(clip(open_c(gr - 40), x1=gr), box(cx + 40, -99, gr + 90, mid + 22), box(gr - 46, mid, gr + 90, 999)),
                      box(gr - c, 92, gr, mid + 16), box(cx + 16, mid + 16 - h, gr, mid + 16),
-                     clip(stroke((cx, hb), h, ((cx + 100, hb), (gr - c - 30, hb + 6), (gr + 24, hb + 70), h)), x1=gr)), gr + 74 - g * .2
+                     clip(stroke((cx, hb), h, ((cx + 110, hb), (gr - 84, hb + 14), (gr + 24, hb + 70), h)), x1=gr)), gr + 74 - g * .2
         hx = x + c + 370 - g * .1
         G["H"] = add(stem(), stem(hx), bar(mid - h * .44, hx + 5)), hx + c + x
         G["I"] = stem(), 2 * x + c
@@ -517,11 +550,12 @@ class Drawing:
         G["zero"] = ring(52 - e, bot, 520 + e, top, s + 4, t), FIG
         one = 262 - g * .4
         G["one"] = add(box(one, 0, one + s + 2, h), poly((one + 4, h), (one + 4, h - 96 - g * .7), (106 - e, h - 176 - g * .7), (106 - e, h - 88))), FIG
+        # The diagonal's left edge comes down on the bar's left end, as in Z.
+        foot = 62 - e + s * .94 / 2 * 1.34
         G["two"] = add(clip(stroke((40, ht - 86), t, ((112, ht - 26), (178, ht), (252, ht), t),
                                    ((472 + e - s / 2, ht), (472 + e - s / 2, 520), s + 2),
-                                   ((472 + e - s / 2, 396), (346, 296), (124 + g * .34, 44), s * .94)), x0=62 - e, y0=2),
+                                   ((472 + e - s / 2, 396), (foot + 214, t + 243), (foot - 44, t - 50), s * .94)), x0=62 - e, y0=2),
                        box(62 - e, 0, 506 + e, t)), FIG
-        G["two"] = sub(G["two"][0], box(-99, -99, 62 - e, 200)), FIG
         m = 372
         G["three"] = add(clip(stroke((30, ht - 58), t, ((110, ht - 18), (170, ht), (240, ht), t),
                                      ((464 + e - s / 2, ht), (464 + e - s / 2, 548 - g * .02), s), ((464 + e - s / 2, m), (260, m), t * .92),
@@ -531,7 +565,7 @@ class Drawing:
         G["four"] = add(box(340 - g * .3, 0, 340 - g * .3 + s, h), box(26 - e, 160 - g * .1, 546 + e, 160 - g * .1 + t),
                         limb(26 - e, 160 - g * .1 + t - 1, s * (.88 - g * .0016), 340 - g * .3 + s, h, s * (.88 - g * .0016), 0, 1)), FIG
         G["five"] = add(box(112 - e, h - t, 470 + e, h), box(112 - e, 400, 112 - e + s * .92, h),
-                        clip(stroke((112 - e, 398), t, ((160, 424), (212, 436), (262, 436), t),
+                        clip(stroke((64 - e, 372), t, ((130, 412), (200, 436), (262, 436), t),
                                     ((500 + e - s / 2, 436), (500 + e - s / 2, 216), s + 4), ((500 + e - s / 2, hb), (240, hb), t),
                                     ((166, hb), (118, hb + 12), (30, hb + 44), t)), x0=62 - e)), FIG
         G["five"] = sub(G["five"][0], box(-99, 300, 112 - e, 500)), FIG
@@ -565,9 +599,9 @@ class Drawing:
             "hook": stroke((-54, hy - 16), m, ((-26, hy + 2), (-8, hy + 6), (14, hy + 6), m), ((62, hy + 6), (62, hy - 36), m),
                            ((62, hy - 76), (4, hy - 66), (4, up - 12), m)),
             "dotbelow": disc(0, -124, r * .95),
-            "cedilla": add(box(-30, -64 - m * .4, -30 + m * .9, 14),
-                           stroke((-30, -64), m * .8, ((-6, -64), (-2, -64), (4, -64), m * .8), ((92, -64), (92, -136), m),
-                                  ((92, -208), (-14, -208), m * .86), ((-44, -208), (-72, -204), (-100, -194), m * .86))),
+            # One arc that leaves the letter and hooks back, without a corner.
+            "cedilla": stroke((-30, 20), m * .8, ((6, -24), (62, -56), (62, -112), m), ((62, -164), (14, -188), (-22, -188), m * .92),
+                              ((-44, -188), (-62, -186), (-84, -180), m * .84), true=True),
             "commabelow": poly((-m * .5, -70), (m * .95, -70), (m * .1, -226), (-m * .95, -226)),
             "ogonek": stroke((56, 14), m * .8, ((0, -34), (-32, -78), (-32, -128), m), ((-32, -198), (46, -198), m * .9), ((66, -198), (84, -194), (104, -186), m * .9)),
             "macronbelow": box(-134, -150, 134, -150 + m),
