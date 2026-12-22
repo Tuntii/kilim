@@ -119,9 +119,9 @@ end
 # A saved file's path with ext added when the name has none. Not when either name is a
 # file that is there (the block says): the dialog asked about overwriting the shorter one,
 # and nobody about the longer. And not under /run, Flatpak's document store, which grants
-# just the name it returned.
+# just the name it returned; /run/media is where some systems mount USB drives.
 pub def with_ext(path : String, ext : String, & : String -> Bool) : String
-  return path if ext.empty? || path.starts_with?("/run/")
+  return path if ext.empty? || (path.starts_with?("/run/") && !path.starts_with?("/run/media/"))
   base = path.split('/').last.split('\\').last
   return path if base.empty? || base.includes?(".")
   full = "#{path}.#{ext}"

@@ -9,6 +9,7 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/button::{Button}
 import kilim/list_view::*
+import kilim/menu::{Menu, MenuItem}
 import kilim/event::*
 import kilim/ui::{Ui}
 import kilim/testing::*
@@ -77,6 +78,7 @@ def ext_test : Nil
   expect_eq with_ext("/a/notlar", "txt") { |p| p == "/a/notlar.txt" }, "/a/notlar", "not over a file nobody was asked about"
   expect_eq with_ext("/a/notlar", "txt") { |p| p == "/a/notlar" }, "/a/notlar", "the file the user agreed to overwrite"
   expect_eq with_ext("/run/user/1000/doc/3f/notlar", "txt", &none), "/run/user/1000/doc/3f/notlar", "Flatpak's store"
+  expect_eq with_ext("/run/media/ada/USB/notlar", "txt", &none), "/run/media/ada/USB/notlar.txt", "a USB drive is no such store"
 
   types = file_types({"Metin" => ["txt", "md"], "Tüm dosyalar" => ["*"], "Resim" => ["png"]})
   r = FileRequest.new(FileAsk::Save, "", types, "", "")
@@ -204,6 +206,37 @@ def popup_test : Nil
   expect ui.overlay == menu, "but when asked for then"
 end
 
+# A menu's row opens a dialog, and so may the row that a right click selects.
+def menu_test : Nil
+  list = ListView.new
+  ui = Ui.new(list, RecordCanvas.new, MemoryClipboard.new)
+  w = FakeWindow.new(ui)
+  log = Log.new
+  list.rows = [ListRow.new("a"), ListRow.new("b")]
+  list.menu = Menu.new { [MenuItem.new("Aç", -> { w.open_file { |p| log.path = p }; nil })] }
+  ui.resize(200_f32, 100_f32)
+  ui.frame
+
+  a = list.row_rect(0)
+  ui.dispatch MouseDown.new(a.x + 5, a.y + 5, MouseButton::Right)
+  ui.dispatch MouseUp.new(a.x + 5, a.y + 5, MouseButton::Right)
+  expect !ui.overlay.nil?, "a right click opens the menu"
+  ui.dispatch KeyDown.new(Key::Down)
+  ui.dispatch KeyDown.new(Key::Enter)
+  expect ui.blocked && ui.overlay.nil?, "its row opens the dialog, and the menu is gone"
+  ui.dispatch MouseDown.new(a.x + 5, a.y + 5, MouseButton::Right)
+  ui.dispatch KeyDown.new(Key::Menu)
+  expect ui.overlay.nil?, "no menu opens under the dialog"
+  w.file_dialog_done(["/a"])
+  expect_eq log.path, "/a", "the row's block gets the path"
+
+  list.on_select = ->(i : Int32) { w.open_file { |p| nil }; nil }
+  b = list.row_rect(1)
+  ui.dispatch MouseDown.new(b.x + 5, b.y + 5, MouseButton::Right)
+  expect ui.blocked && ui.overlay.nil?, "nor when selecting the row opened one"
+  w.file_dialog_done([] of String)
+end
+
 def main : Int32
   types_test
   uri_test
@@ -211,6 +244,7 @@ def main : Int32
   window_test
   pointer_test
   popup_test
+  menu_test
   puts "file dialog ok"
   0
 end
