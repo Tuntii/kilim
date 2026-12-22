@@ -11,6 +11,7 @@ import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
 import kilim/canvas::{Canvas, Color, Font, Face}
+import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import kilim/geom::{Rect, Size}
@@ -296,7 +297,14 @@ def main : Int32
   expect(canvas.measure("Merhaba").w > 0_f32, "measure Merhaba")
   expect(canvas.measure("Merhaba") != canvas.measure("M"), "measure differs by string")
   expect(canvas.measure("çğşıİ").w > 0_f32, "measure Turkish")
-  expect(canvas.line_height > 0_f32, "line_height")
+  # The ascent and the descent each take whole pixels: 17 + 5 at 15 px, where their sum,
+  # 20.43, would make 21. Kilim Sans and Noto Sans have the same (1069 and 293 of 1000).
+  [{12, 17}, {13, 18}, {14, 20}, {15, 22}, {16, 23}, {24, 34}, {29, 40}, {45, 63}].each do |px, want|
+    [KILIM_SANS, NOTO_SANS].each do |face|
+      high = canvas.line_height(Font.new(px.to_f32, face: face))
+      expect(high == want, "a line at #{px} px is #{high} high, expected #{want}")
+    end
+  end
   canvas.fill_rect(Rect.new(32_f32, 0_f32, 32_f32, 32_f32), Color.new(0_u8, 0_u8, 0_u8))
   canvas.text(34_f32, 2_f32, "çğ", Color.new(255_u8, 255_u8, 255_u8))
   LibX11.cairo_surface_flush(surf)

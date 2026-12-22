@@ -325,14 +325,20 @@ pub class X11Canvas < Canvas
     @set = f
   end
 
-  # f's ascent and line height in pixels, from Cairo's extents.
+  # f's ascent and line height in whole pixels, from Cairo's extents, which are not
+  # (apply_font). Each is rounded up on its own: the baseline sits on a pixel row.
   def metrics(f : FtFont) : Nil
     use(f)
     # cairo_font_extents_t: ascent, descent, height, max_x_advance, max_y_advance.
     ext = Pointer(Float64).malloc(5_u64)
     LibX11.cairo_font_extents(@cr, ext)
-    f.ascent = ext[0].ceil
-    f.line_h = (ext[0] + ext[1]).ceil
+    f.ascent = rows(ext[0])
+    f.line_h = f.ascent + rows(ext[1])
+  end
+
+  # The pixel rows v takes, in FreeType's 64ths: 31.001 is 31, not 32.
+  def rows(v : Float64) : Float64
+    ((v * 64).round / 64).ceil
   end
 
   # New pixel density (DPI change): resize the FreeType face and the Cairo font, resync
