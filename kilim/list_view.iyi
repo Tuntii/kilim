@@ -8,6 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
+import kilim/graphemes::{last_fit, chars_between}
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
@@ -28,30 +29,10 @@ end
 # s cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def ellipsize(c : Canvas, s : String, width : Float32) : String
   return s if c.measure(s).w <= width
-  # Cut on characters, never inside a multi-byte one.
   chars = [] of Char
   s.each_char { |ch| chars << ch }
-  lo = 0
-  hi = chars.size
-  while lo < hi
-    mid = (lo + hi + 1) // 2
-    if c.measure(join_chars(chars, mid) + "…").w <= width
-      lo = mid
-    else
-      hi = mid - 1
-    end
-  end
-  join_chars(chars, lo) + "…"
-end
-
-def join_chars(chars : Array(Char), n : Int32) : String
-  String.build do |b|
-    i = 0
-    while i < n
-      b << chars[i]
-      i += 1
-    end
-  end
+  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…").w <= width }
+  chars_between(chars, 0, n) + "…"
 end
 
 # The states a row is drawn in.

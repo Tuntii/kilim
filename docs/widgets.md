@@ -25,7 +25,7 @@ returns the widget, so you can keep it and change it later.
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
-| `confirm(ui, title, message, ok_text, &on_ok)` | A modal confirmation dialog. |
+| `confirm(ui, title, message, ok_text, cancel_text, &on_ok)` | A modal confirmation dialog. |
 
 Every builder but `window` and `confirm` also takes `id:`, `classes:` and
 `style:`, for [stylesheets](styling.md): `Kilim.button("Save", classes:
@@ -215,11 +215,15 @@ Kilim.confirm(win.ui, "Delete task?", "This cannot be undone.", "Delete") do
 end
 ```
 
-A modal confirmation, centred over a dimmed window, with Cancel and `ok_text`.
-OK has the focus, so Enter confirms (Enter on a focused Cancel cancels) and
-Escape cancels. Input behind it is ignored, Tab stays inside, window shortcuts
-do not fire, and focus goes back to the previous widget on close. The block
-runs after the dialog closes.
+A modal confirmation, centred over a dimmed window, with Cancel and `ok_text`;
+`cancel_text:` names the first button something else. OK has the focus, so
+Enter confirms (Enter on a focused Cancel cancels) and Escape cancels. Input
+behind it is ignored, Tab stays inside, window shortcuts do not fire, and focus
+goes back to the previous widget on close. The block runs after the dialog
+closes.
+
+A long title or message wraps. In a window too low for all of the message, the
+message scrolls and the buttons stay in view.
 
 <!-- shot: dialog | A confirmation dialog over a dimmed window -->
 

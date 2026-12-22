@@ -32,6 +32,7 @@ lib ::LibSDL3
   EVENT_WINDOW_EXPOSED               = 0x204_u32
   EVENT_WINDOW_RESIZED               = 0x206_u32
   EVENT_WINDOW_PIXEL_SIZE_CHANGED    = 0x207_u32
+  EVENT_WINDOW_MOUSE_LEAVE           = 0x20d_u32
   EVENT_WINDOW_CLOSE_REQUESTED       = 0x210_u32
   EVENT_WINDOW_DISPLAY_SCALE_CHANGED = 0x214_u32
   EVENT_KEY_DOWN                     = 0x300_u32
@@ -176,6 +177,7 @@ lib ::LibSDL3
   # `typedef bool (*SDL_EventFilter)(void *userdata, SDL_Event *event)`
   alias EventFilter = (Void*, Event*) -> Bool
 
+  fun SDL_SetHint(name : UInt8*, value : UInt8*) : Bool
   fun SDL_Init(flags : UInt32) : Bool
   fun SDL_Quit : Void
   fun SDL_GetError : UInt8*

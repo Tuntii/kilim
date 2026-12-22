@@ -58,6 +58,8 @@ pub class SdlWindow
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
     {% end %}
+    # The last window's close button would send QUIT as well, and on_close be asked twice.
+    LibSDL3.SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
     sdl_fatal("SDL_Init") unless LibSDL3.SDL_Init(LibSDL3::INIT_VIDEO)
     sdl_fatal("TTF_Init") unless LibTTF.TTF_Init
     flags = LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY
@@ -70,6 +72,7 @@ pub class SdlWindow
     @ui = Ui.new(root, @canvas, SdlClipboard.new)
     @event = LibSDL3::Event.new
     @quit = false
+    @running = false
     @closed = false
     @text_input = false
     @pacer = Pacer.new
@@ -155,6 +158,7 @@ pub class SdlWindow
   pub def run : Nil
     Report.notice_once
     present
+    @running = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
       got = wait < 0 ? LibSDL3.SDL_WaitEvent(pointerof(@event)) : LibSDL3.SDL_WaitEventTimeout(pointerof(@event), wait)
@@ -166,6 +170,7 @@ pub class SdlWindow
       deliver
       present
     end
+    @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -241,8 +246,24 @@ pub class SdlWindow
     LibSDL3.SDL_RenderPresent(@renderer)
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
+    if @running
+      @quit = true
+      return
+    end
     @closed = true
     # Before SDL_Quit: from here sends are dropped, and none is mid-push.
     @gone.update { |_g| true }
@@ -265,6 +286,8 @@ pub class SdlWindow
   end
 
   def present : Nil
+    # A handler of this `step` closed it.
+    return if @closed
     sync_text_input
     # Nothing on screen changed: no present. The back buffer is undefined after one,
     # so a frame that changed anything repaints the whole window.
@@ -313,7 +336,7 @@ pub class SdlWindow
     ev = pointerof(@event)
     case ev.value.type
     when LibSDL3::EVENT_QUIT, LibSDL3::EVENT_WINDOW_CLOSE_REQUESTED
-      @quit = true
+      @quit = true if may_close?
     when LibSDL3::EVENT_WINDOW_PIXEL_SIZE_CHANGED, LibSDL3::EVENT_WINDOW_DISPLAY_SCALE_CHANGED
       d = LibSDL3.SDL_GetWindowPixelDensity(@handle)
       if d != @canvas.density
@@ -332,6 +355,8 @@ pub class SdlWindow
     when LibSDL3::EVENT_MOUSE_MOTION
       m = ev.as(LibSDL3::MouseMotionEvent*).value
       @ui.dispatch MouseMove.new(m.x, m.y)
+    when LibSDL3::EVENT_WINDOW_MOUSE_LEAVE
+      @ui.dispatch MouseLeave.new
     when LibSDL3::EVENT_MOUSE_BUTTON_DOWN, LibSDL3::EVENT_MOUSE_BUTTON_UP
       b = ev.as(LibSDL3::MouseButtonEvent*).value
       if button = mouse_button(b.button)
@@ -394,7 +419,9 @@ pub class SdlWindow
   @renderer : Void*
   @canvas : SdlCanvas
   @event : LibSDL3::Event
+  @on_close : (-> Bool)? = nil
   @quit : Bool
+  @running : Bool
   @closed : Bool
   @text_input : Bool
   @pacer : Pacer

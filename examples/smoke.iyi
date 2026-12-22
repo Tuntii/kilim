@@ -82,6 +82,12 @@ def push_quit : Nil
   push(e)
 end
 
+def push_close : Nil
+  e = LibSDL3::Event.new
+  e.type = LibSDL3::EVENT_WINDOW_CLOSE_REQUESTED
+  push(e)
+end
+
 def bytes(list : Array(Int32)) : String
   String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
 end
@@ -321,6 +327,17 @@ def main : Int32
   fail("drops after a real drag are #{drops}, expected [\"r0 2\"]") unless drops == ["r0 2"]
   puts "drag and drop: ok"
 
+  # The hover ends when the pointer leaves the window.
+  push_motion(button.bounds.x + 5, button.bounds.y + 5)
+  win.step
+  fail("the button is not hovered") unless button.hovered
+  leave = LibSDL3::Event.new
+  leave.type = LibSDL3::EVENT_WINDOW_MOUSE_LEAVE
+  push(leave)
+  win.step
+  fail("the button stays hovered after the pointer left") if button.hovered
+  puts "pointer leave: ok"
+
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0
   id = win.every(10) { ticks += 1; nil }
@@ -387,6 +404,24 @@ def main : Int32
   fail("hide did not hide the window") if hw.visible?
   hw.close
   puts "hidden window: ok"
+
+  # on_close can keep the window open; close from a handler ends run and does not ask.
+  asked = 0
+  kept = false
+  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.on_close { asked += 1; asked == 2 }
+  cw.after(10) { push_close }
+  cw.after(60) { kept = true; push_close }
+  cw.after(2000) { fail("on_close was asked #{asked} times and run went on") }
+  cw.run
+  fail("the window closed though on_close said no") unless kept && asked == 2
+  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.on_close { asked += 1; false }
+  cw.after(10) { cw.close }
+  cw.after(2000) { fail("close from a handler did not end run") }
+  cw.run
+  fail("close asked on_close") unless asked == 2
+  puts "on_close, close from a handler: ok"
   puts "smoke ok"
   0
 end

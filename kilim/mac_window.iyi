@@ -33,6 +33,7 @@ EV_RIGHT_UP      =  4_u64
 EV_MOVED         =  5_u64
 EV_LEFT_DRAGGED  =  6_u64
 EV_RIGHT_DRAGGED =  7_u64
+EV_EXITED        =  9_u64
 EV_APP_DEFINED   = 15_u64
 EV_OTHER_DOWN    = 25_u64
 EV_OTHER_UP      = 26_u64
@@ -47,6 +48,8 @@ MOD_COMMAND = 1_u64 << 20
 # Titled, closable, miniaturizable, resizable; buffered backing.
 WINDOW_STYLE = 15_u64
 BACKING_BUFFERED = 2_u64
+# NSTrackingArea: enter and exit, always active, the view's visible part.
+TRACKING = 0x281_u64
 # The NSCursor of each Cursor, in its order.
 CURSOR_NAMES = ["arrowCursor", "pointingHandCursor", "IBeamCursor", "crosshairCursor",
   "openHandCursor", "operationNotAllowedCursor", "resizeLeftRightCursor", "resizeUpDownCursor"]
@@ -123,6 +126,13 @@ def on_first_rect(v : Void*) : LibMac::CGRect
   cgrect(0.0, 0.0, 0.0, 0.0)
 end
 
+def on_should_close(v : Void*) : Bool
+  if w = window_of(v)
+    return w.may_close?
+  end
+  true
+end
+
 def on_will_close(v : Void*) : Nil
   if w = window_of(v)
     w.closing
@@ -169,7 +179,7 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("acceptsFirstMouse:"), imp(->(v : Void*, s : Void*, e : Void*) { true }), "B@:@")
   mouse = imp(->(v : Void*, s : Void*, e : Void*) { on_mouse(v, e); nil })
   ["mouseDown:", "mouseUp:", "mouseDragged:", "mouseMoved:", "rightMouseDown:", "rightMouseUp:",
-   "rightMouseDragged:", "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:"].each do |name|
+   "rightMouseDragged:", "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:", "mouseExited:"].each do |name|
     ok &&= LibMac.class_addMethod(vc, sel(name), mouse, "v@:@")
   end
   ok &&= LibMac.class_addMethod(vc, sel("scrollWheel:"), imp(->(v : Void*, s : Void*, e : Void*) { on_wheel(v, e); nil }), "v@:@")
@@ -209,6 +219,7 @@ def setup_app : Nil
   # Commands (insertNewline:, deleteBackward:, moveLeft: ...): KeyDown has handled the key.
   ok &&= LibMac.class_addMethod(vc, sel("doCommandBySelector:"), imp(->(v : Void*, s : Void*, c : Void*) { nil }), "v@::")
   # The view is also the window's delegate.
+  ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
@@ -256,6 +267,7 @@ pub class MacWindow
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
     @quit = false
+    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -271,7 +283,7 @@ pub class MacWindow
     @box = Box.box(self)
 
     @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
-      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, false)
+      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)
     mac_fatal("NSWindow initWithContentRect") if @handle.address == 0
     send_bool(@handle, "setReleasedWhenClosed:", false)
     send(@handle, "setTitle:", nsstring(title))
@@ -281,6 +293,11 @@ pub class MacWindow
     send(@handle, "setContentView:", @view)
     # The window holds the view now.
     send(@view, "release")
+    # Sends mouseExited:.
+    area = send_rect_3(send(cls("NSTrackingArea"), "alloc"), "initWithRect:options:owner:userInfo:",
+      cgrect(0.0, 0.0, 0.0, 0.0), TRACKING, @view.address, 0_u64)
+    send(@view, "addTrackingArea:", area)
+    send(area, "release")
     send(@handle, "setDelegate:", @view)
     send_bool(@handle, "setAcceptsMouseMovedEvents:", true)
     send(@handle, "makeFirstResponder:", @view)
@@ -352,6 +369,7 @@ pub class MacWindow
   pub def run : Nil
     Report.notice_once
     present
+    @running = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
@@ -367,6 +385,7 @@ pub class MacWindow
       present
       LibMac.objc_autoreleasePoolPop(pool)
     end
+    @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
@@ -442,8 +461,24 @@ pub class MacWindow
     @canvas.density
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
+  # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
+    if @running
+      @quit = true
+      return
+    end
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
@@ -493,6 +528,8 @@ pub class MacWindow
 
   # Only what changed is drawn into the bitmap, which keeps the rest, and copied to the screen.
   def present : Nil
+    # A handler of this `step` closed it.
+    return if @closed
     sync_ime
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
@@ -557,6 +594,8 @@ pub class MacWindow
       # the pointer back from the title bar): set the current one again on every move.
       send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
       @ui.dispatch MouseMove.new(x, y)
+    when EV_EXITED
+      @ui.dispatch MouseLeave.new
     when EV_LEFT_DOWN, EV_RIGHT_DOWN, EV_OTHER_DOWN
       if b = button(t, e)
         @ui.dispatch MouseDown.new(x, y, b, send_i64(e, "clickCount").to_i32)
@@ -706,7 +745,9 @@ pub class MacWindow
   @canvas : CgCanvas
   @view : Void*
   @number : Int64
+  @on_close : (-> Bool)? = nil
   @quit : Bool
+  @running : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

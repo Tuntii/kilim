@@ -79,6 +79,10 @@ pub class MouseMove < Event
   end
 end
 
+# The pointer left the window: nothing is under it until the next MouseMove.
+pub class MouseLeave < Event
+end
+
 pub class MouseDown < Event
   getter x : Float32
   getter y : Float32
