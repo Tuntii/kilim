@@ -168,6 +168,21 @@ STYLED_CSS = <<-CSS
       shadow 0 1 2 #0003
   CSS
 
+# The same form twice, for the disabled widgets.
+def invite(off : Bool) : Widget
+  email = Kilim.textbox("name@example.com")
+  email.text = "ada@example.com"
+  form = Kilim.panel([
+    Kilim.label("Invite", bold: true),
+    email,
+    Kilim.checkbox("Send a copy to me"),
+    Kilim.toggle("Can edit", checked: true),
+    Kilim.row([Kilim.button("Cancel"), Kilim.button("Invite", primary: true)] of Widget, spacing: 8),
+  ] of Widget, spacing: 6, sizing: Kilim.fill)
+  form.disabled = off
+  form
+end
+
 def main : Int32
   dir = Program.args.first? || "shots"
   Dir.mkdir_p(dir)
@@ -208,6 +223,30 @@ def main : Int32
     nil
   end
 
+  # A list's context menu, with the pointer on one of its rows.
+  tasks = Kilim.list_view
+  tasks.rows = rows
+  tasks.menu = Kilim.menu do
+    [
+      Kilim.menu_item("Open", shortcut: "Enter"),
+      Kilim.menu_item("Urgent", checked: true),
+      Kilim.menu_item("Duplicate", shortcut: Kilim.keys(Key::D)),
+      Kilim.menu_item("Move up", disabled: true),
+      Kilim.menu_separator,
+      Kilim.menu_item("Delete", shortcut: Kilim.keys(Key::Delete, primary: false), style: "color #ef4444"),
+    ]
+  end
+  shoot(dir, "menu", 360, 250, Kilim.column([Kilim.scroll(tasks)] of Widget, padding: 12)) do |win|
+    r = tasks.row_rect(1)
+    win.inject MouseDown.new(r.x + 130, r.y + 12, MouseButton::Right)
+    if m = win.ui.overlay
+      win.step
+      i = m.children[0].children[2].bounds
+      hover(win, i.x + 40, i.y + 12)
+    end
+    nil
+  end
+
   # Dropdown, opened.
   dd = Kilim.dropdown(["Open", "In progress", "Done"], selected: 0)
   shoot(dir, "dropdown", 300, 190, Kilim.column([Kilim.label("Status"), Kilim.row([dd] of Widget)] of Widget,
@@ -225,6 +264,8 @@ def main : Int32
     padding: 12, spacing: 4)
   settings = Kilim.tabs(["General", "Appearance", "Advanced"], [general, Kilim.label("Appearance"), Kilim.label("Advanced")] of Widget)
   shoot(dir, "tabs", 380, 150, Kilim.column([settings] of Widget, padding: 12)) { |_| nil }
+
+  shoot(dir, "disabled", 480, 220, Kilim.row([invite(false), invite(true)] of Widget, padding: 16, spacing: 16)) { |_| nil }
 
   # Panels: one in the palette's colours, one in its own.
   teal = Kilim.hex("#0f766e")

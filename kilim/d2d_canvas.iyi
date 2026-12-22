@@ -205,7 +205,8 @@ pub class D2dCanvas < Canvas
   end
 
   # Creates the device, the window's swap chain and the context drawing into it;
-  # again after the device was lost.
+  # again after the device was lost. If the new one is lost before this is done, as can
+  # happen while its driver is updated, nothing is attached: try again later.
   pub def attach(hwnd : Void*, pw : Int32, ph : Int32) : Nil
     @pw = pw < 1 ? 1 : pw
     @ph = ph < 1 ? 1 : ph
@@ -219,20 +220,16 @@ pub class D2dCanvas < Canvas
     levels = Pointer(UInt32).new(0_u64)
     hr = LibD3D11.D3D11CreateDevice(null, first, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context))
     hr = LibD3D11.D3D11CreateDevice(null, second, null, 0x20_u32, levels, 0_u32, 7_u32, pointerof(@d3d), levels, pointerof(@d3d_context)) if hr < 0
-    hr_fatal(hr, "D3D11CreateDevice")
+    return unless alive?(hr, "D3D11CreateDevice")
     dxgi = query(@d3d, guid(0x54ec77fa_u32, 0x1377_u16, 0x44e6_u16, StaticArray[0x8c_u8, 0x32_u8, 0x88_u8, 0xfd_u8, 0x5f_u8, 0x44_u8, 0xc8_u8, 0x4c_u8]), "IDXGIDevice")
-    device = null
+    device = adapter = factory = null
     # ID2D1Factory1::CreateDevice, ID2D1Device::CreateDeviceContext
-    hr_fatal(com(Proc(Void*, Void*, Void**, Int32), slot(@factory, 17)).call(@factory, dxgi, pointerof(device)), "ID2D1Factory1::CreateDevice")
-    hr_fatal(com(Proc(Void*, UInt32, Void**, Int32), slot(device, 4)).call(device, 0_u32, pointerof(@ctx)), "CreateDeviceContext")
-    release(device)
+    ok = alive?(com(Proc(Void*, Void*, Void**, Int32), slot(@factory, 17)).call(@factory, dxgi, pointerof(device)), "ID2D1Factory1::CreateDevice")
+    ok = ok && alive?(com(Proc(Void*, UInt32, Void**, Int32), slot(device, 4)).call(device, 0_u32, pointerof(@ctx)), "CreateDeviceContext")
     # The DXGI factory that made the device's adapter: IDXGIDevice::GetAdapter, IDXGIObject::GetParent.
-    adapter = factory = null
-    hr_fatal(com(Proc(Void*, Void**, Int32), slot(dxgi, 7)).call(dxgi, pointerof(adapter)), "GetAdapter")
+    ok = ok && alive?(com(Proc(Void*, Void**, Int32), slot(dxgi, 7)).call(dxgi, pointerof(adapter)), "GetAdapter")
     iid = guid(0x50c83a1c_u32, 0xe072_u16, 0x4c48_u16, StaticArray[0x87_u8, 0xb0_u8, 0x36_u8, 0x30_u8, 0xfa_u8, 0x36_u8, 0xa6_u8, 0xd0_u8])
-    hr_fatal(com(Proc(Void*, LibD2D::Guid*, Void**, Int32), slot(adapter, 6)).call(adapter, pointerof(iid), pointerof(factory)), "IDXGIFactory2")
-    release(adapter)
-    release(dxgi)
+    ok = ok && alive?(com(Proc(Void*, LibD2D::Guid*, Void**, Int32), slot(adapter, 6)).call(adapter, pointerof(iid), pointerof(factory)), "IDXGIFactory2")
     desc = LibD2D::SwapChainDesc1.new
     desc.width = @pw.to_u32
     desc.height = @ph.to_u32
@@ -244,22 +241,28 @@ pub class D2dCanvas < Canvas
     desc.swap_effect = 3_u32      # DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
     desc.alpha_mode = 3_u32       # DXGI_ALPHA_MODE_IGNORE
     # IDXGIFactory2::CreateSwapChainForHwnd, IDXGIFactory::MakeWindowAssociation(DXGI_MWA_NO_ALT_ENTER)
-    create = com(Proc(Void*, Void*, Void*, LibD2D::SwapChainDesc1*, Void*, Void*, Void**, Int32), slot(factory, 15))
-    hr_fatal(create.call(factory, @d3d, hwnd, pointerof(desc), null, null, pointerof(@swap)), "CreateSwapChainForHwnd")
-    com(Proc(Void*, Void*, UInt32, Int32), slot(factory, 8)).call(factory, hwnd, 2_u32)
+    ok = ok && alive?(com(Proc(Void*, Void*, Void*, LibD2D::SwapChainDesc1*, Void*, Void*, Void**, Int32), slot(factory, 15)).call(factory, @d3d, hwnd, pointerof(desc), null, null, pointerof(@swap)), "CreateSwapChainForHwnd")
+    com(Proc(Void*, Void*, UInt32, Int32), slot(factory, 8)).call(factory, hwnd, 2_u32) if ok
+    ok = ok && alive?(hooked(bind_buffer, DXGI_ERROR_DEVICE_REMOVED), "CreateBitmapFromDxgiSurface")
+    ok = ok && alive?(new_brush(@ctx, pointerof(@ctx_brush)), "CreateSolidColorBrush")
     release(factory)
-    bind_buffer
-    @ctx_brush = new_brush(@ctx)
+    release(adapter)
+    release(device)
+    release(dxgi)
+    return drop_target unless ok
     @target = @ctx
     @brush = @ctx_brush
   end
 
-  # The swap chain's back buffer as the context's target, at the window's DPI.
-  def bind_buffer : Nil
+  # The swap chain's back buffer as the context's target, at the window's DPI. Returns the
+  # error of a lost device; any other is fatal.
+  def bind_buffer : Int32
     surface = null
     # IDXGISwapChain::GetBuffer(0, IDXGISurface)
     iid = guid(0xcafcb56c_u32, 0x6ac3_u16, 0x4889_u16, StaticArray[0xbf_u8, 0x47_u8, 0x9e_u8, 0x23_u8, 0xbb_u8, 0xd2_u8, 0x60_u8, 0xec_u8])
-    hr_fatal(com(Proc(Void*, UInt32, LibD2D::Guid*, Void**, Int32), slot(@swap, 9)).call(@swap, 0_u32, pointerof(iid), pointerof(surface)), "GetBuffer")
+    hr = com(Proc(Void*, UInt32, LibD2D::Guid*, Void**, Int32), slot(@swap, 9)).call(@swap, 0_u32, pointerof(iid), pointerof(surface))
+    return hr if lost?(hr)
+    hr_fatal(hr, "GetBuffer")
     props = LibD2D::BitmapProps1.new
     props.format = 87_u32
     props.alpha_mode = 3_u32      # D2D1_ALPHA_MODE_IGNORE
@@ -268,17 +271,21 @@ pub class D2dCanvas < Canvas
     props.options = 3_u32         # D2D1_BITMAP_OPTIONS_TARGET | CANNOT_DRAW
     # ID2D1DeviceContext::CreateBitmapFromDxgiSurface, ::SetTarget
     create = com(Proc(Void*, Void*, LibD2D::BitmapProps1*, Void**, Int32), slot(@ctx, 62))
-    hr_fatal(create.call(@ctx, surface, pointerof(props), pointerof(@bitmap)), "CreateBitmapFromDxgiSurface")
+    hr = create.call(@ctx, surface, pointerof(props), pointerof(@bitmap))
     release(surface)
+    return hr if lost?(hr)
+    hr_fatal(hr, "CreateBitmapFromDxgiSurface")
     com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, @bitmap)
     # The context draws at its own DPI, not the target bitmap's, and a new one
     # starts at 96; set_density reaches only a context that already exists.
     # ID2D1RenderTarget::SetDpi
     com(Proc(Void*, Float32, Float32, Nil), slot(@ctx, 51)).call(@ctx, 96_f32 * @density, 96_f32 * @density)
+    hr
   end
 
   # For a see-through window: draws into a pw x ph DIB with premultiplied alpha
-  # through a DC render target; end_frame hands it to UpdateLayeredWindow.
+  # through a DC render target; end_frame hands it to UpdateLayeredWindow. As with attach,
+  # nothing is attached if the device is lost meanwhile.
   pub def attach_layered(hwnd : Void*, pw : Int32, ph : Int32) : Nil
     @layered = true
     @lhwnd = hwnd
@@ -286,18 +293,17 @@ pub class D2dCanvas < Canvas
     @ph = ph < 1 ? 1 : ph
     # DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED
     props = target_props(87_u32, 1_u32)
-    dc_target = null
     # ID2D1Factory::CreateDCRenderTarget
     create = com(Proc(Void*, LibD2D::RenderTargetProps*, Void**, Int32), slot(@factory, 16))
-    hr_fatal(create.call(@factory, pointerof(props), pointerof(dc_target)), "CreateDCRenderTarget")
-    @ltarget = dc_target
-    @target = dc_target
-    @brush = new_brush(dc_target)
-    bind_layered
+    ok = alive?(create.call(@factory, pointerof(props), pointerof(@ltarget)), "CreateDCRenderTarget")
+    ok = ok && alive?(new_brush(@ltarget, pointerof(@brush)), "CreateSolidColorBrush")
+    ok = ok && alive?(hooked(bind_layered, D2DERR_RECREATE_TARGET), "BindDC")
+    return drop_layered unless ok
+    @target = @ltarget
   end
 
-  # A new DIB of the current size, bound to the layered target.
-  def bind_layered : Nil
+  # A new DIB of the current size, bound to the layered target; returns BindDC's result.
+  def bind_layered : Int32
     free_dib
     screen = LibWin.GetDC(null)
     @lmem = LibWin.CreateCompatibleDC(screen)
@@ -317,7 +323,7 @@ pub class D2dCanvas < Canvas
     r.right = @pw
     r.bottom = @ph
     # ID2D1DCRenderTarget::BindDC
-    hr_fatal(com(Proc(Void*, Void*, LibWin::RectI*, Int32), slot(@ltarget, 57)).call(@ltarget, @lmem, pointerof(r)), "BindDC")
+    com(Proc(Void*, Void*, LibWin::RectI*, Int32), slot(@ltarget, 57)).call(@ltarget, @lmem, pointerof(r))
   end
 
   def free_dib : Nil
@@ -365,7 +371,8 @@ pub class D2dCanvas < Canvas
     pop_clip
   end
 
-  # Physical pixel size of the window's client area.
+  # Physical pixel size of the window's client area. If the device was lost, the target is
+  # dropped and must be recreated (`attach`), as after end_frame.
   pub def resize(pw : Int32, ph : Int32) : Nil
     @w = pw / @density
     @h = ph / @density
@@ -376,7 +383,9 @@ pub class D2dCanvas < Canvas
     @pw = pw
     @ph = ph
     if @layered
-      bind_layered
+      hr = hooked(bind_layered, D2DERR_RECREATE_TARGET)
+      return drop_layered if lost?(hr)
+      hr_fatal(hr, "BindDC")
       return
     end
     # The buffers can be resized only once nothing refers to them.
@@ -384,8 +393,11 @@ pub class D2dCanvas < Canvas
     release(@bitmap)
     @bitmap = null
     # IDXGISwapChain::ResizeBuffers(keep count, w, h, keep format, flags)
-    hr_fatal(com(Proc(Void*, UInt32, UInt32, UInt32, UInt32, UInt32, Int32), slot(@swap, 13)).call(@swap, 0_u32, pw.to_u32, ph.to_u32, 0_u32, 0_u32), "ResizeBuffers")
-    bind_buffer
+    hr = com(Proc(Void*, UInt32, UInt32, UInt32, UInt32, UInt32, Int32), slot(@swap, 13)).call(@swap, 0_u32, pw.to_u32, ph.to_u32, 0_u32, 0_u32)
+    hr = hooked(hr, DXGI_ERROR_DEVICE_REMOVED)
+    return drop_target if lost?(hr)
+    hr_fatal(hr, "ResizeBuffers")
+    drop_target if lost?(bind_buffer)
   end
 
   # When the window moves to a display with a different scale.
@@ -419,10 +431,7 @@ pub class D2dCanvas < Canvas
     # Compare addresses: `==` on two Void* is not pointer equality in iyi.
     on_window = @target.address == @ctx.address
     on_layered = @layered && @target.address == @ltarget.address
-    if @lose_device && (on_window || on_layered)
-      @lose_device = false
-      hr = D2DERR_RECREATE_TARGET
-    end
+    hr = hooked(hr, D2DERR_RECREATE_TARGET) if on_window || on_layered
     if hr == D2DERR_RECREATE_TARGET && on_window
       drop_target
       return false
@@ -439,7 +448,7 @@ pub class D2dCanvas < Canvas
     hr_fatal(hr, "EndDraw")
     return true unless on_window
     hr = present(dirty)
-    if hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET
+    if lost?(hr)
       drop_target
       return false
     end
@@ -473,15 +482,34 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, UInt32, UInt32, LibD2D::PresentParams*, Int32), slot(@swap, 22)).call(@swap, 0_u32, 0_u32, pointerof(params))
   end
 
-  # Test hook: the next frame on the window ends as if the GPU device had been lost
-  # (EndDraw returning D2DERR_RECREATE_TARGET), which cannot be caused on demand.
+  # Does *hr* say that the GPU device is gone (its driver was reset or updated)?
+  def lost?(hr : Int32) : Bool
+    hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET
+  end
+
+  # Did the call go well? False when the device is lost; any other error is fatal.
+  def alive?(hr : Int32, why : String) : Bool
+    return false if lost?(hr)
+    hr_fatal(hr, why)
+    true
+  end
+
+  # Test hook: the next frame, resize or attach of the window goes as if the GPU device
+  # had been lost, which cannot be caused on demand.
   pub def lose_device : Nil
     @lose_device = true
   end
 
-  # Is a `lose_device` still waiting for its frame?
+  # Is a `lose_device` still waiting for its frame, resize or attach?
   pub def losing_device? : Bool
     @lose_device
+  end
+
+  # *hr*, or once after `lose_device` the error this call gives on a lost device.
+  def hooked(hr : Int32, lost : Int32) : Int32
+    return hr unless @lose_device
+    @lose_device = false
+    lost
   end
 
   # Draws what the block draws into a memory bitmap of pw x ph pixels and saves it as
@@ -515,7 +543,7 @@ pub class D2dCanvas < Canvas
     prev_target = @target
     prev_brush = @brush
     @target = dc_target
-    @brush = new_brush(dc_target)
+    hr_fatal(new_brush(dc_target, pointerof(@brush)), "CreateSolidColorBrush")
     # A bitmap belongs to the target that made it: the window's stay for later.
     window_images = @images
     @images = ImageCache.new
@@ -814,18 +842,16 @@ pub class D2dCanvas < Canvas
     t
   end
 
-  def new_brush(target : Void*) : Void*
+  # Makes *target*'s brush and sets how the target draws; returns CreateSolidColorBrush's result.
+  def new_brush(target : Void*, brush : Void**) : Int32
     # D2D1_ANTIALIAS_MODE_ALIASED for shapes; SetTextAntialiasMode: grayscale (2), as on
     # the other platforms, so glyphs have no colour fringes (ClearType's).
     com(Proc(Void*, UInt32, Nil), slot(target, 32)).call(target, ALIASED)
     com(Proc(Void*, UInt32, Nil), slot(target, 34)).call(target, 2_u32)
     c = LibD2D::ColorF.new
     c.a = 1_f32
-    brush = null
     # ID2D1RenderTarget::CreateSolidColorBrush
-    create = com(Proc(Void*, LibD2D::ColorF*, Void*, Void**, Int32), slot(target, 8))
-    hr_fatal(create.call(target, pointerof(c), null, pointerof(brush)), "CreateSolidColorBrush")
-    brush
+    com(Proc(Void*, LibD2D::ColorF*, Void*, Void**, Int32), slot(target, 8)).call(target, pointerof(c), null, brush)
   end
 
   def target_props(format : UInt32, alpha : UInt32) : LibD2D::RenderTargetProps

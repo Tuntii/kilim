@@ -1,8 +1,9 @@
 # End-to-end check of the SDL backend: opens a window with a Label and a Button,
 # injects Tab + Space, types two lines into a text area, exercises the live resize
-# path (event watch), saves smoke.bmp, hands values sent from other threads to the
-# UI thread (Inbox) and ends the run loop with a QUIT sent that way. On success it prints
-# `smoke ok` and exits 0; otherwise it prints the reason and exits 1.
+# path (event watch), saves smoke.bmp, picks files (on Linux, where a script can stand in
+# for zenity), hands values sent from other threads to the UI thread (Inbox) and ends the
+# run loop with a QUIT sent that way. On success it prints `smoke ok` and exits 0;
+# otherwise it prints the reason and exits 1.
 # On Windows build it with -Dsdl (the native backend has examples/smoke_win32.iyi).
 
 @[Unsafe("pushes SDL events through the C API")]
@@ -18,6 +19,7 @@ import kilim/box::*
 import kilim/label::{Label}
 import kilim/button::{Button}
 import kilim/text_area::{TextArea}
+import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
@@ -29,6 +31,11 @@ import kilim/theme::{BG, DARK, LIGHT, FONT_SIZE}
 
 PAD = 12_f32
 
+@[Link("SDL3")]
+lib LibHint
+  fun SDL_SetHint(name : UInt8*, value : UInt8*) : Bool
+end
+
 class Counter
   property n = 0
 end
@@ -38,15 +45,25 @@ def fail(why : String) : NoReturn
   exit 1
 end
 
+# Steps the window until its file dialog, which the stand-in zenity answers, is over.
+def end_file_dialog(win : Window) : Nil
+  fail("an open file dialog does not hold the window's input") unless win.ui.blocked
+  t0 = LibSDL3.SDL_GetTicks
+  while win.ui.blocked
+    fail("no answer to the file dialog in 5 s") if LibSDL3.SDL_GetTicks - t0 > 5000_u64
+    win.step
+  end
+end
+
 def push(e : LibSDL3::Event) : Nil
   fail("SDL_PushEvent") unless LibSDL3.SDL_PushEvent(pointerof(e))
 end
 
-def push_button(type : UInt32, x : Float32, y : Float32, clicks : UInt8 = 1_u8) : Nil
+def push_button(type : UInt32, x : Float32, y : Float32, clicks : UInt8 = 1_u8, button : UInt8 = LibSDL3::BUTTON_LEFT) : Nil
   e = LibSDL3::Event.new
   b = LibSDL3::MouseButtonEvent.new
   b.type = type
-  b.button = LibSDL3::BUTTON_LEFT
+  b.button = button
   b.down = type == LibSDL3::EVENT_MOUSE_BUTTON_DOWN
   b.clicks = clicks
   b.x = x
@@ -65,11 +82,12 @@ def push_motion(x : Float32, y : Float32) : Nil
   push(e)
 end
 
-def push_key(key : UInt32, repeat : Bool = false) : Nil
+def push_key(key : UInt32, repeat : Bool = false, mod : UInt16 = 0_u16) : Nil
   e = LibSDL3::Event.new
   k = LibSDL3::KeyboardEvent.new
   k.type = LibSDL3::EVENT_KEY_DOWN
   k.key = key
+  k.mod = mod
   k.down = true
   k.repeat = repeat
   pointerof(e).as(LibSDL3::KeyboardEvent*).value = k
@@ -195,6 +213,27 @@ def main : Int32
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not move focus back to the button") unless button.focused
   puts "text area: ok"
+
+  # Context menu: a right click opens it and a click on a row picks it. The Menu key and
+  # Shift+F10 open it too; Enter picks its first row.
+  picked = [] of String
+  button.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_DOWN, cx, cy, button: LibSDL3::BUTTON_RIGHT)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_UP, cx, cy, button: LibSDL3::BUTTON_RIGHT)
+  win.step
+  pop = win.ui.overlay
+  fail("a right click did not open the menu") unless pop
+  row = pop.children[0].children[1].bounds
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_DOWN, row.x + 10, row.y + 10)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_UP, row.x + 10, row.y + 10)
+  push_key(LibSDL3::KEY_APPLICATION)
+  push_key(LibSDL3::KEY_RETURN)
+  push_key(LibSDL3::KEY_F10, mod: LibSDL3::KMOD_SHIFT)
+  push_key(LibSDL3::KEY_RETURN)
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"one\", \"one\"]") unless picked == ["two", "one", "one"]
+  button.menu = nil
+  puts "menu: ok"
 
   # Live resize path: the WINDOW_RESIZED produced by SetWindowSize must trigger
   # layout + drawing in the watch even though the loop has not run at all. Whatever
@@ -354,6 +393,31 @@ def main : Int32
   end
   fail("timer ran #{ticks - seen} more times after cancel_timer") unless ticks == seen
   puts "timers: ok (#{seen} ticks)"
+
+  # File dialogs, on Linux: there SDL can be told to run zenity, which a script stands in
+  # for (scripts/stand-in). SDL answers on a thread of its own.
+  {% if flag?(:linux) %}
+    LibHint.SDL_SetHint("SDL_FILE_DIALOG_DRIVER", "zenity")
+    ENV["PATH"] = "scripts/stand-in:#{ENV["PATH"]? || ""}"
+    picked = [] of String
+    ENV["ZENITY_PICKS"] = "/tmp/şöğüt.png\n/tmp/b"
+    win.open_files(types: {"Images" => ["png"]}) { |l| picked.concat(l) }
+    end_file_dialog(win)
+    # A saved name whose longer form is a file that nobody was asked about stays short.
+    File.write("/tmp/kilim smoke.txt", "")
+    ["/tmp/kilim smoke", "/tmp/yeni şöğüt"].each do |typed|
+      ENV["ZENITY_PICKS"] = typed
+      win.save_file(types: {"Text" => ["txt"]}) { |p| picked << p }
+      end_file_dialog(win)
+    end
+    File.delete("/tmp/kilim smoke.txt")
+    ENV["ZENITY_PICKS"] = ""
+    win.open_folder { |p| picked << p }
+    end_file_dialog(win)
+    want = ["/tmp/şöğüt.png", "/tmp/b", "/tmp/kilim smoke", "/tmp/yeni şöğüt.txt"]
+    fail("the file dialogs gave #{picked}, expected #{want}") unless picked == want
+    puts "file dialogs: ok"
+  {% end %}
 
   # Inbox: a value sent from another thread reaches its handler on the UI thread.
   results = win.inbox(String) { |s| title.text = s; nil }

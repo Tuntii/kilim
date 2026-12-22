@@ -53,16 +53,16 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
 
 - **Widgets**: labels (wrapping, sizes, bold), buttons, checkboxes, text
   fields, multi-line text areas, lists with drag and drop, dropdowns, sliders,
-  progress bars, toggles, radio groups, tabs, panels, images, modal dialogs and
-  scrolling. See [Widgets](widgets.md).
+  progress bars, toggles, radio groups, tabs, panels, images, context menus,
+  modal dialogs and scrolling. See [Widgets](widgets.md).
 - **Stylesheets**: CSS-like rules by type, class, id and state, down to a widget's
   parts, with variables, gradients, shadows, uneven corners and borders, opacity
   and transitions. See [Styling](styling.md).
 - **Text that works**: selection, word moves, undo and redo, copy and paste,
   Turkish and other non-ASCII text in kilim's own typeface or yours, inline IME on
   macOS. See [Text and fonts](text.md).
-- **App plumbing**: timers, window shortcuts, a typed inbox for results from
-  background threads, hidden windows for tray apps. See
+- **App plumbing**: timers, window shortcuts, the system's file dialogs, a typed
+  inbox for results from background threads, hidden windows for tray apps. See
   [Windows, timers and threads](windows.md).
 - **Light and dark** palettes, and the system's dark mode setting. See
   [Theming](theming.md).

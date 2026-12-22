@@ -1,0 +1,167 @@
+# The file dialog part of smoke_x11.iyi. What shows them is stood in for: a session bus
+# with a portal on it, answered from this same loop, and scripts/stand-in/zenity.
+
+@[Unsafe("serves a Unix socket through libc")]
+module examples/smoke_files
+
+import std/static_array
+import std/time::{Time}
+import kilim/x11::*
+import kilim/x11_window::{X11Window}
+import kilim/dbus::*
+import kilim/label::{Label}
+import kilim/testing::{expect, expect_eq}
+
+SOCK_NONBLOCK = 0x800
+
+# Takes one caller and answers its log-in, its question for the portal's version, and
+# its dialog, in turn.
+class StandInPortal
+  # The dialog's call, once it has come.
+  getter asked : DbusMessage? = nil
+  # The caller has gone.
+  getter left : Bool = false
+
+  # uris: what it picks; none cancels, and nil leaves the dialog open.
+  def initialize(@uris : Array(String)?)
+    @client = -1
+    @turn = 0
+    @server = LibX11.socket(1, 1 | SOCK_NONBLOCK, 0)
+    # sockaddr_un: AF_UNIX, then an abstract name.
+    name = "\0kilim-smoke"
+    addr = StaticArray(UInt8, 110).new(0_u8)
+    addr[0] = 1_u8
+    name.bytesize.times { |i| addr[2 + i] = name.byte_at(i) }
+    ok = LibX11.bind(@server, pointerof(addr).as(Void*), (2 + name.bytesize).to_u32) == 0
+    expect(ok && LibX11.listen(@server, 1) == 0, "the stand-in bus could not listen")
+    ENV["DBUS_SESSION_BUS_ADDRESS"] = "unix:abstract=kilim-smoke"
+  end
+
+  def serve : Nil
+    @client = LibX11.accept4(@server, Pointer(Void).new(0_u64), Pointer(UInt32).new(0_u64), SOCK_NONBLOCK) if @client < 0
+    buf = uninitialized StaticArray(UInt8, 4096)
+    n = LibX11.read(@client, pointerof(buf).as(UInt8*), 4096_u64).to_i
+    @left = true if n == 0
+    return if n <= 0
+    @turn += 1
+    body = DbusWriter.new
+    case @turn
+    when 1
+      return say("OK 0\r\n".bytes)
+    when 2
+      body.signature("u")
+      body.u32(4_u32)
+      say(message(METHOD_RETURN, 4_u32, "v", body))
+    when 3
+      @asked = DbusMessage.new(Array(UInt8).new(n) { |i| buf[i] })
+      uris = @uris
+      return unless uris
+      body.u32(uris.empty? ? 1_u32 : 0_u32)
+      body.array(8) do
+        body.entry("uris", "as") { body.array(4) { uris.each { |u| body.string(u) } } }
+      end
+      say(message(SIGNAL, 0_u32, "ua{sv}", body))
+    end
+  end
+
+  # A reply to a call, or the signal that ends a dialog.
+  def message(type : UInt8, reply_to : UInt32, sig : String, body : DbusWriter) : Array(UInt8)
+    w = DbusWriter.new
+    [108_u8, type, 0_u8, 1_u8].each { |b| w.byte(b) }
+    w.u32(body.bytes.size.to_u32)
+    w.u32(1_u32)
+    w.array(8) do
+      if type == SIGNAL
+        w.field(1_u8, "o", "/org/freedesktop/portal/desktop/request/1_1/kilim")
+        w.field(3_u8, "s", "Response")
+      else
+        w.align(8)
+        w.byte(5_u8)
+        w.signature("u")
+        w.u32(reply_to)
+      end
+      w.field(8_u8, "g", sig)
+    end
+    w.align(8)
+    w.bytes.concat(body.bytes)
+    w.bytes
+  end
+
+  def say(b : Array(UInt8)) : Nil
+    LibX11.write(@client, b.to_unsafe, b.size.to_u64)
+  end
+
+  def close : Nil
+    LibX11.close(@client) if @client >= 0
+    LibX11.close(@server)
+  end
+
+  @server : Int32
+  @client : Int32
+  @turn : Int32
+end
+
+# Steps the window, 5 s at most, until the block is true.
+def wait_for(w : X11Window, what : String, & : -> Bool) : Nil
+  t0 = Time.monotonic_nanoseconds
+  until yield
+    expect(Time.monotonic_nanoseconds - t0 < 5_000_000_000_u64, "#{what} took more than 5 s")
+    w.step
+    LibX11.usleep(1000_u32)
+  end
+end
+
+pub def check_file_dialogs : Nil
+  w = X11Window.new("smoke x11 files", 200, 100, Label.new("files"))
+  picked = [] of String
+
+  bus = StandInPortal.new(["file:///tmp/%C5%9F%C3%B6%C4%9F%C3%BCt.png", "file:///tmp/b"])
+  w.open_files(types: {"Images" => ["png"]}) { |l| picked.concat(l) }
+  expect(w.ui.blocked, "an open file dialog does not hold the window's input")
+  wait_for(w, "the portal's answer") { bus.serve; !w.ui.blocked }
+  expect_eq picked, ["/tmp/şöğüt.png", "/tmp/b"], "what the portal picked"
+  bus.close
+
+  bus = StandInPortal.new([] of String)
+  w.open_folder { |p| picked << p }
+  wait_for(w, "the portal's cancel") { bus.serve; !w.ui.blocked }
+  expect(picked.size == 2, "a cancelled dialog picked #{picked[2]?}")
+  bus.close
+
+  # A saved name whose longer form is a file that nobody was asked about stays short.
+  File.write("/tmp/kilim smoke.txt", "")
+  bus = StandInPortal.new(["file:///tmp/kilim%20smoke"])
+  w.save_file(types: {"Text" => ["txt"]}) { |p| picked << p }
+  wait_for(w, "the portal's name to save to") { bus.serve; !w.ui.blocked }
+  expect_eq picked[2]?, "/tmp/kilim smoke", "what the portal saved to"
+  bus.close
+
+  # No bus: zenity.
+  path = ENV["PATH"]? || ""
+  ENV["PATH"] = "scripts/stand-in:#{path}"
+  ENV["DBUS_SESSION_BUS_ADDRESS"] = "unix:abstract=kilim-smoke"
+  ["/tmp/kilim smoke", "/tmp/yeni şöğüt"].each do |typed|
+    ENV["ZENITY_PICKS"] = typed
+    w.save_file(types: {"Text" => ["txt"]}) { |p| picked << p }
+    wait_for(w, "zenity's answer") { !w.ui.blocked }
+  end
+  File.delete("/tmp/kilim smoke.txt")
+  expect_eq picked[3, 2], ["/tmp/kilim smoke", "/tmp/yeni şöğüt.txt"], "what zenity saved to"
+  ENV["ZENITY_PICKS"] = ""
+  w.open_file { |p| picked << p }
+  wait_for(w, "zenity's cancel") { !w.ui.blocked }
+  expect(picked.size == 5, "a cancelled zenity picked #{picked[5]?}")
+  ENV["PATH"] = path
+
+  # The portal closes a dialog when its caller goes: closing the window hangs up.
+  bus = StandInPortal.new(nil)
+  w.save_file("a.txt") { |p| picked << p }
+  wait_for(w, "the dialog's call") { bus.serve; !bus.asked.nil? }
+  call = bus.asked
+  expect_eq call ? call.member : "", "SaveFile", "the call"
+  w.close
+  bus.serve
+  expect(bus.left && picked.size == 5, "a closed window's file dialog stayed open")
+  bus.close
+  puts "file dialogs: ok"
+end

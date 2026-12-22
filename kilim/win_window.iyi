@@ -19,6 +19,8 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+import kilim/win_file_dialog::{WinFileDialog, FileReply}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -51,6 +53,10 @@ def windows_dark? : Bool
 end
 
 CLASS_NAME = wide("kilim")
+
+# How long a window waits to make a device again when the new one was lost at once. Making
+# one takes up to 200 ms of CPU on a real card.
+ATTACH_RETRY_MS = 1000
 
 # The system cursor of each Cursor, in its order: arrow, hand, I-beam, cross, size-all, no, size-WE, size-NS.
 CURSOR_IDS = [32512_u64, 32649_u64, 32513_u64, 32515_u64, 32646_u64, 32648_u64, 32644_u64, 32645_u64]
@@ -91,10 +97,13 @@ pub class WinWindow
     @quit = false
     @running = false
     @closed = false
+    @attach_at = 0_i64
     @text_input = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
+    @file_replies = nil
+    @file_dialog = nil
     @high_surrogate = 0_u16
     @hook = nil
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
@@ -256,6 +265,18 @@ pub class WinWindow
     @inboxes.each { |d| d.call }
   end
 
+  def show_file_dialog(r : FileRequest) : String?
+    return "the window has closed" if @closed
+    replies = @file_replies ||= inbox(FileReply) { |a| file_replied(a) }
+    @file_dialog = WinFileDialog.new(@handle, r, replies)
+    nil
+  end
+
+  def file_replied(a : FileReply) : Nil
+    @file_dialog = nil
+    file_dialog_done(a.paths.to_a, a.why)
+  end
+
   def clock_ms : Int64
     LibWin.GetTickCount64.unsafe_to_i64
   end
@@ -302,6 +323,9 @@ pub class WinWindow
     @closed = true
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
+    if d = @file_dialog
+      d.cancel
+    end
     @canvas.close
     @ui.close
     LibWin.DestroyWindow(@handle)
@@ -382,8 +406,9 @@ pub class WinWindow
       prim = primary_down?
       # lParam bit 30: the key was already down, so this is an auto-repeat.
       @ui.dispatch KeyDown.new(key(wp), Mods.new(shift: shift, primary: prim, word: prim), (lp >> 30) & 1 != 0)
-      # Alt+F4 and Alt+Space are the system's.
-      return 0_i64 if msg == WM_KEYDOWN
+      # Alt+F4 and Alt+Space are the system's. F10 without Alt (lParam bit 29) comes as a
+      # system key too, and would put the keyboard in the window's own menu: it is the app's.
+      return 0_i64 if msg == WM_KEYDOWN || (wp == VK_F10 && (lp >> 29) & 1 == 0)
     when WM_CHAR
       char(wp.unsafe_to_u16)
       return 0_i64
@@ -459,13 +484,16 @@ pub class WinWindow
     # Hidden: no frame (and no device yet, for a window started hidden). Showing it
     # sends WM_PAINT, which repaints everything.
     return unless visible?
-    unless @canvas.attached?
+    fresh = !@canvas.attached?
+    if fresh
+      return if clock_ms < @attach_at
       pw, ph = client_size
       if @transparent
         @canvas.attach_layered(@handle, pw, ph)
       else
         @canvas.attach(@handle, pw, ph)
       end
+      return attach_later unless @canvas.attached?
       @ui.repaint_all
     end
     # Only what changed is drawn and presented; the swap chain keeps the rest.
@@ -481,9 +509,21 @@ pub class WinWindow
     # gets no WM_PAINT, so the frame is asked for here too.
     unless @canvas.end_frame(@ui.damage_parts)
       @ui.repaint_all
-      LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+      if fresh
+        attach_later
+      else
+        LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+      end
     end
     @ui.note_frame((Time.monotonic - t0).total_milliseconds)
+  end
+
+  # A new device was lost at once, while it was being made or in its first frame. The
+  # frame stays due, and the timer wakes the loop for the next try: without the wait, the
+  # loop would do nothing else for as long as the device is gone.
+  def attach_later : Nil
+    @attach_at = clock_ms + ATTACH_RETRY_MS
+    after(ATTACH_RETRY_MS) { nil }
   end
 
   def sync_cursor : Nil
@@ -585,6 +625,8 @@ pub class WinWindow
     when VK_DOWN   then Key::Down
     when VK_PRIOR  then Key::PageUp
     when VK_NEXT   then Key::PageDown
+    when VK_F10    then Key::F10
+    when VK_APPS   then Key::Menu
     when VK_A..VK_Z then letter_key((vk - VK_A).to_i32)
     else                Key::Other
     end
@@ -597,16 +639,24 @@ pub class WinWindow
   @quit : Bool
   @running : Bool
   @closed : Bool
+  # No device is made before this (clock_ms); see attach_later.
+  @attach_at : Int64
   @text_input : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
   @inboxes : Array(-> Nil)
+  # Made with the first file dialog.
+  @file_replies : Inbox(FileReply)?
+  @file_dialog : WinFileDialog?
   @high_surrogate : UInt16
   @box : Void*
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor
+end
+
+impl FileDialogs for WinWindow
 end
 
 # The system clipboard as UTF-16 text (CF_UNICODETEXT).

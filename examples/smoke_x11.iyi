@@ -8,6 +8,7 @@ module examples/smoke_x11
 
 import kilim/x11::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_files::{check_file_dialogs}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -21,6 +22,7 @@ import kilim/x11_window::{X11Window, xft_density}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
+import kilim/menu::{Menu, MenuItem}
 import kilim/box::*
 import kilim/theme::{BG, DARK, LIGHT, FONT_SIZE}
 
@@ -176,7 +178,7 @@ end
 # A synthetic ButtonPress/Release sent to the window itself (XButtonEvent: window w4,
 # time w7, (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window
 # selected Button{Press,Release}Mask.
-def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64) : Nil
+def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64, button : UInt64 = 1_u64) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
@@ -186,8 +188,8 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   w[5] = win
   w[7] = time
   w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
-  w[10] = 1_u64 << 32 # button = 1 (Left); state = 0
-  w[11] = 1_u64       # same_screen = True
+  w[10] = button << 32 # 1 Left, 3 Right; state = 0
+  w[11] = 1_u64        # same_screen = True
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
 end
 
@@ -549,6 +551,32 @@ def main : Int32
   w.step
   expect(back_tabs == 1, "Shift+Tab ran the Shift+Tab shortcut #{back_tabs} times, expected 1")
 
+  # Context menu: a right click opens it and a click on a row picks it. The Menu key and
+  # Shift+F10 open it too; Enter picks its first row.
+  picked = [] of String
+  kprobe.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  mx, my = centre(kprobe, d)
+  send_button(wdpy, wwin, true, mx, my, button: 3_u64)
+  send_button(wdpy, wwin, false, mx, my, button: 3_u64)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  if pop = w.ui.overlay
+    mx, my = centre(pop.children[0].children[1], d)
+    send_button(wdpy, wwin, true, mx, my)
+    send_button(wdpy, wwin, false, mx, my)
+  end
+  enter = keycode(wdpy, 0xff0d_u64)
+  { {keycode(wdpy, 0xff67_u64), 0_u64}, {keycode(wdpy, 0xffc7_u64), 1_u64} }.each do |k|
+    send_key(wdpy, wwin, true, k[0], k[1])
+    send_key(wdpy, wwin, false, k[0], k[1])
+    send_key(wdpy, wwin, true, enter)
+    send_key(wdpy, wwin, false, enter)
+  end
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(picked == ["two", "one", "one"], "the menu ran #{picked}, expected [two, one, one]")
+  kprobe.menu = nil
+
   # A second, non-Latin layout: the q key types Cyrillic es in group 2. Without Ctrl it is
   # text; with Ctrl it is the shortcut key of the key's first keysym (c), like Ctrl+C.
   kq = keycode(wdpy, 0x71_u64)
@@ -750,6 +778,8 @@ def main : Int32
   expect(!w6.visible? && st == 0, "after hide the map state is #{st}, expected 0")
   w6.close
   puts "hidden window: ok"
+
+  check_file_dialogs
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to

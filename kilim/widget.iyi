@@ -7,7 +7,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/theme::{SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
 import kilim/style::{Style, Insets}
 import kilim/corners::{Corners, SideColors, draw_sides}
 import kilim/report::{Report}
@@ -51,6 +51,13 @@ pub class DragData
   end
 end
 
+# What a widget's `menu` holds: a Menu. kilim/menu is built on this module, which knows
+# only that it makes a popup.
+pub abstract class MenuSource
+  # The popup to show, its rows made anew; nil when it has none.
+  pub abstract def popup : Widget?
+end
+
 # The parts of a widget type without any; the one state set of a plain part.
 @[SafeReach("set before the first parallel task starts, then only read")]
 NO_PARTS = [] of String
@@ -71,10 +78,16 @@ pub abstract class Widget
   getter hovered : Bool = false
   getter pressed : Bool = false
   getter focused : Bool = false
+  # Takes no clicks, keys, focus or hover, and is `:disabled` in a stylesheet. On a
+  # container it holds for everything inside: `enabled?` says what it comes to.
+  getter disabled : Bool = false
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
   getter owner : Widget? = nil
+  # The context menu a right click, the Menu key or Shift+F10 opens. Without one the
+  # container's opens, if it has one.
+  property menu : MenuSource? = nil
 
   # ---- Styling ----
   # A widget's name for `#id` selectors, its `.class` names and its own declarations
@@ -179,6 +192,14 @@ pub abstract class Widget
     end
   end
 
+  # A tick in r, drawn for a 16-unit box and scaled to this one.
+  def draw_tick(c : Canvas, r : Rect, col : Color) : Nil
+    sx = r.w / 16
+    sy = r.h / 16
+    c.line(r.x + 3 * sx, r.y + 8 * sy, r.x + 7 * sx, r.y + 12 * sy, col)
+    c.line(r.x + 7 * sx, r.y + 12 * sy, r.x + 13 * sx, r.y + 4 * sy, col)
+  end
+
   # A part's size or radius as set, or fallback when unset (a size 0, a radius below 0).
   def part_size(v : Float32, fallback : Float32) : Float32
     v > 0 ? v : fallback
@@ -242,6 +263,7 @@ pub abstract class Widget
     b |= ACTIVE if @pressed
     b |= FOCUS if @focused
     b |= CHECKED if checked_state?
+    b |= DISABLED if @style_disabled
     b
   end
 
@@ -289,6 +311,23 @@ pub abstract class Widget
     return if v == @focused
     @focused = v
     state_changed
+  end
+
+  pub def disabled=(v : Bool) : Nil
+    return if v == @disabled
+    @disabled = v
+    state_changed
+  end
+
+  # Neither it nor a container around it is disabled.
+  pub def enabled? : Bool
+    return false if @disabled
+    w = self
+    while p = w.parent
+      return false if p.disabled
+      w = p
+    end
+    true
   end
 
   pub def id=(s : String?) : Nil
@@ -413,6 +452,16 @@ pub abstract class Widget
   # a widget out of the tree when they changed resolves from scratch when it is back.
   pub def style_epoch : Int32
     @style_epoch
+  end
+
+  # Not `enabled?`, as of its last resolve: the styler passes it down the tree, so no
+  # rule has to look up through the parents.
+  pub def style_disabled? : Bool
+    @style_disabled
+  end
+
+  pub def style_disabled=(v : Bool) : Nil
+    @style_disabled = v
   end
 
   # Never resolved (or asked to start over): everything below resolves too.
@@ -572,6 +621,18 @@ pub abstract class Widget
     false
   end
 
+  # A right click at x, y is about to open this widget's menu: choose what the menu is
+  # for (a list, the row there). false: none for that place, the click goes on up.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    true
+  end
+
+  # The menu opens under this from the keyboard. nil: none now, as for a list with no
+  # row selected; the key goes on up.
+  pub def menu_anchor : Rect?
+    caret_rect || @bounds
+  end
+
   # Drag source. Asked once per press, when the pointer has moved DRAG_THRESHOLD
   # with the button held, if this widget handled the MouseDown. x, y is where the
   # press was. nil keeps the ordinary capture drag (text selection, scrollbars).
@@ -673,9 +734,11 @@ pub abstract class Widget
   @style_state_changed : Bool = false
   @style_from : Style = Style.base
   @style_new : Bool = true
-  @style_epoch : Int32 = -1
-  # In its style parent's list of children to walk.
+  @style_disabled : Bool = false
+  # In its style parent's list of children to walk. (Kept next to the other Bools: alone
+  # it takes 8 bytes in every widget.)
   @style_queued : Bool = false
+  @style_epoch : Int32 = -1
   @style_kids : Array(Widget)? = nil
   @preferred_cache : Size? = nil
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
@@ -691,6 +754,7 @@ pub abstract class Context
   pub abstract def overlay : Widget?
   # Shows w above everything, at the bottom-left of `below` (above it if that would leave the window).
   # A click outside it, Escape, a Wheel or a resize hides it; the click or wheel does not go further.
+  # Nothing is shown while a file dialog is open.
   pub abstract def show_overlay(w : Widget, below : Rect) : Nil
   pub abstract def hide_overlay : Nil
   # The modal currently shown (one at a time); it is centred over a dimmed window and owns input and Tab.

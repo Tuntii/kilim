@@ -3,10 +3,10 @@
 # two lines into a text area, a double-click, a dropdown pick), drives the input
 # method protocol (composition, commit, emoji, candidate window position), checks the
 # embedded font, round-trips the pasteboard (and puts back the text it held), resizes,
-# switches to a Retina scale, saves smoke_macos.bmp at 2x and checks its pixels, and
-# hands values sent from other threads to the UI thread (Inbox), ending the run loop
-# with a close sent that way, and counts how often the loop woke while idle. Prints
-# `smoke ok` and exits 0, or the reason and 1.
+# switches to a Retina scale, saves smoke_macos.bmp at 2x and checks its pixels, presses
+# the buttons of the system's file panels, and hands values sent from other threads to
+# the UI thread (Inbox), ending the run loop with a close sent that way, and counts how
+# often the loop woke while idle. Prints `smoke ok` and exits 0, or the reason and 1.
 
 @[Unsafe("posts AppKit events through the Objective-C runtime")]
 module examples/smoke_macos
@@ -23,6 +23,7 @@ import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/canvas::{Color, Font, Face}
 import kilim/noto_sans::{NOTO_SANS}
@@ -38,8 +39,13 @@ LEFT_DOWN = 1_u64
 LEFT_UP   = 2_u64
 MOUSE_EXITED = 9_u64
 KEY_DOWN  = 10_u64
+RIGHT_DOWN = 3_u64
+RIGHT_UP   = 4_u64
 VK_RETURN = 36_u16
 VK_TAB    = 48_u16
+VK_SPACE  = 49_u16
+VK_F10    = 109_u16
+VK_MENU   = 110_u16
 MOD_CONTROL = 1_u64 << 18
 
 class Counter
@@ -71,11 +77,11 @@ def post(e : Void*) : Nil
 end
 
 # A mouse event at logical (x, y), origin top left (AppKit's window origin is bottom left).
-def post_mouse(win : Window, type : UInt64, x : Float32, y : Float32, clicks : Int64 = 1_i64) : Nil
+def post_mouse(win : Window, type : UInt64, x : Float32, y : Float32, clicks : Int64 = 1_i64, flags : UInt64 = 0_u64) : Nil
   h = win.canvas.ph / win.density
   post msg(Proc(Void*, Void*, UInt64, Float64, Float64, UInt64, Float64, Int64, Void*, Int64, Int64, Float32, Void*)).call(
     cls("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-    type, x.to_f64, (h - y).to_f64, 0_u64, 0.0, send_i64(win.handle, "windowNumber"), null, 0_i64, clicks, 1_f32)
+    type, x.to_f64, (h - y).to_f64, flags, 0.0, send_i64(win.handle, "windowNumber"), null, 0_i64, clicks, 1_f32)
 end
 
 def post_key(win : Window, code : UInt16, chars : String, flags : UInt64 = 0_u64, repeat : Bool = false) : Nil
@@ -92,6 +98,34 @@ end
 def click(win : Window, x : Float32, y : Float32) : Nil
   post_mouse(win, LEFT_DOWN, x, y)
   post_mouse(win, LEFT_UP, x, y)
+end
+
+# Steps the window until the file panel on it shows; returns the panel.
+def await_file_panel(win : Window) : Void*
+  fail("an open file dialog does not hold the window's input") unless win.ui.blocked
+  t0 = LibMac.clock_gettime_nsec_np(8)
+  while LibMac.clock_gettime_nsec_np(8) - t0 < 20_000_000_000_u64
+    win.step
+    p = send(win.handle, "attachedSheet")
+    return p if p.address != 0
+  end
+  fail("no file panel in 20 s")
+end
+
+# Ends it as OK (1) or Cancel (0) would, once it has been up for ms, and steps the window
+# until it is gone. AppKit lets only the user press OK, so the sheet is ended for both.
+def end_file_panel(win : Window, response : Int64, ms : UInt64 = 0_u64) : Nil
+  p = await_file_panel(win)
+  t0 = LibMac.clock_gettime_nsec_np(8)
+  while LibMac.clock_gettime_nsec_np(8) - t0 < ms * 1_000_000_u64
+    win.step
+  end
+  msg(Proc(Void*, Void*, Void*, Int64, Nil)).call(win.handle, sel("endSheet:returnCode:"), p, response)
+  t0 = LibMac.clock_gettime_nsec_np(8)
+  while win.ui.blocked
+    fail("the file panel did not end in 20 s") if LibMac.clock_gettime_nsec_np(8) - t0 > 20_000_000_000_u64
+    win.step
+  end
 end
 
 # The screenshot pixel at logical (x, y); `w` is the width in pixels.
@@ -288,6 +322,35 @@ def main : Int32
   fail("dropdown holds option #{status.selected}, expected 2") unless status.selected == 2
   puts "dropdown: ok"
 
+  # Context menu: a right click and a Ctrl+click open it, and a click on a row picks it.
+  # The Menu key opens it too; the Space that picks there types nothing. F10 is mapped.
+  picked = [] of String
+  input.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  { {RIGHT_DOWN, RIGHT_UP, 0_u64}, {LEFT_DOWN, LEFT_UP, MOD_CONTROL} }.each do |b|
+    post_mouse(win, b[0], input.bounds.x + 10, input.bounds.y + 10, flags: b[2])
+    post_mouse(win, b[1], input.bounds.x + 10, input.bounds.y + 10)
+    win.step
+    pop = win.ui.overlay
+    fail("a right click (event #{b[0]}, flags #{b[2]}) did not open the menu") unless pop
+    row = pop.children[0].children[1].bounds
+    click(win, row.x + 10, row.y + 10)
+    win.step
+  end
+  held = input.text
+  win.ui.focus(input)
+  post_key(win, VK_MENU, "\u{F735}")
+  post_key(win, VK_SPACE, " ")
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"two\", \"one\"]") unless picked == ["two", "two", "one"]
+  fail("Space in the menu typed: #{input.text.inspect}") unless input.text == held
+  input.menu = nil
+  win.shortcut(Key::F10, primary: false) { picked << "F10"; nil }
+  win.ui.focus(button)
+  post_key(win, VK_F10, "\u{F70D}")
+  win.step
+  fail("F10 did not reach the app") unless picked.last == "F10"
+  puts "menu: ok"
+
   saved = win.ui.clipboard.get
   clip = "Merhaba şöğüt 😀"
   win.ui.clipboard.set(clip)
@@ -439,6 +502,38 @@ def main : Int32
   fail("timer ran #{ticks} times in 200 ms, expected at least 2") if ticks < 2
   win.cancel_timer(id)
   puts "timers: ok"
+
+  # File dialogs: the suggested name comes back with the folder, its Turkish letters and
+  # its type's extension, Cancel runs no block, and one closes with its window.
+  picked = [] of String
+  win.save_file("şöğüt", types: {"Text" => ["txt"]}, folder: "/Users/Shared") { |p| picked << p }
+  end_file_panel(win, 1_i64)
+  # With "*" among the types kilim adds the extension, but AppKit asks about the shorter
+  # name only. A file that has the longer one must not be the answer.
+  types = {"Text" => ["txt"], "All files" => ["*"]}
+  File.write("/Users/Shared/kilim smoke.txt", "")
+  win.save_file("kilim smoke", types: types, folder: "/Users/Shared") { |p| picked << p }
+  end_file_panel(win, 1_i64)
+  File.delete("/Users/Shared/kilim smoke.txt")
+  win.save_file("kilim smoke", types: types, folder: "/Users/Shared") { |p| picked << p }
+  end_file_panel(win, 1_i64)
+  win.open_folder(folder: "/Users/Shared") { |p| picked << p }
+  # As it comes up it has a folder above selected, for some milliseconds.
+  end_file_panel(win, 1_i64, ms: 500_u64)
+  win.open_files(title: "Pick images", types: {"Images" => ["png", "jpg"]}) { |l| picked.concat(l) }
+  end_file_panel(win, 0_i64)
+  win.open_file { |p| picked << p }
+  end_file_panel(win, 0_i64)
+  want = ["/Users/Shared/şöğüt.txt", "/Users/Shared/kilim smoke", "/Users/Shared/kilim smoke.txt", "/Users/Shared"]
+  fail("the file panels gave #{picked}, expected #{want}") unless picked == want
+  under = Window.new("smoke panel", 320, 200, Label.new("panel"))
+  under.open_file { |p| picked << p }
+  await_file_panel(under)
+  under.close
+  # Its answer still comes, to a window that is gone.
+  50.times { win.step }
+  fail("a closed window's file panel gave #{picked}") unless picked == want
+  puts "file dialogs: ok"
 
   # Inbox: a value sent from another thread reaches its handler on the UI thread.
   results = win.inbox(String) { |s| title.text = s; nil }

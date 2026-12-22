@@ -16,6 +16,8 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+import kilim/sdl_file_dialog::{open_dialog, take_answer}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -62,6 +64,10 @@ pub class SdlWindow
     LibSDL3.SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
     sdl_fatal("SDL_Init") unless LibSDL3.SDL_Init(LibSDL3::INIT_VIDEO)
     sdl_fatal("TTF_Init") unless LibTTF.TTF_Init
+    # Ctrl+click is a right click on macOS; SDL leaves that to a hint.
+    {% if flag?(:darwin) %}
+      LibSDL3.SDL_SetHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1")
+    {% end %}
     flags = LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY
     flags |= LibSDL3::WINDOW_HIDDEN unless show
     @handle = LibSDL3.SDL_CreateWindow(title, width, height, flags)
@@ -78,9 +84,10 @@ pub class SdlWindow
     @pacer = Pacer.new
     @gone = Mutex.new { false }
     @inboxes = [] of -> Nil
+    @request = nil
     @cursors = CURSOR_IDS.map { |id| LibSDL3.SDL_CreateSystemCursor(id) }
     @cursor = Cursor::Default
-    # The event every inbox pushes to wake the loop.
+    # The event every inbox pushes to wake the loop, and a file dialog to answer.
     @wake_type = LibSDL3.SDL_RegisterEvents(1)
     sdl_fatal("SDL_RegisterEvents") if @wake_type == 0_u32
     # Every ivar must be filled before handing out self.
@@ -217,6 +224,13 @@ pub class SdlWindow
   # Hands values sent since the last pass to their handlers.
   def deliver : Nil
     @inboxes.each { |d| d.call }
+  end
+
+  def show_file_dialog(r : FileRequest) : String?
+    return "the window has closed" if @closed
+    @request = r
+    open_dialog(@handle, r, @wake_type)
+    nil
   end
 
   def clock_ms : Int64
@@ -383,6 +397,13 @@ pub class SdlWindow
       return if primary_down?(LibSDL3.SDL_GetModState)
       @pacer.restart_blink(clock_ms)
       @ui.dispatch TextInput.new(c_string(ev.as(LibSDL3::TextInputEvent*).value.text))
+    when @wake_type
+      # An inbox's wake carries nothing.
+      u = ev.as(LibSDL3::UserEvent*).value
+      if u.data1.address != 0 && (r = @request)
+        paths, why = take_answer(u, r)
+        file_dialog_done(paths, why)
+      end
     end
   end
 
@@ -411,6 +432,8 @@ pub class SdlWindow
     when LibSDL3::KEY_DOWN                        then Key::Down
     when LibSDL3::KEY_PAGEUP                      then Key::PageUp
     when LibSDL3::KEY_PAGEDOWN                    then Key::PageDown
+    when LibSDL3::KEY_F10                         then Key::F10
+    when LibSDL3::KEY_APPLICATION, LibSDL3::KEY_MENU then Key::Menu
     when LibSDL3::KEY_A..LibSDL3::KEY_Z           then letter_key((code - LibSDL3::KEY_A).to_i32)
     else                                               Key::Other
     end
@@ -428,10 +451,15 @@ pub class SdlWindow
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
   @inboxes : Array(-> Nil)
+  # What the last file dialog was asked for.
+  @request : FileRequest?
   @wake_type : UInt32
   @watch : LibSDL3::EventFilter
   @watch_box : Void*
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor
+end
+
+impl FileDialogs for SdlWindow
 end

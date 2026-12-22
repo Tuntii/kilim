@@ -5,14 +5,16 @@
 # the text it held), recovers from a (simulated) lost GPU device, exercises the live
 # resize path (WM_SIZE redraws from the window procedure) and a move to a 150 %
 # display (WM_DPICHANGED), saves smoke_win32.bmp at that scale and checks its pixels,
-# checks that a frame repainting only what changed matches a full repaint, and
-# hands values sent from other threads to the UI thread (Inbox), ending the run loop
-# with a WM_CLOSE sent that way. Last, a window opened hidden, shown, and hidden by a
-# message hook that takes its WM_CLOSE. Prints `smoke ok` and exits 0, or the reason and 1.
+# checks that a frame repainting only what changed matches a full repaint, presses the
+# buttons of the system's file dialogs, and hands values sent from other threads to the
+# UI thread (Inbox), ending the run loop with a WM_CLOSE sent that way. Last, a window
+# opened hidden, shown, and hidden by a message hook that takes its WM_CLOSE. Prints
+# `smoke ok` and exits 0, or the reason and 1.
 
 @[Unsafe("posts window messages through the Win32 API")]
 module examples/smoke_win32
 
+import std/dir::{Dir}
 import std/float
 import std/int
 import kilim/win32::*
@@ -26,10 +28,12 @@ import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
 import kilim/window::{Window}
-import kilim/canvas::{Color, Font, Face}
+import kilim/canvas::{Canvas, Color, Font, Face}
+import kilim/d2d_canvas::{D2dCanvas}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -38,8 +42,28 @@ import kilim/theme::*
 
 PAD = 12_f32
 
+WM_SYSKEYUP   = 0x0105_u32
+WM_SYSCOMMAND = 0x0112_u32
+
 class Counter
   property n = 0
+end
+
+# Loses the window's GPU device in each of its first three frames.
+class LossProbe < Widget
+  getter frames = 0
+  property canvas : D2dCanvas? = nil
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    @frames += 1
+    if canvas = @canvas
+      canvas.lose_device if @frames <= 3
+    end
+  end
 end
 
 @[Link("user32")]
@@ -65,6 +89,25 @@ lib LibDwm
   fun DwmFlush : Int32
 end
 
+@[Link("user32")]
+lib LibDialog
+  fun GetWindow(hwnd : Void*, cmd : UInt32) : Void*
+  fun IsWindow(hwnd : Void*) : Int32
+end
+
+@[Link("kernel32")]
+lib LibModule
+  fun GetModuleHandleW(name : UInt16*) : Void*
+end
+
+GW_ENABLEDPOPUP = 6_u32
+WM_COMMAND = 0x111_u32
+TDM_CLICK_BUTTON = 0x466_u32
+IDOK = 1_u64
+IDCANCEL = 2_u64
+IDYES = 6_u64
+IDNO = 7_u64
+
 # The client area as it is on screen (PW_CLIENTONLY | PW_RENDERFULLCONTENT), 0xRRGGBB.
 # The window's D2D target cannot be read back.
 def window_pixels(win : Window) : Array(UInt32)
@@ -83,8 +126,8 @@ def window_pixels(win : Window) : Array(UInt32)
   dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
   fail("CreateDIBSection") if dib.address == 0
   old = LibWin.SelectObject(mem, dib)
-  # A flip-model present shows at the compositor's next frame.
-  LibDwm.DwmFlush
+  # A flip-model present shows at one of the compositor's next frames, not always the first.
+  3.times { LibDwm.DwmFlush }
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
@@ -101,6 +144,42 @@ end
 
 def post(win : Window, msg : UInt32, wp : UInt64, lp : Int64) : Nil
   fail("PostMessageW") if LibWin.PostMessageW(win.handle, msg, wp, lp) == 0
+end
+
+# Steps the window until the block is true.
+def wait_for(win : Window, what : String, & : -> Bool) : Nil
+  t0 = LibWin.GetTickCount64
+  until yield
+    fail("no #{what} in 20 s") if LibWin.GetTickCount64 - t0 > 20_000_u64
+    LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, 10_u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+    win.step
+  end
+end
+
+# The dialog on top of the window, once there is one; besides: not this one.
+def file_dialog(win : Window, besides : Void* = null) : Void*
+  fail("an open file dialog does not hold the window's input") unless win.ui.blocked
+  d = null
+  wait_for(win, "file dialog") do
+    d = LibDialog.GetWindow(win.handle, GW_ENABLEDPOPUP)
+    d.address != 0 && d != win.handle && d != besides && LibWin.IsWindowVisible(d) != 0
+  end
+  d
+end
+
+# Presses one of its buttons and steps the window until it is gone.
+def end_file_dialog(win : Window, button : UInt64) : Nil
+  LibWin.PostMessageW(file_dialog(win), WM_COMMAND, button, 0_i64)
+  wait_for(win, "answer from the file dialog") { !win.ui.blocked }
+end
+
+# Presses Save, and then answer in the question about overwriting the file.
+def save_over(win : Window, answer : UInt64) : Nil
+  d = file_dialog(win)
+  LibWin.PostMessageW(d, WM_COMMAND, IDOK, 0_i64)
+  q = file_dialog(win, besides: d)
+  LibWin.PostMessageW(q, TDM_CLICK_BUTTON, answer, 0_i64)
+  wait_for(win, "end of the question") { LibDialog.IsWindow(q) == 0 }
 end
 
 # Does the window have an IME context right now?
@@ -150,6 +229,32 @@ def dark_ink(px : Array(UInt32), w : Int32, d : Float32, r : Rect) : Int32
     y += 1_f32 / d
   end
   n
+end
+
+# Loses the GPU device in a frame, and then the one attach makes for the next frame. The
+# window must draw nothing and wait before it tries again, or it would keep the CPU busy
+# for as long as the device is gone.
+def lose_twice(win : Window) : Nil
+  win.canvas.lose_device
+  win.ui.repaint_all
+  win.step
+  win.canvas.lose_device
+  win.ui.take_frame_stats
+  id = win.after(1) { nil }
+  win.step
+  fail("a frame was drawn on a device lost in attach") unless win.ui.take_frame_stats[0] == 0
+  fail("the target survived a device lost in attach") if win.canvas.attached?
+  # Ids go up by one: the timer that wakes run for the next try has the one in between.
+  fail("no timer wakes run after a device lost in attach") unless win.after(1) { nil } == id + 2
+  t0 = LibWin.GetTickCount64
+  win.step
+  fail("a device lost in attach was made again at once") if win.canvas.attached?
+  while !win.canvas.attached? && LibWin.GetTickCount64 - t0 < 5000_u64
+    win.step
+    sleep(5)
+  end
+  fail("no target 5 s after a device lost in attach") unless win.canvas.attached?
+  fail("no frame was drawn after a device lost in attach") if win.ui.needs_frame?
 end
 
 def main : Int32
@@ -276,6 +381,10 @@ def main : Int32
   fail("no frame was drawn after a lost device") if win.ui.needs_frame?
   puts "device lost: recreated"
 
+  # And lost again while it is made anew.
+  lose_twice(win)
+  puts "device lost in attach: recreated"
+
   # Live resize: SetWindowPos sends WM_SIZE synchronously, and the window procedure
   # must lay out and draw before the loop runs. The button fills the client width.
   LibWin.SetWindowPos(win.handle, null, 0, 0, 480, 300, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
@@ -285,6 +394,24 @@ def main : Int32
   expected = r.right / d - 2 * PAD
   fail("button width after resize is #{button.bounds.w}, expected #{expected} (client #{r.right}x#{r.bottom} px)") unless (button.bounds.w - expected).abs < 0.01_f32
   puts "resize: #{r.right}x#{r.bottom} px, density #{d}"
+
+  # The same on a lost device: the resize drops the target, and the frame that this
+  # WM_SIZE draws makes it again, as large as the window is now.
+  canvas.lose_device
+  LibWin.SetWindowPos(win.handle, null, 0, 0, 560, 380, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  fail("the resize did not use lose_device") if canvas.losing_device?
+  fail("render target was not recreated after a resize on a lost device") unless canvas.attached?
+  LibWin.GetClientRect(win.handle, pointerof(r))
+  # PrintWindow sends a WM_PAINT, whose redraw would hide a wrong frame.
+  win.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { m == WM_PAINT }
+  shown = window_pixels(win)
+  win.hook = nil
+  bb = button.bounds
+  got = pixel(shown, r.right, d, bb.x + bb.w - 6, bb.y + bb.h / 2)
+  fail("after a resize on a lost device, the window shows #{hex(got)} at the button's right end") unless near?(got, button.hovered ? BUTTON_HOVER : BUTTON_BG)
+  got = pixel(shown, r.right, d, r.right / d - PAD / 2, r.bottom / d - PAD / 2)
+  fail("after a resize on a lost device, the window shows #{hex(got)} in its last corner") unless near?(got, BG)
+  puts "resize on a lost device: #{r.right}x#{r.bottom} px"
 
   # Moving to a 150 % display: Windows sends WM_DPICHANGED with the new DPI and a
   # suggested window rectangle. Text sizes are in DIPs and must not change; the
@@ -453,6 +580,39 @@ def main : Int32
   fail("text area holds #{notes.text.inspect}, expected \"Çalış\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
   puts "text area: ok"
 
+  # Context menu: a right click opens it and a click on a row picks it. The Menu key opens
+  # it too; the Space that picks there types nothing.
+  picked = [] of String
+  notes.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  post(win, WM_RBUTTONDOWN, 2_u64, at(win, notes.bounds.x + 10, notes.bounds.y + 10))
+  post(win, WM_RBUTTONUP, 0_u64, at(win, notes.bounds.x + 10, notes.bounds.y + 10))
+  win.step
+  pop = win.ui.overlay
+  fail("a right click did not open the menu") unless pop
+  row = pop.children[0].children[1].bounds
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, row.x + 10, row.y + 10))
+  post(win, WM_LBUTTONUP, 0_u64, at(win, row.x + 10, row.y + 10))
+  post(win, WM_KEYDOWN, VK_APPS, 1_i64)
+  post(win, WM_KEYDOWN, VK_SPACE, 1_i64)
+  post(win, WM_CHAR, 0x20_u64, 1_i64)
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"one\"]") unless picked == ["two", "one"]
+  fail("Space in the menu typed: #{notes.text.inspect}") unless notes.text == "Çalış\nşöğüt"
+  notes.menu = nil
+  # F10 is the app's: left to Windows, its release would open the window's own menu.
+  own = false
+  win.hook = ->(m : UInt32, _w : UInt64, _l : Int64) { own = true if m == WM_SYSCOMMAND; m == WM_SYSCOMMAND }
+  win.shortcut(Key::F10, primary: false) { picked << "F10"; nil }
+  win.ui.focus(button)
+  post(win, WM_SYSKEYDOWN, VK_F10, 1_i64)
+  post(win, WM_SYSKEYUP, VK_F10, 1_i64 | (3_i64 << 30))
+  win.step
+  win.hook = nil
+  win.ui.focus(notes)
+  fail("F10 did not reach the app") unless picked.last == "F10"
+  fail("F10 opened the window's own menu") if own
+  puts "menu: ok"
+
   # Dropdown: a posted click opens the list, a click on the third option picks it.
   win.step
   post(win, WM_LBUTTONDOWN, 1_u64, at(win, status.bounds.x + 10, status.bounds.y + 10))
@@ -547,6 +707,36 @@ def main : Int32
   end
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
   puts "inbox: ok"
+
+  # File dialogs: the suggested name comes back with the folder, its Turkish letters and
+  # its type's extension, Cancel runs no block, and one closes with its window.
+  picked = [] of String
+  home = ENV["USERPROFILE"]? || ""
+  win.save_file("şöğüt", types: {"Text" => ["txt"], "All files" => ["*"]}, folder: home) { |p| picked << p }
+  end_file_dialog(win, IDOK)
+  fail("the save dialog gave #{picked}, expected #{home}\\şöğüt.txt") unless picked == ["#{home}\\şöğüt.txt"]
+  # The shell's own threads go on after a dialog, so its DLLs have to stay.
+  fail("a closed file dialog took comdlg32.dll with it") if LibModule.GetModuleHandleW(wide("comdlg32.dll").to_unsafe).address == 0
+  win.open_files(types: {"Images" => ["png", "jpg"]}) { |l| picked.concat(l) }
+  end_file_dialog(win, IDCANCEL)
+  win.open_file { |p| picked << p }
+  end_file_dialog(win, IDCANCEL)
+  fail("cancelled dialogs gave #{picked}") unless picked.size == 1
+  # With its extension the name is a file that is there: Windows asks about that one, and
+  # No goes back to the dialog.
+  File.write("smoke_win32.txt", "")
+  win.save_file("smoke_win32", types: {"Text" => ["txt"]}, folder: Dir.current) { |p| picked << p }
+  save_over(win, IDNO)
+  save_over(win, IDYES)
+  wait_for(win, "answer from the save dialog") { !win.ui.blocked }
+  File.delete("smoke_win32.txt")
+  fail("saving over a file gave #{picked[1]?}") unless picked.size == 2 && picked[1].ends_with?("\\smoke_win32.txt")
+  under = Window.new("smoke dialog", 320, 200, Label.new("dialog"))
+  under.open_folder { |p| picked << p }
+  d = file_dialog(under)
+  under.close
+  fail("a closed window's file dialog stayed open") unless LibDialog.IsWindow(d) == 0 && picked.size == 2
+  puts "file dialogs: ok"
 
   # run's loop must end on WM_CLOSE (and close the window). The first timer shows a
   # timer wakes the wait; after it only a send from another thread can, and that
@@ -669,8 +859,31 @@ def main : Int32
   fail("the see-through target survived a lost device") if tw.canvas.attached?
   tw.step
   fail("the see-through window did not draw again after a lost device") unless tw.layered_alpha(r.right // 2, r.bottom // 2) >= 200
+  # And one that a resize meets.
+  tw.canvas.lose_device
+  LibWin.SetWindowPos(tw.handle, null, 0, 0, 390, 240, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  fail("the see-through resize did not use lose_device") if tw.canvas.losing_device?
+  LibWin.GetClientRect(tw.handle, pointerof(r))
+  middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+  corner = tw.layered_alpha(r.right - 1, r.bottom - 1)
+  fail("after a resize on a lost device the see-through alphas are #{middle} and #{corner}, expected about 204 and 0") unless middle >= 200 && corner == 0
+  # And one lost again while it is made anew.
+  lose_twice(tw)
+  middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+  fail("after a device lost in attach the see-through middle alpha is #{middle}, expected about 204") unless middle >= 200
   tw.close
   puts "transparent window ok"
+
+  # A new device lost in its first frame is not made again at once either.
+  probe = LossProbe.new
+  lw = Window.new("smoke lost device", 200, 100, probe, show: false)
+  probe.canvas = lw.canvas
+  lw.show
+  2.times { lw.step }
+  fail("the target survived a device lost in its first frame") if lw.canvas.attached?
+  fail("a window whose new devices are lost drew #{probe.frames} frames at once, expected 1") unless probe.frames == 1
+  lw.close
+  puts "device lost in its first frame: ok"
   puts "smoke ok"
   0
 end
