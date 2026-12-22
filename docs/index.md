@@ -33,7 +33,7 @@ what changed, and an idle window uses no CPU.
   progress bars, toggles, radio groups, tabs, panels, images, modal dialogs,
   scrolling, with round corners and colours you can set. See [Widgets](widgets.md).
 - **Text that works**: selection, word moves, undo and redo, copy and paste,
-  Turkish and other non-ASCII text with an embedded Noto Sans, inline IME on
+  Turkish and other non-ASCII text in kilim's own typeface or yours, inline IME on
   macOS. See [Text and fonts](text.md).
 - **App plumbing**: timers, window shortcuts, a typed inbox for results from
   background threads, hidden windows for tray apps. See

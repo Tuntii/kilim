@@ -33,6 +33,7 @@ pub import kilim/event
 pub import kilim/window
 pub import kilim/css
 pub import kilim/style
+pub import kilim/face
 import kilim/report
 
 
@@ -45,6 +46,16 @@ end
 
 pub def telemetry=(on : Bool) : Nil
   Kilim::Report::Report.enabled = on
+end
+
+# The typeface of every text whose font names none: Kilim Sans, or another of your
+# choice, set before the window opens (docs/text.md).
+pub def face : Kilim::Face::Face
+  Kilim::Face::Face.default
+end
+
+pub def face=(f : Kilim::Face::Face) : Nil
+  Kilim::Face::Face.default = f
 end
 
 # A stylesheet for `window.stylesheet =`: CSS-like rules over kilim's default look
@@ -86,10 +97,10 @@ pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widge
   w
 end
 
-# size and bold set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
+# size, bold and face set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
 # color sets its colour (`Kilim.hex("#0f766e")`); muted: true draws it in the palette's muted colour.
-pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Label::Label
-  font = size == Kilim::Canvas::DEFAULT_FONT_SIZE && !bold ? nil : Kilim::Canvas::Font.new(size, bold)
+pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false, id : String? = nil, classes : String = "", style : String? = nil, face : Kilim::Face::Face? = nil) : Kilim::Label::Label
+  font = size == Kilim::Canvas::DEFAULT_FONT_SIZE && !bold && face.nil? ? nil : Kilim::Canvas::Font.new(size, bold, face: face)
   w = Kilim::Label::Label.new(text, color, wrap, font, muted)
   styled(w, id, classes, style)
   w

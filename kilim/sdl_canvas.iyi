@@ -9,13 +9,11 @@ import std/float
 import kilim/sdl::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
+import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
-
-# Font embedded in the program (Noto Sans Regular, OFL: assets/fonts/OFL.txt).
-FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
 
 # A rasterized string, reused until evicted.
 struct TextTexture
@@ -36,22 +34,27 @@ pub class SdlCanvas < Canvas
   getter density : Float32
 
   def initialize(@renderer : Void*, @density : Float32)
-    @font = open_font(FONT_SIZE, false)
+    @face = Face.default
+    @font = open_font(FONT_SIZE, false, @face)
     sdl_fatal("TTF_OpenFontIO") if @font.address == 0
-    @fonts = {} of Tuple(Float32, Bool) => Void*
+    @fonts = {} of Tuple(Float32, Bool, Face?) => Void*
     @clips = [] of Rect
-    @sizes = {} of Tuple(String, Float32, Bool) => Size
-    @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool) => TextTexture
+    @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
+    @textures = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?) => TextTexture
     @images = ImageCache.new
     LibSDL3.SDL_SetRenderDrawBlendMode(@renderer, LibSDL3::BLENDMODE_BLEND)
   end
 
-  # The embedded face at *size* (logical units), bold or not; null if SDL_ttf refused it.
-  def open_font(size : Float32, bold : Bool) : Void*
-    io = LibSDL3.SDL_IOFromConstMem(FONT_DATA.to_unsafe.as(Void*), FONT_DATA.bytesize.to_u64)
-    sdl_fatal("SDL_IOFromConstMem") if io.address == 0
-    f = LibTTF.TTF_OpenFontIO(io, true, size * @density)
-    LibTTF.TTF_SetFontStyle(f, 1_u32) if bold && f.address != 0
+  # *face* at *size* (logical units), bold or not; Kilim Sans if SDL_ttf refused it,
+  # null if it refused that too. SDL_ttf reads the face's data as it draws: @face and
+  # the keys of @fonts keep it alive.
+  def open_font(size : Float32, bold : Bool, face : Face) : Void*
+    data = face.cut(bold).data
+    io = LibSDL3.SDL_IOFromConstMem(data.to_unsafe.as(Void*), data.bytesize.to_u64)
+    f = io.address == 0 ? io : LibTTF.TTF_OpenFontIO(io, true, size * @density)
+    return open_font(size, bold, KILIM_SANS) if f.address == 0 && face != KILIM_SANS
+    LibTTF.TTF_SetFontHinting(f, 4) if f.address != 0
+    LibTTF.TTF_SetFontStyle(f, 1_u32) if bold && face.bold.nil? && f.address != 0
     f
   end
 
@@ -59,11 +62,11 @@ pub class SdlCanvas < Canvas
   # default one if another could not be opened.
   def ttf(font : Font) : Void*
     return @font if font.default?
-    key = {font.size, font.bold}
+    key = {font.size, font.bold, font.face}
     if f = @fonts[key]?
       return f
     end
-    f = open_font(font.size, font.bold)
+    f = open_font(font.size, font.bold, font.face || @face)
     return @font if f.address == 0
     @fonts[key] = f
     f
@@ -111,7 +114,7 @@ pub class SdlCanvas < Canvas
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty? || @font.address == 0
-    key = {s, c.r, c.g, c.b, c.a, font.size, font.bold}
+    key = {s, c.r, c.g, c.b, c.a, font.size, font.bold, font.face}
     t = @textures[key]?
     unless t
       surface = LibTTF.TTF_RenderText_Blended(ttf(font), s.to_unsafe, s.bytesize.to_u64, sdl_color(c))
@@ -161,7 +164,7 @@ pub class SdlCanvas < Canvas
 
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
-    key = {s, font.size, font.bold}
+    key = {s, font.size, font.bold, font.face}
     if m = @sizes[key]?
       return m
     end
@@ -242,10 +245,10 @@ pub class SdlCanvas < Canvas
   @renderer : Void*
   @font : Void*
   # Fonts other than the default, by size and boldness.
-  @fonts : Hash(Tuple(Float32, Bool), Void*)
+  @fonts : Hash(Tuple(Float32, Bool, Face?), Void*)
   @clips : Array(Rect)
-  @sizes : Hash(Tuple(String, Float32, Bool), Size)
-  @textures : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool), TextTexture)
+  @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
+  @textures : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), TextTexture)
   # Textures of images, by image.
   @images : ImageCache
 end

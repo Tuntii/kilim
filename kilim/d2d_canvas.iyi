@@ -16,18 +16,25 @@ import kilim/win32::*
 import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
+import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/theme::*
 import kilim/report::{Report}
 
-# The same embedded font as SdlCanvas (Noto Sans Regular, OFL: assets/fonts/OFL.txt),
-# so both backends look alike. Characters it lacks (emoji, CJK) come from
-# DirectWrite's system fallback.
-FONT_DATA     = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
-FONT_FAMILY   = "Noto Sans"
-# Without IDWriteFactory5 (Windows 10 before 1703) the font cannot be loaded from memory.
+# Without IDWriteFactory5 (Windows 10 before 1703) a font cannot be loaded from memory.
+# Characters a face lacks (emoji, CJK) come from DirectWrite's system fallback.
 SYSTEM_FAMILY = "Segoe UI"
+
+# A Face as DirectWrite takes it: a one-font collection and the family in it. A null
+# collection is the system's.
+struct DwFace
+  getter collection : Void*
+  getter family : String
+
+  def initialize(@collection : Void*, @family : String)
+  end
+end
 
 # A laid-out string, reused until evicted (layouts do not depend on colour or target).
 struct TextLayout
@@ -49,7 +56,7 @@ SMOOTH = 0_u32
 
 pub class D2dCanvas < Canvas
   getter density : Float32
-  # The family text is drawn in: FONT_FAMILY, or SYSTEM_FAMILY if it could not be loaded.
+  # The default font's family, or SYSTEM_FAMILY if it could not be loaded.
   getter font_family : String
 
   def initialize
@@ -57,7 +64,8 @@ pub class D2dCanvas < Canvas
     @factory = null
     @dwrite = null
     @font_loader = null
-    @fonts = null
+    @face = Face.default
+    @faces = {} of Face => DwFace
     @font_family = SYSTEM_FAMILY
     @format = null
     @d3d = null
@@ -74,9 +82,9 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
-    @layouts = {} of Tuple(String, Float32, Bool) => TextLayout
-    @formats = {} of Tuple(Float32, Bool) => Void*
-    @heights = {} of Tuple(Float32, Bool) => Float32
+    @layouts = {} of Tuple(String, Float32, Bool, Face?) => TextLayout
+    @formats = {} of Tuple(Float32, Bool, Face?) => Void*
+    @heights = {} of Tuple(Float32, Bool, Face?) => Float32
     @images = ImageCache.new
     @lose_device = false
     # A see-through window's drawing: a DIB with alpha, shown by UpdateLayeredWindow.
@@ -93,24 +101,26 @@ pub class D2dCanvas < Canvas
     # IDWriteFactory5 if there is one (its vtable starts with IDWriteFactory's), else IDWriteFactory.
     iid = guid(0x958db99a_u32, 0xbe2a_u16, 0x4f09_u16, StaticArray[0xaf_u8, 0x7d_u8, 0x65_u8, 0x18_u8, 0x98_u8, 0x03_u8, 0xd1_u8, 0xd3_u8])
     if LibDWrite.DWriteCreateFactory(0_u32, pointerof(iid), pointerof(@dwrite)) >= 0
-      load_font
+      open_loader
     else
       iid = guid(0xb859ee5a_u32, 0xd838_u16, 0x4b5b_u16, StaticArray[0xa2_u8, 0xe8_u8, 0x1a_u8, 0xdc_u8, 0x7d_u8, 0x93_u8, 0xdb_u8, 0x48_u8])
       hr_fatal(LibDWrite.DWriteCreateFactory(0_u32, pointerof(iid), pointerof(@dwrite)), "DWriteCreateFactory")
     end
-    @format = new_format(FONT_SIZE, false)
+    @font_family = face(@face, false).family
+    @format = new_format(FONT_SIZE, false, @face)
     @line_h = layout(" ").size.h
   end
 
-  # A text format in the family at *size*, regular or bold (weight 700). The
-  # embedded collection has only the regular face: DirectWrite simulates bold.
-  def new_format(size : Float32, bold : Bool) : Void*
-    family = wide(@font_family)
+  # A text format in *face* at *size*, regular or bold (weight 700). A collection has
+  # only the one font: DirectWrite simulates bold unless that font is a bold one.
+  def new_format(size : Float32, bold : Bool, face : Face) : Void*
+    from = face(face, bold)
+    family = wide(from.family)
     locale = wide("en-us")
     made = null
     # IDWriteFactory::CreateTextFormat(family, collection, weight, style, stretch, size, locale, out)
     create = com(Proc(Void*, UInt16*, Void*, UInt32, UInt32, UInt32, Float32, UInt16*, Void**, Int32), slot(@dwrite, 15))
-    hr_fatal(create.call(@dwrite, family.to_unsafe, @fonts, bold ? 700_u32 : 400_u32, 0_u32, 5_u32, size, locale.to_unsafe, pointerof(made)), "CreateTextFormat")
+    hr_fatal(create.call(@dwrite, family.to_unsafe, from.collection, bold ? 700_u32 : 400_u32, 0_u32, 5_u32, size, locale.to_unsafe, pointerof(made)), "CreateTextFormat")
     # IDWriteTextFormat::SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
     com(Proc(Void*, UInt32, Int32), slot(made, 5)).call(made, 1_u32)
     made
@@ -119,52 +129,75 @@ pub class D2dCanvas < Canvas
   # The format for *font*, made on first use and kept until close.
   def format(font : Font) : Void*
     return @format if font.default?
-    key = {font.size, font.bold}
+    key = {font.size, font.bold, font.face}
     if f = @formats[key]?
       return f
     end
-    f = new_format(font.size, font.bold)
+    f = new_format(font.size, font.bold, font.face || @face)
     @formats[key] = f
     f
   end
 
-  # FONT_DATA as a one-font collection in @fonts. On any failure @fonts stays null
-  # and text uses SYSTEM_FAMILY from the system collection.
-  def load_font : Nil
+  # The loader that reads fonts from memory; without one @font_loader stays null.
+  def open_loader : Nil
     # IDWriteFactory5::CreateInMemoryFontFileLoader, IDWriteFactory::RegisterFontFileLoader
     return if com(Proc(Void*, Void**, Int32), slot(@dwrite, 44)).call(@dwrite, pointerof(@font_loader)) < 0
     if com(Proc(Void*, Void*, Int32), slot(@dwrite, 13)).call(@dwrite, @font_loader) < 0
       release(@font_loader)
       @font_loader = null
-      return
     end
+  end
+
+  # *face* (its bold for bold) for DirectWrite, loaded on first use and kept until close. One it cannot
+  # read is Kilim Sans, and if that fails too, the system's SYSTEM_FAMILY.
+  def face(face : Face, bold : Bool) : DwFace
+    cut = face.cut(bold)
+    if f = @faces[cut]?
+      return f
+    end
+    f = load(cut)
+    # Not kept under cut: a face without a bold is the same cut for both weights.
+    return face(KILIM_SANS, bold) if f.nil? && face != KILIM_SANS
+    f ||= DwFace.new(null, SYSTEM_FAMILY)
+    @faces[cut] = f
+    f
+  end
+
+  def load(face : Face) : DwFace?
+    return nil if @font_loader.address == 0
     file = builder = set = coll = null
     # IDWriteInMemoryFontFileLoader::CreateInMemoryFontFileReference(factory, data, size, owner, out);
     # a null owner makes the loader keep its own copy of the data.
-    ok = com(Proc(Void*, Void*, Void*, UInt32, Void*, Void**, Int32), slot(@font_loader, 4)).call(@font_loader, @dwrite, FONT_DATA.to_unsafe.as(Void*), FONT_DATA.bytesize.to_u32, null, pointerof(file)) >= 0
+    ok = com(Proc(Void*, Void*, Void*, UInt32, Void*, Void**, Int32), slot(@font_loader, 4)).call(@font_loader, @dwrite, face.data.to_unsafe.as(Void*), face.data.bytesize.to_u32, null, pointerof(file)) >= 0
     # IDWriteFactory5::CreateFontSetBuilder, IDWriteFontSetBuilder1::AddFontFile, ::CreateFontSet
     ok = ok && com(Proc(Void*, Void**, Int32), slot(@dwrite, 43)).call(@dwrite, pointerof(builder)) >= 0
     ok = ok && com(Proc(Void*, Void*, Int32), slot(builder, 7)).call(builder, file) >= 0
     ok = ok && com(Proc(Void*, Void**, Int32), slot(builder, 6)).call(builder, pointerof(set)) >= 0
     # IDWriteFactory3::CreateFontCollectionFromFontSet
     ok = ok && com(Proc(Void*, Void*, Void**, Int32), slot(@dwrite, 37)).call(@dwrite, set, pointerof(coll)) >= 0
-    if ok
-      # IDWriteFontCollection::FindFamilyName: the file must really be that family.
-      name = wide(FONT_FAMILY)
-      index = 0_u32
-      exists = 0
-      com(Proc(Void*, UInt16*, UInt32*, Int32*, Int32), slot(coll, 5)).call(coll, name.to_unsafe, pointerof(index), pointerof(exists))
-      ok = exists != 0
-    end
+    name = ok ? family_name(coll) : nil
     release(file)
     release(builder)
     release(set)
-    if ok
-      @fonts = coll
-      @font_family = FONT_FAMILY
-    else
-      release(coll)
-    end
+    return DwFace.new(coll, name) if name
+    release(coll)
+    nil
+  end
+
+  # The name of the collection's first family; nil for a file with no font in it.
+  def family_name(coll : Void*) : String?
+    family = names = null
+    # IDWriteFontCollection::GetFontFamily, IDWriteFontFamily::GetFamilyNames
+    return nil if com(Proc(Void*, UInt32, Void**, Int32), slot(coll, 4)).call(coll, 0_u32, pointerof(family)) < 0
+    ok = com(Proc(Void*, Void**, Int32), slot(family, 6)).call(family, pointerof(names)) >= 0
+    size = 0_u32
+    # IDWriteLocalizedStrings::GetStringLength, ::GetString (its size counts the final NUL)
+    ok = ok && com(Proc(Void*, UInt32, UInt32*, Int32), slot(names, 7)).call(names, 0_u32, pointerof(size)) >= 0
+    buf = Pointer(UInt16).malloc(size.to_u64 + 1)
+    ok = ok && com(Proc(Void*, UInt32, UInt16*, UInt32, Int32), slot(names, 8)).call(names, 0_u32, buf, size + 1) >= 0
+    release(names)
+    release(family)
+    ok ? from_wide(buf, size.to_i32) : nil
   end
 
   pub def attached? : Bool
@@ -655,7 +688,7 @@ pub class D2dCanvas < Canvas
     # The core face: a spacing-only font has the same height, not a second face.
     font = font.core
     return @line_h if font.default?
-    key = {font.size, font.bold}
+    key = {font.size, font.bold, font.face}
     if h = @heights[key]?
       return h
     end
@@ -694,7 +727,8 @@ pub class D2dCanvas < Canvas
     release(@format)
     @formats.each_value { |f| release(f) }
     @formats.clear
-    release(@fonts)
+    @faces.each_value { |f| release(f.collection) }
+    @faces.clear
     unless @font_loader.address == 0
       # IDWriteFactory::UnregisterFontFileLoader
       com(Proc(Void*, Void*, Int32), slot(@dwrite, 14)).call(@dwrite, @font_loader)
@@ -702,7 +736,7 @@ pub class D2dCanvas < Canvas
     end
     release(@dwrite)
     release(@factory)
-    @format = @fonts = @font_loader = @dwrite = @factory = null
+    @format = @font_loader = @dwrite = @factory = null
   end
 
   def drop_target : Nil
@@ -731,7 +765,7 @@ pub class D2dCanvas < Canvas
   end
 
   def layout(s : String, font : Font = Font.new) : TextLayout
-    key = {s, font.size, font.bold}
+    key = {s, font.size, font.bold, font.face}
     # A hit moves to the end; the first entry is the one used least lately.
     if t = @layouts.delete(key)
       @layouts[key] = t
@@ -759,8 +793,10 @@ pub class D2dCanvas < Canvas
   end
 
   def new_brush(target : Void*) : Void*
-    # D2D1_ANTIALIAS_MODE_ALIASED for shapes; text keeps its own (ClearType/grayscale).
+    # D2D1_ANTIALIAS_MODE_ALIASED for shapes; SetTextAntialiasMode: grayscale (2), as on
+    # the other platforms, so glyphs have no colour fringes (ClearType's).
     com(Proc(Void*, UInt32, Nil), slot(target, 32)).call(target, ALIASED)
+    com(Proc(Void*, UInt32, Nil), slot(target, 34)).call(target, 2_u32)
     c = LibD2D::ColorF.new
     c.a = 1_f32
     brush = null
@@ -801,7 +837,7 @@ pub class D2dCanvas < Canvas
   @factory : Void*
   @dwrite : Void*
   @font_loader : Void*
-  @fonts : Void*
+  @faces : Hash(Face, DwFace)
   @format : Void*
   @d3d : Void*
   @d3d_context : Void*
@@ -821,10 +857,10 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @smooth : Bool = false
-  @layouts : Hash(Tuple(String, Float32, Bool), TextLayout)
+  @layouts : Hash(Tuple(String, Float32, Bool, Face?), TextLayout)
   # Formats of fonts other than the default, and their line heights.
-  @formats : Hash(Tuple(Float32, Bool), Void*)
-  @heights : Hash(Tuple(Float32, Bool), Float32)
+  @formats : Hash(Tuple(Float32, Bool, Face?), Void*)
+  @heights : Hash(Tuple(Float32, Bool, Face?), Float32)
   # Bitmaps made on @target, by image.
   @images : ImageCache
   @lose_device : Bool

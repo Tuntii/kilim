@@ -284,7 +284,7 @@ def main : Int32
   text = Kilim.column([
     Kilim.label("Heading", size: 22, bold: true),
     Kilim.label("Bold body text", bold: true),
-    Kilim.label("Regular body text in the embedded Noto Sans: çğıİöşü."),
+    Kilim.label("Regular body text in Kilim Sans: çğıİöşü."),
     area,
   ] of Widget, padding: 16, spacing: 8)
   shoot(dir, "text", 440, 280, text) { |win| win.ui.focus(area); nil }

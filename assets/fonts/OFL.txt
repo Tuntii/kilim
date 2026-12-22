@@ -1,3 +1,5 @@
+KilimSans-Regular.ttf and KilimSans-Bold.ttf: Copyright 2026 The kilim authors (https://github.com/Tuntii/kilim); its Greek, Cyrillic and
+symbols, and NotoSans-Regular.ttf:
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
