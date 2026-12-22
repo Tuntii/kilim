@@ -24,7 +24,8 @@ From nothing to a window with a working button, in four steps.
      count = Kilim.label("0")
      n = 0
      inc = Kilim.button("Increment", -> { n += 1; count.text = n.to_s; nil })
-     Kilim.window("Counter", 240, 120, Kilim.column([count, inc] of Widget, padding: 12, spacing: 8)).run
+     root = Kilim.column([count, inc] of Widget, padding: 12, spacing: 8)
+     Kilim.window("Counter", 240, 120, root).run
      0
    end
 

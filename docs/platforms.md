@@ -39,6 +39,20 @@ Kilim Sans, regular and bold (about 640 KB).
 - **Skipping what is out of view.** Rows scrolled out of view are not drawn,
   and rendered text is reused.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/readme/performance-dark.svg">
+  <img src="../assets/readme/performance-light.svg" alt="Time one action takes in a 10 000-row kilim app, log scale, against one frame at 60 Hz (16.7 ms): window resized 2.3 ms, one row's text changed 0.509 ms, keystroke in a 10 000-line text area 0.238 ms, keystroke in a text box 0.108 ms, a frame where nothing changed 0.085 ms, a 10 000-row list view drawn 0.003 ms, pointer moved 0.002 ms" width="760">
+</picture>
+
+Every action fits many times into one frame at 60 Hz. These are the medians of
+[`bench/core.iyi`](../bench/core.iyi) on Linux x86-64, measured on 20 December 2026; CI
+runs it on every platform.
+
+![A list of 10 000 rows scrolled faster and faster, with the time of each frame shown above it, about 3 ms](../assets/readme/scroll.gif)
+
+The number above the list is the frame time measured in the clip itself: software
+rendering at 2x on a Linux server, so a desktop GPU does better.
+
 Median milliseconds for a frame of the to-do list in which everything is laid
 out and drawn again (after a resize), on a Windows desktop, iyi 0.22.0
 (`bench/core.iyi` is layout and drawing without a window; `bench/render.iyi`
@@ -52,7 +66,8 @@ adds Direct2D and presenting to a real window):
 
 Typing 50 characters into a 10,000-row window, with a frame after each, takes
 about 28 ms in a debug build and 14 ms with `--release`: only the text field is
-laid out and repainted again.
+laid out and repainted again. Most of what is left is Direct2D handing the frame to
+the GPU and DXGI presenting it, about 0.17 ms a frame.
 
 ## Scaling and displays
 
@@ -78,10 +93,15 @@ writes a screenshot, and the benchmarks.
 CI has no real screen, so some things are checked by hand before releases:
 typing from a real keyboard (Turkish, AltGr), a real IME, wheel and trackpad
 scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
-[README](https://github.com/Tuntii/kilim#contributing).
+[contributing guide](contributing.md#what-ci-cannot-see).
 
 ## Not supported yet
 
-Multiple windows per process, menus, accessibility (screen readers), inline
-IME composition on Windows and Linux, Wayland as a native backend, mobile and
-web. See the [roadmap](../ROADMAP.md).
+- Multiple windows per process, a menu bar and context menus.
+- Accessibility (screen readers) and a high-contrast theme.
+- Styled spans inside one text.
+- Inline IME composition on Windows and Linux: until text is committed, the input
+  method shows it in its own window.
+- Wayland as a native backend, mobile and web.
+
+See the [roadmap](../ROADMAP.md).

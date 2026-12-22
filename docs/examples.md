@@ -20,6 +20,8 @@ list. With `KILIM_SELFTEST=out.bmp` it drives itself instead: it clicks, types
 and scrolls through injected events, checks the result down to pixel colours,
 writes a screenshot and exits. CI runs it this way on every platform.
 
+![The to-do example: typing tasks, ticking one off, scrolling the list and deleting a row](../assets/readme/demo.gif)
+
 ## Documentation screenshots
 
 [`docs_shots.iyi`](../examples/docs_shots.iyi): the pictures in these docs. It

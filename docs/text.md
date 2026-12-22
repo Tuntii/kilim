@@ -81,7 +81,7 @@ typeface of the whole app; `face:` changes one text's:
 ```iyi
 import github.com/tuntii/kilim/kilim/noto_sans::{NOTO_SANS}
 
-Kilim.face = NOTO_SANS          # what kilim used up to 0.14
+Kilim.face = NOTO_SANS          # what kilim used up to 0.14; adds about 620 KB
 
 MINE = Kilim::Face::Face.new({{ read_file("#{__DIR__}/my.ttf") }})
 title = Kilim.label("Settings", size: 22, face: MINE)

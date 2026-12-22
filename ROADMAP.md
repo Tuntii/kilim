@@ -13,7 +13,7 @@ The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
 sync and an MCP server, built with kilim in its own repository. What
 loser needs and kilim lacks comes first.
 
-## Where we are (v0.8.0, December 2026)
+## Where we are (v0.16, December 2026)
 
 Releases ran ahead of the plan: by December 2026 kilim had shipped most of
 what was planned up to July 2027. What shipped, release by release, is under
@@ -21,9 +21,13 @@ what was planned up to July 2027. What shipped, release by release, is under
 
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
   resize. Widgets: label (wrapping, font size and weight), button, checkbox,
-  text field and multi-line text area (selection, word moves, undo/redo),
-  selectable list (hover, drag and drop between lists), dropdown, image view,
-  confirmation dialog.
+  toggle, radio group, slider, progress bar, tabs, panel, text field and
+  multi-line text area (selection, word moves, undo/redo), selectable list
+  (hover, drag and drop between lists), dropdown, image view, confirmation dialog.
+- Stylesheets: CSS-like rules with states, variables and widget parts; gradients,
+  shadows, uneven corners and borders, opacity and transitions.
+- Kilim Sans, a typeface of its own, or one the app chooses; vector paths;
+  see-through windows on Windows.
 - Timers, window shortcuts, a typed inbox for results from background
   threads, and windows that open hidden (`show: false`, `show`/`hide`).
 - Light and dark palettes; PNG and JPEG images on every backend.
@@ -37,7 +41,8 @@ what was planned up to July 2027. What shipped, release by release, is under
   arm64 and x86-64 (the last two cross-compiled, as iyi has no compiler
   there). Unit tests, smoke tests, a self-driving to-do app with screenshots,
   and benchmarks.
-- Performance numbers are in the README's Status section.
+- Performance numbers are in
+  [Platforms and performance](docs/platforms.md#what-kilim-does-to-stay-fast).
 
 ## What 1.0 contains
 
@@ -91,6 +96,13 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.16.0 | Dec 2026 | The scrollbar drags; a radius for each corner, a width and a colour for each border, `opacity` on widgets, parts and in transitions. |
+| v0.15.0 | Dec 2026 | **Kilim Sans**, kilim's own typeface, and `Kilim.face =` for another; each change is painted on its own. |
+| v0.14.0 | Dec 2026 | Letter spacing, line height, text alignment and the pointer's cursor in stylesheets. |
+| v0.13.0 | Dec 2026 | Vector paths, filled and stroked, anti-aliased on every backend. |
+| v0.12.0 | Dec 2026 | Gradients, rounded and blurred images, see-through windows on Windows. |
+| v0.11.0 | Dec 2026 | Widget parts in stylesheets (`slider::thumb`, `list-view::row`). |
+| v0.10.0 | Dec 2026 | Border widths, soft shadows and colour transitions; anonymous error reports while developing. |
 | v0.9.0 | Dec 2026 | **Stylesheets**: CSS-like rules with selectors, states, variables, `@light`/`@dark`, classes, ids and inline styles, in an indented easy form or plain CSS; kilim's own look is a default sheet. |
 | v0.8.0 | Dec 2026 | Font sizes and weights in `Canvas` on every backend (synthetic bold); `Image.from_jpeg`, a baseline JPEG decoder in iyi; the list marks the row under the pointer (`Widget#pointer_move`, `Palette#row_hover`). |
 | v0.7.0 | Dec 2026 | Images: `Canvas#draw_image` on every backend, `ImageView`, `ImageCache`; light and dark palettes (`win.palette =`), `system_dark?`. |
