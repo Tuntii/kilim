@@ -174,6 +174,17 @@ def rewrite_links(body, src, prefix):
     return re.sub(r'href="([^"]+)"', fix, body)
 
 
+def copy_pictures(body, src, out_dir):
+    """Pictures under assets/ are copied to img/, next to the pages."""
+    def fix(m):
+        path = os.path.normpath(os.path.join(ROOT, os.path.dirname(src), m.group(2)))
+        os.makedirs(os.path.join(out_dir, "img"), exist_ok=True)
+        shutil.copy(path, os.path.join(out_dir, "img"))
+        return '%s="img/%s"' % (m.group(1), os.path.basename(path))
+
+    return re.sub(r'\b(src|srcset)="((?:\.\./)*assets/[^"]+)"', fix, body)
+
+
 def toc_html(tokens):
     items = []
     for t in tokens:
@@ -329,7 +340,7 @@ def main():
         if src in CODE_FROM:
             check_code(src, text)
         body, tokens = md(text)
-        body = rewrite_links(body, src, "")
+        body = copy_pictures(rewrite_links(body, src, ""), src, args.out)
         index_page(title, out, body)
         write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens)))
 

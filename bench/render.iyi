@@ -1,6 +1,6 @@
 # Rendering benchmarks: frames in a real window, text included.
 # Run: iyi run bench/render.iyi (Windows: native backend; add -Dsdl for SDL, which
-# needs SDL on PATH / IYI_LIBRARY_PATH, see README).
+# needs SDL on PATH / IYI_LIBRARY_PATH, see docs/installation.md).
 
 module bench/render
 
