@@ -68,6 +68,14 @@ pub class RecordCanvas < Canvas
     end
   end
 
+  pub def push_opacity(a : Float32) : Nil
+    record("fade #{a}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
+  end
+
+  pub def pop_opacity : Nil
+    record("unfade", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
+  end
+
   pub def clear_transparent(r : Rect) : Nil
     record("clear #{r.x},#{r.y},#{r.w},#{r.h}", Color.new(0_u8, 0_u8, 0_u8, 0_u8))
   end

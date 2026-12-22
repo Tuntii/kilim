@@ -131,7 +131,7 @@ pub class Tabs < Widget
     end
     return if @pages.empty?
     pg = @pages[@selected]
-    pg.draw(c) if c.visible?(pg.bounds)
+    pg.paint(c) if c.visible?(pg.bounds)
   end
 
   pub def pointer_move(x : Float32, y : Float32) : Bool

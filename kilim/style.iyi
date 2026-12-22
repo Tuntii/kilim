@@ -5,6 +5,7 @@ module kilim/style
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Color, Font, DEFAULT_FONT_SIZE}
 import kilim/gradient::{Gradient}
+import kilim/corners::{Corners}
 
 pub struct Insets
   getter t : Float32
@@ -39,6 +40,8 @@ pub class Style
   property accent : Color = CLEAR
   property muted : Color = CLEAR
   property radius : Float32 = 0_f32
+  # The four radii when they differ (radius is then the largest); nil: all are radius.
+  property corners : Corners? = nil
   property gap : Float32 = 0_f32
   property font_size : Float32 = DEFAULT_FONT_SIZE
   property height : Float32 = 0_f32
@@ -53,6 +56,11 @@ pub class Style
   property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
   # The outline's width: 1 is the one-pixel outline, 0 none.
   property border_width : Float32 = 1_f32
+  # The four widths when they differ (border_width is then the largest); nil: all are
+  # border_width.
+  property border_sides : Insets? = nil
+  # How much of the widget, with all it holds, shows: 1 all of it, 0 nothing.
+  property opacity : Float32 = 1_f32
   # A part's width (a part's height is `height`); 0: what the widget derives.
   property width : Float32 = 0_f32
   # One outer shadow; a transparent colour is none.
@@ -69,12 +77,20 @@ pub class Style
   # A gradient drawn instead of background; nil: none. It does not animate.
   property gradient : Gradient? = nil
 
-  # The background, gradient or colour, over r with corners rounded by radius.
+  # The background, gradient or colour, over r with corners rounded by radius, or by the
+  # style's own where they differ.
   pub def paint_background(c : Canvas, r : Rect, radius : Float32) : Nil
-    if g = @gradient
+    Style.fill(c, r, radius, @corners, @background, @gradient)
+  end
+
+  # g, or bg without one, over r with its corners rounded by k, or by radius without one.
+  pub def self.fill(c : Canvas, r : Rect, radius : Float32, k : Corners?, bg : Color, g : Gradient?) : Nil
+    if k
+      k.each(c, r, 0_f32) { |q| fill(c, r, q, nil, bg, g) } if g || bg.a > 0
+    elsif g
       c.fill_gradient(r, radius, g)
-    elsif @background.a > 0
-      c.fill_round_rect(r, radius, @background)
+    elsif bg.a > 0
+      c.fill_round_rect(r, radius, bg)
     end
   end
 
@@ -113,6 +129,7 @@ pub class Style
     s.accent = @accent
     s.muted = @muted
     s.radius = @radius
+    s.corners = @corners
     s.gap = @gap
     s.font_size = @font_size
     s.height = @height
@@ -124,6 +141,8 @@ pub class Style
     s.cursor = @cursor
     s.padding = @padding
     s.border_width = @border_width
+    s.border_sides = @border_sides
+    s.opacity = @opacity
     s.width = @width
     s.shadow_x = @shadow_x
     s.shadow_y = @shadow_y
@@ -189,6 +208,13 @@ pub class Style
       {@radius, @gap, @font_size, @height, @min_width, @padding.t, @padding.r, @padding.b, @padding.l, @letter_spacing, @line_height}.each { |n| b << n << ';' }
       {@width, @border_width, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @tr_background, @tr_color, @tr_border, @tr_accent}.each { |n| b << n << ';' }
       b << @bold << ';' << @text_align << ';' << @cursor.value
+      if k = @corners
+        b << ";k" << k.tl << ',' << k.tr << ',' << k.br << ',' << k.bl
+      end
+      if w = @border_sides
+        b << ";w" << w.t << ',' << w.r << ',' << w.b << ',' << w.l
+      end
+      b << ";o" << @opacity if @opacity != 1
       if g = @gradient
         b << ';' << g.key
       end
@@ -197,7 +223,8 @@ pub class Style
 
   pub def same?(o : Style) : Bool
     layout_same?(o) && inherit_same?(o) && @background == o.background && @border_color == o.border_color &&
-      @radius == o.radius && @border_width == o.border_width && @shadow_color == o.shadow_color &&
+      @radius == o.radius && @corners == o.corners && @border_width == o.border_width &&
+      @border_sides == o.border_sides && @opacity == o.opacity && @shadow_color == o.shadow_color &&
       @shadow_x == o.shadow_x && @shadow_y == o.shadow_y && @shadow_blur == o.shadow_blur &&
       @shadow_spread == o.shadow_spread && @tr_background == o.tr_background && @tr_color == o.tr_color &&
       @tr_border == o.tr_border && @tr_accent == o.tr_accent && same_gradient?(o)

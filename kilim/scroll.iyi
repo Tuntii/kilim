@@ -111,7 +111,7 @@ pub class Scroll < Widget
 
   pub def draw(c : Canvas) : Nil
     c.push_clip(@bounds)
-    @child.draw(c)
+    @child.paint(c)
     c.pop_clip
     draw_scroll_thumb(c, @offset, @bounds.h, @content_h)
   end

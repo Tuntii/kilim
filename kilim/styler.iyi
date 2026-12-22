@@ -10,6 +10,7 @@ import std/math::{Math}
 import kilim/canvas::{Color, Palette}
 import kilim/css::*
 import kilim/style::{Style, Insets, Cursor}
+import kilim/corners::{Corners}
 import kilim/widget::{Widget}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
@@ -300,8 +301,10 @@ pub class Styler
     s.padding = Insets.new(-1_f32, -1_f32, -1_f32, -1_f32)
     unless use.empty?
       @vars.widget = widget_values(ws)
+      @part_of = ws
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }
       @vars.widget = nil
+      @part_of = nil
     end
     keep ? intern(s) : s
   end
@@ -420,8 +423,14 @@ pub class Styler
         s.muted = c
       end
     when Prop::Radius
-      if n = v[0].number(@vars)
-        s.radius = Math.max(n, 0_f32)
+      if (w = whole(v, Prop::Radius)) && (k = w.corners)
+        s.corners = k
+        s.radius = k.max
+      elsif n = four(v, 1.0e9_f32)
+        same = n.r == n.t && n.b == n.t && n.l == n.t
+        k = Corners.new(n.t, n.r, n.b, n.l)
+        s.corners = same ? nil : k
+        s.radius = k.max
       end
     when Prop::Gap
       if n = v[0].number(@vars)
@@ -459,19 +468,29 @@ pub class Styler
       if (e = v[0]).is_a?(IdentExpr)
         s.text_align = (TEXT_ALIGNS.index(e.name) || 0).to_u8
       end
+    when Prop::Opacity
+      if n = v[0].number(@vars)
+        s.opacity = n.clamp(0_f32, 1_f32)
+      end
     when Prop::Cursor
       if (e = v[0]).is_a?(IdentExpr)
         s.cursor = Cursor.from_value?(CURSORS.index(e.name) || 0) || Cursor::Default
       end
     when Prop::BorderWidth
-      if n = v[0].number(@vars)
-        s.border_width = n.clamp(0_f32, 100_f32)
+      if (w = whole(v, Prop::BorderWidth)) && (n = w.border_sides)
+        s.border_sides = n
+        s.border_width = w.border_width
+      elsif n = four(v, 100_f32)
+        same = n.r == n.t && n.b == n.t && n.l == n.t
+        s.border_sides = same ? nil : n
+        s.border_width = Math.max(Math.max(n.t, n.r), Math.max(n.b, n.l))
       end
     when Prop::Border
       n = v[0].number(@vars)
       c = v[1].color(@vars)
       if n && c
         s.border_width = n.clamp(0_f32, 100_f32)
+        s.border_sides = nil
         s.border_color = c
       end
     when Prop::Shadow
@@ -513,6 +532,23 @@ pub class Styler
         s.padding = Insets.new(Math.max(t, 0_f32), Math.max(r, 0_f32), Math.max(b, 0_f32), Math.max(l, 0_f32))
       end
     end
+  end
+
+  # One number for all four, or four of them, each from 0 to top; nil if one does not
+  # work out.
+  def four(v : Array(Expr), top : Float32) : Insets?
+    a = v[0].number(@vars)
+    b = v.size == 4 ? v[1].number(@vars) : a
+    c = v.size == 4 ? v[2].number(@vars) : a
+    d = v.size == 4 ? v[3].number(@vars) : a
+    return nil unless a && b && c && d
+    Insets.new(a.clamp(0_f32, top), b.clamp(0_f32, top), c.clamp(0_f32, top), d.clamp(0_f32, top))
+  end
+
+  # The part's widget when the value is only widget(p): the part then takes all four
+  # of what the widget has, not one number.
+  def whole(v : Array(Expr), p : Prop) : Style?
+    v.size == 1 && (e = v[0]).is_a?(WidgetExpr) && e.property == p ? @part_of : nil
   end
 
   # Empties the tables of resolved styles; widgets keep the ones they have.
@@ -617,6 +653,8 @@ pub class Styler
   @app : Stylesheet?
   @palette : Palette
   @vars : Vars
+  # The style of the widget whose part is being resolved.
+  @part_of : Style? = nil
   @index : Hash(String, Array(Entry))
   # Part rules by part name; the part maps shared by widgets that resolve alike.
   @part_by_name = {} of String => Array(Entry)

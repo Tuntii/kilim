@@ -198,7 +198,7 @@ A colour, font, padding or spacing given to a builder directly
 | `border-color` | a colour | no |
 | `accent-color` | a colour | yes |
 | `muted-color` | a colour | yes |
-| `radius` (`border-radius`) | a number | no |
+| `radius` (`border-radius`) | 1, 2 or 4 numbers: all corners, or top-left top-right bottom-right bottom-left | no |
 | `padding` | 1, 2 or 4 numbers, as in CSS | no |
 | `gap` | a number | no |
 | `font-size` | a number | yes |
@@ -206,13 +206,14 @@ A colour, font, padding or spacing given to a builder directly
 | `height` | a number | no |
 | `min-width` | a number | no |
 | `width` | a number (a part's width; see Parts) | no |
-| `border-width` | a number (0: no outline) | no |
+| `border-width` | 1, 2 or 4 numbers, as `padding` (0: no outline) | no |
 | `border` | a width and a colour, in either order: `border 2 #ddd` | no |
 | `shadow` (`box-shadow`) | `x y blur [spread] colour`, or `none` | no |
 | `transition` | a duration, or a list of `property duration`; or `none` | no |
 | `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
 | `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
 | `text-align` | `left`, `center` or `right` (a `label` only) | yes |
+| `opacity` | a number from 0 to 1 (the widget with all it holds) | no |
 | `cursor` | `default`, `pointer`, `text`, `crosshair`, `move`, `not-allowed`, `ew-resize` or `ns-resize` | yes |
 
 Numbers are logical units (`12` and `12px` are the same). An inherited property
@@ -242,6 +243,37 @@ These do not reach everything: a text box, a text area and a list row draw in th
 default font, so `letter-spacing` and `line-height` skip them (like `font-size`), and
 text fields and list rows are not aligned. Letter spacing is drawn one character at a
 time, so there is no kerning across characters and joined scripts such as Arabic come apart.
+
+### Uneven boxes and opacity
+
+```
+panel.sheet
+  radius 16 16 0 0
+
+row.toolbar
+  border-width 0 0 1 0
+  border-color #e2e8f0
+
+panel.note
+  border-color #6d28d9
+  border-width 0 0 0 4
+
+button.off
+  opacity 0.5
+```
+
+- Two numbers are top and bottom, then left and right, for `border-width`; for `radius`
+  they are the two opposite corners, as in CSS.
+- The background, the gradient, the shadow, the outline and an `image` follow uneven
+  corners. The outline has one colour all round. A `radius:` given in code rounds every
+  corner alike.
+- `opacity` fades a widget with everything inside it as one picture: a button on a faded
+  card does not show the card through it. A faded widget in a faded one fades twice. At 0
+  it is not drawn but keeps its place and takes input; to take it out, remove it.
+- `opacity` is for whole widgets, not parts, and switches at once: `transition` moves
+  only colours. A dropdown's open list is not inside the dropdown and has its own.
+- An `opacity` below 1 draws its widget on a layer first. One on a card or a dialog costs
+  little; for a hundred small things a translucent colour is cheaper.
 
 ### Borders, shadows and transitions
 
@@ -483,7 +515,6 @@ yourself: `Kilim::Css::Stylesheet.parse(text)` returns the sheet or a
 
 ## Not yet
 
-Stylesheets set colours, gradients, corners, spacing, sizes, fonts, outlines,
-shadows, colour transitions and widget parts. Next: outlines and corners per side,
-letter spacing, line height, text alignment, opacity and the pointer's cursor.
-Layout (positions, flex) and transitions on parts are not in them yet.
+Stylesheets set colours, gradients, corners, spacing, sizes, fonts, text spacing and
+alignment, outlines, shadows, opacity, colour transitions, widget parts and the
+pointer's cursor. Layout (positions, flex) and transitions on parts are not in them yet.

@@ -499,13 +499,13 @@ pub class Ui < Context
     else
       c.fill_rect(surface, c.palette.bg)
     end
-    @root.draw(c)
+    @root.paint(c)
     if m = @modal
       c.fill_rect(surface, c.palette.scrim)
-      m.draw(c)
+      m.paint(c)
     end
     if o = @overlay
-      o.draw(c)
+      o.paint(c)
     end
     draw_preedit(c)
     draw_ghost(c)

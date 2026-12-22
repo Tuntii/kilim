@@ -321,6 +321,16 @@ pub abstract class Canvas
 
   pub abstract def push_clip(r : Rect) : Nil
   pub abstract def pop_clip : Nil
+
+  # What is drawn until pop_opacity is drawn as one picture, faded to a (0..1): where two
+  # shapes overlap, the lower one does not show through. A canvas without layers draws it
+  # as it is. A layer covers the clip: one set to what will be drawn keeps it small.
+  pub def push_opacity(a : Float32) : Nil
+  end
+
+  pub def pop_opacity : Nil
+  end
+
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?
   pub abstract def visible?(r : Rect) : Bool
 
@@ -432,6 +442,34 @@ pub abstract class Canvas
     end
     draw_image(img, Rect.new((ix + gx0) / d, (iy + gy0) / d, w / d, h / d))
   end
+
+  # Most corners kept; past it (a colour that changes every frame) all are made again.
+  CORNERS_MAX = 1024
+
+  # A small path for a corner of a box, w x h units with its top left at x, y, all of them
+  # on whole device pixels. key and c name it, and the block makes it only when it is not
+  # kept: a window of boxes asks for the same few each frame, where building the path and
+  # its text key again would cost more than the rest of the frame.
+  pub def fill_corner(key : {Float32, Float32, Float32, UInt8}, c : Color, x : Float32, y : Float32, w : Float32, h : Float32, & : -> Path) : Nil
+    d = density
+    k = {key, c, d}
+    img = @corner_images[k]?
+    unless img
+      if @corner_images.size >= CORNERS_MAX
+        @corner_images.each_value { |v| forget_image(v) }
+        @corner_images.clear
+      end
+      pw = (w * d).round.to_i
+      ph = (h * d).round.to_i
+      p = yield
+      img = tint(coverage(p.fill_polygons(d), pw, ph, false), pw, ph, c)
+      @path_renders += 1
+      @corner_images[k] = img
+    end
+    draw_image(img, Rect.new(x, y, w, h))
+  end
+
+  @corner_images = {} of { {Float32, Float32, Float32, UInt8}, Color, Float32 } => Image
 
   def shift(polys : Array(Array(Float32)), dx : Float32, dy : Float32) : Array(Array(Float32))
     polys.map do |pts|

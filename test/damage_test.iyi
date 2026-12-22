@@ -14,6 +14,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
+import kilim/css::{Stylesheet}
 import kilim/display_list::{DisplayList}
 import kilim/button::{Button}
 import kilim/checkbox::{Checkbox}
@@ -95,6 +96,18 @@ class PixelCanvas < Canvas
     @clips.pop if @clips.size > 1
   end
 
+  # A layer: its cells start empty, and those drawn on mix with what is under them.
+  pub def push_opacity(a : Float32) : Nil
+    @under << {@cells, a}
+    @cells = Array(Int64).new(@pw * @ph, 0_i64)
+  end
+
+  pub def pop_opacity : Nil
+    top = @cells
+    @cells, a = @under.pop
+    each_cell(@clips.last) { |i| @cells[i] = mix(@cells[i], top[i] * 1000 + (a * 100).to_i) if top[i] != 0 }
+  end
+
   pub def visible?(r : Rect) : Bool
     r.overlaps?(@clips.last)
   end
@@ -132,6 +145,7 @@ class PixelCanvas < Canvas
     (under * 7 + over) % 1_000_000_007
   end
 
+  @under = [] of {Array(Int64), Float32}
   @pw : Int32
   @ph : Int32
   @clips : Array(Rect) = [Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32)]
@@ -311,9 +325,54 @@ def neighbours(density : Float32) : Nil
   expect pc.cells == partial, "neighbours that share a pixel at density #{density}: the partial repaint matches a full one"
 end
 
+# A faded box over a plain one: what changes inside it, its opacity, and what it covers.
+def faded(density : Float32) : Nil
+  pc = PixelCanvas.new(density)
+  one = Button.new("One")
+  status = Label.new("inside")
+  inner = Box.new(Axis::Column, [status, Button.new("Two")] of Widget)
+  card = Box.new(Axis::Column, [one, inner] of Widget)
+  below = Label.new("below")
+  ui = Ui.new(Box.new(Axis::Column, [card, below] of Widget), pc, MemoryClipboard.new)
+  sheet = Stylesheet.parse(".half { opacity: 0.5; background: #123456 } .some { opacity: 0.25 } .none { opacity: 0 } button:hover { opacity: 0.75 }")
+  unless sheet.is_a?(Stylesheet)
+    expect false, "#{sheet}"
+    return
+  end
+  ui.stylesheet = sheet
+  ui.resize(W.to_f32, H.to_f32)
+  check(ui, pc, "plain")
+  card.add_class("half")
+  check(ui, pc, "a box fades")
+  inner.add_class("some")
+  check(ui, pc, "a box in it fades too")
+  status.text = "changed inside"
+  if r = check(ui, pc, "text inside changes")
+    expect r.h < card.bounds.h, "only a part of the box is repainted (#{r.inspect})"
+  else
+    expect false, "text inside changes something"
+  end
+  x, y = centre(one)
+  ui.dispatch MouseMove.new(x, y)
+  check(ui, pc, "a button in it fades under the pointer")
+  below.text = "outside"
+  check(ui, pc, "text outside changes")
+  inner.remove_class("some")
+  check(ui, pc, "the inner one is plain again")
+  card.add_class("none")
+  check(ui, pc, "at 0 it is gone")
+  before = one.bounds
+  card.remove_class("none")
+  check(ui, pc, "and back")
+  expect one.bounds == before, "it kept its place"
+  card.remove_class("half")
+  check(ui, pc, "all plain again")
+end
+
 def main : Int32
   [1_f32, 1.25_f32, 1.5_f32].each do |d|
     neighbours(d)
+    faded(d)
     run(d)
   end
   0
