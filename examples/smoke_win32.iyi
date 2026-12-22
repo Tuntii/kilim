@@ -87,8 +87,8 @@ def window_pixels(win : Window) : Array(UInt32)
   dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
   fail("CreateDIBSection") if dib.address == 0
   old = LibWin.SelectObject(mem, dib)
-  # A flip-model present shows at the compositor's next frame.
-  LibDwm.DwmFlush
+  # A flip-model present shows at one of the compositor's next frames, not always the first.
+  3.times { LibDwm.DwmFlush }
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
@@ -289,6 +289,24 @@ def main : Int32
   expected = r.right / d - 2 * PAD
   fail("button width after resize is #{button.bounds.w}, expected #{expected} (client #{r.right}x#{r.bottom} px)") unless (button.bounds.w - expected).abs < 0.01_f32
   puts "resize: #{r.right}x#{r.bottom} px, density #{d}"
+
+  # The same on a lost device: the resize drops the target, and the frame that this
+  # WM_SIZE draws makes it again, as large as the window is now.
+  canvas.lose_device
+  LibWin.SetWindowPos(win.handle, null, 0, 0, 560, 380, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  fail("the resize did not use lose_device") if canvas.losing_device?
+  fail("render target was not recreated after a resize on a lost device") unless canvas.attached?
+  LibWin.GetClientRect(win.handle, pointerof(r))
+  # PrintWindow sends a WM_PAINT, whose redraw would hide a wrong frame.
+  win.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { m == WM_PAINT }
+  shown = window_pixels(win)
+  win.hook = nil
+  bb = button.bounds
+  got = pixel(shown, r.right, d, bb.x + bb.w - 6, bb.y + bb.h / 2)
+  fail("after a resize on a lost device, the window shows #{hex(got)} at the button's right end") unless near?(got, button.hovered ? BUTTON_HOVER : BUTTON_BG)
+  got = pixel(shown, r.right, d, r.right / d - PAD / 2, r.bottom / d - PAD / 2)
+  fail("after a resize on a lost device, the window shows #{hex(got)} in its last corner") unless near?(got, BG)
+  puts "resize on a lost device: #{r.right}x#{r.bottom} px"
 
   # Moving to a 150 % display: Windows sends WM_DPICHANGED with the new DPI and a
   # suggested window rectangle. Text sizes are in DIPs and must not change; the
@@ -706,6 +724,14 @@ def main : Int32
   fail("the see-through target survived a lost device") if tw.canvas.attached?
   tw.step
   fail("the see-through window did not draw again after a lost device") unless tw.layered_alpha(r.right // 2, r.bottom // 2) >= 200
+  # And one that a resize meets.
+  tw.canvas.lose_device
+  LibWin.SetWindowPos(tw.handle, null, 0, 0, 390, 240, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  fail("the see-through resize did not use lose_device") if tw.canvas.losing_device?
+  LibWin.GetClientRect(tw.handle, pointerof(r))
+  middle = tw.layered_alpha(r.right // 2, r.bottom // 2)
+  corner = tw.layered_alpha(r.right - 1, r.bottom - 1)
+  fail("after a resize on a lost device the see-through alphas are #{middle} and #{corner}, expected about 204 and 0") unless middle >= 200 && corner == 0
   tw.close
   puts "transparent window ok"
   puts "smoke ok"
