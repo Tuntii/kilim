@@ -67,6 +67,13 @@ pub struct Words
     end
   end
 
+  # The width it fits on one line at.
+  pub def width : Float32
+    w = 0_f32
+    @words.each_with_index { |word, i| w += i + 1 < @words.size ? word.full : word.ink }
+    w
+  end
+
   # Line lengths in characters for a width. A word that fits stays whole and the spaces
   # after it stay on its line, even past the edge; a word wider than the width breaks
   # between graphemes. An empty paragraph is one empty line.
