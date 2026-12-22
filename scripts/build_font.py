@@ -115,6 +115,26 @@ def slant(x0, y0, x1, y1, w):
     return poly((x0, y0), (x0 + w, y0), (x1 + w, y1), (x1, y1))
 
 
+def limb(x0, y0, p0, x1, y1, p1, a0=0, a1=0):
+    """A letter's straight diagonal from (x0, y0) up to (x1, y1), p0 and p1 thick at its
+    ends, measured across it. a0, a1: where in its width the points are, 0 its left
+    edge, 1 its right."""
+    w0, w1 = p0, p1
+    for _ in range(9):
+        run = x1 + (.5 - a1) * w1 - x0 - (.5 - a0) * w0
+        k = math.hypot(run, y1 - y0) / (y1 - y0)
+        w0, w1 = p0 * k, p1 * k
+    x0, x1 = x0 - a0 * w0, x1 - a1 * w1
+    return poly((x0, y0), (x0 + w0, y0), (x1 + w1, y1), (x1, y1))
+
+
+def cross(x0, x1, x2, x3, y, p, m):
+    """x and X: from x0..x1 at the foot to x2..x3 at y, thinner (m) where they meet."""
+    cx, cy = (x0 + x1) / 2, y * .515
+    return add(limb(x0, 0, p, cx, cy, m, 0, .5), limb(x1, 0, p, cx, cy, m, 1, .5),
+               limb(cx, cy, m, x2, y, p, .5, 0), limb(cx, cy, m, x3, y, p, .5, 1))
+
+
 def bowl(xs, y0, x1, y1, v, h):
     """The right half of a ring, open at x = xs where bars run into it."""
     def half(x1, y0, y1):
@@ -248,6 +268,10 @@ class Drawing:
         self.punctuation()
         self.special()
 
+    # A diagonal's weight in stems, and what Bold takes off it per unit: at its free end,
+    # an inner stroke of w, where two meet.
+    DIAGONAL = (.98, .0002), (.9, .0012), (.8, .0014)
+
     # Lowercase.
 
     def shoulder(self, x0, x1, top=XH + OV):
@@ -274,14 +298,29 @@ class Drawing:
         return sub(p, box(x1 - w * .05, my, 1999, 999), box(-999, -99, x0 - w * .005, my))
 
     @staticmethod
-    def kay(x, arm, leg, low, high, d, at):
-        """The arm and leg of k and K, right of a stem that ends at x: they meet on the arm's edge."""
-        x0 = x - d
-        up = x0 + (arm - d - x0) * (at - low) / (high - low)
-        return add(slant(x0, low, arm - d, high, d), slant(leg - d, 0, up, at, d))
+    def kay(x, arm, leg, low, high, p, j, at):
+        """The arm and leg of k and K, right of a stem that ends at x: the leg grows out of the arm."""
+        k = (arm - x) / (high - low)
+        up = x + k * (at - low) - j * math.hypot(k, 1) / 2       # the arm's middle there
+        return add(limb(x, low, j, arm, high, p * .96, 1, 1), limb(leg, 0, p, up, at, j, 1, .5))
+
+    @staticmethod
+    def vee(x, foot, p, j, y):
+        """The left leg of v and V, from x at the top to the middle of a foot at x = 0."""
+        return limb(-foot / 2, 0, j, x, y, p)
+
+    @staticmethod
+    def double(w, x, foot, p, i, j, y):
+        """w and W: i is the inner strokes' weight, j everyone's where they meet."""
+        q = (x + p * .53 + w / 2) / 2
+        half = add(limb(q - foot / 2, 0, j, x, y, p), limb(q + foot / 2, 0, j, w / 2, y, i, 1, .5))
+        return add(half, flip(half, w))
 
     def lowercase(self):
         G, s, t, g = self.G, self.s, self.t, self.g
+        # A diagonal looks as heavy as a stem when it is a little thinner, and thinner still
+        # where two of them meet.
+        p, i, j = (s * (k - g * b) for k, b in self.DIAGONAL)
         x = 82 - g * .22              # where a left stem starts
         top, bot = XH + OV, -OV       # of round letters
         ht, hb = top - t / 2, bot + t / 2
@@ -332,12 +371,13 @@ class Drawing:
 
         ax = 340 + g * .16
         am = 318 - t * .45            # the middle of the bowl's roof
-        G["a"] = add(box(ax, 0, ax + s, XH - 170),
-                     clip(stroke((58, ht - 54), t, ((130, ht - 16), (176, ht), (232, ht), t),
+        G["a"] = add(clip(stroke((58, ht - 54), t, ((130, ht - 16), (176, ht), (232, ht), t),
                                  ((ax + s / 2, ht), (ax + s / 2, XH - 172), s)), x0=88 - g * .16),
                      stroke((ax + s * .5, am), t * .88, (None, (236 + g * .1, am), t * .9),
                             ((bx - 2 + s / 2, am), (bx - 2 + s / 2, 150), s * .98), ((bx - 2 + s / 2, hb), (206 + g * .12, hb), t),
                             ((286 + g * .1, hb), (ax + s * .3, 56), (ax + s * .4, 150), t * .55))), ax + s + x - 4
+        self.ae = add(G["a"][0], box(ax, 72 + g * .3, ax + s, XH - 170))      # no foot: e closes it below
+        G["a"] = add(G["a"][0], box(ax, 0, ax + s, XH - 170)), G["a"][1]
 
         fx = 96 - g * .1
         fa = ASC + 8 - t / 2
@@ -348,44 +388,39 @@ class Drawing:
         G["t"] = add(box(fx, 150, fx + s, 684), box(24, XH - t, fx + s + 156, XH),
                      clip(stroke((fx + s / 2, 151), s, ((fx + s / 2, hb), (fx + s / 2 + 124, hb), t),
                                  ((fx + s / 2 + 160, hb), (fx + s + 130, hb + 6), (fx + s + 180, hb + 20), t)), x1=fx + s + 156)), fx + s + 186
-        i = box(x, 0, x + s, XH)
-        G["dotlessi"] = i, 2 * x + s
-        G["i"] = add(i, disc(x + s / 2, 700, self.dot)), 2 * x + s
-        j = add(box(x, 0, x + s, XH), clip(stroke((x + s / 2, 1), s, ((x + s / 2, gb), (x + s / 2 - 140, gb), t),
-                                                  ((x - 124, gb), (x - 144, gb + 2), (x - 170, gb + 8), t)), x0=x - 124))
-        G["dotlessj"] = j, 2 * x + s
-        G["j"] = add(j, disc(x + s / 2, 700, self.dot)), 2 * x + s
+        G["dotlessi"] = box(x, 0, x + s, XH), 2 * x + s
+        G["i"] = add(G["dotlessi"][0], disc(x + s / 2, 700, self.dot)), 2 * x + s
+        hook = add(box(x, 0, x + s, XH), clip(stroke((x + s / 2, 1), s, ((x + s / 2, gb), (x + s / 2 - 140, gb), t),
+                                                     ((x - 124, gb), (x - 144, gb + 2), (x - 170, gb + 8), t)), x0=x - 124))
+        G["dotlessj"] = hook, 2 * x + s
+        G["j"] = add(hook, disc(x + s / 2, 700, self.dot)), 2 * x + s
         # l ends in a small tail, so that Il1 are three different shapes.
         G["l"] = add(box(x, 130, x + s, ASC),
                      clip(stroke((x + s / 2, 131), s, ((x + s / 2, hb + 6), (x + s / 2 + 98, hb + 6), t),
                                  ((x + s + 70, hb + 6), (x + s + 84, hb + 7), (x + s + 110, hb + 12), t)), x1=x + s + 88)), x + s + 112
-        kw = s * 1.2
         kx = x + s + 312 + g * .3
-        G["k"] = add(box(x, 0, x + s, ASC), clip(self.kay(x + s, kx - 8, kx + 8, 166 - g * .2, XH, kw, 316), x0=x + 1)), kx + 14
+        G["k"] = add(box(x, 0, x + s, ASC), clip(self.kay(x + s, kx - 8, kx + 8, 166 - g * .2, XH, p, j, 316), x0=x + 1)), kx + 14
 
         sr = 440 + g * .34
         G["s"] = self.ess(56 - g * .1, sr, top, s * .98, t), sr + 40 - g * .1
 
-        v = s * 1.13                  # a diagonal's width along x
-        vw = 536 + g * .5
-        G["v"] = add(slant(vw / 2 - v * .56, 0, 14, XH, v), slant(vw / 2 - v * .44, 0, vw - 14 - v, XH, v)), vw
-        ww = 812 + g * .8
-        u = s * 1.08
-        q = 14 + u + (ww / 2 - 14 - u) * .5
-        G["w"] = add(slant(q - u * .72, 0, 16, XH, u), slant(q - u * .4, 0, ww / 2 - u * .54, XH, u),
-                     flip(add(slant(q - u * .72, 0, 16, XH, u), slant(q - u * .4, 0, ww / 2 - u * .54, XH, u)), ww)), ww
-        xw = 532 + g * .5
-        z = s * 1.2
-        G["x"] = add(slant(xw - 16 - z, 0, 20, XH, z), slant(16, 0, xw - 20 - z, XH, z)), xw
+        vw = 528 + g * .5
+        leg = self.vee(14 - vw / 2, s * 1.02, p, j, XH)
+        G["v"] = move(add(leg, flip(leg, 0)), vw / 2), vw
+        ww = 800 + g * .8
+        G["w"] = self.double(ww, 15, s * .98, p, i, j, XH), ww
+        xw = 520 + g * .5
+        G["x"] = cross(16, xw - 16, 22, xw - 22, XH, p, s * .84), xw
         yb = DESC - 2 + t / 2
-        r0 = (vw - 14 - v / 2, XH)
+        r0 = (vw - 14 - p * .54, XH)
         r1 = (vw / 2 - 30, -74)
-        G["y"] = add(slant(vw / 2 - v * .5, 0, 14, XH, v),
-                     clip(stroke((r0[0] + (r0[0] - r1[0]) * .1, r0[1] + (r0[1] - r1[1]) * .1), v * .925, (None, r1, v * .925),
+        run = (r0[0] - r1[0]) / (r0[1] - r1[1])
+        G["y"] = add(limb(r1[0] - r1[1] * run - p * .52, 0, j, 14, XH, p),
+                     clip(stroke((r0[0] + run * 60, r0[1] + 60), p, (None, r1, p * .97),
                                  ((r1[0] - 46, r1[1] - 120), (r1[0] - 92, yb), (r1[0] - 176, yb), t),
                                  ((r1[0] - 196, yb), (r1[0] - 210, yb + 2), (r1[0] - 240, yb + 8), t)), x0=34, y1=XH)), vw
-        zw = 478 + g * .4
-        G["z"] = add(box(48, XH - t, zw - 42, XH), box(38, 0, zw - 36, t), slant(38, t - 1, zw - 42 - s * 1.24, XH - t + 1, s * 1.24)), zw
+        zw = 474 + g * .4
+        G["z"] = add(box(48, XH - t, zw - 42, XH), box(38, 0, zw - 36, t), limb(38, t - 1, i * 1.04, zw - 42, XH - t + 1, i * 1.04, 0, 1)), zw
 
     # Capitals.
 
@@ -395,22 +430,21 @@ class Drawing:
         top, bot = CAP + OV, -OV
         ht, hb, mid = top - h / 2, bot + h / 2, CAP / 2
 
-        def stem(at=x):
-            return box(at, 0, at + c, CAP)
+        def stem(at=x, w=c):
+            return box(at, 0, at + w, CAP)
 
         def bar(y, x1, x0=x):         # y: its lower edge
             return box(x0, y, x1, y + h)
 
-        v = c * 1.12
-        aw = 660 + g * .55
-        tri = add(slant(12, 0, aw / 2 - v * .56, CAP, v), slant(aw - 12 - v, 0, aw / 2 - v * .44, CAP, v))
-        G["A"] = add(tri, box(aw * .22, 186 - g * .1, aw * .78, 186 - g * .1 + h * .94)), aw
-        vw = 634 + g * .55
-        G["V"] = add(slant(vw / 2 - v * .56, 0, 10, CAP, v), slant(vw / 2 - v * .44, 0, vw - 10 - v, CAP, v)), vw
-        ww, u = 946 + g * .9, c * 1.06
-        q = 12 + u + (ww / 2 - 12 - u) * .47
-        half = add(slant(q - u * .66, 0, 14, CAP, u), slant(q - u * .34, 0, ww / 2 - u * .54, CAP, u))
-        G["W"] = add(half, flip(half, ww)), ww
+        p, i, j = (c * (k - g * b) for k, b in self.DIAGONAL)
+        aw = 652 + g * .55
+        side = limb(12, 0, p, aw / 2 - c * .52, CAP, j)
+        G["A"] = add(side, flip(side, aw), box(aw * .22, 186 - g * .1, aw * .78, 186 - g * .1 + h * .94)), aw
+        vw = 626 + g * .55
+        leg = self.vee(10 - vw / 2, c * 1.02, p, j, CAP)
+        G["V"] = move(add(leg, flip(leg, 0)), vw / 2), vw
+        ww = 936 + g * .9
+        G["W"] = self.double(ww, 13, c * .98, p, i, j, CAP), ww
 
         b1, b2, bm = 512 + g * .5, 552 + g * .55, 350 - g * .02
         G["B"] = add(stem(), bar(CAP - h, 312), bar(0, 332), bar(bm, 322), bowl(306, bm, b1, CAP, c * .98, h),
@@ -439,24 +473,25 @@ class Drawing:
         G["J"] = add(box(jx, 190, jx + c, CAP),
                      clip(stroke((jx + c / 2, 191), c, ((jx + c / 2, hb), (jx + c / 2 - 148, hb), h),
                                  ((jx - 140, hb), (40, hb + 10), (0, hb + 26), h)), x0=22)), jx + c + x - 6
-        kw = c * 1.24
         kx = 606 + g * .55
-        G["K"] = add(stem(), clip(self.kay(x + c, kx - 26, kx + 6, 228 - g * .2, CAP, kw, 424), x0=x + 1)), kx + 10
+        G["K"] = add(stem(), clip(self.kay(x + c, kx - 26, kx + 6, 228 - g * .2, CAP, p, j, 424), x0=x + 1)), kx + 10
         G["L"] = add(stem(), bar(0, 478 + g * .3)), 494 + g * .25
         mx = x + 622 + g * .5
         mm = (x + mx + c) / 2
-        G["M"] = add(stem(), stem(mx), slant(mm - v * .53, 0, x, CAP, v * 1.06), slant(mm - v * .53, 0, mx + c - v * 1.06, CAP, v * 1.06)), mx + c + x
+        cc = c - g * .27              # M and N hold three strokes: Bold's stems give way
+        G["M"] = add(stem(w=cc), stem(mx + c - cc, cc), limb(mm - c * .5, 0, j, x, CAP, i), limb(mm + c * .5, 0, j, mx + c, CAP, i, 1, 1)), mx + c + x
         nx = x + c + 394 - g * .1
-        G["N"] = add(stem(), stem(nx), slant(nx + c - v * 1.16, 0, x, CAP, v * 1.16)), nx + c + x
+        G["N"] = add(stem(w=cc), stem(nx + c - cc, cc), limb(nx + c, 0, i * 1.03, x, CAP, i * 1.03, 1, 0)), nx + c + x
         ow = 668 + g * .5
         G["O"] = ring(cl, bot, cl + ow, top, c + 4, h), 2 * cl + ow
         qx = cl + ow
-        G["Q"] = add(G["O"][0], stroke((qx - 286, 142), c * .94, (None, (qx - 96, -92), c * .94))), G["O"][1]
+        qm = cl + ow / 2              # the tail grows out of the bowl
+        G["Q"] = add(G["O"][0], stroke((qm - 30, hb), h * .6, ((qm + 70, hb), (qm + 110, -128), (qx - 34, -122), c * .84))), G["O"][1]
         pr, pm = 530 + g * .5, 282 - g * .1
         def loop(y):
             return add(stem(), bar(CAP - h, 312), bar(y, 312), bowl(296, y, pr, CAP, c, h))
         G["P"] = loop(pm), pr + 44 - g * .1
-        G["R"] = add(loop(pm + 12), slant(pr + 30 - kw * .98, 0, 262 + g * .1, pm + 40, kw * .98)), pr + 48 - g * .05
+        G["R"] = add(loop(pm + 12), limb(pr + 30, 0, p, 262 + g * .1, pm + 40, j, 1, 0)), pr + 48 - g * .05
         sr = 530 + g * .38
         G["S"] = self.ess(60 - g * .1, sr, top, c, h), sr + 46 - g * .1
         tw = 588 + g * .4
@@ -465,13 +500,13 @@ class Drawing:
         um = (x + ux + c) / 2
         G["U"] = add(box(x - 4, 250, x - 4 + c, CAP), box(ux + 4, 250, ux + 4 + c, CAP),
                      stroke((x - 4 + c / 2, 251), c, ((x - 4 + c / 2, hb), (um, hb), h), ((ux + 4 + c / 2, hb), (ux + 4 + c / 2, 251), c))), ux + c + x
-        xw, z = 616 + g * .5, c * 1.24
-        G["X"] = add(slant(xw - 14 - z, 0, 22, CAP, z), slant(14, 0, xw - 22 - z, CAP, z)), xw
-        yw = 598 + g * .5
-        G["Y"] = add(box(yw / 2 - c / 2, 0, yw / 2 + c / 2, 300), clip(slant(yw / 2 - c / 2, 270, 10, CAP, z * .96), x1=yw / 2 + c / 2),
-                     clip(slant(yw / 2 + c / 2 - z * .96, 270, yw - 10 - z * .96, CAP, z * .96), x0=yw / 2 - c / 2)), yw
+        xw = 606 + g * .5
+        G["X"] = cross(14, xw - 14, 24, xw - 24, CAP, p, c * .84), xw
+        yw = 590 + g * .5
+        arm = clip(limb(yw / 2 - c / 2, 270, j, 10, CAP, p), x1=yw / 2 + c / 2)
+        G["Y"] = add(box(yw / 2 - c / 2, 0, yw / 2 + c / 2, 300), arm, flip(arm, yw)), yw
         zw = 588 + g * .4
-        G["Z"] = add(box(50, CAP - h, zw - 50, CAP), box(40, 0, zw - 40, h), slant(40, h - 1, zw - 50 - c * 1.26, CAP - h + 1, c * 1.26)), zw
+        G["Z"] = add(box(50, CAP - h, zw - 50, CAP), box(40, 0, zw - 40, h), limb(40, h - 1, i * 1.04, zw - 50, CAP - h + 1, i * 1.04, 0, 1)), zw
 
     def figures(self):
         G, s, t, g = self.G, self.s, self.t, self.g
@@ -493,9 +528,8 @@ class Drawing:
                                      (None, (190, m), t * .92)), x0=74 - e),
                          clip(stroke((190, m), t * .92, (None, (256, m), t * .92), ((490 + e - s / 2, m), (490 + e - s / 2, 194), s + 4),
                                      ((490 + e - s / 2, hb), (238, hb), t), ((166, hb), (110, hb + 12), (24, hb + 46), t)), x0=56 - e)), FIG
-        fw = s * 1.2
         G["four"] = add(box(340 - g * .3, 0, 340 - g * .3 + s, h), box(26 - e, 160 - g * .1, 546 + e, 160 - g * .1 + t),
-                        slant(26 - e, 160 - g * .1 + t - 1, 340 - g * .3 + s - fw * 1.02, h, fw * 1.02)), FIG
+                        limb(26 - e, 160 - g * .1 + t - 1, s * (.88 - g * .0016), 340 - g * .3 + s, h, s * (.88 - g * .0016), 0, 1)), FIG
         G["five"] = add(box(112 - e, h - t, 470 + e, h), box(112 - e, 400, 112 - e + s * .92, h),
                         clip(stroke((112 - e, 398), t, ((160, 424), (212, 436), (262, 436), t),
                                     ((500 + e - s / 2, 436), (500 + e - s / 2, 216), s + 4), ((500 + e - s / 2, hb), (240, hb), t),
@@ -506,7 +540,7 @@ class Drawing:
                               ((398, ht), (436, ht - 5), (500, ht - 20), t)), x1=462 + e))
         G["six"] = six, FIG
         G["nine"] = turn(six, FIG, h), FIG
-        G["seven"] = add(box(50 - e, h - t, 520 + e, h), slant(150 - g * .3, 0, 520 + e - s * 1.12, h - t + 1, s * 1.12)), FIG
+        G["seven"] = add(box(50 - e, h - t, 520 + e, h), limb(150 - g * .3, 0, s * .97, 520 + e, h - t + 1, s * .9, 0, 1)), FIG
         G["eight"] = add(ring(78 - e, 346 - g * .02, 494 + e, top, s, t * .97), ring(52 - e, bot, 520 + e, 346 - g * .02 + t * .97, s + 4, t)), FIG
 
     # Marks are drawn around x = 0 for a lowercase letter: above ones over XH, below ones under 0.
@@ -657,14 +691,13 @@ class Drawing:
 
     def special(self):
         G, s, t, c, h, g = self.G, self.s, self.t, self.c, self.h, self.g
-        ex = 372 + g * .3
+        ex = 386 + g * .4
         E, ew = G["E"]
         ax = 92 - g * .26 + ex
-        G["AE"] = add(move(E, ex), slant(8, 0, ax - c * .25, CAP, c * 1.1), box(16 + (ax - c * .25) * (186 + h * .94) / CAP, 186, ax + 10, 186 + h * .94),
-                      box(ax - c * .25, CAP - h, ax + 40, CAP)), ex + ew
+        G["AE"] = add(move(E, ex), limb(8, 0, c * .92, ax - c * .25, CAP, c * .62), box(16 + (ax - c * .25) * (186 + h * .94) / CAP, 186, ax + 10, 186 + h * .94),
+                      box(ax - c * .2, CAP - h, ax + 40, CAP)), ex + ew
         e, w = G["e"]
-        a = G["a"][0]
-        G["ae"] = add(a, move(e, 296 + g * .3)), 296 + g * .3 + w
+        G["ae"] = add(self.ae, move(e, 296 + g * .3)), 296 + g * .3 + w
         G["OE"] = add(clip(ring(54 - g * .12, 0, 722 + g * .4, CAP, c + 4, h), x1=386), box(385, CAP - h, 480 + g, CAP), box(385, 0, 480 + g, h), move(E, 324 + g * .2)), 324 + g * .2 + ew
         o, ow = G["o"]
         G["oe"] = add(o, move(e, ow - 48 - s + g * .3)), ow - 48 - s + g * .3 + w
