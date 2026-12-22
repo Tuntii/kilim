@@ -382,8 +382,9 @@ pub class WinWindow
       prim = primary_down?
       # lParam bit 30: the key was already down, so this is an auto-repeat.
       @ui.dispatch KeyDown.new(key(wp), Mods.new(shift: shift, primary: prim, word: prim), (lp >> 30) & 1 != 0)
-      # Alt+F4 and Alt+Space are the system's.
-      return 0_i64 if msg == WM_KEYDOWN
+      # Alt+F4 and Alt+Space are the system's. F10 without Alt (lParam bit 29) comes as a
+      # system key too, and would put the keyboard in the window's own menu: it is the app's.
+      return 0_i64 if msg == WM_KEYDOWN || (wp == VK_F10 && (lp >> 29) & 1 == 0)
     when WM_CHAR
       char(wp.unsafe_to_u16)
       return 0_i64
@@ -585,6 +586,8 @@ pub class WinWindow
     when VK_DOWN   then Key::Down
     when VK_PRIOR  then Key::PageUp
     when VK_NEXT   then Key::PageDown
+    when VK_F10    then Key::F10
+    when VK_APPS   then Key::Menu
     when VK_A..VK_Z then letter_key((vk - VK_A).to_i32)
     else                Key::Other
     end

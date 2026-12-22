@@ -13,6 +13,7 @@ import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::*
 import kilim/scroll::{Scroll}
+import kilim/menu::{MenuPopup}
 import kilim/theme::*
 import kilim/css::{Stylesheet}
 import kilim/styler::{Styler}
@@ -352,6 +353,7 @@ pub class Ui < Context
 
   def layout_overlay : Nil
     return unless o = @overlay
+    return o.place(o.fit(@anchor, @w, @h, @canvas), @canvas) if o.is_a?(MenuPopup)
     s = o.cached_preferred(@canvas)
     a = @anchor
     w = s.w > a.w ? s.w : a.w
@@ -647,6 +649,8 @@ pub class Ui < Context
 
   # Is there a widget with text input focus (Window turns SDL text input on and off).
   pub def wants_text_input? : Bool
+    # An open menu has the keys.
+    return false if open_menu
     if f = @focused
       return f.wants_text_input?
     end
@@ -683,6 +687,97 @@ pub class Ui < Context
     true
   end
 
+  # The context menu shown now, if any.
+  def open_menu : MenuPopup?
+    o = @overlay
+    o.is_a?(MenuPopup) ? o : nil
+  end
+
+  # Opens w's menu at that place. keys: from the keyboard, so its first row is lit.
+  def show_menu(w : Widget, at : Rect, keys : Bool) : Nil
+    return unless m = w.menu
+    p = m.popup
+    return unless p.is_a?(MenuPopup)
+    p.owner = w
+    p.rest(@mx, @my)
+    p.step(1) if keys
+    # What an input method was composing ends here.
+    self.preedit = ""
+    show_overlay(p, at)
+  end
+
+  # Has it a menu that can open? (enabled? is always true for a Scroll: it scrolls.)
+  def menu_ready?(w : Widget) : Bool
+    !w.menu.nil? && !w.style_disabled?
+  end
+
+  # A right press goes up from the widget under the pointer like any press. The first on
+  # the way that has a menu opens it, unless a widget below it took the press.
+  def right_press(e : MouseDown) : Nil
+    m = @modal
+    handler : Widget? = nil
+    chain(@hovered).each do |w|
+      break unless w.enabled?
+      if menu_ready?(w) && w.menu_press(e.x, e.y)
+        # Selecting a row may have opened a dialog.
+        return unless @modal == m
+        # As a left press would, but where that takes the focus away this leaves it.
+        if t = focus_target(@hovered)
+          focus(t)
+        end
+        return show_menu(w, Rect.new(e.x, e.y, 0_f32, 0_f32), false)
+      end
+      if w.handle(e, self)
+        handler = w
+        break
+      end
+    end
+    capture(handler, e) if @modal == m
+  end
+
+  # The Menu key, or Shift+F10 on keyboards without one.
+  def menu_key?(e : KeyDown) : Bool
+    e.key.menu? || (e.key.f10? && e.mods.shift)
+  end
+
+  # It opens the menu of the focused widget, or of the nearest container that has one.
+  def menu_from_keys(e : KeyDown) : Nil
+    f = @focused
+    w = f || @modal || @root
+    while w
+      return unless w.enabled?
+      if menu_ready?(w) && !e.repeat && (w != f || w.menu_anchor)
+        b = w.bounds
+        a = nil
+        if f
+          # Scrolled away, it comes into view first.
+          f.reveal
+          layout_pending
+          b = f.bounds
+          a = f.menu_anchor
+        end
+        return show_menu(w, a || Rect.new(b.x, b.y, 0_f32, 0_f32), true)
+      end
+      # The focused widget and the modal get their keys, this one too.
+      return if (w == f || w == @modal) && w.handle(e, self)
+      w = w.parent
+    end
+  end
+
+  # A key while m is open: all of them are the menu's.
+  def menu_input(m : MenuPopup, e : KeyDown) : Nil
+    if e.key.tab?
+      hide_overlay
+      move_focus(e.mods.shift ? -1 : 1)
+    elsif menu_key?(e)
+      hide_overlay unless e.repeat
+    else
+      @spent = e.key
+      m.rest(@mx, @my)
+      m.handle(e, self)
+    end
+  end
+
   pub def dispatch(e : Event) : Nil
     sanitize
     case e
@@ -716,25 +811,21 @@ pub class Ui < Context
       layout_pending
       remember(e.x, e.y)
       set_hover(hit_at(e.x, e.y))
+      # Outside an open menu a right press closes it and is then one like any other: it
+      # may open the next.
+      hide_overlay if e.button.right? && open_menu && !in_overlay?(@hovered)
       if @overlay && !(@hovered && in_overlay?(@hovered))
         # Outside the popup: it closes and the click goes no further.
         hide_overlay
       elsif @modal && !(@hovered && (in_modal?(@hovered) || in_overlay?(@hovered)))
         # The dimmed window: nothing happens, focus stays.
+      elsif e.button.right?
+        right_press(e)
       else
         m = @modal
         handler = bubble(@hovered, e)
         # A handler that showed or closed a modal (on_select calling confirm) has placed focus already.
-        if @modal == m
-          # The first widget that handles the event gets capture; MouseUp goes to it.
-          @captured = handler
-          @press_x = e.x
-          @press_y = e.y
-          @press_button = e.button
-          @drag_asked = false
-          # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb.
-          focus(focus_target(@hovered)) unless in_overlay?(@hovered) || handler.is_a?(Scroll)
-        end
+        capture(handler, e) if @modal == m
       end
     when MouseUp
       # Only the button that started the press (or the drag) ends it.
@@ -772,11 +863,17 @@ pub class Ui < Context
     when KeyDown, TextInput
       # App code may have changed the tree since the last frame (ListView#rows=): keys act on it as it is now.
       layout_pending
+      @spent = nil if e.is_a?(KeyDown) && !e.repeat
       if e.is_a?(KeyDown) && e.key.escape? && @dragging
         cancel_drag
       elsif e.is_a?(KeyDown) && e.key.escape? && @overlay
         hide_overlay
+      elsif m = open_menu
+        menu_input(m, e) if e.is_a?(KeyDown)
+      elsif (k = @spent) && (e.is_a?(KeyDown) ? e.key == k : k.space? && e.text == " ")
       elsif e.is_a?(KeyDown) && run_shortcut(e)
+      elsif e.is_a?(KeyDown) && menu_key?(e) && !@dragging
+        menu_from_keys(e)
       elsif e.is_a?(KeyDown) && e.key.tab?
         move_focus(e.mods.shift ? -1 : 1)
       else
@@ -858,16 +955,31 @@ pub class Ui < Context
     w.children.each { |k| collect(k, acc) }
   end
 
-  # Freezes the chain before the event starts: iteration stays intact even if a handler changes the tree.
-  # Returns the widget that handled the event.
-  def bubble(start : Widget?, e : Event) : Widget?
-    chain = [] of Widget
-    w = start
+  # The widget that handled a press gets the mouse until the release; nil: none did.
+  def capture(handler : Widget?, e : MouseDown) : Nil
+    @captured = handler
+    @press_x = e.x
+    @press_y = e.y
+    @press_button = e.button
+    @drag_asked = false
+    # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb.
+    focus(focus_target(@hovered)) unless in_overlay?(@hovered) || handler.is_a?(Scroll)
+  end
+
+  # w and the widgets around it, taken down before an event starts: a handler may change
+  # the tree.
+  def chain(w : Widget?) : Array(Widget)
+    up = [] of Widget
     while w
-      chain << w
+      up << w
       w = w.parent
     end
-    chain.each do |x|
+    up
+  end
+
+  # Returns the widget that handled the event.
+  def bubble(start : Widget?, e : Event) : Widget?
+    chain(start).each do |x|
       # A disabled widget stops a press. Not the wheel, which only scrolls.
       return nil unless x.enabled? || e.is_a?(Wheel)
       return x if x.handle(e, self)
@@ -960,6 +1072,9 @@ pub class Ui < Context
   @press_y : Float32 = 0_f32
   @press_button : MouseButton = MouseButton::Left
   @drag_asked : Bool = true
+  # The last key an open menu took. With the menu gone it is for no one while it is held
+  # down, nor is the space it types.
+  @spent : Key? = nil
   @anchor : Rect = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
   @mx : Float32
   @my : Float32

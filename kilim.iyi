@@ -25,6 +25,7 @@ pub import kilim/radio_group
 pub import kilim/tabs
 pub import kilim/panel
 pub import kilim/dialog
+pub import kilim/menu
 pub import kilim/image
 pub import kilim/canvas
 pub import kilim/image_view
@@ -206,6 +207,32 @@ pub def panel(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Wid
   w = Kilim::Panel::Panel.new(children, padding, spacing, background, border, radius, sizing)
   styled(w, id, classes, style)
   w
+end
+
+# A context menu for a widget: `list.menu = Kilim.menu do [...] end`. A right click, the
+# Menu key or Shift+F10 opens it. The block makes the rows each time, so ticks and grey
+# rows are up to date; with no rows no menu opens.
+pub def menu(&rows : -> Array(Kilim::Menu::MenuItem)) : Kilim::Menu::Menu
+  Kilim::Menu::Menu.new(&rows)
+end
+
+# A row of a menu. checked: true draws a tick before it, false leaves room for one.
+# shortcut is shown at the right (`Kilim.keys(Key::D)`); the window's `shortcut` makes it work.
+pub def menu_item(text : String, on_click : (-> Nil)? = nil, shortcut : String = "", checked : Bool? = nil, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Menu::MenuItem
+  m = Kilim::Menu::MenuItem.new(text, on_click, shortcut, checked)
+  styled(m, id, classes, style, disabled)
+  m
+end
+
+# A line between two rows of a menu.
+pub def menu_separator : Kilim::Menu::MenuItem
+  Kilim::Menu::MenuItem.new("", separator: true)
+end
+
+# A shortcut as this platform writes it, from what `window.shortcut` takes: "Ctrl+D" on
+# Windows and Linux, "⌘D" on macOS.
+pub def keys(key : Kilim::Event::Key, primary : Bool = true, shift : Bool = false) : String
+  Kilim::Menu.keys_text(key, primary, shift)
 end
 
 # A colour from 0-255 channels; out-of-range values are clamped.

@@ -365,6 +365,8 @@ pub VK_UP      = 0x26_u64
 pub VK_RIGHT   = 0x27_u64
 pub VK_DOWN    = 0x28_u64
 pub VK_DELETE  = 0x2E_u64
+pub VK_APPS    = 0x5D_u64
+pub VK_F10     = 0x79_u64
 pub VK_A       = 0x41_u64
 pub VK_Z       = 0x5A_u64
 

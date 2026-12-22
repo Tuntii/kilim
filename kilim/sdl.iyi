@@ -69,6 +69,11 @@ lib ::LibSDL3
   KEY_RIGHT     = 0x4000004f_u32
   KEY_LEFT      = 0x40000050_u32
   KEY_KP_ENTER  = 0x40000058_u32
+  KEY_F10       = 0x40000043_u32
+
+  # The Menu key is one or the other, by the keyboard.
+  KEY_APPLICATION = 0x40000065_u32
+  KEY_MENU        = 0x40000076_u32
 
   struct Rect
     x : Int32

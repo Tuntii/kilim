@@ -18,6 +18,7 @@ import kilim/box::*
 import kilim/label::{Label}
 import kilim/button::{Button}
 import kilim/text_area::{TextArea}
+import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/list_view::*
 import kilim/widget::{DragData, Sizing}
@@ -42,11 +43,11 @@ def push(e : LibSDL3::Event) : Nil
   fail("SDL_PushEvent") unless LibSDL3.SDL_PushEvent(pointerof(e))
 end
 
-def push_button(type : UInt32, x : Float32, y : Float32, clicks : UInt8 = 1_u8) : Nil
+def push_button(type : UInt32, x : Float32, y : Float32, clicks : UInt8 = 1_u8, button : UInt8 = LibSDL3::BUTTON_LEFT) : Nil
   e = LibSDL3::Event.new
   b = LibSDL3::MouseButtonEvent.new
   b.type = type
-  b.button = LibSDL3::BUTTON_LEFT
+  b.button = button
   b.down = type == LibSDL3::EVENT_MOUSE_BUTTON_DOWN
   b.clicks = clicks
   b.x = x
@@ -65,11 +66,12 @@ def push_motion(x : Float32, y : Float32) : Nil
   push(e)
 end
 
-def push_key(key : UInt32, repeat : Bool = false) : Nil
+def push_key(key : UInt32, repeat : Bool = false, mod : UInt16 = 0_u16) : Nil
   e = LibSDL3::Event.new
   k = LibSDL3::KeyboardEvent.new
   k.type = LibSDL3::EVENT_KEY_DOWN
   k.key = key
+  k.mod = mod
   k.down = true
   k.repeat = repeat
   pointerof(e).as(LibSDL3::KeyboardEvent*).value = k
@@ -195,6 +197,27 @@ def main : Int32
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not move focus back to the button") unless button.focused
   puts "text area: ok"
+
+  # Context menu: a right click opens it and a click on a row picks it. The Menu key and
+  # Shift+F10 open it too; Enter picks its first row.
+  picked = [] of String
+  button.menu = Menu.new { ["one", "two"].map { |s| MenuItem.new(s, -> { picked << s; nil }) } }
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_DOWN, cx, cy, button: LibSDL3::BUTTON_RIGHT)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_UP, cx, cy, button: LibSDL3::BUTTON_RIGHT)
+  win.step
+  pop = win.ui.overlay
+  fail("a right click did not open the menu") unless pop
+  row = pop.children[0].children[1].bounds
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_DOWN, row.x + 10, row.y + 10)
+  push_button(LibSDL3::EVENT_MOUSE_BUTTON_UP, row.x + 10, row.y + 10)
+  push_key(LibSDL3::KEY_APPLICATION)
+  push_key(LibSDL3::KEY_RETURN)
+  push_key(LibSDL3::KEY_F10, mod: LibSDL3::KMOD_SHIFT)
+  push_key(LibSDL3::KEY_RETURN)
+  win.step
+  fail("the menu ran #{picked}, expected [\"two\", \"one\", \"one\"]") unless picked == ["two", "one", "one"]
+  button.menu = nil
+  puts "menu: ok"
 
   # Live resize path: the WINDOW_RESIZED produced by SetWindowSize must trigger
   # layout + drawing in the watch even though the loop has not run at all. Whatever

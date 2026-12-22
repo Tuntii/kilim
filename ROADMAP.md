@@ -23,7 +23,8 @@ what was planned up to July 2027. What shipped, release by release, is under
   resize. Widgets: label (wrapping, font size and weight), button, checkbox,
   toggle, radio group, slider, progress bar, tabs, panel, text field and
   multi-line text area (selection, word moves, undo/redo), selectable list
-  (hover, drag and drop between lists), dropdown, image view, confirmation dialog.
+  (hover, drag and drop between lists), dropdown, image view, context menu,
+  confirmation dialog.
 - Stylesheets: CSS-like rules with states, variables and widget parts; gradients,
   shadows, uneven corners and borders, opacity and transitions.
 - Kilim Sans, a typeface of its own, or one the app chooses; vector paths;
@@ -202,7 +203,7 @@ month whose items run out early starts the next one.
 
 ### August 2027: app features
 
-1. feat: menu bar (native on Windows and macOS) and context menus.
+1. feat: menu bar (native on Windows and macOS), and menus inside menus.
 2. feat: toolbar and status bar.
 3. feat: multiple windows per process.
 4. feat: file open and save dialogs (native on Windows and macOS).

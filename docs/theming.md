@@ -36,7 +36,7 @@ A `Palette` (in `kilim/canvas`) names each colour by its role:
 | `button_bg`, `button_hover`, `button_pressed` | Buttons in their three states. |
 | `focus_ring` | The ring around the focused widget. |
 | `scrollbar` | The scrollbar thumb. |
-| `popup_bg` | Dropdown lists and dialogs. |
+| `popup_bg` | Dropdown lists, menus and dialogs. |
 | `row_selected`, `row_hover` | A list's selected row and the row under the pointer. |
 | `selection` | Selected text. |
 | `scrim` | The dimming behind a modal. |
@@ -52,8 +52,8 @@ between `bg` and `row_selected`) and so may `radius` (6). `Palette.light` and
 ## Shape and colour
 
 A palette also says how round corners are: `radius`, 6 by default. Buttons,
-fields, dropdowns, panels and dialogs use it; a slider's thumb, a toggle and a
-progress bar are fully round unless it is 0.
+fields, dropdowns, menus, panels and dialogs use it; a slider's thumb, a toggle
+and a progress bar are fully round unless it is 0.
 
 ```iyi
 win.palette = LIGHT.with_radius(0)    # square corners everywhere

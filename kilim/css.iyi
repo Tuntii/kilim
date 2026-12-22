@@ -1085,6 +1085,7 @@ pub PARTS = {
   "tabs" => ["tab", "indicator", "divider"], "scroll" => ["scrollbar"],
   "text-area" => ["scrollbar", "selection", "caret"], "textbox" => ["selection", "caret"],
   "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
+  "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"],
 }
 
 # A part some widget type has.
@@ -1099,7 +1100,7 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
-                   "column", "panel", "tabs", "image", "dialog"]
+                   "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8
