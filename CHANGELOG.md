@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.15.2](https://github.com/Tuntii/kilim/compare/v0.15.1...v0.15.2) (2026-12-22)
+
+### Bug Fixes
+
+* **style:** let go of inline styles that are no longer used ([7e5ae33](https://github.com/Tuntii/kilim/commit/7e5ae3340523a0d2b9e654b99a4147b598785386))
+
+### Performance
+
+* **style:** start many colour transitions at once without a stall ([6d82348](https://github.com/Tuntii/kilim/commit/6d82348f827aceedc91b49e3e91345aa4eaa74e0))
+
 ## [0.15.1](https://github.com/Tuntii/kilim/compare/v0.15.0...v0.15.1) (2026-12-22)
 
 ### Bug Fixes
