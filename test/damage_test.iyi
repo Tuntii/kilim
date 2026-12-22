@@ -200,6 +200,14 @@ def main : Int32
   ui.dispatch Wheel.new(x, y, 1_f32)
   check(ui, pc, "scrolled up")
 
+  # The wheel takes the pointer elsewhere before the frame: the hover it leaves behind
+  # goes in this frame, with its style.
+  x, y = centre(dd)
+  ui.dispatch MouseMove.new(x, y)
+  x, y = centre(scroll)
+  ui.dispatch Wheel.new(x, y, 1_f32)
+  check(ui, pc, "hover, then a wheel elsewhere")
+
   x, y = centre(dd)
   press(ui, x, y)
   check(ui, pc, "dropdown opened")

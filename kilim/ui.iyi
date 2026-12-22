@@ -399,6 +399,8 @@ pub class Ui < Context
     # Content moved under a resting pointer; draw already shows the right hover.
     if @mouse
       set_hover(hit_at(@mx, @my))
+      # In its hover style, too, not the one before the move.
+      layout_pending
       if h = @hovered
         h.pointer_move(@mx, @my) unless @dragging || @captured
       end
