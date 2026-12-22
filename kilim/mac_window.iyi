@@ -498,11 +498,13 @@ pub class MacWindow
     sync_cursor
     return unless r
     @canvas.begin_frame
-    @ui.paint(r)
+    @ui.paint_damage
     @canvas.end_frame
     # The view is not flipped: its origin is at the bottom left.
     h = bounds.size.h
-    send_rect(@view, "setNeedsDisplayInRect:", cgrect(r.x.to_f64, h - (r.y + r.h).to_f64, r.w.to_f64, r.h.to_f64))
+    @ui.damage_parts.each do |p|
+      send_rect(@view, "setNeedsDisplayInRect:", cgrect(p.x.to_f64, h - (p.y + p.h).to_f64, p.w.to_f64, p.h.to_f64))
+    end
   end
 
   def draw_frame : Nil

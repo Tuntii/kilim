@@ -407,9 +407,9 @@ pub class D2dCanvas < Canvas
     @smooth = false
   end
 
-  # Ends the frame and, on the window, presents `dirty` (logical units; nil: all of
-  # it). False when the device was lost: everything must be recreated (`attach`).
-  pub def end_frame(dirty : Rect? = nil) : Bool
+  # Ends the frame and, on the window, presents the `dirty` areas (logical units; nil:
+  # all of it). False when the device was lost: everything must be recreated (`attach`).
+  pub def end_frame(dirty : Array(Rect)? = nil) : Bool
     until @clips.empty?
       pop_clip
     end
@@ -449,19 +449,24 @@ pub class D2dCanvas < Canvas
 
   # The back buffer outside the dirty rect is the last frame (flip model copies it),
   # so only the rect is drawn and handed to the compositor.
-  def present(dirty : Rect?) : Int32
+  def present(dirty : Array(Rect)?) : Int32
     params = LibD2D::PresentParams.new
-    px = LibWin::RectI.new
-    if r = dirty
+    # Every area that was drawn, and no other: the buffer holds an older frame there.
+    rects = [] of LibWin::RectI
+    if parts = dirty
       d = @density
-      px.left = (r.x * d).floor.to_i.clamp(0, @pw)
-      px.top = (r.y * d).floor.to_i.clamp(0, @ph)
-      px.right = ((r.x + r.w) * d).ceil.to_i.clamp(0, @pw)
-      px.bottom = ((r.y + r.h) * d).ceil.to_i.clamp(0, @ph)
-      whole = px.left == 0 && px.top == 0 && px.right == @pw && px.bottom == @ph
-      if !whole && px.right > px.left && px.bottom > px.top
-        params.dirty_count = 1_u32
-        params.dirty = pointerof(px).as(Void*)
+      parts.each do |r|
+        px = LibWin::RectI.new
+        px.left = (r.x * d).floor.to_i.clamp(0, @pw)
+        px.top = (r.y * d).floor.to_i.clamp(0, @ph)
+        px.right = ((r.x + r.w) * d).ceil.to_i.clamp(0, @pw)
+        px.bottom = ((r.y + r.h) * d).ceil.to_i.clamp(0, @ph)
+        rects << px if px.right > px.left && px.bottom > px.top
+      end
+      whole = rects.any? { |px| px.left == 0 && px.top == 0 && px.right == @pw && px.bottom == @ph }
+      unless whole || rects.empty?
+        params.dirty_count = rects.size.to_u32
+        params.dirty = rects.to_unsafe.as(Void*)
       end
     end
     # IDXGISwapChain1::Present1(sync interval 0: no vsync wait, like SDL_Renderer's default)

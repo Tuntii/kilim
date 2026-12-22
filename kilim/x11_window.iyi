@@ -13,6 +13,7 @@ import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
 import kilim/event::*
 import kilim/widget::{Widget}
+import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
@@ -447,10 +448,16 @@ pub class X11Window
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
     sync_cursor
     return unless r
-    @ui.paint(r)
+    @ui.paint_damage
     LibX11.cairo_surface_flush(@surface)
-    # Only r (logical units) changed: the window still holds the rest, and an Expose
-    # repaints all of it (repaint_all). Whole pixels covering r, inside the surface.
+    # Only the parts (logical units) changed: the window still holds the rest, and an
+    # Expose repaints all of it (repaint_all).
+    @ui.damage_parts.each { |part| put(part) }
+    LibX11.XFlush(@dpy)
+  end
+
+  # Copies r to the window: whole pixels covering it, inside the surface.
+  def put(r : Rect) : Nil
     d = @canvas.density
     x0 = (r.x * d).floor.to_i32
     y0 = (r.y * d).floor.to_i32
@@ -462,7 +469,6 @@ pub class X11Window
     y1 = @ph if y1 > @ph
     return if x1 <= x0 || y1 <= y0
     LibX11.XPutImage(@dpy, @window, @gc, @image, x0, y0, x0, y0, (x1 - x0).to_u32, (y1 - y0).to_u32)
-    LibX11.XFlush(@dpy)
   end
 
   # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.

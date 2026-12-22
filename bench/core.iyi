@@ -62,9 +62,7 @@ end
 
 # A frame as a window draws it: only the area that changed is painted.
 def frame(ui : Ui) : Nil
-  if r = ui.prepare
-    ui.paint(r)
-  end
+  ui.paint_damage if ui.prepare
 end
 
 # A sheet of n class rules that match nothing in the tree, and a hover rule that does.

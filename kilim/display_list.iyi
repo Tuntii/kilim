@@ -22,6 +22,13 @@ CLEAR  = 9_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
+# `parts` keeps at most this many areas, and joins two if that adds no more than
+# PART_WASTE square units: painting those costs less than one more pass over the list.
+PARTS_MAX  =        8
+PART_WASTE = 4096_f32
+# How far `parts` looks for the next command two frames share.
+RESYNC = 8
+
 struct Cmd
   getter kind : UInt8
   # A rect's x, y, w, h; a line's x1, y1, x2, y2; text's x, y.
@@ -51,6 +58,7 @@ pub class DisplayList < Canvas
   def initialize(@real : Canvas)
     @cmds = [] of Cmd
     @was = [] of Cmd
+    @parts = [] of Rect
     @clips = [] of Rect
   end
 
@@ -62,23 +70,54 @@ pub class DisplayList < Canvas
     @clips << surface
   end
 
-  # Where this frame differs from the last: the ink of every command between their
-  # common start and their common end, in both frames. nil if they are the same.
-  # shortcut: one rect around all changes; two far apart repaint everything between.
-  # Keep a list of rects if that shows up in profiles.
+  # Where this frame differs from the last, as one rect; nil if they are the same.
   pub def damage : Rect?
-    n = @was.size < @cmds.size ? @was.size : @cmds.size
-    i = 0
-    while i < n && @was[i] == @cmds[i]
+    d : Rect? = nil
+    parts.each { |r| d = (a = d) ? join(a, r) : r }
+    d
+  end
+
+  # Where this frame differs from the last: the ink of every command only one of them
+  # has. Two changes far apart are two parts. The array is reused by the next call.
+  pub def parts : Array(Rect)
+    @parts.clear
+    i = j = 0
+    while i < @was.size && j < @cmds.size
+      if @was[i] == @cmds[j]
+        i += 1
+        j += 1
+        next
+      end
+      # The nearest commands that are the same again; without any, one replaced the other.
+      di = dj = 1
+      near = RESYNC * 2 + 1
+      p = 0
+      while p <= RESYNC && i + p < @was.size
+        q = 0
+        while q <= RESYNC && p + q < near && j + q < @cmds.size
+          if @was[i + p] == @cmds[j + q]
+            near = p + q
+            di = p
+            dj = q
+          end
+          q += 1
+        end
+        p += 1
+      end
+      di.times { |k| changed(@was[i + k].ink) }
+      dj.times { |k| changed(@cmds[j + k].ink) }
+      i += di
+      j += dj
+    end
+    while i < @was.size
+      changed(@was[i].ink)
       i += 1
     end
-    return nil if i == @was.size && i == @cmds.size
-    j = 0
-    while j < n - i && @was[@was.size - 1 - j] == @cmds[@cmds.size - 1 - j]
+    while j < @cmds.size
+      changed(@cmds[j].ink)
       j += 1
     end
-    d = join(nil, @was, i, @was.size - j)
-    join(d, @cmds, i, @cmds.size - j)
+    @parts
   end
 
   # Draws on c, inside r, the commands of this frame whose ink reaches r.
@@ -223,28 +262,37 @@ pub class DisplayList < Canvas
     @cmds << Cmd.new(kind, a, b, c, d, color, s, ink, nil, font, radius, width)
   end
 
-  def join(acc : Rect?, cmds : Array(Cmd), from : Int32, to : Int32) : Rect?
-    k = from
-    while k < to
-      r = cmds[k].ink
-      if r.w > 0 && r.h > 0
-        if a = acc
-          x = a.x < r.x ? a.x : r.x
-          y = a.y < r.y ? a.y : r.y
-          rr = a.x + a.w > r.x + r.w ? a.x + a.w : r.x + r.w
-          bb = a.y + a.h > r.y + r.h ? a.y + a.h : r.y + r.h
-          acc = Rect.new(x, y, rr - x, bb - y)
-        else
-          acc = r
-        end
+  # Adds r to the parts: joined to the one it fits best, or on its own.
+  def changed(r : Rect) : Nil
+    return unless r.w > 0 && r.h > 0
+    best = -1
+    least = 0_f32
+    @parts.each_with_index do |a, k|
+      j = join(a, r)
+      waste = j.w * j.h - a.w * a.h - r.w * r.h
+      if best < 0 || waste < least
+        best = k
+        least = waste
       end
-      k += 1
     end
-    acc
+    if best >= 0 && (least <= PART_WASTE || @parts.size >= PARTS_MAX)
+      @parts[best] = join(@parts[best], r)
+    else
+      @parts << r
+    end
+  end
+
+  def join(a : Rect, r : Rect) : Rect
+    x = a.x < r.x ? a.x : r.x
+    y = a.y < r.y ? a.y : r.y
+    rr = a.x + a.w > r.x + r.w ? a.x + a.w : r.x + r.w
+    bb = a.y + a.h > r.y + r.h ? a.y + a.h : r.y + r.h
+    Rect.new(x, y, rr - x, bb - y)
   end
 
   @real : Canvas
   @cmds : Array(Cmd)
   @was : Array(Cmd)
+  @parts : Array(Rect)
   @clips : Array(Rect)
 end

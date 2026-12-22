@@ -120,9 +120,7 @@ end
 # Paints what prepare returns, then checks it against a repaint of the whole window.
 def check(ui : Ui, pc : PixelCanvas, what : String) : Rect?
   r = ui.prepare
-  if d = r
-    ui.paint(d)
-  end
+  ui.paint_damage if r
   partial = pc.cells.dup
   ui.repaint_all
   if f = ui.prepare
@@ -223,6 +221,44 @@ def main : Int32
   check(ui, pc, "modal shown")
   ui.close_modal
   check(ui, pc, "modal closed")
+
+  # The top and the bottom change at once: two small areas, not all between them.
+  bottom = Label.new("bottom")
+  root.add(bottom)
+  check(ui, pc, "label added")
+  tb.text = "top"
+  bottom.text = "changed"
+  if check(ui, pc, "top and bottom changed")
+    # check repainted everything after it: the same change again, to look at its parts.
+    tb.text = "again"
+    bottom.text = "and again"
+    ui.prepare
+    area = ui.damage_parts.sum { |r| r.w * r.h }
+    expect ui.damage_parts.size == 2, "two changes far apart are two parts (#{ui.damage_parts.inspect})"
+    expect area < W * H / 4, "which leave most of the window alone (#{area} of #{W * H})"
+    ui.paint_damage
+  else
+    expect false, "changing two labels repaints them"
+  end
+
+  # Many changes in a frame, of all sizes and places.
+  seed = 7_u32
+  120.times do |i|
+    3.times do
+      seed = seed &* 1103515245_u32 &+ 12345_u32
+      k = ((seed >> 16) % 6_u32).to_i32
+      n = ((seed >> 20) % 30_u32).to_i32
+      case k
+      when 0 then status.text = "s" * (n + 1)
+      when 1 then bottom.text = "b" * (n // 2 + 1)
+      when 2 then list.children[n % list.children.size].as(Label).text = "row #{i}"
+      when 3 then ui.dispatch Wheel.new(100_f32, 150_f32, n % 2 == 0 ? 1_f32 : -1_f32)
+      when 4 then ui.dispatch MouseMove.new((n * 10).to_f32, (n * 7).to_f32)
+      else        list.children.size > 20 ? list.remove(list.children[n % 20]) : list.add(Label.new("added #{i}"))
+      end
+    end
+    check(ui, pc, "random changes #{i}")
+  end
 
   list.remove(list.children[0])
   check(ui, pc, "row removed")

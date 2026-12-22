@@ -36,6 +36,14 @@ def main : Int32
       nil
     })
 
+    measure("change two rows far apart, then frame", n, 3000.0, -> {
+      k += 1
+      set_row_text(root, 0, "Task 1: renamed #{k}")
+      set_row_text(root, 9, "Task 10: renamed #{k}")
+      win.step
+      nil
+    })
+
     # Ui's size alternates (the window stays), so every run is a real relayout.
     narrow = false
     measure("relayout after resize", n, 3000.0, -> {
