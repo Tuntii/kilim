@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.0](https://github.com/Tuntii/kilim/compare/v0.15.2...v0.16.0) (2026-12-22)
+
+### Features
+
+* **scroll:** the scrollbar drags ([a45300e](https://github.com/Tuntii/kilim/commit/a45300e7f12ff626747cb921f276f6ed739fc636))
+* **style:** a colour for each side of a border, and opacity on parts and in transitions ([ed5ef2f](https://github.com/Tuntii/kilim/commit/ed5ef2f9e209605c0cec48b093712e396389ecd7))
+* **style:** opacity, and a radius for each corner and a border width for each side ([cd4f421](https://github.com/Tuntii/kilim/commit/cd4f421c2ad824bcc085a56b0dd9273f6c4227a6))
+
+### Bug Fixes
+
+* **image:** round the bottom of a pill as well as its top ([35f03c2](https://github.com/Tuntii/kilim/commit/35f03c25a2a7115506178ced24a8fc619ca060a5))
+* **radio:** a click picks the option under it at any row height ([701df68](https://github.com/Tuntii/kilim/commit/701df6845411e17835ee08d27ada20bb76e67063))
+* **scroll:** the scroll thumb stays visible over long content ([d2af635](https://github.com/Tuntii/kilim/commit/d2af63507f7e35d1c303f4bd15ef50b593b8d1cc))
+
 ## [0.15.2](https://github.com/Tuntii/kilim/compare/v0.15.1...v0.15.2) (2026-12-22)
 
 ### Bug Fixes
