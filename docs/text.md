@@ -1,8 +1,8 @@
 # Text and fonts
 
 kilim's text fields are its own: they behave the same on every platform and
-edit Turkish and other non-ASCII text correctly, in the embedded Kilim Sans. On Windows, characters the font lacks (emoji, CJK) come from the system's
-font fallback.
+edit Turkish and other non-ASCII text correctly, in the embedded Kilim Sans.
+Characters it lacks (emoji, CJK) are [up to the backend](#characters-a-typeface-lacks).
 
 <!-- shot: text | Labels in three fonts and a text area with selected Turkish text -->
 
@@ -95,6 +95,13 @@ on macOS such a bold measures as wide as regular. Make each face once and keep i
 file the platform cannot read is drawn in Kilim Sans. Before Windows 10 1703
 no font can be loaded from memory and text is in Segoe UI. A stylesheet cannot
 set the typeface yet.
+
+### Characters a typeface lacks
+
+On Windows and macOS a character the chosen typeface does not have comes from the
+system's fonts. The X11 and SDL backends draw from that typeface alone, not even
+from Kilim Sans, and show an empty box: on Linux, choose a typeface that has every
+character your app shows.
 
 An italic, styled text spans and a Markdown view are on the
 [roadmap](../ROADMAP.md).

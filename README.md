@@ -42,7 +42,8 @@
   distribution, and SDL3 stays available as a fallback with `-Dsdl`.
 - **Unicode text that works.** Turkish and other non-ASCII text displays and
   edits correctly, in kilim's own typeface, Kilim Sans, or one you choose
-  (`Kilim.face =`). On Windows, characters it lacks (emoji, CJK) come from the system's font fallback.
+  (`Kilim.face =`). Characters it lacks (emoji, CJK) come from the system's
+  fonts on Windows and macOS; on Linux and with SDL they are drawn as empty boxes.
 - **Styled like a web page.** A CSS-like stylesheet in your code restyles any
   widget by type, class, id or state (`button.primary:hover { ... }`), down to
   its parts (`slider::thumb`, `list-view::row:selected`), with shadows, outline
