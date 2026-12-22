@@ -4,7 +4,7 @@ module kilim/widget
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
-import kilim/theme::{SCROLLBAR_W}
+import kilim/theme::{SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
@@ -135,7 +135,15 @@ pub abstract class Widget
     style_parts.includes?("scrollbar") ? part_size(part_style("scrollbar").width, SCROLLBAR_W) : SCROLLBAR_W
   end
 
-  def draw_scroll_thumb(c : Canvas, x_right : Float32, y : Float32, h : Float32) : Nil
+  # Drawn when the content (total high) is taller than what shows of it (view).
+  def draw_scroll_thumb(c : Canvas, offset : Float32, view : Float32, total : Float32) : Nil
+    return if total <= view
+    b = bounds
+    h = b.h * view / total
+    h = SCROLL_THUMB_MIN if h < SCROLL_THUMB_MIN
+    h = b.h if h > b.h
+    y = b.y + offset / (total - view) * (b.h - h)
+    x_right = b.x + b.w
     w = scrollbar_w
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")

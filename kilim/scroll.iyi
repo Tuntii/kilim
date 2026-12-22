@@ -98,12 +98,7 @@ pub class Scroll < Widget
     c.push_clip(@bounds)
     @child.draw(c)
     c.pop_clip
-    range = @content_h - @bounds.h
-    if range > 0
-      th = @bounds.h * @bounds.h / @content_h
-      ty = @bounds.y + @offset / range * (@bounds.h - th)
-      draw_scroll_thumb(c, @bounds.x + @bounds.w, ty, th)
-    end
+    draw_scroll_thumb(c, @offset, @bounds.h, @content_h)
   end
 
   # Children outside the visible area (scrolled away) cannot be hit.

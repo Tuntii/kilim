@@ -9,6 +9,8 @@ pub PADDING = 8_f32
 pub CONTROL_H = 30_f32
 pub CHECK_BOX = 16_f32
 pub SCROLLBAR_W = 6_f32
+# A scroll thumb gets no shorter than this, however long the content.
+pub SCROLL_THUMB_MIN = 24_f32
 pub WHEEL_STEP = 40_f32
 pub TEXTBOX_MIN_W = 120_f32
 # A slider's or progress bar's width when it fits, the slider's thumb and track, a progress bar's height.
