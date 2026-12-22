@@ -13,7 +13,7 @@ The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
 sync and an MCP server, built with kilim in its own repository. What
 loser needs and kilim lacks comes first.
 
-## Where we are (v0.16, December 2026)
+## Where we are (v0.18, December 2026)
 
 Releases ran ahead of the plan: by December 2026 kilim had shipped most of
 what was planned up to July 2027. What shipped, release by release, is under
@@ -24,13 +24,14 @@ what was planned up to July 2027. What shipped, release by release, is under
   toggle, radio group, slider, progress bar, tabs, panel, text field and
   multi-line text area (selection, word moves, undo/redo), selectable list
   (hover, drag and drop between lists), dropdown, image view, context menu,
-  confirmation dialog.
+  confirmation dialog. Any of them, or a whole form, can be disabled.
 - Stylesheets: CSS-like rules with states, variables and widget parts; gradients,
   shadows, uneven corners and borders, opacity and transitions.
 - Kilim Sans, a typeface of its own, or one the app chooses; vector paths;
   see-through windows on Windows.
-- Timers, window shortcuts, a typed inbox for results from background
-  threads, and windows that open hidden (`show: false`, `show`/`hide`).
+- Timers, window shortcuts, the system's file and folder dialogs, a typed inbox
+  for results from background threads, windows that open hidden (`show: false`,
+  `show`/`hide`), and `on_close`, which can keep a window open.
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
@@ -97,6 +98,8 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.18.0 | Dec 2026 | Context menus; the system's file and folder dialogs; disabled widgets and forms; a graphics driver reset no longer closes the app on Windows. |
+| v0.17.0 | Dec 2026 | `on_close` can keep a window open; an emoji or an accented letter is one character to the keys; long confirmation messages wrap. |
 | v0.16.0 | Dec 2026 | The scrollbar drags; a radius for each corner, a width and a colour for each border, `opacity` on widgets, parts and in transitions. |
 | v0.15.0 | Dec 2026 | **Kilim Sans**, kilim's own typeface, and `Kilim.face =` for another; each change is painted on its own. |
 | v0.14.0 | Dec 2026 | Letter spacing, line height, text alignment and the pointer's cursor in stylesheets. |
@@ -204,11 +207,11 @@ month whose items run out early starts the next one.
 1. feat: menu bar (native on Windows and macOS), and menus inside menus.
 2. feat: toolbar and status bar.
 3. feat: multiple windows per process.
-5. feat: dropping files onto a window.
-6. feat: window options (minimum size, icon, title changes).
-7. feat: mouse cursors (I-beam over text, hand over links).
-8. feat: an animation frame callback.
-9. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
+4. feat: dropping files onto a window.
+5. feat: window options (minimum size, icon, title changes).
+6. feat: mouse cursors (I-beam over text, hand over links).
+7. feat: an animation frame callback.
+8. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
 
 ### September 2027: accessibility
 
