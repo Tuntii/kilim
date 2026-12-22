@@ -221,11 +221,11 @@ def menu_test : Nil
   ui.dispatch MouseDown.new(a.x + 5, a.y + 5, MouseButton::Right)
   ui.dispatch MouseUp.new(a.x + 5, a.y + 5, MouseButton::Right)
   expect !ui.overlay.nil?, "a right click opens the menu"
-  ui.dispatch KeyDown.new(Key::Down)
-  ui.dispatch KeyDown.new(Key::Enter)
+  ui.dispatch KeyDown.new(Key::Down, Mods.new)
+  ui.dispatch KeyDown.new(Key::Enter, Mods.new)
   expect ui.blocked && ui.overlay.nil?, "its row opens the dialog, and the menu is gone"
   ui.dispatch MouseDown.new(a.x + 5, a.y + 5, MouseButton::Right)
-  ui.dispatch KeyDown.new(Key::Menu)
+  ui.dispatch KeyDown.new(Key::Menu, Mods.new)
   expect ui.overlay.nil?, "no menu opens under the dialog"
   w.file_dialog_done(["/a"])
   expect_eq log.path, "/a", "the row's block gets the path"
