@@ -399,8 +399,8 @@ real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
 A change repaints only what looks different: each frame is recorded and
 compared with the one before, and on Windows, macOS and Linux (X11) only the
-area where they differ is drawn again and handed to the compositor or the X
-server (SDL draws a changed frame whole). A frame in which nothing
+areas where they differ are drawn again and handed to the compositor or the X
+server, not what lies between them (SDL draws a changed frame whole). A frame in which nothing
 visible changed is not drawn or presented at all. Only the widgets that changed
 (and the ones they move) are laid out again, rows scrolled out of view are
 skipped, widget sizes are cached and rendered text is reused. Ship with
