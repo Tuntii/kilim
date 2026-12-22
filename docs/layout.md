@@ -45,6 +45,7 @@ or give it `fill` in a row.
 
 `Kilim.scroll(child)` is a vertically scrolling viewport with a scrollbar. The
 wheel scrolls it, and when it reaches its end the wheel goes on to the parent.
+The scrollbar drags too, without taking the focus from what you are typing in.
 Tab moves focus into view, and so does a list's keyboard selection.
 
 ```iyi

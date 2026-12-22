@@ -371,7 +371,7 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `progress-bar` | `track`, `fill` |
 | `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
 | `list-view` | `row`, `header` |
-| `scroll`, `text-area`, `dropdown-list` | `scrollbar` (the thumb); a list's is its `scroll`'s |
+| `scroll`, `text-area`, `dropdown-list` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `dropdown` | `arrow` (`color`) |
 

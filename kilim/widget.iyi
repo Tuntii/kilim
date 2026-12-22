@@ -135,22 +135,33 @@ pub abstract class Widget
     style_parts.includes?("scrollbar") ? part_size(part_style("scrollbar").width, SCROLLBAR_W) : SCROLLBAR_W
   end
 
-  # Drawn when the content (total high) is taller than what shows of it (view).
-  def draw_scroll_thumb(c : Canvas, offset : Float32, view : Float32, total : Float32) : Nil
-    return if total <= view
+  # Where the scroll thumb is; nil unless the content (total high) is taller than what
+  # shows of it (view).
+  def scroll_thumb(offset : Float32, view : Float32, total : Float32) : Rect?
+    return nil if total <= view
     b = bounds
     h = b.h * view / total
     h = SCROLL_THUMB_MIN if h < SCROLL_THUMB_MIN
     h = b.h if h > b.h
-    y = b.y + offset / (total - view) * (b.h - h)
-    x_right = b.x + b.w
     w = scrollbar_w
+    Rect.new(b.x + b.w - w, b.y + offset / (total - view) * (b.h - h), w, h)
+  end
+
+  def draw_scroll_thumb(c : Canvas, offset : Float32, view : Float32, total : Float32) : Nil
+    return unless t = scroll_thumb(offset, view, total)
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      sb.paint_background(c, Rect.new(x_right - w, y, w, h), part_radius(sb.radius, w / 2))
+      sb.paint_background(c, t, part_radius(sb.radius, t.w / 2))
     else
-      c.fill_round_rect(Rect.new(x_right - w, y, w, h), w / 2, c.palette.scrollbar)
+      c.fill_round_rect(t, t.w / 2, c.palette.scrollbar)
     end
+  end
+
+  # The offset (to be clamped) that brings the thumb, held this far below its top, under y.
+  def drag_thumb(y : Float32, held : Float32, offset : Float32, view : Float32, total : Float32) : Float32
+    t = scroll_thumb(offset, view, total)
+    return offset unless t && t.h < bounds.h
+    (y - held - bounds.y) / (bounds.h - t.h) * (total - view)
   end
 
   # A text field's caret in r: one line in the caret part's colour, or a bar as wide as

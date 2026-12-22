@@ -89,9 +89,24 @@ pub class Scroll < Widget
   end
 
   pub def handle(e : Event, ui : Context) : Bool
-    return false unless e.is_a?(Wheel)
-    # At a limit the step is not ours: bubble lets an outer Scroll take it.
-    scroll_by(-e.dy * WHEEL_STEP)
+    case e
+    when Wheel
+      # At a limit the step is not ours: bubble lets an outer Scroll take it.
+      scroll_by(-e.dy * WHEEL_STEP)
+    when MouseDown
+      t = scroll_thumb(@offset, @bounds.h, @content_h)
+      return false unless e.button.left? && t && t.contains?(e.x, e.y)
+      @held = e.y - t.y
+      self.pressed = true
+      true
+    when MouseMove
+      scroll_by(drag_thumb(e.y, @held, @offset, @bounds.h, @content_h) - @offset)
+    when MouseUp
+      self.pressed = false
+      true
+    else
+      false
+    end
   end
 
   pub def draw(c : Canvas) : Nil
@@ -116,4 +131,6 @@ pub class Scroll < Widget
 
   @child : Widget
   @canvas : Canvas? = nil
+  # How far below the thumb's top the pointer holds it.
+  @held : Float32 = 0_f32
 end
