@@ -9,6 +9,7 @@ import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED}
 import kilim/style::{Style, Insets}
+import kilim/corners::{Corners, SideColors, draw_sides}
 import kilim/report::{Report}
 
 pub enum SizeMode
@@ -151,7 +152,7 @@ pub abstract class Widget
     return unless t = scroll_thumb(offset, view, total)
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      sb.paint_background(c, t, part_radius(sb.radius, t.w / 2))
+      sb.faded(c) { sb.paint_background(c, t, part_radius(sb.radius, t.w / 2)) }
     else
       c.fill_round_rect(t, t.w / 2, c.palette.scrollbar)
     end
@@ -169,10 +170,12 @@ pub abstract class Widget
   def draw_caret(c : Canvas, r : Rect) : Nil
     cp = part_style("caret")
     col = cp.background.a > 0 ? cp.background : style.color
-    if cp.width > 1
-      c.fill_rect(Rect.new(r.x, r.y, cp.width, r.h), col)
-    else
-      c.line(r.x, r.y, r.x, r.y + r.h, col)
+    cp.faded(c) do
+      if cp.width > 1
+        c.fill_rect(Rect.new(r.x, r.y, cp.width, r.h), col)
+      else
+        c.line(r.x, r.y, r.x, r.y + r.h, col)
+      end
     end
   end
 
@@ -456,16 +459,36 @@ pub abstract class Widget
     [] of Widget
   end
 
-  # The style's shadow under r, a box with corners k.
-  def draw_shadow(c : Canvas, r : Rect, k : Float32, s : Style) : Nil
-    return unless s.shadow_color.a > 0
-    c.shadow(r, k, s.shadow_x, s.shadow_y, s.shadow_blur, s.shadow_spread, s.shadow_color)
+  # Draws it as its opacity says; what a container calls for each child. At 0 nothing is
+  # drawn, but it keeps its place and takes input.
+  pub def paint(c : Canvas) : Nil
+    style.faded(c) { draw(c) }
   end
 
-  # r's outline in col, as wide as the style says (1: the one-pixel outline, 0: none).
-  def draw_border(c : Canvas, r : Rect, k : Float32, col : Color, s : Style) : Nil
+  # The style's shadow under r, a box with corners k, or ks where they differ.
+  def draw_shadow(c : Canvas, r : Rect, k : Float32, s : Style, ks : Corners? = s.corners) : Nil
+    return unless s.shadow_color.a > 0
+    if ks
+      # Split in the middle of the shadow, not of the box it falls from.
+      m = Rect.new(r.x + s.shadow_x, r.y + s.shadow_y, r.w, r.h)
+      ks.each(c, m, s.shadow_blur + s.shadow_spread.abs) { |q| draw_shadow(c, r, q, s, nil) }
+    else
+      c.shadow(r, k, s.shadow_x, s.shadow_y, s.shadow_blur, s.shadow_spread, s.shadow_color)
+    end
+  end
+
+  # r's outline in col, as wide as the style says (1: the one-pixel outline, 0: none). The
+  # style's own border colour stands for all four where its sides differ.
+  def draw_border(c : Canvas, r : Rect, k : Float32, col : Color, s : Style, ks : Corners? = s.corners) : Nil
     w = s.border_width
-    if w == 1
+    sides = s.border_sides
+    cs = col == s.border_color ? s.border_colors : nil
+    if sides || cs
+      n = sides || Insets.new(w, w, w, w)
+      draw_sides(c, r, ks || Corners.new(k, k, k, k), n.t, n.r, n.b, n.l, cs || SideColors.new(col, col, col, col)) if col.a > 0
+    elsif ks
+      ks.each(c, r, 0_f32) { |q| c.stroke_round_rect(r, q, col, w) } if w > 0
+    elsif w == 1
       c.stroke_round_rect(r, k, col)
     elsif w > 0
       c.stroke_round_rect(r, k, col, w)

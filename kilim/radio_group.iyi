@@ -84,13 +84,15 @@ pub class RadioGroup < Widget
       st |= FOCUS if focused && mark
       os = part_style("option", st)
       k = part_radius(os.radius, ow / 2)
-      os.paint_background(c, opt, k)
-      draw_border(c, opt, k, os.border_color, os)
+      os.faded(c) do
+        os.paint_background(c, opt, k)
+        draw_border(c, opt, k, os.border_color, os)
+      end
       if i == @selected
         dw = part_size(dp.width, ow - 8).clamp(0_f32, ow)
         dh = part_size(dp.height, oh - 8).clamp(0_f32, oh)
         dot = Rect.new(opt.x + (ow - dw) / 2, opt.y + (oh - dh) / 2, dw, dh)
-        dp.paint_background(c, dot, part_radius(dp.radius, k))
+        dp.faded(c) { dp.paint_background(c, dot, part_radius(dp.radius, k)) }
       end
       c.text(opt.x + ow + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
     end

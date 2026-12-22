@@ -90,6 +90,46 @@ def main : Int32
   ui.frame
   expect_eq btn.style.background, white, "and ends at the target"
 
+  # test_opacity_eases
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.stylesheet = sheet("button { transition: opacity 100ms } button:hover { opacity: 0.2 }")
+  ui.frame
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect_eq btn.style.opacity, 1_f32, "starts whole"
+  ui.now_ms = 50_i64
+  ui.frame
+  o = btn.style.opacity
+  expect o > 0.2_f32 && o < 0.6_f32, "half way, eased out (#{o})"
+  ui.now_ms = 100_i64
+  ui.frame
+  expect btn.style.opacity == 0.2_f32 && !ui.animating?, "there at 100 ms, and over"
+
+  # test_side_colours_ease
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.stylesheet = sheet("button { border-color: #000; transition: border-color 100ms } button:hover { border-color: #000 #fff }")
+  ui.frame
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  expect_eq btn.style.sides.r, black, "all start from the one colour"
+  ui.now_ms = 50_i64
+  ui.frame
+  g = btn.style.sides.r.r
+  expect g > 128_u8 && g < 255_u8 && btn.style.sides.t == black, "each side to its own (#{g})"
+  ui.now_ms = 100_i64
+  ui.frame
+  expect btn.style.sides.r == white && !ui.animating?, "there"
+  ui.dispatch(MouseMove.new(290_f32, 190_f32))
+  ui.frame
+  ui.now_ms = 150_i64
+  ui.frame
+  expect btn.style.sides.r.r > 0_u8 && btn.style.sides.r.r < 128_u8, "and back to one"
+  ui.now_ms = 200_i64
+  ui.frame
+  expect btn.style.border_colors.nil? && btn.style.border_color == black, "which is one again"
+
   # test_animations_off
   btn = Button.new("Go")
   ui = make(btn, Box.new(Axis::Column, [btn] of Widget))

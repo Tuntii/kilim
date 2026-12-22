@@ -1041,6 +1041,7 @@ pub enum Prop
   LineHeight
   TextAlign
   Cursor
+  Opacity
 end
 
 # The properties whose values are bare words.
@@ -1073,7 +1074,7 @@ pub PROPS = {
   "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
   "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
-  "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor,
+  "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor, "opacity" => Prop::Opacity,
 }
 
 # The parts each widget type has (`slider::thumb`); the rest have none.
@@ -1091,8 +1092,8 @@ def any_part?(name : String) : Bool
   PARTS.any? { |_, ps| ps.includes?(name) }
 end
 
-# What transition can animate, as written: background, color, border-color, accent-color.
-TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color"]
+# What transition can animate, as written: background, color, border-color, accent-color, opacity.
+TRANSITIONS = ["all", "background", "background-color", "color", "border-color", "accent-color", "opacity"]
 
 # The types a selector may name; an app adds its own widgets' through `types`.
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -1107,8 +1108,9 @@ pub FOCUS = 4_u8
 pub CHECKED = 8_u8
 pub SELECTED = 16_u8
 
-# One declaration. Padding always holds four values (top right bottom left);
-# font-weight holds a number (400 regular, 700 bold).
+# One declaration. Padding always holds four values (top right bottom left), and so do
+# border-width, border-color and radius (top-left top-right bottom-right bottom-left) unless they give
+# one; font-weight holds a number (400 regular, 700 bold).
 pub class Decl
   getter prop : Prop
   getter values : Array(Expr)
@@ -2210,7 +2212,7 @@ class SheetParser < Scanner
         if group.size == 2
           p = group[0]
           unless p.is_a?(IdentExpr) && TRANSITIONS.includes?(p.name)
-            fail(l, k, "transition animates background, color, border-color or accent-color")
+            fail(l, k, "transition animates background, color, border-color, accent-color or opacity")
             return nil
           end
           name = p.name
@@ -2236,6 +2238,10 @@ class SheetParser < Scanner
       fail(l, k, "line-height takes a number of 0 or more")
       return nil
     end
+    if prop == Prop::Opacity && values.size == 1 && (n = values[0]).is_a?(NumExpr) && !(0 <= n.value <= 1)
+      fail(l, k, "opacity takes a number from 0 to 1")
+      return nil
+    end
     case prop
     when Prop::Padding
       if !(values.size == 1 || values.size == 2 || values.size == 4) || values.any? { |v| v.kind == KIND_COLOR || v.kind == KIND_IDENT }
@@ -2244,6 +2250,19 @@ class SheetParser < Scanner
       end
       v = values
       v = [v[0], v[0], v[0], v[0]] if v.size == 1
+      v = [v[0], v[1], v[0], v[1]] if v.size == 2
+      Decl.new(prop, v)
+    when Prop::Radius, Prop::BorderWidth, Prop::BorderColor
+      colour = prop == Prop::BorderColor
+      if values.any? { |v| v.kind == (colour ? KIND_NUM : KIND_COLOR) || v.kind == KIND_IDENT }
+        fail(l, k, "#{name} takes #{colour ? "a colour" : "a number"}")
+        return nil
+      end
+      unless values.size == 1 || values.size == 2 || values.size == 4
+        fail(l, k, "#{name} takes 1, 2 or 4 #{colour ? "colours" : "numbers"}")
+        return nil
+      end
+      v = values
       v = [v[0], v[1], v[0], v[1]] if v.size == 2
       Decl.new(prop, v)
     when Prop::Border

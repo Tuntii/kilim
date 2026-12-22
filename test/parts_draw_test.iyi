@@ -17,6 +17,7 @@ import kilim/event::*
 import kilim/list_view::{ListView, ListRow}
 import kilim/scroll::{Scroll}
 import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
 import kilim/ui::{Ui}
 import kilim/css::*
@@ -46,7 +47,58 @@ def rfill_sized(rc : RecordCanvas, w : Float32, h : Float32) : Int32
   rc.calls.index { |c| c.starts_with?("rfill") && c.includes?(",#{w},#{h} ") } || -1
 end
 
+# What a window of one widget of that type draws, every part of it showing.
+def part_calls(type : String, css : String) : Array(String)
+  w = case type
+      when "slider"        then Slider.new(0_f32, 1_f32, 0.5_f32)
+      when "toggle"        then Toggle.new("")
+      when "checkbox"      then Checkbox.new("x", true)
+      when "radio-group"   then RadioGroup.new(["a", "b"], 1)
+      when "progress-bar"  then ProgressBar.new(0.5_f32)
+      when "tabs"          then Tabs.new(["a", "b"], [Label.new("p"), Label.new("q")] of Widget)
+      when "scroll"        then Scroll.new(Box.new(Axis::Column, (0...30).map { |i| Label.new("l#{i}").as(Widget) }))
+      when "textbox"       then Textbox.new("", "some text")
+      when "text-area"     then TextArea.new("", "line\n" * 40)
+      when "list-view"     then ListView.new
+      when "dropdown"      then Dropdown.new(["a", "b"], 0)
+      when "dropdown-list" then Dropdown.new((0...20).map { |i| "o#{i}" }, 0)
+      else                      raise "no sample of #{type}"
+      end
+  w.rows = [ListRow.new("H", header: true), ListRow.new("r", "d")] if w.is_a?(ListView)
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), rc, MemoryClipboard.new)
+  r = Stylesheet.parse(css)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}"
+    exit 1
+  end
+  ui.stylesheet = r
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.focus(w)
+  ui.dispatch KeyDown.new(Key::A, Mods.new(primary: true)) if type.starts_with?("text")
+  ui.dispatch MouseDown.new(w.bounds.x + 5, w.bounds.y + 5, MouseButton::Left) if type == "dropdown-list"
+  rc.calls.clear
+  ui.repaint_all
+  ui.frame
+  rc.calls
+end
+
 def main : Int32
+  # test_every_part_fades
+  PARTS.each do |type, parts|
+    parts.each do |part|
+      # A layer adds a clip around it; the rest must be drawn as it was.
+      shapes = ->(calls : Array(String)) { calls.reject { |x| x.includes?("clip") || x.includes?("fade") } }
+      whole = part_calls(type, "")
+      half = part_calls(type, "#{type}::#{part} { opacity: 0.5 }")
+      expect half.includes?("fade 0.5") && whole.none? { |x| x.starts_with?("fade") }, "#{type}::#{part} fades"
+      expect_eq shapes.call(half), shapes.call(whole), "#{type}::#{part}: the same drawing"
+      none = part_calls(type, "#{type}::#{part} { opacity: 0 }")
+      expect none.none? { |x| x.starts_with?("fade") } && shapes.call(none).size < shapes.call(whole).size, "#{type}::#{part}: not drawn at 0"
+    end
+  end
+
   # test_slider_thumb
   rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { width: 24; height: 24 }")
   expect rfill_sized(rc, 24_f32, 24_f32) >= 0, "a 24x24 thumb (#{rc.calls})"

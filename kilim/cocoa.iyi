@@ -90,6 +90,9 @@ lib ::LibMac
   fun CGContextRelease(ctx : Void*) : Void
   fun CGImageRelease(img : Void*) : Void
   fun CGContextSaveGState(ctx : Void*) : Void
+  fun CGContextSetAlpha(ctx : Void*, a : Float64) : Void
+  fun CGContextBeginTransparencyLayer(ctx : Void*, info : Void*) : Void
+  fun CGContextEndTransparencyLayer(ctx : Void*) : Void
   fun CGContextRestoreGState(ctx : Void*) : Void
   fun CGContextTranslateCTM(ctx : Void*, x : Float64, y : Float64) : Void
   fun CGContextScaleCTM(ctx : Void*, x : Float64, y : Float64) : Void

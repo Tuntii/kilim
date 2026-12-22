@@ -53,7 +53,12 @@ pub class ImageView < Widget
     return if img.nil?
     b = bounds
     return if b.w <= 0 || b.h <= 0
-    c.draw_image(img, ImageView.fit(img, b), @radius || style.radius)
+    r = ImageView.fit(img, b)
+    if (k = style.corners) && @radius.nil?
+      k.each(c, r, 0_f32) { |q| c.draw_image(img, r, q) }
+    else
+      c.draw_image(img, r, @radius || style.radius)
+    end
   end
 
   # The largest rect with img's aspect ratio that fits in b, centred in it.

@@ -326,6 +326,7 @@ pub class SdlWindow
     when LibSDL3::EVENT_RENDER_DEVICE_RESET
       # The GPU device was recreated and its textures with it.
       @canvas.drop_textures
+      @canvas.drop_layers
       relayout
       @ui.repaint_all
     when LibSDL3::EVENT_MOUSE_MOTION

@@ -149,9 +149,11 @@ pub class Dropdown < Widget
     # Down arrow.
     ax = bounds.x + bounds.w - PADDING - CHECK_BOX / 2
     ay = bounds.y + bounds.h / 2
-    ac = part_style("arrow").color
-    c.line(ax - 4, ay - 2, ax, ay + 2, ac)
-    c.line(ax, ay + 2, ax + 4, ay - 2, ac)
+    ap = part_style("arrow")
+    ap.faded(c) do
+      c.line(ax - 4, ay - 2, ax, ay + 2, ap.color)
+      c.line(ax, ay + 2, ax + 4, ay - 2, ap.color)
+    end
   end
 
   pub def handle(e : Event, ui : Context) : Bool

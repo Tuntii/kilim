@@ -16,6 +16,7 @@ module examples/smoke_win32
 import std/float
 import std/int
 import kilim/win32::*
+import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -412,8 +413,22 @@ def main : Int32
   win.step
   fail("the new title did not reach the window") if partial == before
   fail("a partial repaint left the window unlike a full one") unless partial == window_pixels(win)
-  win.ui.focus(had)
   puts "partial repaint: ok"
+
+  # Layers: shapes on a bitmap, then the whole window through one, on its own device.
+  px = canvas.capture("smoke_win32_fade.bmp", r.right, r.bottom) { draw_fades(canvas); nil }
+  bad = wrong_fade { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("a layer: #{bad}") if bad
+  plain = window_pixels(win)
+  win.stylesheet = almost_whole
+  win.step
+  off = unlike(plain, window_pixels(win))
+  fail("through a layer #{off} pixels of the window differ") unless off == 0
+  win.stylesheet = nil
+  win.step
+  fail("without the layer the window is not as it was") unless plain == window_pixels(win)
+  win.ui.focus(had)
+  puts "layers: ok"
 
   # Text area: typed characters and a posted Enter (VK_RETURN) give two lines.
   win.inject KeyDown.new(Key::Tab, Mods.new)

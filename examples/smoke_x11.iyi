@@ -7,6 +7,7 @@
 module examples/smoke_x11
 
 import kilim/x11::*
+import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -310,6 +311,13 @@ def main : Int32
   expect(px[58 * 64 + 15] == 0xFFFFFFFF_u32, "line pixel: #{px[58 * 64 + 15].to_s(16)}")
   expect(px[57 * 64 + 15] == 0xFF000000_u32, "line spread to the row above: #{px[57 * 64 + 15].to_s(16)}")
 
+  # Layers, and that text drawn after one is still in its own font.
+  draw_fades(canvas)
+  LibX11.cairo_surface_flush(surf)
+  bad = wrong_fade { |x, y| p = px[y.to_i * 64 + x.to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  expect(bad.nil?, "a layer: #{bad}")
+  canvas.fill_rect(Rect.new(0_f32, 0_f32, 64_f32, 64_f32), Color.new(0_u8, 0_u8, 0_u8))
+
   # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
   expect(canvas.measure("Merhaba").w > 0_f32, "measure Merhaba")
   expect(canvas.measure("Merhaba") != canvas.measure("M"), "measure differs by string")
@@ -588,6 +596,11 @@ def main : Int32
   sw, sh = w.size
   expect(shot.size == sw * sh, "screenshot size #{shot.size}, expected #{sw * sh}")
   expect(shot.size > 0, "screenshot not empty")
+  # The whole window through a layer: text, images and all are where they were.
+  w.stylesheet = almost_whole
+  off = unlike(shot, w.screenshot("x11_fade.bmp"))
+  expect(off == 0, "through a layer #{off} pixels of the window differ")
+  w.stylesheet = nil
 
   # Resize: a ConfigureNotify with height 0 must clamp to >= 1 and not crash or divide by zero.
   send_configure(wdpy, wwin, 300, 0)

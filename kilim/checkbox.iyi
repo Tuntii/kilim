@@ -55,15 +55,20 @@ pub class Checkbox < Widget
     bh = part_size(bp.height, CHECK_BOX)
     box = Rect.new(bounds.x, bounds.y + (bounds.h - bh) / 2, bw, bh)
     r = part_radius(bp.radius, s.radius)
-    bp.paint_background(c, box, r)
-    draw_border(c, box, r, bp.border_color, bp)
+    bp.faded(c) do
+      bp.paint_background(c, box, r)
+      draw_border(c, box, r, bp.border_color, bp)
+    end
     if @checked
       # The tick, drawn for a 16-unit box and scaled to this one.
-      m = part_style("mark").color
+      mp = part_style("mark")
+      m = mp.color
       sx = bw / 16
       sy = bh / 16
-      c.line(box.x + 3 * sx, box.y + 8 * sy, box.x + 7 * sx, box.y + 12 * sy, m)
-      c.line(box.x + 7 * sx, box.y + 12 * sy, box.x + 13 * sx, box.y + 4 * sy, m)
+      mp.faded(c) do
+        c.line(box.x + 3 * sx, box.y + 8 * sy, box.x + 7 * sx, box.y + 12 * sy, m)
+        c.line(box.x + 7 * sx, box.y + 12 * sy, box.x + 13 * sx, box.y + 4 * sy, m)
+      end
     end
     tx = box.x + bw + PADDING
     ty = bounds.y + (bounds.h - c.line_height(f)) / 2

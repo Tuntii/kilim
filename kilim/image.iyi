@@ -265,18 +265,19 @@ pub class Image
 
   # How much of pixel x, y lies inside the rounded rect: 4 x 4 samples in a corner.
   def self.coverage(x : Int32, y : Int32, w : Int32, h : Int32, rx : Float32, ry : Float32) : Float32
-    cx = x < rx ? rx : (x + 1 > w - rx ? w - rx : -1_f32)
-    cy = y < ry ? ry : (y + 1 > h - ry ? h - ry : -1_f32)
-    return 1_f32 if cx < 0 || cy < 0
+    return 1_f32 if (x >= rx && x + 1 <= w - rx) || (y >= ry && y + 1 <= h - ry)
     inside = 0
     sy = 0
     while sy < 4
+      py = y + (sy + 0.5_f32) / 4
+      # How far into a corner the sample is, 0 between the corners. Both ends are asked:
+      # with ry half of h they share their centre.
+      dy = Math.max(Math.max(ry - py, py - (h - ry)), 0_f32) / ry
       sx = 0
       while sx < 4
-        dx = (x + (sx + 0.5_f32) / 4 - cx) / rx
-        dy = (y + (sy + 0.5_f32) / 4 - cy) / ry
-        inside += 1 if dx * dx + dy * dy <= 1 || ((x + (sx + 0.5_f32) / 4 - cx) * (cx == rx ? -1 : 1) <= 0 ||
-                                                  (y + (sy + 0.5_f32) / 4 - cy) * (cy == ry ? -1 : 1) <= 0)
+        px = x + (sx + 0.5_f32) / 4
+        dx = Math.max(Math.max(rx - px, px - (w - rx)), 0_f32) / rx
+        inside += 1 if dx * dx + dy * dy <= 1
         sx += 1
       end
       sy += 1

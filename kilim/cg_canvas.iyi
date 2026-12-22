@@ -300,6 +300,18 @@ pub class CgCanvas < Canvas
     LibMac.CGContextRestoreGState(@ctx)
   end
 
+  # A layer starts with alpha 1 and is drawn with the alpha set before it.
+  pub def push_opacity(a : Float32) : Nil
+    LibMac.CGContextSaveGState(@ctx)
+    LibMac.CGContextSetAlpha(@ctx, a.to_f64)
+    LibMac.CGContextBeginTransparencyLayer(@ctx, Pointer(Void).new(0_u64))
+  end
+
+  pub def pop_opacity : Nil
+    LibMac.CGContextEndTransparencyLayer(@ctx)
+    LibMac.CGContextRestoreGState(@ctx)
+  end
+
   # Without a clip: the whole bitmap, in logical units.
   pub def visible?(r : Rect) : Bool
     return r.overlaps?(@clips.last) unless @clips.empty?

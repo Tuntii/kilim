@@ -719,6 +719,23 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, Nil), slot(@target, 46)).call(@target)
   end
 
+  pub def push_opacity(a : Float32) : Nil
+    # The clip, and the rest of a device pixel at its edges.
+    c = (@clips.last? || Rect.new(0_f32, 0_f32, @w, @h)).inset(-1_f32)
+    p = LibD2D::LayerParams.new
+    p.bounds = rectf(c.x, c.y, c.x + c.w, c.y + c.h)
+    p.m11 = 1_f32
+    p.m22 = 1_f32
+    p.opacity = a
+    # ID2D1RenderTarget::PushLayer; without a layer of ours Direct2D takes one it keeps.
+    com(Proc(Void*, LibD2D::LayerParams*, Void*, Nil), slot(@target, 40)).call(@target, pointerof(p), null)
+  end
+
+  pub def pop_opacity : Nil
+    # ID2D1RenderTarget::PopLayer
+    com(Proc(Void*, Nil), slot(@target, 41)).call(@target)
+  end
+
   pub def visible?(r : Rect) : Bool
     return r.overlaps?(@clips.last) unless @clips.empty?
     r.overlaps?(Rect.new(0_f32, 0_f32, @w, @h))
