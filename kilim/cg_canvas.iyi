@@ -49,6 +49,7 @@ pub class CgCanvas < Canvas
 
   def initialize
     @face = Face.default
+    @descs = {} of Face => Void*
     f = open_face(@face, FONT_SIZE, false)
     @font = f ? f.font : null
     unless f
@@ -72,14 +73,22 @@ pub class CgCanvas < Canvas
   # *face* at *size*, bold or not; Kilim Sans if CoreText cannot read it, nil if not
   # that either.
   def open_face(face : Face, size : Float32, bold : Bool) : CtFont?
-    file = face.cut(bold).data
-    data = LibMac.CFDataCreate(null, file.to_unsafe, file.bytesize.to_i64)
-    desc = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
-    LibMac.CFRelease(data)
+    desc = descriptor(face.cut(bold))
     return face == KILIM_SANS ? nil : open_face(KILIM_SANS, size, bold) if desc.address == 0
-    font = LibMac.CTFontCreateWithFontDescriptor(desc, size.to_f64, null)
-    LibMac.CFRelease(desc)
-    CtFont.new(font, bold && face.bold.nil?)
+    CtFont.new(LibMac.CTFontCreateWithFontDescriptor(desc, size.to_f64, null), bold && face.bold.nil?)
+  end
+
+  # CoreText's copy of a font file, made on first use and kept until close: every size
+  # is made from it. Null for one it cannot read.
+  def descriptor(file : Face) : Void*
+    if d = @descs[file]?
+      return d
+    end
+    data = LibMac.CFDataCreate(null, file.data.to_unsafe, file.data.bytesize.to_i64)
+    d = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
+    LibMac.CFRelease(data)
+    @descs[file] = d
+    d
   end
 
   # The family of the default font text is drawn in ("Kilim Sans" unless the app chose another).
@@ -344,6 +353,8 @@ pub class CgCanvas < Canvas
     drop_lines
     @fonts.each_value { |f| LibMac.CFRelease(f.font) if f.font.address != @font.address }
     @fonts.clear
+    @descs.each_value { |d| LibMac.CFRelease(d) if d.address != 0 }
+    @descs.clear
     LibMac.CFRelease(@stroke) if @stroke.address != 0
     @stroke = null
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
@@ -394,6 +405,7 @@ pub class CgCanvas < Canvas
   @lines : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), Void*)
   # Other faces and sizes than the default font's, and the bold stroke width (a CFNumber).
   @fonts : Hash(Tuple(Float32, Bool, Face?), CtFont)
+  @descs : Hash(Face, Void*)
   @stroke : Void*
   # CGImages of images, by image.
   @images : ImageCache
