@@ -58,6 +58,8 @@ pub class SdlWindow
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
     {% end %}
+    # The last window's close button would send QUIT as well, and on_close be asked twice.
+    LibSDL3.SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
     sdl_fatal("SDL_Init") unless LibSDL3.SDL_Init(LibSDL3::INIT_VIDEO)
     sdl_fatal("TTF_Init") unless LibTTF.TTF_Init
     flags = LibSDL3::WINDOW_RESIZABLE | LibSDL3::WINDOW_HIGH_PIXEL_DENSITY
@@ -244,6 +246,17 @@ pub class SdlWindow
     LibSDL3.SDL_RenderPresent(@renderer)
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
   # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
@@ -323,7 +336,7 @@ pub class SdlWindow
     ev = pointerof(@event)
     case ev.value.type
     when LibSDL3::EVENT_QUIT, LibSDL3::EVENT_WINDOW_CLOSE_REQUESTED
-      @quit = true
+      @quit = true if may_close?
     when LibSDL3::EVENT_WINDOW_PIXEL_SIZE_CHANGED, LibSDL3::EVENT_WINDOW_DISPLAY_SCALE_CHANGED
       d = LibSDL3.SDL_GetWindowPixelDensity(@handle)
       if d != @canvas.density
@@ -404,6 +417,7 @@ pub class SdlWindow
   @renderer : Void*
   @canvas : SdlCanvas
   @event : LibSDL3::Event
+  @on_close : (-> Bool)? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool

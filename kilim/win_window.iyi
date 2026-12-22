@@ -67,8 +67,8 @@ pub class WinWindow
   getter canvas : D2dCanvas
   # Sees every window message before kilim does (msg, wParam, lParam). Returning true
   # marks it handled: kilim skips it and the window procedure returns 0. For messages
-  # kilim has no API for: a tray icon's callback, WM_CLOSE to hide instead of quit,
-  # TaskbarCreated, a message from a second instance.
+  # kilim has no API for: a tray icon's callback, TaskbarCreated, a message from a
+  # second instance.
   property hook : Proc(UInt32, UInt64, Int64, Bool)?
 
   # show false: the window starts hidden (see `show`) and makes no Direct3D device
@@ -280,6 +280,17 @@ pub class WinWindow
     pixels
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
   # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
@@ -303,7 +314,7 @@ pub class WinWindow
     end
     case msg
     when WM_CLOSE
-      @quit = true
+      @quit = true if may_close?
       return 0_i64
     when WM_ERASEBKGND
       return 1_i64
@@ -567,6 +578,7 @@ pub class WinWindow
   @canvas : D2dCanvas
   @clipboard : WinClipboard
   @msg : LibWin::Msg
+  @on_close : (-> Bool)? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool

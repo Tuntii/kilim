@@ -384,6 +384,17 @@ pub class X11Window
     pixels
   end
 
+  # Asked when the user closes the window: true lets it close, false keeps it open.
+  # `close` does not ask.
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  def may_close? : Bool
+    ask = @on_close
+    ask ? ask.call : true
+  end
+
   # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
@@ -550,7 +561,7 @@ pub class X11Window
         @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
       end
     when CLIENT_MESSAGE
-      @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete
+      @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete && may_close?
     when PROPERTY_NOTIFY
       if w[5] == @resource_manager
         d = read_dpi
@@ -761,6 +772,7 @@ pub class X11Window
   @image : Void*
   @event : LibX11::XEvent
   @xfd : Int32
+  @on_close : (-> Bool)? = nil
   @quit : Bool
   @running : Bool
   @shown : Bool

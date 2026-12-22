@@ -82,6 +82,12 @@ def push_quit : Nil
   push(e)
 end
 
+def push_close : Nil
+  e = LibSDL3::Event.new
+  e.type = LibSDL3::EVENT_WINDOW_CLOSE_REQUESTED
+  push(e)
+end
+
 def bytes(list : Array(Int32)) : String
   String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
 end
@@ -388,12 +394,23 @@ def main : Int32
   hw.close
   puts "hidden window: ok"
 
-  # close from a handler ends run.
+  # on_close can keep the window open; close from a handler ends run and does not ask.
+  asked = 0
+  kept = false
   cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.on_close { asked += 1; asked == 2 }
+  cw.after(10) { push_close }
+  cw.after(60) { kept = true; push_close }
+  cw.after(2000) { fail("on_close was asked #{asked} times and run went on") }
+  cw.run
+  fail("the window closed though on_close said no") unless kept && asked == 2
+  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  cw.on_close { asked += 1; false }
   cw.after(10) { cw.close }
   cw.after(2000) { fail("close from a handler did not end run") }
   cw.run
-  puts "close from a handler: ok"
+  fail("close asked on_close") unless asked == 2
+  puts "on_close, close from a handler: ok"
   puts "smoke ok"
   0
 end

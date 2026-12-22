@@ -176,6 +176,7 @@ lib ::LibSDL3
   # `typedef bool (*SDL_EventFilter)(void *userdata, SDL_Event *event)`
   alias EventFilter = (Void*, Event*) -> Bool
 
+  fun SDL_SetHint(name : UInt8*, value : UInt8*) : Bool
   fun SDL_Init(flags : UInt32) : Bool
   fun SDL_Quit : Void
   fun SDL_GetError : UInt8*

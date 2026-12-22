@@ -16,6 +16,25 @@ when something changed, so an idle window uses no CPU.
 `win.ui` is the window's `Ui`, which the dialog API and focus calls take
 (`Kilim.confirm(win.ui, ...)`, `win.ui.focus(widget)`).
 
+## Closing
+
+`win.close` closes the window from code; called in a handler, say a Quit
+button's, it ends `run`. When the user closes the window, `on_close` can stop it:
+
+```iyi
+win.on_close do
+  next true if saved
+  Kilim.confirm(win.ui, "Close without saving?", "Your changes will be lost.", "Close") { win.close }
+  false   # stay open; the dialog decides
+end
+```
+
+The block returns `true` to let the window close and `false` to keep it. It is
+asked for the close button, Alt+F4, Cmd+Q and a window manager's close, but not
+for `win.close`, when the user signs out, or for Quit in the macOS Dock.
+
+To hide the window instead of closing it: `win.on_close { win.hide; false }`.
+
 ## Keyboard shortcuts
 
 ```iyi
@@ -81,21 +100,19 @@ On Windows, a hook sees every window message before kilim does; returning
 `true` marks it handled:
 
 ```iyi
-WM_CLOSE = 0x0010_u32
+WM_SETTINGCHANGE = 0x001A_u32
 
 win.hook = ->(msg : UInt32, wp : UInt64, lp : Int64) do
-  if msg == WM_CLOSE
-    win.hide   # the close button hides the window instead of quitting
-    true
-  else
-    false
+  if msg == WM_SETTINGCHANGE
+    win.palette = win.system_dark? ? DARK : LIGHT   # follow the system's theme
   end
+  false   # kilim still sees it
 end
 ```
 
 Use it for what kilim has no API for: a tray icon's callback message,
-`WM_CLOSE` to hide instead of quit, `TaskbarCreated`, `WM_SETTINGCHANGE`. The
-raw handles are there too (`win.handle`), for calls kilim does not bind.
+`TaskbarCreated`, `WM_SETTINGCHANGE`. The raw handles are there too
+(`win.handle`), for calls kilim does not bind.
 
 ## See-through windows
 
