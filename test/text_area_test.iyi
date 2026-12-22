@@ -3,6 +3,7 @@
 module test/text_area_test
 
 import std/float
+import std/math::{Math}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
@@ -215,6 +216,21 @@ def main : Int32
   mem.set("none")
   key(ui, Key::C, primary: true)
   expect_eq mem.get, "none", "text= leaves no selection"
+
+  # Its scroll thumb drags: 8 lines of 16 in 48, so 80 to scroll. It holds no text.
+  t = ta.bounds
+  thumb_h = Math.max(t.h * 48 / 128, 24_f32)
+  ui.dispatch MouseDown.new(t.x + t.w - 2, t.y + 5, MouseButton::Left)
+  ui.dispatch MouseMove.new(t.x + 5, t.y + 5 + (t.h - thumb_h) / 2)
+  expect (ta.offset - 40_f32).abs < 0.01_f32, "half way down is half of what is hidden"
+  key(ui, Key::C, primary: true)
+  expect_eq mem.get, "none", "dragging it selects nothing"
+  ui.dispatch MouseUp.new(t.x + 5, t.y + 5, MouseButton::Left)
+  ui.frame
+  ui.dispatch MouseDown.new(t.x + PADDING, t.y + PADDING, MouseButton::Left)
+  ui.dispatch MouseMove.new(t.x + t.w - 20, t.y + PADDING + 20)
+  key(ui, Key::C, primary: true)
+  expect mem.get != "none", "a press on the text still selects"
 
   puts "text area ok"
   0

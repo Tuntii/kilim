@@ -3,8 +3,9 @@
     python3 scripts/readme_media.py <frames dir> [assets/readme]
 
 showcase.png: the light and dark showcase side by side.
-motion.gif, scroll.gif: the clips, at half the 2x frames' size, with a pointer drawn
-where the clip moved it; frames that do not change are merged into one longer frame.
+motion.gif, scroll.gif, demo.gif: the clips, at half the 2x frames' size, with a pointer
+drawn where the clip moved it; frames that do not change are merged into one longer frame.
+todo.png: the last frame of demo.gif's clip, at 2x and without the pointer.
 Needs Pillow.
 """
 
@@ -36,7 +37,7 @@ def frames(src, name):
     return files, spots
 
 
-def clip(src, name, out, scale=0.5, ms=33, step=1, colors=128):
+def clip(src, name, out, scale=0.5, ms=33, step=1):
     files, spots = frames(src, name)
     shots = []
     for i, fn in enumerate(files):
@@ -58,7 +59,14 @@ def clip(src, name, out, scale=0.5, ms=33, step=1, colors=128):
             merged.append(im)
             times.append(ms * step)
     times[-1] += 1200
-    pal = [im.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for im in merged]
+    # One palette for the whole clip, or flat areas change shade from frame to frame.
+    # MAXCOVERAGE keeps a colour few pixels have (a tick, a scroll thumb); MEDIANCUT greys it.
+    w, h = merged[0].size
+    sheet = Image.new("RGB", (w, h * len(merged)))
+    for i, im in enumerate(merged):
+        sheet.paste(im, (0, i * h))
+    sheet = sheet.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+    pal = [sheet.crop((0, i * h, w, (i + 1) * h)) for i in range(len(merged))]
     pal[0].save(out, save_all=True, append_images=pal[1:], duration=times, loop=0, optimize=True, disposal=1)
     print(f"{out}: {len(merged)} frames of {len(shots)}, {os.path.getsize(out) // 1024} KB")
 
@@ -82,8 +90,11 @@ def main():
     os.makedirs(dst, exist_ok=True)
     showcase(src, os.path.join(dst, "showcase.png"))
     clip(src, "motion", os.path.join(dst, "motion.gif"))
-    # Scrolling changes every pixel of the list each frame: half the frames, fewer colours.
-    clip(src, "scroll", os.path.join(dst, "scroll.gif"), step=2, colors=48)
+    # Scrolling changes every pixel of the list each frame: half the frames.
+    clip(src, "scroll", os.path.join(dst, "scroll.gif"), step=2)
+    clip(src, "demo", os.path.join(dst, "demo.gif"), step=2)
+    last = frames(src, "demo")[0][-1]
+    Image.open(os.path.join(src, last)).convert("RGB").save(os.path.join(dst, "todo.png"), optimize=True)
 
 
 if __name__ == "__main__":

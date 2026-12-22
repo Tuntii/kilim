@@ -1,0 +1,73 @@
+# What the smoke tests draw to check a canvas's layers (push_opacity): the same shapes
+# on every backend, and the colours they must leave.
+
+module examples/smoke_fade
+
+import kilim/geom::{Rect}
+import kilim/canvas::{Canvas, Color}
+import kilim/css::{Stylesheet}
+import kilim/image::{Image}
+
+def box(c : Canvas, x : Int32, y : Int32, w : Int32, h : Int32, r : Int32, g : Int32, b : Int32) : Nil
+  c.fill_rect(Rect.new(x.to_f32, y.to_f32, w.to_f32, h.to_f32), Color.new(r.to_u8, g.to_u8, b.to_u8))
+end
+
+# On the top left 60 x 60 units.
+pub def draw_fades(c : Canvas) : Nil
+  box(c, 0, 0, 60, 60, 255, 255, 255)
+  c.push_clip(Rect.new(10_f32, 10_f32, 40_f32, 40_f32))
+  c.push_opacity(0.5_f32)
+  box(c, 0, 10, 30, 20, 255, 0, 0)
+  box(c, 20, 10, 20, 20, 0, 0, 255)
+  # Half red and half black already, before the fade: an image, and a fill.
+  rgba = String.build { |io| 4.times { [255, 0, 0, 128].each { |v| io.write_byte(v.to_u8) } } }
+  if img = Image.from_rgba(2, 2, rgba)
+    c.draw_image(img, Rect.new(40_f32, 10_f32, 10_f32, 10_f32))
+  end
+  c.fill_rect(Rect.new(40_f32, 20_f32, 10_f32, 10_f32), Color.new(0_u8, 0_u8, 0_u8, 128_u8))
+  c.push_clip(Rect.new(10_f32, 30_f32, 10_f32, 10_f32))
+  c.push_opacity(0.5_f32)
+  box(c, 0, 30, 60, 30, 0, 0, 0)
+  c.pop_opacity
+  c.pop_clip
+  c.pop_opacity
+  c.pop_clip
+  box(c, 45, 45, 10, 10, 0, 255, 0)
+end
+
+# The first point whose colour is wrong, in words; nil: all are right. The block gives the
+# red, green and blue read back at a point, in units.
+pub def wrong_fade(& : (Float32, Float32) -> {Int32, Int32, Int32}) : String?
+  {
+    {5, 20, {255, 255, 255}, "outside the clip"},
+    {15, 20, {255, 128, 128}, "red at a half"},
+    {25, 20, {128, 128, 255}, "blue over red at a half: no red in it"},
+    {45, 15, {255, 191, 191}, "a half red image at a half"},
+    {45, 25, {191, 191, 191}, "a half black fill at a half"},
+    {15, 35, {191, 191, 191}, "black at a half of a half"},
+    {30, 35, {255, 255, 255}, "outside the inner clip"},
+    {50, 50, {0, 255, 0}, "drawn after the fades"},
+  }.each do |q|
+    got = yield q[0].to_f32, q[1].to_f32
+    want = q[2]
+    off = [(got[0] - want[0]).abs, (got[1] - want[1]).abs, (got[2] - want[2]).abs].max
+    return "#{q[3]} is #{got}, expected #{want}" if off > 2
+  end
+  nil
+end
+
+# A sheet under which a window goes through a layer and yet looks as it does without one.
+pub def almost_whole : Stylesheet?
+  s = Stylesheet.parse("column { opacity: 0.996 }")
+  s.is_a?(Stylesheet) ? s : nil
+end
+
+# How many pixels (0xRRGGBB) of two pictures of a window differ by more than rounding.
+pub def unlike(a : Array(UInt32), b : Array(UInt32)) : Int32
+  return a.size + b.size unless a.size == b.size
+  n = 0
+  a.each_with_index do |p, i|
+    n += 1 if [0, 8, 16].any? { |k| (((p >> k) & 0xFF_u32).to_i - ((b[i] >> k) & 0xFF_u32).to_i).abs > 4 }
+  end
+  n
+end

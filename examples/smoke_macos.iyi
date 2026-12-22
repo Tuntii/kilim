@@ -14,6 +14,7 @@ module examples/smoke_macos
 import std/float
 import std/int
 import kilim/cocoa::*
+import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -387,6 +388,26 @@ def main : Int32
   title.font = Font.new
   win.step
   puts "fonts: ok (ink #{regular}, bold #{bold}, twice the size #{big})"
+
+  # Layers: shapes on the bitmap, then the whole window through one. No caret blinks meanwhile.
+  had = win.ui.focused
+  win.ui.focus(nil)
+  win.canvas.begin_frame
+  draw_fades(win.canvas)
+  win.canvas.end_frame
+  px = win.canvas.pixels
+  bad = wrong_fade { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("a layer: #{bad}") if bad
+  win.ui.repaint_all
+  plain = win.screenshot("smoke_macos_fade.bmp")
+  win.stylesheet = almost_whole
+  off = unlike(plain, win.screenshot("smoke_macos_fade.bmp"))
+  fail("through a layer #{off} pixels of the window differ") unless off == 0
+  win.stylesheet = nil
+  win.ui.focus(had)
+  win.step
+  puts "layers: ok"
+
   LibMac.class_replaceMethod(cls("NSWindow"), sel("backingScaleFactor"), old_scale, "d@:")
   send(view, "windowDidChangeBackingProperties:", null)
   win.step

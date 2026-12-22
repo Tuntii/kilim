@@ -14,11 +14,11 @@ editor, a confirmation before deleting, and a file that is saved as you type.
 
 ## To-do list
 
-[`todo.iyi`](../examples/todo.iyi): add tasks, tick them off and delete them
-with a confirmation, in a scrolling list. With `KILIM_SELFTEST=out.bmp` it
-drives itself instead: it clicks, types and scrolls through injected events,
-checks the result down to pixel colours, writes a screenshot and exits. CI runs
-it this way on every platform.
+[`todo.iyi`](../examples/todo.iyi) and [`todo_app.iyi`](../examples/todo_app.iyi):
+add tasks, tick them off and delete them with a confirmation, in a scrolling
+list. With `KILIM_SELFTEST=out.bmp` it drives itself instead: it clicks, types
+and scrolls through injected events, checks the result down to pixel colours,
+writes a screenshot and exits. CI runs it this way on every platform.
 
 ## Documentation screenshots
 

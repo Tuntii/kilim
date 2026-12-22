@@ -10,6 +10,8 @@ module examples/smoke
 
 import std/float
 import kilim/sdl::*
+import kilim/sdl_canvas::{SdlCanvas}
+import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -82,6 +84,21 @@ end
 
 def bytes(list : Array(Int32)) : String
   String.build { |io| list.each { |b| io.write_byte(b.to_u8) } }
+end
+
+# All that was drawn, read back from the renderer, 0xRRGGBB.
+def pixels(win : Window) : Array(UInt32)
+  s = LibSDL3.SDL_RenderReadPixels(LibSDL3.SDL_GetRenderer(win.handle), Pointer(LibSDL3::Rect).new(0_u64))
+  fail("SDL_RenderReadPixels") if s.address == 0
+  w = h = 0
+  LibSDL3.SDL_GetCurrentRenderOutputSize(LibSDL3.SDL_GetRenderer(win.handle), pointerof(w), pointerof(h))
+  px = Array(UInt32).new(w * h) do |i|
+    r = g = b = a = 0_u8
+    LibSDL3.SDL_ReadSurfacePixel(s, i % w, i // w, pointerof(r), pointerof(g), pointerof(b), pointerof(a))
+    (r.to_u32 << 16) | (g.to_u32 << 8) | b
+  end
+  LibSDL3.SDL_DestroySurface(s)
+  px
 end
 
 # Dark pixels in the title, read back from the renderer: the ink of its text.
@@ -252,6 +269,33 @@ def main : Int32
   title.font = Font.new
   win.step
   puts "fonts: ok (ink #{regular}, bold #{bold}, twice the size #{big})"
+
+  # Layers: shapes on the window's renderer, then the whole window through one.
+  pd = LibSDL3.SDL_GetWindowPixelDensity(win.handle)
+  c = SdlCanvas.new(LibSDL3.SDL_GetRenderer(win.handle), pd)
+  draw_fades(c)
+  px = pixels(win)
+  c.close
+  w = 0
+  LibSDL3.SDL_GetCurrentRenderOutputSize(LibSDL3.SDL_GetRenderer(win.handle), pointerof(w), pointerof(h))
+  bad = wrong_fade { |x, y| p = px[(y * pd).to_i * w + (x * pd).to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("a layer: #{bad}") if bad
+  # Not the picture: it lies half a pixel down, where OpenGL rounds the other way on a
+  # texture than on the window.
+  head.remove(view)
+  win.step
+  win.ui.repaint_all
+  win.ui.frame
+  plain = pixels(win)
+  win.stylesheet = almost_whole
+  win.step
+  win.ui.repaint_all
+  win.ui.frame
+  off = unlike(plain, pixels(win))
+  fail("through a layer #{off} pixels of the window differ") unless off == 0
+  win.stylesheet = nil
+  win.step
+  puts "layers: ok"
 
   # Drag and drop with real SDL events: the first row of a list dragged below the second.
   drops = [] of String
