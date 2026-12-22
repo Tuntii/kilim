@@ -168,6 +168,21 @@ STYLED_CSS = <<-CSS
       shadow 0 1 2 #0003
   CSS
 
+# The same form twice, for the disabled widgets.
+def invite(off : Bool) : Widget
+  email = Kilim.textbox("name@example.com")
+  email.text = "ada@example.com"
+  form = Kilim.panel([
+    Kilim.label("Invite", bold: true),
+    email,
+    Kilim.checkbox("Send a copy to me"),
+    Kilim.toggle("Can edit", checked: true),
+    Kilim.row([Kilim.button("Cancel"), Kilim.button("Invite", primary: true)] of Widget, spacing: 8),
+  ] of Widget, spacing: 6, sizing: Kilim.fill)
+  form.disabled = off
+  form
+end
+
 def main : Int32
   dir = Program.args.first? || "shots"
   Dir.mkdir_p(dir)
@@ -225,6 +240,8 @@ def main : Int32
     padding: 12, spacing: 4)
   settings = Kilim.tabs(["General", "Appearance", "Advanced"], [general, Kilim.label("Appearance"), Kilim.label("Advanced")] of Widget)
   shoot(dir, "tabs", 380, 150, Kilim.column([settings] of Widget, padding: 12)) { |_| nil }
+
+  shoot(dir, "disabled", 480, 220, Kilim.row([invite(false), invite(true)] of Widget, padding: 16, spacing: 16)) { |_| nil }
 
   # Panels: one in the palette's colours, one in its own.
   teal = Kilim.hex("#0f766e")

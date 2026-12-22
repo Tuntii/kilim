@@ -278,7 +278,7 @@ pub class Ui < Context
     close_modal if @modal
     hide_overlay
     cancel_drag
-    @modal_prev = @focused
+    @modal_prev = @focused || @refocus
     @modal = w
     # It may have been shown before, under another sheet or palette.
     w.mark_style_moved
@@ -290,7 +290,7 @@ pub class Ui < Context
     set_hover(nil)
     order = [] of Widget
     collect(w, order)
-    focus(order.empty? ? nil : order.first)
+    focus(order.find { |x| x.enabled? })
     @root.needs_frame = true
   end
 
@@ -305,8 +305,9 @@ pub class Ui < Context
     end
     prev = @modal_prev
     @modal_prev = nil
-    # Back to where the user was, unless that widget left the tree meanwhile.
-    focus(prev && prev.attached_to?(@root) ? prev : nil)
+    # Back to where the user was: sanitize focuses it, unless it left the tree meanwhile.
+    focus(nil)
+    @refocus = prev
     @root.needs_frame = true
     sanitize
   end
@@ -409,7 +410,7 @@ pub class Ui < Context
       set_hover(hit_at(@mx, @my))
       # In its hover style, too, not the one before the move.
       layout_pending
-      if h = @hovered
+      if (h = @hovered) && h.hovered
         h.pointer_move(@mx, @my) unless @dragging || @captured
       end
     end
@@ -551,10 +552,11 @@ pub class Ui < Context
     end
   end
 
-  # The widget under the pointer or its nearest ancestor that takes d.
+  # The widget under the pointer or its nearest ancestor that takes d; none past a disabled one.
   def drop_target_at(d : DragData, x : Float32, y : Float32) : Widget?
     w = hit_at(x, y)
     while w
+      return nil unless w.enabled?
       return w if w.accepts_drop?(d)
       w = w.parent
     end
@@ -622,10 +624,13 @@ pub class Ui < Context
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
+  # A disabled widget cannot take the focus: enable it first.
   pub def focus(w : Widget?) : Nil
     w = nil if w && !w.focusable?
     # The modal owns input: app code (a timer, the inbox) cannot focus a widget behind it.
     return if w && @modal && !in_modal?(w)
+    return if w && !w.enabled?
+    @refocus = nil
     return if w == @focused
     self.preedit = ""
     if o = @focused
@@ -690,7 +695,7 @@ pub class Ui < Context
       elsif c = @captured
         # A held button: the capturing widget follows the pointer, unless it starts a drag.
         c.handle(e, self) unless maybe_start_drag(c, e.x, e.y)
-      elsif (h = @hovered) && h.pointer_move(e.x, e.y)
+      elsif (h = @hovered) && h.hovered && h.pointer_move(e.x, e.y)
         @paint_pending = true
       end
     when MouseLeave
@@ -782,7 +787,7 @@ pub class Ui < Context
         # Escape / Enter that the focused widget left alone belong to the modal.
         if !handled && e.is_a?(KeyDown)
           if m = @modal
-            m.handle(e, self)
+            m.handle(e, self) if m.enabled?
           end
         end
       end
@@ -823,24 +828,29 @@ pub class Ui < Context
     nil
   end
 
-  # DFS order is recomputed every time; wraps at the ends.
+  # DFS order is recomputed every time; wraps at the ends. Disabled widgets are in it, so
+  # Tab goes on from one that had the focus, but are passed over.
   def move_focus(dir : Int32) : Nil
     order = [] of Widget
     collect(@modal || @root, order)
-    return if order.empty?
+    n = order.size
     i = nil
-    if f = @focused
+    if f = @focused || @refocus
       i = order.index(f)
     end
-    n = order.size
-    j = i ? (i + dir) % n : (dir > 0 ? 0 : n - 1)
-    j += n if j < 0
-    # The popup belongs to the widget focus leaves.
-    if o = @overlay
-      hide_overlay unless o.owner == order[j]
+    i ||= dir > 0 ? -1 : n
+    n.times do
+      i = (i + dir + n) % n
+      w = order[i]
+      next unless w.enabled?
+      # The popup belongs to the widget focus leaves.
+      if o = @overlay
+        hide_overlay unless o.owner == w
+      end
+      focus(w)
+      w.reveal
+      break
     end
-    focus(order[j])
-    order[j].reveal
   end
 
   def collect(w : Widget, acc : Array(Widget)) : Nil
@@ -858,6 +868,8 @@ pub class Ui < Context
       w = w.parent
     end
     chain.each do |x|
+      # A disabled widget stops a press. Not the wheel, which only scrolls.
+      return nil unless x.enabled? || e.is_a?(Wheel)
       return x if x.handle(e, self)
     end
     nil
@@ -876,24 +888,28 @@ pub class Ui < Context
     end
     @hovered = w
     if n = w
-      n.hovered = true
+      # A disabled one still gives the pointer its cursor.
+      n.hovered = n.enabled?
     end
     @paint_pending = true
   end
 
-  # Widgets detached from the tree must not stay in hover/capture/focus/drag.
+  # Widgets detached from the tree, or disabled, must not stay in hover/capture/focus/drag.
   def sanitize : Nil
     if s = @drag_source
-      cancel_drag unless live?(s)
+      cancel_drag unless live?(s) && s.enabled?
     end
     if t = @drop_target
-      unless live?(t)
+      unless live?(t) && t.enabled?
         t.drag_leave
         @drop_target = nil
       end
     end
     if h = @hovered
-      unless live?(h)
+      if live?(h)
+        # Disabled or enabled under a resting pointer.
+        h.hovered = h.enabled?
+      else
         h.hovered = false
         @hovered = nil
         @root.needs_frame = true
@@ -901,20 +917,29 @@ pub class Ui < Context
       end
     end
     if c = @captured
-      unless live?(c)
+      unless live?(c) && c.enabled?
         c.pressed = false
         @captured = nil
       end
     end
     if f = @focused
-      unless f.attached_to?(@root) || in_modal?(f)
+      if !(f.attached_to?(@root) || in_modal?(f))
         f.focused = false
         @focused = nil
+      elsif !f.enabled?
+        focus(nil)
+        @refocus = f
+      end
+    elsif f = @refocus
+      if f.attached_to?(@root) || in_modal?(f)
+        focus(f)
+      else
+        @refocus = nil
       end
     end
     if o = @overlay
       if w = o.owner
-        hide_overlay unless w.attached_to?(@root) || in_modal?(w)
+        hide_overlay unless (w.attached_to?(@root) || in_modal?(w)) && w.enabled?
       end
     end
     # Added to a tree from outside: it is no longer a root of its own.
@@ -925,6 +950,9 @@ pub class Ui < Context
 
   @root : Widget
   @modal_prev : Widget? = nil
+  # Had the focus when it was disabled: gets it back when enabled, unless something else
+  # was focused in between.
+  @refocus : Widget? = nil
   @drag_source : Widget? = nil
   @drop_target : Widget? = nil
   # Where the captured press started, and whether its source was asked for a drag.

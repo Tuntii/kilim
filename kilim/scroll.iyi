@@ -34,6 +34,11 @@ pub class Scroll < Widget
     [@child] of Widget
   end
 
+  # Always: in a disabled form it still scrolls, so what it holds can be read.
+  pub def enabled? : Bool
+    true
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(@child.cached_preferred(c).w + scrollbar_w, CONTROL_H)
   end

@@ -117,7 +117,10 @@ Override what your widget needs; the defaults do nothing.
 | `wants_text_input? : Bool`, `caret_rect` | For text entry: turn on text input and the IME, and say where the caret is. |
 | `drag_start`, `accepts_drop?`, `drop`, ... | Drag and drop: see [Drag and drop](drag-and-drop.md). |
 
-`hovered`, `pressed` and `focused` say what state the widget is in, for drawing.
+`hovered`, `pressed` and `focused` say what state the widget is in, for drawing;
+`enabled?` is false while it, or a container it is in, is disabled. A disabled
+widget gets no events but the wheel, for scrolling: if yours changes a value on
+the wheel, ask `enabled?` first.
 
 ## Events
 
