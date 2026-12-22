@@ -1,9 +1,11 @@
-# Single-line text editing model. The cursor is a character index (not a byte).
+# Single-line text editing model. The cursor is a character index (not a byte), and moves
+# and deletes by graphemes: a flag or an accented letter is one step.
 
 module kilim/text_edit
 
 import std/indexable
 import kilim/canvas::{Canvas}
+import kilim/graphemes::*
 
 # One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
 # are the caret and selection before it, so an undo restores them.
@@ -86,13 +88,22 @@ pub class TextEdit
   pub def backspace : Nil
     return if delete_selection
     return if @cursor == 0
-    replace(@cursor - 1, @cursor, Array(Char).new, KIND_BACK)
+    from = grapheme_before(@chars, @cursor)
+    from = @cursor - 1 if sign_by_sign?(@chars[from])
+    replace(from, @cursor, Array(Char).new, KIND_BACK)
+  end
+
+  # Scripts that type a syllable as a letter and its signs (Hebrew to Khmer, Hangul from
+  # jamo, Indic supplements): Backspace corrects the last sign, not the syllable.
+  def sign_by_sign?(ch : Char) : Bool
+    o = ch.ord
+    (o >= 0x590 && o < 0x1c80) || (o >= 0xa800 && o < 0xac00) || (o >= 0x11000 && o < 0x12000)
   end
 
   pub def delete : Nil
     return if delete_selection
     return if @cursor >= @chars.size
-    replace(@cursor, @cursor + 1, Array(Char).new, KIND_FWD)
+    replace(@cursor, grapheme_after(@chars, @cursor), Array(Char).new, KIND_FWD)
   end
 
   # Takes back the last edit and restores the caret and selection from before it.
@@ -196,6 +207,7 @@ pub class TextEdit
     @merge = false
     i = 0 if i < 0
     i = @chars.size if i > @chars.size
+    i = grapheme_floor(@chars, i)
     if grow
       @anchor = @cursor if @anchor.nil?
     else
@@ -223,7 +235,7 @@ pub class TextEdit
     if !grow && (s = selection)
       move_to(s[0], false)
     else
-      move_to(@cursor - 1, grow)
+      move_to(grapheme_before(@chars, @cursor), grow)
     end
   end
 
@@ -231,7 +243,7 @@ pub class TextEdit
     if !grow && (s = selection)
       move_to(s[1], false)
     else
-      move_to(@cursor + 1, grow)
+      move_to(grapheme_after(@chars, @cursor), grow)
     end
   end
 
@@ -245,27 +257,31 @@ pub class TextEdit
 
   # To the start of the word before the cursor (spaces and punctuation in between are skipped).
   pub def word_left(grow : Bool = false) : Nil
-    i = @cursor
-    while i > 0 && !word_char?(@chars[i - 1])
-      i -= 1
-    end
-    while i > 0 && word_char?(@chars[i - 1])
-      i -= 1
-    end
-    move_to(i, grow)
+    i = skip_left(@cursor) { |ch| !word_char?(ch) }
+    move_to(skip_left(i) { |ch| word_char?(ch) }, grow)
   end
 
   # To the end of the word after the cursor.
   pub def word_right(grow : Bool = false) : Nil
-    i = @cursor
-    n = @chars.size
-    while i < n && !word_char?(@chars[i])
-      i += 1
+    i = skip_right(@cursor) { |ch| !word_char?(ch) }
+    move_to(skip_right(i) { |ch| word_char?(ch) }, grow)
+  end
+
+  # Left from i over the graphemes whose first character passes.
+  def skip_left(i : Int32, & : Char -> Bool) : Int32
+    while i > 0
+      j = grapheme_before(@chars, i)
+      break unless yield @chars[j]
+      i = j
     end
-    while i < n && word_char?(@chars[i])
-      i += 1
+    i
+  end
+
+  def skip_right(i : Int32, & : Char -> Bool) : Int32
+    while i < @chars.size && yield @chars[i]
+      i = grapheme_after(@chars, i)
     end
-    move_to(i, grow)
+    i
   end
 
   # Selects the run around index i whose characters are all of one kind: a word, spaces,
@@ -275,17 +291,14 @@ pub class TextEdit
     return move_to(0, false) if n == 0
     i = n - 1 if i >= n
     i = 0 if i < 0
+    i = grapheme_floor(@chars, i)
     kind = char_kind(@chars[i])
     a = i
-    b = i + 1
+    b = grapheme_after(@chars, i)
     # A line break is a run of its own: a double-click on an empty line selects only it.
     unless kind == 2
-      while a > 0 && char_kind(@chars[a - 1]) == kind
-        a -= 1
-      end
-      while b < n && char_kind(@chars[b]) == kind
-        b += 1
-      end
+      a = skip_left(a) { |ch| char_kind(ch) == kind }
+      b = skip_right(b) { |ch| char_kind(ch) == kind }
     end
     @anchor = a
     @cursor = b
@@ -313,34 +326,17 @@ pub class TextEdit
     true
   end
 
-  # The index in [from, upto] whose x, measured from the character at from, is nearest x
-  # (binary search over prefix widths).
+  # The index in [from, upto] whose x, measured from the character at from, is nearest x.
   pub def index_near(c : Canvas, from : Int32, upto : Int32, x : Float32) : Int32
-    lo = from
-    hi = upto
-    while lo < hi
-      mid = (lo + hi) // 2
-      if c.measure(join(from, mid)).w < x
-        lo = mid + 1
-      else
-        hi = mid
-      end
-    end
-    if lo > from && x - c.measure(join(from, lo - 1)).w < c.measure(join(from, lo)).w - x
-      lo -= 1
-    end
-    lo
+    i = last_fit(@chars, from, upto) { |k| c.measure(join(from, k)).w <= x }
+    return i if i >= upto
+    k = grapheme_after(@chars, i)
+    x - c.measure(join(from, i)).w < c.measure(join(from, k)).w - x ? i : k
   end
 
   # Text of characters [from, upto).
   pub def join(from : Int32, upto : Int32) : String
-    String.build do |b|
-      i = from
-      while i < upto
-        b << @chars[i]
-        i += 1
-      end
-    end
+    chars_between(@chars, from, upto)
   end
 
   @chars : Array(Char)

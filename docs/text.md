@@ -22,6 +22,11 @@ In a textbox and a text area:
 | Ctrl+Y or Ctrl/Cmd+Shift+Z | Redo. |
 | Enter | A textbox calls `on_submit`; a text area starts a new line. |
 
+What you see as one character is one step: the caret does not stop inside a
+flag, a family emoji or a letter with a combining accent, and Backspace and
+Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
+Arabic, Backspace takes only the last sign.
+
 Pasting into a textbox turns line breaks and tabs into spaces and drops other
 control characters; a text area keeps line breaks (as `"\n"`).
 
@@ -31,7 +36,7 @@ Both widgets have the same caret API. None of these calls `on_change`:
 
 ```iyi
 box.text = "draft"          # also clears the undo history
-box.caret = 3               # a character index, clamped to the text
+box.caret = 3               # a character index, clamped to the text; inside an emoji, its start
 box.select_all              # as Ctrl/Cmd+A does, e.g. when focusing a search field
 s = box.selected_text       # "" when nothing is selected
 ```

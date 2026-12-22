@@ -4,6 +4,7 @@ module kilim/wrap
 
 import std/float
 import kilim/canvas::{Canvas, Font}
+import kilim/graphemes::*
 
 # Characters [start, stop) of the text; the "\n" that ends a line is not part of it.
 pub struct Line
@@ -14,7 +15,7 @@ pub struct Line
   end
 end
 
-# Breaks after spaces; a word wider than width breaks between characters; "\n" always
+# Breaks after spaces; a word wider than width breaks between graphemes; "\n" always
 # breaks. Indices are characters, never bytes. An empty text has one empty line.
 # Measured in *font*.
 pub def wrap(c : Canvas, text : String, width : Float32, font : Font = Font.new) : Array(Line)
@@ -68,7 +69,7 @@ pub struct Words
 
   # Line lengths in characters for a width. A word that fits stays whole and the spaces
   # after it stay on its line, even past the edge; a word wider than the width breaks
-  # between characters. An empty paragraph is one empty line.
+  # between graphemes. An empty paragraph is one empty line.
   pub def fill(c : Canvas, width : Float32) : Array(Int32)
     lens = [] of Int32
     n = @words.size
@@ -111,20 +112,12 @@ pub struct Words
     lens
   end
 
-  # The end of the longest run from s, short of e, that fits; at least one character, so
+  # The end of the longest run from s, short of e, that fits; at least one grapheme, so
   # a line always advances.
   def longest_fit(c : Canvas, cs : Array(Char), s : Int32, e : Int32, width : Float32) : Int32
-    lo = s + 1
-    hi = e
-    while lo < hi
-      mid = (lo + hi + 1) // 2
-      if c.measure(chars_between(cs, s, mid), @font).w <= width
-        lo = mid
-      else
-        hi = mid - 1
-      end
-    end
-    lo
+    first = grapheme_after(cs, s)
+    first = e if first > e
+    last_fit(cs, first, e) { |i| c.measure(chars_between(cs, s, i), @font).w <= width }
   end
 
   # Only a word wider than the line needs the characters again.
@@ -149,15 +142,5 @@ struct Word
   getter full : Float32
 
   def initialize(@start : Int32, @stop : Int32, @ink : Float32, @full : Float32)
-  end
-end
-
-def chars_between(chars : Array(Char), from : Int32, upto : Int32) : String
-  String.build do |b|
-    i = from
-    while i < upto
-      b << chars[i]
-      i += 1
-    end
   end
 end
