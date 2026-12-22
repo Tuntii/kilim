@@ -264,9 +264,6 @@ pub class WinWindow
   end
 
   def file_replied(a : FileReply) : Nil
-    if d = @file_dialog
-      d.join
-    end
     @file_dialog = nil
     file_dialog_done(a.paths.to_a, a.why)
   end

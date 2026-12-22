@@ -60,6 +60,11 @@ lib LibDialog
   fun IsWindow(hwnd : Void*) : Int32
 end
 
+@[Link("kernel32")]
+lib LibModule
+  fun GetModuleHandleW(name : UInt16*) : Void*
+end
+
 GW_ENABLEDPOPUP = 6_u32
 WM_COMMAND = 0x111_u32
 TDM_CLICK_BUTTON = 0x466_u32
@@ -111,6 +116,7 @@ def wait_for(win : Window, what : String, & : -> Bool) : Nil
   t0 = LibWin.GetTickCount64
   until yield
     fail("no #{what} in 20 s") if LibWin.GetTickCount64 - t0 > 20_000_u64
+    LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, 10_u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
     win.step
   end
 end
@@ -567,6 +573,8 @@ def main : Int32
   win.save_file("şöğüt", types: {"Text" => ["txt"], "All files" => ["*"]}, folder: home) { |p| picked << p }
   end_file_dialog(win, IDOK)
   fail("the save dialog gave #{picked}, expected #{home}\\şöğüt.txt") unless picked == ["#{home}\\şöğüt.txt"]
+  # The shell's own threads go on after a dialog, so its DLLs have to stay.
+  fail("a closed file dialog took comdlg32.dll with it") if LibModule.GetModuleHandleW(wide("comdlg32.dll").to_unsafe).address == 0
   win.open_files(types: {"Images" => ["png", "jpg"]}) { |l| picked.concat(l) }
   end_file_dialog(win, IDCANCEL)
   win.open_file { |p| picked << p }
