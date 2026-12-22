@@ -38,8 +38,8 @@ pub class Textbox < Widget
     @edit.cursor
   end
 
-  # Moves the caret to character i (clamped to the text), drops the selection and scrolls
-  # the caret into view. Not a user edit: no on_change.
+  # Moves the caret to character i (clamped to the text; inside an emoji, to its start),
+  # drops the selection and scrolls the caret into view. Not a user edit: no on_change.
   pub def caret=(i : Int32) : Nil
     @edit.move_to(i, false)
     changed
