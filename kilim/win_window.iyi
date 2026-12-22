@@ -52,6 +52,10 @@ end
 
 CLASS_NAME = wide("kilim")
 
+# How long a window waits to make a device again when the new one was lost at once. Making
+# one takes up to 200 ms of CPU on a real card.
+ATTACH_RETRY_MS = 1000
+
 # The system cursor of each Cursor, in its order: arrow, hand, I-beam, cross, size-all, no, size-WE, size-NS.
 CURSOR_IDS = [32512_u64, 32649_u64, 32513_u64, 32515_u64, 32646_u64, 32648_u64, 32644_u64, 32645_u64]
 
@@ -90,6 +94,7 @@ pub class WinWindow
     @msg = LibWin::Msg.new
     @quit = false
     @closed = false
+    @attach_at = 0_i64
     @text_input = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -423,13 +428,16 @@ pub class WinWindow
     # Hidden: no frame (and no device yet, for a window started hidden). Showing it
     # sends WM_PAINT, which repaints everything.
     return unless visible?
-    unless @canvas.attached?
+    fresh = !@canvas.attached?
+    if fresh
+      return if clock_ms < @attach_at
       pw, ph = client_size
       if @transparent
         @canvas.attach_layered(@handle, pw, ph)
       else
         @canvas.attach(@handle, pw, ph)
       end
+      return attach_later unless @canvas.attached?
       @ui.repaint_all
     end
     # Only what changed is drawn and presented; the swap chain keeps the rest.
@@ -445,9 +453,21 @@ pub class WinWindow
     # gets no WM_PAINT, so the frame is asked for here too.
     unless @canvas.end_frame(@ui.damage_parts)
       @ui.repaint_all
-      LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+      if fresh
+        attach_later
+      else
+        LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
+      end
     end
     @ui.note_frame((Time.monotonic - t0).total_milliseconds)
+  end
+
+  # A new device was lost at once, while it was being made or in its first frame. The
+  # frame stays due, and the timer wakes the loop for the next try: without the wait, the
+  # loop would do nothing else for as long as the device is gone.
+  def attach_later : Nil
+    @attach_at = clock_ms + ATTACH_RETRY_MS
+    after(ATTACH_RETRY_MS) { nil }
   end
 
   def sync_cursor : Nil
@@ -559,6 +579,8 @@ pub class WinWindow
   @msg : LibWin::Msg
   @quit : Bool
   @closed : Bool
+  # No device is made before this (clock_ms); see attach_later.
+  @attach_at : Int64
   @text_input : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
