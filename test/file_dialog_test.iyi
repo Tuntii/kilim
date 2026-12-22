@@ -188,12 +188,29 @@ def pointer_test : Nil
   expect ui.captured.nil?, "and is not held after the dialog"
 end
 
+# The press that asks for a popup, a list's menu say, may have opened a dialog first.
+def popup_test : Nil
+  b = Button.new("Aç")
+  ui = Ui.new(b, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(200_f32, 100_f32)
+  w = FakeWindow.new(ui)
+  menu = Button.new("Sil")
+  w.open_file { |p| nil }
+  ui.show_overlay(menu, b.bounds)
+  expect ui.overlay.nil?, "no popup opens under a dialog"
+  w.file_dialog_done([] of String)
+  expect ui.overlay.nil?, "nor by itself once that has closed"
+  ui.show_overlay(menu, b.bounds)
+  expect ui.overlay == menu, "but when asked for then"
+end
+
 def main : Int32
   types_test
   uri_test
   ext_test
   window_test
   pointer_test
+  popup_test
   puts "file dialog ok"
   0
 end

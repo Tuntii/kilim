@@ -327,6 +327,8 @@ pub class Ui < Context
 
   pub def show_overlay(w : Widget, below : Rect) : Nil
     hide_overlay
+    # Not under a system dialog: the press that asks for w may have opened one first.
+    return if @blocked
     @overlay = w
     w.mark_style_moved
     @anchor = below
