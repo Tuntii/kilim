@@ -58,7 +58,7 @@ class Message < Scroll
 
   pub def draw(c : Canvas) : Nil
     return super if @content_h > @bounds.h
-    @child.draw(c)
+    @child.paint(c)
   end
 end
 

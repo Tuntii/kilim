@@ -10,6 +10,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/label::{Label}
+import kilim/css::{Stylesheet}
 import kilim/textbox::{Textbox}
 import kilim/dropdown::{Dropdown}
 import kilim/list_view::*
@@ -341,6 +342,16 @@ def main : Int32
   confirm(ui, "T", "x" * 100, "OK") { }
   ui.frame
   expect_eq ui.modal.as(Box).bounds.w, 360_f32, "at most 360 wide"
+
+  # a sheet can fade the message, also one that does not scroll
+  ui.stylesheet = Stylesheet.parse("dialog label.muted { opacity: 0.5 }").as(Stylesheet)
+  confirm(ui, "T", "Short.", "OK") { }
+  cv.calls.clear
+  ui.frame
+  i = cv.calls.index { |s| s.starts_with?("fade 0.5") }
+  expect !i.nil?, "the message is drawn faded"
+  expect cv.calls[i.as(Int32) + 1].includes?("Short."), "and only the message"
+  ui.stylesheet = nil
 
   # in a low window the message scrolls and the buttons can still be reached
   oks = 0
