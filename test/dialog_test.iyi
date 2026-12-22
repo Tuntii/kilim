@@ -73,6 +73,11 @@ def button(w : Widget, text : String) : Button?
   nil
 end
 
+# The texts drawn, in order.
+def drawn(cv : RecordCanvas) : Array(String)
+  cv.calls.select { |s| s.starts_with?("text ") }.map { |s| s.split(',', 3)[2] }
+end
+
 def inside?(w : Widget?, root : Widget?) : Bool
   if w && root
     return w.attached_to?(root)
@@ -312,11 +317,45 @@ def main : Int32
   f.ui.focus(f.text)
   expect f.ui.focused == f.text, "after close, focus goes anywhere again"
 
-  # a long message is cut to fit
-  f = Fixture.new
-  confirm(f.ui, "T", "x" * 100, "OK") { }
-  f.ui.frame
-  expect (f.ui.modal || f.box).bounds.w <= 360_f32, "the dialog is at most 360 wide"
+  # a long message wraps: all of it is there in the first frame, above the buttons
+  text = "Your account and the 128 files in it will be deleted for good. This cannot be undone."
+  cv = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [] of Widget), cv, MemoryClipboard.new)
+  ui.resize(800_f32, 600_f32)
+  confirm(ui, "Delete the account?", text, "Delete", "Keep it") { }
+  ui.frame
+  d = ui.modal.as(Box)
+  expect_eq d.bounds.w, 360_f32, "as wide as a dialog gets"
+  lines = drawn(cv) - ["Delete the account?", "Delete", "Keep it"]
+  expect_eq lines.join, text, "every word is drawn"
+  expect_eq lines.size, 3, "on three lines"
+  expect_eq d.children[1].bounds.h, 48_f32, "with room for three"
+  expect button(d, "Delete").as(Button).bounds.y >= d.children[1].bounds.y + 48, "the buttons are below"
+  expect !button(d, "Keep it").nil?, "cancel_text names the other button"
+  expect !ui.needs_frame?, "nothing moves after the first frame"
+
+  # a short one keeps the dialog narrow, and a long word breaks
+  confirm(ui, "T", "Short.", "OK") { }
+  ui.frame
+  expect ui.modal.as(Box).bounds.w < 200_f32, "a small dialog for a small text"
+  confirm(ui, "T", "x" * 100, "OK") { }
+  ui.frame
+  expect_eq ui.modal.as(Box).bounds.w, 360_f32, "at most 360 wide"
+
+  # in a low window the message scrolls and the buttons can still be reached
+  oks = 0
+  ui.resize(400_f32, 160_f32)
+  confirm(ui, "Import failed", (1..12).map { |i| "line #{i}" }.join("\n"), "Retry") { oks += 1 }
+  ui.frame
+  d = ui.modal.as(Box)
+  expect d.bounds.y >= 0 && d.bounds.y + d.bounds.h <= 160_f32, "the dialog stays in the window"
+  m = d.children[1].bounds
+  30.times { ui.dispatch Wheel.new(m.x + 5, m.y + 5, -1_f32) }
+  cv.calls.clear
+  ui.frame
+  expect drawn(cv).includes?("line 12"), "the wheel reaches the last line"
+  click(ui, button(d, "Retry").as(Button))
+  expect_eq oks, 1, "the button works"
 
   puts "dialog_test ok"
   0
