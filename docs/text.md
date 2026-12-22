@@ -1,8 +1,7 @@
 # Text and fonts
 
 kilim's text fields are its own: they behave the same on every platform and
-edit Turkish and other non-ASCII text correctly, with an embedded Noto Sans
-font. On Windows, characters the font lacks (emoji, CJK) come from the system's
+edit Turkish and other non-ASCII text correctly, in the embedded Kilim Sans. On Windows, characters the font lacks (emoji, CJK) come from the system's
 font fallback.
 
 <!-- shot: text | Labels in three fonts and a text area with selected Turkish text -->
@@ -72,8 +71,30 @@ A widget of your own draws and measures in a font with
 `c.text(x, y, s, colour, font)`, `c.measure(s, font)` and `c.line_height(font)`;
 without a font they use the default one.
 
-Every backend draws from the one embedded Noto Sans Regular face and makes
-bold itself: DirectWrite, SDL_ttf and Cairo embolden the glyphs, and CoreText
-strokes them, so on macOS bold measures as wide as regular. Real bold and
-italic faces, styled text spans and a Markdown view are on the
+### Typefaces
+
+Text is drawn in Kilim Sans, a typeface drawn for kilim: a soft humanist sans
+with open shapes for text at 12 to 16 units, figures of one width, and a regular
+and a bold. Its Greek, Cyrillic and symbols are Noto Sans's. `Kilim.face =`, before the window opens, changes the
+typeface of the whole app; `face:` changes one text's:
+
+```iyi
+import github.com/tuntii/kilim/kilim/noto_sans::{NOTO_SANS}
+
+Kilim.face = NOTO_SANS          # what kilim used up to 0.14
+
+MINE = Kilim::Face::Face.new({{ read_file("#{__DIR__}/my.ttf") }})
+title = Kilim.label("Settings", size: 22, face: MINE)
+```
+
+A `Face` holds the bytes of a TrueType or OpenType file, embedded as above or
+read at start (`Face.new(File.read(path))`). `Face.new(regular, bold: Face.new(heavy))`
+gives it a bold of its own. Without one the backend makes bold from the regular:
+DirectWrite, SDL_ttf and Cairo embolden the glyphs, and CoreText strokes them, so
+on macOS such a bold measures as wide as regular. Make each face once and keep it. A
+file the platform cannot read is drawn in Kilim Sans. Before Windows 10 1703
+no font can be loaded from memory and text is in Segoe UI. A stylesheet cannot
+set the typeface yet.
+
+An italic, styled text spans and a Markdown view are on the
 [roadmap](../ROADMAP.md).

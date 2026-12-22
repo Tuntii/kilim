@@ -10,7 +10,8 @@ import kilim/x11::*
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, Face}
+import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
@@ -316,6 +317,15 @@ def main : Int32
   large = ink("Merhaba", big)
   expect(heavy > regular + regular // 8, "bold ink #{heavy}, regular #{regular}")
   expect(large > regular * 3, "ink at twice the size #{large}, regular #{regular}")
+  # Another face measures differently; one FreeType cannot read is Kilim Sans.
+  noto = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
+  expect(noto != m, "Noto Sans measures as the default face does (#{noto})")
+  # It has no bold of its own: Cairo makes it one.
+  thin = ink("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
+  thick = ink("Merhaba", Font.new(FONT_SIZE, true, face: NOTO_SANS))
+  expect(thin > 0 && thick > thin + thin // 8, "Noto Sans has ink #{thin}, emboldened #{thick}")
+  broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new("no font")))
+  expect(broken == m, "a broken face measures #{broken}, expected #{m}")
   after = ink_after_clip("Merhaba")
   expect(after == regular, "regular text after a clip has ink #{after}, want #{regular} (a bold face left set)")
   puts "fonts: ok (ink #{regular}, bold #{heavy}, twice the size #{large})"

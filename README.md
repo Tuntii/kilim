@@ -41,8 +41,8 @@
   on Linux the native backend uses X11, Cairo, FreeType and HarfBuzz from your
   distribution, and SDL3 stays available as a fallback with `-Dsdl`.
 - **Unicode text that works.** Turkish and other non-ASCII text displays and
-  edits correctly, with an embedded Noto Sans font. On Windows, characters it
-  lacks (emoji, CJK) come from the system's font fallback.
+  edits correctly, in kilim's own typeface, Kilim Sans, or one you choose
+  (`Kilim.face =`). On Windows, characters it lacks (emoji, CJK) come from the system's font fallback.
 - **Styled like a web page.** A CSS-like stylesheet in your code restyles any
   widget by type, class, id or state (`button.primary:hover { ... }`), down to
   its parts (`slider::thumb`, `list-view::row:selected`), with shadows, outline
@@ -216,13 +216,13 @@ with `c.palette.fg`, `c.palette.bg` and the rest (see `Palette` in
 given its own colour keeps it. The old constants (`FG`, `BG`, ...) are the light
 palette's colours.
 
-**Font sizes and weights.** `Font.new(size, bold)` (in `kilim/canvas.iyi`) is a
-size in logical units and regular or bold. A widget of your own draws and
+**Fonts.** `Font.new(size, bold, face: f)` (in `kilim/canvas.iyi`) is a size in
+logical units, regular or bold, and a typeface. Without one it is Kilim Sans,
+or what `Kilim.face =` set before the window opened: `NOTO_SANS` (in
+`kilim/noto_sans.iyi`) or a `Face` of your own over a font file's bytes. A widget of your own draws and
 measures in one with `c.text(x, y, s, colour, font)`, `c.measure(s, font)` and
-`c.line_height(font)`; without a font they use the default one. Every backend
-draws from the one embedded Noto Sans Regular face and makes bold itself:
-DirectWrite, SDL_ttf and Cairo embolden the glyphs, and CoreText strokes them,
-so on macOS bold measures as wide as regular.
+`c.line_height(font)`; without a font they use the default one. Kilim Sans has a
+bold of its own; a `Face` made without one is emboldened by the backend.
 
 **Background work.** Slow work (a network sync, a file scan) runs in a
 task of its own (`g.spawn(unit: :new)`) and hands its result to the UI through
@@ -481,6 +481,8 @@ CI runs without a visible display, so check these by hand on a real screen:
 
 kilim is licensed under the [Apache License 2.0](LICENSE).
 
-The embedded font is [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
-Regular (v2.015), under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
-It is embedded in every built program (~620 KB).
+The embedded font, Kilim Sans, is drawn by `scripts/build_font.py`; its Greek,
+Cyrillic and symbols come from
+[Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) (v2.015). Both are
+under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`). It is embedded in
+every built program (regular and bold, ~640 KB); Noto Sans only in one that imports it (~620 KB).

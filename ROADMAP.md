@@ -147,8 +147,7 @@ month whose items run out early starts the next one.
 4. feat: a Markdown view (headings, lists, emphasis, code, links), for loser's
    notes.
 5. feat: selection and copy in rich text and the Markdown view.
-6. feat: bold and italic Noto Sans embedded next to the regular face (bold is
-   synthesized today).
+6. feat: an italic Kilim Sans next to the regular and the bold.
 7. perf: cache laid-out rich text.
 8. test: rich text on every backend.
 9. example: a Markdown viewer.

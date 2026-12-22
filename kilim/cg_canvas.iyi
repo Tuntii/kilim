@@ -13,28 +13,29 @@ import std/math::{Math}
 import kilim/cocoa::*
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
+import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
-# Font embedded in the program (Noto Sans Regular, OFL: assets/fonts/OFL.txt).
-FONT_DATA = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
-
 # shortcut: both caches are cleared whole when full (no LRU), as in SdlCanvas.
 MEASURE_CACHE_MAX = 4096
 LINE_CACHE_MAX    = 1024
-# Bold is the regular face filled and stroked: a negative stroke width (in percent of
+# Bold of a face without one is the regular filled and stroked: a negative stroke width (in percent of
 # the point size) does both. 4% is how much FreeType's synthetic bold widens a glyph.
 BOLD_STROKE = -4.0
 
-# The embedded face at one size, with its metrics.
+# A face at one size, with its metrics.
 struct CtFont
   getter font : Void*
   getter ascent : Float64
   getter height : Float64
 
-  def initialize(@font : Void*)
+  # Whether bold has still to be stroked.
+  getter stroke : Bool
+
+  def initialize(@font : Void*, @stroke : Bool)
     @ascent = LibMac.CTFontGetAscent(@font)
     @height = @ascent + LibMac.CTFontGetDescent(@font) + LibMac.CTFontGetLeading(@font)
   end
@@ -47,31 +48,41 @@ pub class CgCanvas < Canvas
   getter ph : Int32 = 0
 
   def initialize
-    data = LibMac.CFDataCreate(null, FONT_DATA.to_unsafe, FONT_DATA.bytesize.to_i64)
-    desc = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
-    if desc.address != 0
-      @font = LibMac.CTFontCreateWithFontDescriptor(desc, FONT_SIZE.to_f64, null)
-      LibMac.CFRelease(desc)
-    else
+    @face = Face.default
+    f = open_face(@face, FONT_SIZE, false)
+    @font = f ? f.font : null
+    unless f
       # The embedded font did not load: the system UI font keeps text on screen.
       name = cfstring(".AppleSystemUIFont")
       @font = LibMac.CTFontCreateWithName(name, FONT_SIZE.to_f64, null)
       LibMac.CFRelease(name)
     end
-    LibMac.CFRelease(data)
     mac_fatal("no font") if @font.address == 0
     @ascent = LibMac.CTFontGetAscent(@font)
     @height = @ascent + LibMac.CTFontGetDescent(@font) + LibMac.CTFontGetLeading(@font)
     @space = LibMac.CGColorSpaceCreateWithName(LibMac.cg_color_space_srgb)
     @clips = [] of Rect
-    @sizes = {} of Tuple(String, Float32) => Size
-    @lines = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool) => Void*
-    @fonts = {} of Float32 => CtFont
+    @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
+    @lines = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?) => Void*
+    @fonts = {} of Tuple(Float32, Bool, Face?) => CtFont
     @stroke = Pointer(Void).new(0_u64)
     @images = ImageCache.new
   end
 
-  # The family of the font text is drawn in ("Noto Sans" unless the embedded font failed).
+  # *face* at *size*, bold or not; Kilim Sans if CoreText cannot read it, nil if not
+  # that either.
+  def open_face(face : Face, size : Float32, bold : Bool) : CtFont?
+    file = face.cut(bold).data
+    data = LibMac.CFDataCreate(null, file.to_unsafe, file.bytesize.to_i64)
+    desc = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
+    LibMac.CFRelease(data)
+    return face == KILIM_SANS ? nil : open_face(KILIM_SANS, size, bold) if desc.address == 0
+    font = LibMac.CTFontCreateWithFontDescriptor(desc, size.to_f64, null)
+    LibMac.CFRelease(desc)
+    CtFont.new(font, bold && face.bold.nil?)
+  end
+
+  # The family of the default font text is drawn in ("Kilim Sans" unless the app chose another).
   pub def font_family : String
     name = LibMac.CTFontCopyFamilyName(@font)
     s = from_nsstring(name)
@@ -201,11 +212,11 @@ pub class CgCanvas < Canvas
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ct(font)
-    key = {s, c.r, c.g, c.b, c.a, font.size, font.bold}
+    key = {s, c.r, c.g, c.b, c.a, font.size, font.bold, font.face}
     line = @lines[key]?
     unless line
       color = LibMac.CGColorCreateSRGB(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
-      line = make_line(s, color, f.font, font.bold)
+      line = make_line(s, color, f.font, f.stroke)
       LibMac.CGColorRelease(color)
       drop_lines if @lines.size >= LINE_CACHE_MAX
       @lines[key] = line
@@ -220,10 +231,10 @@ pub class CgCanvas < Canvas
     measure(s, Font.new)
   end
 
-  # A stroke does not move the glyphs: bold measures as wide as regular.
+  # A stroke does not move the glyphs: a bold made by one measures as wide as regular.
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
-    key = {s, font.size}
+    key = {s, font.size, font.bold, font.face}
     if m = @sizes[key]?
       return m
     end
@@ -247,16 +258,15 @@ pub class CgCanvas < Canvas
     ct(font).height.to_f32
   end
 
-  # The embedded face at the font's size, made on first use and kept until close.
+  # The font's face at its size, made on first use and kept until close.
   def ct(font : Font) : CtFont
-    return CtFont.new(@font) if font.size == FONT_SIZE
-    if f = @fonts[font.size]?
+    return CtFont.new(@font, false) if font.size == FONT_SIZE && !font.bold && font.face.nil?
+    key = {font.size, font.bold, font.face}
+    if f = @fonts[key]?
       return f
     end
-    made = LibMac.CTFontCreateCopyWithAttributes(@font, font.size.to_f64, null, null)
-    made = @font if made.address == 0
-    f = CtFont.new(made)
-    @fonts[font.size] = f
+    f = open_face(font.face || @face, font.size, font.bold) || CtFont.new(@font, font.bold)
+    @fonts[key] = f
     f
   end
 
@@ -377,10 +387,10 @@ pub class CgCanvas < Canvas
   @ctx : Void* = Pointer(Void).new(0_u64)
   @bits : UInt32* = Pointer(UInt32).new(0_u64)
   @clips : Array(Rect)
-  @sizes : Hash(Tuple(String, Float32), Size)
-  @lines : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool), Void*)
-  # Faces at sizes other than FONT_SIZE, and the bold stroke width (a CFNumber).
-  @fonts : Hash(Float32, CtFont)
+  @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
+  @lines : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), Void*)
+  # Other faces and sizes than the default font's, and the bold stroke width (a CFNumber).
+  @fonts : Hash(Tuple(Float32, Bool, Face?), CtFont)
   @stroke : Void*
   # CGImages of images, by image.
   @images : ImageCache

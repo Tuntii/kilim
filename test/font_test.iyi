@@ -9,7 +9,8 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/label::{Label}
-import kilim/canvas::{Font, Color}
+import kilim/canvas::{Font, Color, Face}
+import kilim/face::{KILIM_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/display_list::{DisplayList}
 import kilim/wrap::{wrap}
@@ -25,6 +26,20 @@ def main : Int32
   expect_eq plain.bolder, bold, "bolder keeps the size"
   big = Font.new(FONT_SIZE * 2)
   expect_eq big.scale, 2_f32, "scale against the default size"
+
+  # A typeface: Kilim Sans unless the app or the font says otherwise.
+  expect_eq Face.default, KILIM_SANS, "Kilim Sans is the default face"
+  other = Face.new("not read here")
+  faced = Font.new(FONT_SIZE, face: other)
+  expect !faced.default?, "a font with a face is not the default"
+  expect_eq faced.bolder.face, other, "bolder keeps the face"
+  expect KILIM_SANS.cut(true) != KILIM_SANS, "Kilim Sans has a bold of its own"
+  expect_eq KILIM_SANS.cut(false), KILIM_SANS, "regular text is drawn from the regular"
+  expect_eq other.cut(true), other, "a face without a bold is emboldened"
+  expect_eq Font.new(FONT_SIZE, false, 2_f32, 0_f32, other).core, faced, "and so does core"
+  Face.default = other
+  expect_eq Face.default, other, "the app can choose another default"
+  Face.default = KILIM_SANS
 
   # RecordCanvas: 8 px a character and 16 px a line, scaled by the size.
   rc = RecordCanvas.new
@@ -48,6 +63,9 @@ def main : Int32
   dl.begin(surface)
   dl.text(10_f32, 10_f32, "abc", black, bold)
   expect !dl.damage.nil?, "the same text in bold is damage"
+  dl.begin(surface)
+  dl.text(10_f32, 10_f32, "abc", black, Font.new(FONT_SIZE, true, face: other))
+  expect !dl.damage.nil?, "the same text in another face is damage"
   dl.begin(surface)
   dl.text(10_f32, 10_f32, "abc", black, big)
   if d = dl.damage

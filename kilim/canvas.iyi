@@ -11,26 +11,30 @@ import kilim/image::{Image}
 import kilim/gradient::{Gradient}
 import kilim/path::{Path, LineCap, coverage}
 import kilim/report::{Report}
+pub import kilim/face
+# The name stays here for importers, as Color does.
+pub alias Face = Kilim::Face::Face
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
 pub DEFAULT_FONT_SIZE = 15_f32
 
-# How text is set: a size in logical units and regular or bold. Every backend
-# draws from one embedded face, Noto Sans Regular; bold is that face made
-# heavier by the platform (DirectWrite's, SDL_ttf's, Cairo's and HarfBuzz's
-# synthetic bold, a CoreText stroke).
+# How text is set: a size in logical units, regular or bold, and a typeface
+# (nil: Face.default). Bold is the face's own bold; of a face without one, the
+# platform's (DirectWrite's, SDL_ttf's, Cairo's and HarfBuzz's synthetic bold, a
+# CoreText stroke).
 pub struct Font
   getter size : Float32
   getter bold : Bool
   # Extra space after each character, and a line height of its own (0: the face's).
   getter spacing : Float32
   getter leading : Float32
+  getter face : Face?
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32)
+  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil)
   end
 
   pub def default? : Bool
-    @size == DEFAULT_FONT_SIZE && !@bold && plain?
+    @size == DEFAULT_FONT_SIZE && !@bold && @face.nil? && plain?
   end
 
   # No spacing and no leading: a backend draws it whole.
@@ -38,14 +42,14 @@ pub struct Font
     @spacing == 0 && @leading == 0
   end
 
-  # The same size and weight without spacing or leading.
+  # The same size, weight and face without spacing or leading.
   pub def core : Font
-    Font.new(@size, @bold)
+    Font.new(@size, @bold, face: @face)
   end
 
   # The same font, bold.
   pub def bolder : Font
-    Font.new(@size, true, @spacing, @leading)
+    Font.new(@size, true, @spacing, @leading, @face)
   end
 
   # How much larger than the default size.

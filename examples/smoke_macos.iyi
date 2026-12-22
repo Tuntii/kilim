@@ -23,7 +23,8 @@ import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
 import kilim/window::{Window}
-import kilim/canvas::{Color, Font}
+import kilim/canvas::{Color, Font, Face}
+import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import kilim/image_view::{ImageView}
@@ -136,7 +137,12 @@ def main : Int32
   win = Window.new("smoke", 320, 260, root)
   win.step
   puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
-  fail("text is drawn in #{win.canvas.font_family}, expected the embedded Noto Sans") unless win.canvas.font_family == "Noto Sans"
+  fail("text is drawn in #{win.canvas.font_family}, expected the embedded Kilim Sans") unless win.canvas.font_family == "Kilim Sans"
+  # Another face measures differently; one the platform cannot read is Kilim Sans.
+  noto = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
+  fail("Noto Sans measures as the default face does (#{noto})") if noto == win.canvas.measure("Merhaba")
+  broken = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new("no font")))
+  fail("a broken face measures #{broken}, expected Kilim Sans's #{win.canvas.measure("Merhaba")}") unless broken == win.canvas.measure("Merhaba")
   fail("the hint is #{hint.bounds.h} high, expected two lines (#{2 * title.bounds.h})") unless hint.bounds.h >= 2 * title.bounds.h
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
 

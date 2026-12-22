@@ -24,7 +24,7 @@ which then has to be installed: see [Installation](installation.md#sdl3-and-sdl3
 Ship with `iyi build --release main.iyi -o app`. A release build of the to-do
 example takes about 9 s to build instead of 1.5 s and is 935 KB instead of
 1.1 MB, so keep debug builds for day-to-day work. Every built program embeds
-Noto Sans Regular (about 620 KB).
+Kilim Sans, regular and bold (about 640 KB).
 
 ## What kilim does to stay fast
 
