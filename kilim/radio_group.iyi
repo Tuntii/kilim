@@ -3,6 +3,7 @@
 module kilim/radio_group
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
@@ -134,8 +135,10 @@ pub class RadioGroup < Widget
 
   # The option at y, or -1 off the rows.
   def row(y : Float32) : Int32
-    return -1 if y < bounds.y || y >= bounds.y + @options.size * CONTROL_H
-    ((y - bounds.y) / CONTROL_H).to_i
+    rh = style.height
+    return -1 if y < bounds.y || y >= bounds.y + @options.size * rh
+    # Just above the last row's bottom the division can round up to the row after it.
+    Math.min(((y - bounds.y) / rh).to_i, @options.size - 1)
   end
 
   # A choice by the user: on_change runs if it moved.
