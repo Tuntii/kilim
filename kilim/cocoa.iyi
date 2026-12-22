@@ -250,13 +250,13 @@ pub def send_rect(obj : Void*, name : String, r : LibMac::CGRect) : Void*
   {% end %}
 end
 
-# [obj name:rect a:… b:… c:…] (initWithContentRect:styleMask:backing:defer:).
-pub def send_rect_3(obj : Void*, name : String, r : LibMac::CGRect, a : UInt64, b : UInt64, c : Bool) : Void*
+# [obj name:rect a:… b:… c:…] (initWithContentRect:styleMask:backing:defer:, initWithRect:options:owner:userInfo:).
+pub def send_rect_3(obj : Void*, name : String, r : LibMac::CGRect, a : UInt64, b : UInt64, c : UInt64) : Void*
   {% if flag?(:x86_64) %}
     msg(Proc(Void*, Void*, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, UInt64, Void*)).call(obj, sel(name),
-      a, b, c ? 1_u64 : 0_u64, 0_u64, bits(r.origin.x), bits(r.origin.y), bits(r.size.w), bits(r.size.h))
+      a, b, c, 0_u64, bits(r.origin.x), bits(r.origin.y), bits(r.size.w), bits(r.size.h))
   {% else %}
-    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, UInt64, UInt64, Bool, Void*)).call(obj, sel(name),
+    msg(Proc(Void*, Void*, Float64, Float64, Float64, Float64, UInt64, UInt64, UInt64, Void*)).call(obj, sel(name),
       r.origin.x, r.origin.y, r.size.w, r.size.h, a, b, c)
   {% end %}
 end

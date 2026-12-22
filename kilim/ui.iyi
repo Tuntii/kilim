@@ -694,6 +694,12 @@ pub class Ui < Context
       elsif (h = @hovered) && h.pointer_move(e.x, e.y)
         @paint_pending = true
       end
+    when MouseLeave
+      # A held button and a drag follow the pointer out there: their moves keep coming.
+      unless @captured || @dragging
+        @mouse = false
+        set_hover(nil)
+      end
     when MouseDown
       # Another button while dragging or while a press is held: the first button owns the mouse.
       return if @dragging

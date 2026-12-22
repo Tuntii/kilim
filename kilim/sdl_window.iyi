@@ -331,6 +331,8 @@ pub class SdlWindow
     when LibSDL3::EVENT_MOUSE_MOTION
       m = ev.as(LibSDL3::MouseMotionEvent*).value
       @ui.dispatch MouseMove.new(m.x, m.y)
+    when LibSDL3::EVENT_WINDOW_MOUSE_LEAVE
+      @ui.dispatch MouseLeave.new
     when LibSDL3::EVENT_MOUSE_BUTTON_DOWN, LibSDL3::EVENT_MOUSE_BUTTON_UP
       b = ev.as(LibSDL3::MouseButtonEvent*).value
       if button = mouse_button(b.button)

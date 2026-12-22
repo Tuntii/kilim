@@ -51,6 +51,14 @@ lib ::LibWin
     cy : Int32
   end
 
+  # TRACKMOUSEEVENT.
+  struct TrackMouse
+    cb_size : UInt32
+    flags : UInt32
+    hwnd : Void*
+    hover_time : UInt32
+  end
+
   # BLENDFUNCTION: AC_SRC_OVER, 0, constant alpha, AC_SRC_ALPHA.
   struct BlendFunction
     op : UInt8
@@ -99,6 +107,7 @@ lib ::LibWin
   fun ScreenToClient(hwnd : Void*, p : Point*) : Int32
   fun SetCapture(hwnd : Void*) : Void*
   fun ReleaseCapture : Int32
+  fun TrackMouseEvent(t : TrackMouse*) : Int32
   fun GetKeyState(vk : Int32) : Int16
   fun SetWindowLongPtrW(hwnd : Void*, index : Int32, value : Int64) : Int64
   fun GetWindowLongPtrW(hwnd : Void*, index : Int32) : Int64
@@ -318,6 +327,8 @@ pub WM_MBUTTONDBLCLK = 0x0209_u32
 pub CS_DBLCLKS = 0x0008_u32
 pub WM_MOUSEWHEEL    = 0x020A_u32
 pub WM_CAPTURECHANGED = 0x0215_u32
+pub WM_MOUSELEAVE    = 0x02A3_u32
+pub TME_LEAVE        = 2_u32
 pub WM_DPICHANGED    = 0x02E0_u32
 pub WM_APP           = 0x8000_u32
 

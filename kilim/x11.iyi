@@ -49,6 +49,7 @@ lib ::LibX11
   #   ButtonPress/Release (4/5): window w4, root w5, subwindow w6, time w7,
   #     (x:int, y:int) w8, (x_root, y_root) w9, (state:uint, button:uint) w10, same_screen w11.
   #   MotionNotify (6): same up to w10 (state low 32).
+  #   EnterNotify/LeaveNotify (7/8): same up to w9, (mode, detail) w10.
   #   KeyPress/Release (2/3): same, (state, keycode) w10.
   #   FocusIn/Out (9/10): window w4, (mode, detail) w5.
   #   Expose (12): window w4, (x, y) w5, (width, height) w6, count w7.

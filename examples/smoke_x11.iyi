@@ -190,6 +190,19 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
 end
 
+# A synthetic EnterNotify (7) / LeaveNotify (8) (XCrossingEvent: window w4, (x, y) w8).
+def send_crossing(dpy : Void*, win : UInt64, enter : Bool, x : Int32, y : Int32) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (enter ? 7 : 8).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
+  LibX11.XSendEvent(dpy, win, 0, enter ? 16_i64 : 32_i64, pointerof(ev)) # Enter/LeaveWindowMask
+end
+
 # A synthetic ConfigureNotify (XConfigureEvent: window w5, (width, height) w7).
 def send_configure(dpy : Void*, win : UInt64, cw : Int32, ch : Int32) : Nil
   ev = uninitialized LibX11::XEvent
@@ -559,6 +572,16 @@ def main : Int32
   expect(after != before, "hover was not presented (#{before.to_s(16)})")
   expect(after == (hover[hy * ww + hx].to_u64 & 0xFFFFFF_u64), "window #{after.to_s(16)}, surface #{hover[hy * ww + hx].to_s(16)}")
   expect(mark == 0_u64, "a hover repainted the whole window (mark is #{mark.to_s(16)})")
+
+  # The hover ends when the pointer leaves the window, and starts where it enters.
+  send_crossing(wdpy, wwin, false, 0, 0)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(!btn.hovered, "the button stays hovered after a LeaveNotify")
+  send_crossing(wdpy, wwin, true, hx, hy)
+  LibX11.XSync(wdpy, 0)
+  w.step
+  expect(btn.hovered, "an EnterNotify over the button did not hover it")
 
   # The window's background is the theme's, so the server shows it (not black) where kilim
   # has not drawn yet: on map, and in newly exposed areas on a resize.

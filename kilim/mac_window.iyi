@@ -33,6 +33,7 @@ EV_RIGHT_UP      =  4_u64
 EV_MOVED         =  5_u64
 EV_LEFT_DRAGGED  =  6_u64
 EV_RIGHT_DRAGGED =  7_u64
+EV_EXITED        =  9_u64
 EV_APP_DEFINED   = 15_u64
 EV_OTHER_DOWN    = 25_u64
 EV_OTHER_UP      = 26_u64
@@ -47,6 +48,8 @@ MOD_COMMAND = 1_u64 << 20
 # Titled, closable, miniaturizable, resizable; buffered backing.
 WINDOW_STYLE = 15_u64
 BACKING_BUFFERED = 2_u64
+# NSTrackingArea: enter and exit, always active, the view's visible part.
+TRACKING = 0x281_u64
 # The NSCursor of each Cursor, in its order.
 CURSOR_NAMES = ["arrowCursor", "pointingHandCursor", "IBeamCursor", "crosshairCursor",
   "openHandCursor", "operationNotAllowedCursor", "resizeLeftRightCursor", "resizeUpDownCursor"]
@@ -169,7 +172,7 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("acceptsFirstMouse:"), imp(->(v : Void*, s : Void*, e : Void*) { true }), "B@:@")
   mouse = imp(->(v : Void*, s : Void*, e : Void*) { on_mouse(v, e); nil })
   ["mouseDown:", "mouseUp:", "mouseDragged:", "mouseMoved:", "rightMouseDown:", "rightMouseUp:",
-   "rightMouseDragged:", "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:"].each do |name|
+   "rightMouseDragged:", "otherMouseDown:", "otherMouseUp:", "otherMouseDragged:", "mouseExited:"].each do |name|
     ok &&= LibMac.class_addMethod(vc, sel(name), mouse, "v@:@")
   end
   ok &&= LibMac.class_addMethod(vc, sel("scrollWheel:"), imp(->(v : Void*, s : Void*, e : Void*) { on_wheel(v, e); nil }), "v@:@")
@@ -271,7 +274,7 @@ pub class MacWindow
     @box = Box.box(self)
 
     @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
-      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, false)
+      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)
     mac_fatal("NSWindow initWithContentRect") if @handle.address == 0
     send_bool(@handle, "setReleasedWhenClosed:", false)
     send(@handle, "setTitle:", nsstring(title))
@@ -281,6 +284,11 @@ pub class MacWindow
     send(@handle, "setContentView:", @view)
     # The window holds the view now.
     send(@view, "release")
+    # Sends mouseExited:.
+    area = send_rect_3(send(cls("NSTrackingArea"), "alloc"), "initWithRect:options:owner:userInfo:",
+      cgrect(0.0, 0.0, 0.0, 0.0), TRACKING, @view.address, 0_u64)
+    send(@view, "addTrackingArea:", area)
+    send(area, "release")
     send(@handle, "setDelegate:", @view)
     send_bool(@handle, "setAcceptsMouseMovedEvents:", true)
     send(@handle, "makeFirstResponder:", @view)
@@ -557,6 +565,8 @@ pub class MacWindow
       # the pointer back from the title bar): set the current one again on every move.
       send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
       @ui.dispatch MouseMove.new(x, y)
+    when EV_EXITED
+      @ui.dispatch MouseLeave.new
     when EV_LEFT_DOWN, EV_RIGHT_DOWN, EV_OTHER_DOWN
       if b = button(t, e)
         @ui.dispatch MouseDown.new(x, y, b, send_i64(e, "clickCount").to_i32)
