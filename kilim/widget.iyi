@@ -370,7 +370,7 @@ pub abstract class Widget
     @style_names_changed
   end
 
-  pub def style_resolved(s : Style, epoch : Int32, from : UInt64) : Nil
+  pub def style_resolved(s : Style, epoch : Int32, from : Style) : Nil
     @style_from = from
     @style = s
     @style_stale = false
@@ -381,9 +381,9 @@ pub abstract class Widget
     @style_epoch = epoch
   end
 
-  # The parent's (or owner's) style it inherited from, by object id: styles are shared
-  # by content, so another id means the parent's style changed.
-  pub def style_from : UInt64
+  # The parent's (or owner's) style it inherited from: styles are shared by content,
+  # so another object means the parent's style changed.
+  pub def style_from : Style
     @style_from
   end
 
@@ -629,7 +629,7 @@ pub abstract class Widget
   @style_below : Bool = true
   @style_names_changed : Bool = false
   @style_state_changed : Bool = false
-  @style_from : UInt64 = 0_u64
+  @style_from : Style = Style.base
   @style_new : Bool = true
   @style_epoch : Int32 = -1
   # In its style parent's list of children to walk.

@@ -3,6 +3,7 @@
 
 module test/transition_test
 
+import std/time::{Time}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Color, Palette}
 import kilim/event::*
@@ -215,6 +216,40 @@ def main : Int32
   ui.now_ms = 200_i64
   ui.frame
   expect_eq cb.part_style("box").background, white, "and ends at the target"
+
+  # test_many_transitions_start_together: the time grows with their number, not its square
+  # (10 000 took 2.6 s; the limit is wide because CI machines are slow). Those out of
+  # the window do not ease.
+  labels = [] of Widget
+  20_000.times { labels << Label.new("row") }
+  root = Box.new(Axis::Column, labels)
+  ui = Ui.new(root, RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = sheet("label\n  color #000000\n  transition color 100ms\n.on label\n  color #ffffff\n")
+  ui.now_ms = 0_i64
+  [200_f32, 1_000_000_f32].each do |height|
+    ui.resize(300_f32, height)
+    ui.prepare
+    root.toggle_class("on")
+    from = labels[0].style.color.r
+    t0 = Time.monotonic
+    ui.prepare
+    took = (Time.monotonic - t0).total_milliseconds
+    expect took < 4000, "20 000 transitions start in #{took.round.to_i} ms"
+    ui.now_ms = ui.now_ms + 50
+    ui.prepare
+    g = labels[0].style.color.r
+    expect g > 0_u8 && g < 255_u8, "the first one eases (#{g})"
+    g = labels[19_999].style.color.r
+    if height < 1000
+      expect_eq g, 255_u8 - from, "the last one is out of sight"
+    else
+      expect g > 0_u8 && g < 255_u8, "the last one eases (#{g})"
+    end
+    ui.now_ms = ui.now_ms + 50
+    ui.prepare
+    expect !ui.animating?, "and all end"
+    expect_eq labels[0].style.color.r, 255_u8 - from, "at the target"
+  end
 
   puts "transition_test OK"
   0

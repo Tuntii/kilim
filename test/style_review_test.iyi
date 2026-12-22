@@ -4,6 +4,8 @@
 
 module test/style_review_test
 
+import std/gc::{GC}
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Palette}
 import kilim/event::*
@@ -60,6 +62,37 @@ def main : Int32
   end
   expect ui.styler.cache_size <= n + 2, "inline styles are not cached (#{ui.styler.cache_size - n} new entries)"
   expect_eq l.style.color, RED, "the last inline colour"
+
+  # test_ever_new_inline_styles_are_let_go
+  l = Label.new("status")
+  busy = Box.new(Axis::Row, [l] of Widget)
+  rows = Array(Widget).new(1300) { |i| Box.new(Axis::Row, [Label.new("row")] of Widget) }
+  ui = ui_for(Box.new(Axis::Column, [busy] of Widget + rows))
+  tint = ->(k : Int32) { Color.new((k % 256).to_u8, (k // 256).to_u8, 7_u8) }
+  paint = ->(w : Widget, k : Int32) { w.style = "color: rgb(#{k % 256}, #{k // 256}, 7)"; nil }
+  rows.each_with_index { |r, i| paint.call(r, i) }
+  ui.prepare
+  k = 2000
+  most = 0
+  until ui.styler.cache_size < most || k == 20_000
+    most = Math.max(most, ui.styler.cache_size)
+    paint.call(busy, k += 1)
+    ui.prepare
+  end
+  expect most < 6000, "the tables of styles start over (#{most} kept)"
+  expect_eq l.style.color, tint.call(k), "and the styles after that are right"
+  # A style resolved under a row's old one must not come back for a new one that got
+  # the old one's memory.
+  rows.each { |r| r.children[0].add_class("x") }
+  ui.prepare
+  wrong = 0
+  4.times do |lap|
+    rows.each_with_index { |r, i| paint.call(r, 30_000 + lap * 1300 + i) }
+    ui.prepare
+    rows.each_with_index { |r, i| wrong += 1 unless r.children[0].style.color == tint.call(30_000 + lap * 1300 + i) }
+    GC.collect
+  end
+  expect_eq wrong, 0, "labels that show another row's style"
 
   # test_hidden_tab_page_follows_a_new_sheet
   b2 = Button.new("two")

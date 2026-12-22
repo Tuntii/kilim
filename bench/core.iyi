@@ -78,6 +78,8 @@ end
 
 def main : Int32
   header("Core (no SDL)")
+  eased = Stylesheet.parse("checkbox { transition: color 900ms } .on checkbox { color: #94a3b8 }")
+  raise "bench sheet: #{eased}" if eased.is_a?(StyleError)
   [100, 1000, 10000].each do |n|
     root = todo_tree(n)
     ui = Ui.new(root, NullCanvas.new, MemoryClipboard.new)
@@ -127,6 +129,25 @@ def main : Int32
         ui.dispatch MouseMove.new(40_f32, 70_f32)
         ui.dispatch MouseMove.new(40_f32, 110_f32)
       end
+      frame(ui)
+      nil
+    })
+    # A class on the root recolours every label: with a transition each one eases.
+    ui.stylesheet = eased
+    ui.now_ms = 0_i64
+    frame(ui)
+    t = 0_i64
+    measure("every row starts a colour transition", n, 1500.0, -> {
+      t += 1000
+      ui.now_ms = t
+      frame(ui)
+      root.toggle_class("on")
+      frame(ui)
+      nil
+    })
+    measure("one frame while every row eases", n, 1500.0, -> {
+      t += 1
+      ui.now_ms = t
       frame(ui)
       nil
     })

@@ -53,7 +53,7 @@ pub class Ui < Context
   end
 
   @now : Int64? = nil
-  @transitions = [] of {Widget, Style, Int64}
+  @transitions = {} of UInt64 => {Widget, Style, Int64}
   @transitions_end = 0_i64
 
   def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
@@ -159,9 +159,11 @@ pub class Ui < Context
     started = @styler.take_started
     return unless @animations
     now = now_ms
+    window = Rect.new(0_f32, 0_f32, @w, @h)
     started.each do |w, from|
-      @transitions = @transitions.reject { |t| t[0] == w }
-      @transitions << {w, from, now}
+      # Out of sight, the rows of a long list say, it takes its new colours at once.
+      next unless w.bounds.overlaps?(window)
+      @transitions[w.object_id] = {w, from, now}
       # Until the next frame it shows where it starts, so a resolve before then
       # eases from what was drawn, not from a target never shown.
       show(w, w.resolved_style.eased(from, 0_f32))
@@ -176,12 +178,14 @@ pub class Ui < Context
   def step_transitions : Nil
     return if @transitions.empty?
     now = now_ms
-    @transitions = @transitions.reject do |t|
+    over = [] of UInt64
+    @transitions.each do |id, t|
       w, from, at = t
       s = attached?(w) ? w.resolved_style.eased(from, (now - at).clamp(0_i64, 100_000_i64).to_f32) : nil
       show(w, s)
-      s.nil?
+      over << id if s.nil?
     end
+    over.each { |id| @transitions.delete(id) }
     @paint_pending = true
   end
 
@@ -194,7 +198,7 @@ pub class Ui < Context
 
   def stop_transitions : Nil
     @paint_pending = true unless @transitions.empty?
-    @transitions.each { |t| show(t[0], nil) }
+    @transitions.each { |_, t| show(t[0], nil) }
     @transitions.clear
     @styler.take_started
   end

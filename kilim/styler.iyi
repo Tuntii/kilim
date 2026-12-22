@@ -24,6 +24,10 @@ class Entry
   end
 end
 
+# How many distinct styles are kept for reuse before the tables start over: an app that
+# sets a new inline style every frame would fill them for as long as it runs.
+KEPT_STYLES = 4096
+
 pub class Styler
   # How many widgets have been resolved (tests and benchmarks read it).
   getter resolves : Int32 = 0
@@ -34,7 +38,7 @@ pub class Styler
     @vars = Vars.new
     @index = {} of String => Array(Entry)
     @universal = [] of Entry
-    @cache = {} of String => Style
+    @cache = {} of String => {Style, Style}
     @combinators = false
     rebuild
   end
@@ -63,15 +67,16 @@ pub class Styler
   # Resolves the stale styles under root; true if any style changed.
   pub def resolve(root : Widget) : Bool
     @changed = false
+    forget if @interned.size > KEPT_STYLES
     # An overlay's root inherits from its owner, resolved in another tree: when the
     # owner's style changed, the overlay resolves again.
-    walk(root, root.style_from != inherited(root).object_id, false)
+    walk(root, !root.style_from.same?(inherited(root)), false)
     @changed
   end
 
   # How many resolved styles are kept for reuse.
   pub def cache_size : Int32
-    @cache.size
+    @interned.size
   end
 
   # The widgets whose style changed with a transition since the last call, each with
@@ -101,7 +106,7 @@ pub class Styler
       old = w.resolved_style
       shown = w.style
       s = compute(w)
-      w.style_resolved(s, @epoch, inherited(w).object_id)
+      w.style_resolved(s, @epoch, inherited(w))
       # A change of state or names eases its colours; a new widget, sheet or palette does not.
       @started << {w, shown} if @record && !fresh && !quiet && s.transitions? && !s.same?(old)
       @resolves += 1 if @resolves < 2147483647
@@ -152,23 +157,22 @@ pub class Styler
     end
     own = !w.inline_decls.empty?
     unless own
-      if s = @cache[key]?
-        return s
+      if kept = @cache[key]?
+        return kept[1]
       end
     end
     s = parent.inherit
     matched.each { |m| m.rule.decls.each { |d| apply(s, d) } }
     # A widget's own declarations make its style its own: not shared, not kept.
     w.inline_decls.each { |d| apply(s, d) }
-    # One object per distinct style, kept until the next sheet or palette: so a parent's
-    # object_id in a key above always names a live style, and equal styles are shared.
+    # One object per distinct style, so equal styles are shared.
     ck = s.content_key
     if c = @interned[ck]?
       s = c
     else
       @interned[ck] = s
     end
-    @cache[key] = s unless own
+    @cache[key] = {parent, s} unless own
     s
   end
 
@@ -187,7 +191,7 @@ pub class Styler
       if (lk = @last_key) && lk == key && (lf = @last_found)
         found = lf
       else
-        found = @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, match_parts(w, parts)))
+        found = (@bare_parts[key]? || (@bare_parts[key] = {ws, build_parts(w, ws, bits, match_parts(w, parts))}))[1]
         @last_key = key
         @last_found = found
       end
@@ -224,7 +228,7 @@ pub class Styler
   def shared_parts(w : Widget, ws : Style, bits : UInt8, matched : Hash(String, Array(Entry))) : Hash({String, UInt8}, Style)
     found = if matched.empty?
               key = {w.style_type, ws.object_id, bits}
-              @bare_parts[key]? || (@bare_parts[key] = build_parts(w, ws, bits, matched))
+              @bare_parts[key]? || (@bare_parts[key] = {ws, build_parts(w, ws, bits, matched)})
             else
               sig = String.build do |b|
                 b << w.style_type << '|' << ws.object_id << '|' << bits
@@ -233,9 +237,9 @@ pub class Styler
                   m.each { |e| b << e.rule.object_id << ',' }
                 end
               end
-              @parts_cache[sig]? || (@parts_cache[sig] = build_parts(w, ws, bits, matched))
+              @parts_cache[sig]? || (@parts_cache[sig] = {ws, build_parts(w, ws, bits, matched)})
             end
-    found
+    found[1]
   end
 
   # w's parts worked out from ws (a style a transition shows), neither cached nor
@@ -511,6 +515,16 @@ pub class Styler
     end
   end
 
+  # Empties the tables of resolved styles; widgets keep the ones they have.
+  def forget : Nil
+    @cache.clear
+    @interned.clear
+    @parts_cache.clear
+    @bare_parts.clear
+    @last_key = nil
+    @last_found = nil
+  end
+
   # The rule index and the variables, after a new sheet or palette. Styles resolved
   # before are dropped from the cache.
   def rebuild : Nil
@@ -518,12 +532,7 @@ pub class Styler
     @universal.clear
     @part_by_name.clear
     @part_complex = Set(String).new
-    @cache.clear
-    @interned.clear
-    @parts_cache.clear
-    @bare_parts.clear
-    @last_key = nil
-    @last_found = nil
+    forget
     @epoch = @epoch < 2147483647 ? @epoch + 1 : 0
     @combinators = false
     @ancestor_states = false
@@ -613,12 +622,14 @@ pub class Styler
   @part_by_name = {} of String => Array(Entry)
   # Parts some rule reaches through an id, a class or an ancestor.
   @part_complex = Set(String).new
-  @parts_cache = {} of String => Hash({String, UInt8}, Style)
-  @bare_parts = {} of {String, UInt64, UInt8} => Hash({String, UInt8}, Style)
+  @parts_cache = {} of String => {Style, Hash({String, UInt8}, Style)}
+  @bare_parts = {} of {String, UInt64, UInt8} => {Style, Hash({String, UInt8}, Style)}
   @last_key : {String, UInt64, UInt8}? = nil
   @last_found : Hash({String, UInt8}, Style)? = nil
   @universal : Array(Entry)
-  @cache : Hash(String, Style)
+  # The keys of this and the two part tables name a style by its object_id, so each entry
+  # holds that style too: freed, its id could come back as another style's.
+  @cache : Hash(String, {Style, Style})
   @interned : Hash(String, Style) = {} of String => Style
   @epoch : Int32 = 0
   @combinators : Bool

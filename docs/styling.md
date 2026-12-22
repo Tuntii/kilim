@@ -269,7 +269,8 @@ button
   `s` and appear only here. Only colours move (`background`, `color`,
   `border-color`, `accent-color`), with an ease-out curve; sizes and spacing
   change at once. A new palette or stylesheet never animates, nor does a
-  widget that moves to another parent or a dialog or popup shown again. While a
+  widget that moves to another parent, a dialog or popup shown again, or a
+  widget outside the window. While a
   transition runs the window draws about 60 frames a second, and none once it
   ends. `win.ui.animations = false` makes every change instant (for tests, or
   for people who ask for less motion).
