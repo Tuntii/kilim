@@ -1104,7 +1104,7 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "number", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
-                   "split", "split-divider"]
+                   "split", "split-divider", "form"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8

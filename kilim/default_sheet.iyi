@@ -148,6 +148,8 @@ pub DEFAULT_CSS = <<-CSS
   markdown::rule { height: 1; background: var(--border); }
   markdown::selection { background: var(--selection); }
 
+  form { gap: 8; }
+
   split-divider { min-width: 9; cursor: ew-resize; }
   split-divider::line { width: 1; background: var(--border); }
   split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }

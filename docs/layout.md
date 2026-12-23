@@ -41,6 +41,25 @@ A `textbox` with `fill` belongs inside a `row`; inside a `column` it would grow
 vertically. A label that should wrap needs its width given: put it in a column,
 or give it `fill` in a row.
 
+## Forms
+
+`Kilim.form` takes the labels and their fields. The labels share a column as wide
+as the widest of them, so every field starts at the same place, in any language, and
+each label stands on its field's text line:
+
+```iyi
+settings = Kilim.form(["Lines kept", "Line height", "Shell"],
+  [Kilim.number(400, min: 0, max: 5000), Kilim.number(1.5, min: 1, max: 3, step: 0.1), Kilim.textbox] of Widget,
+  padding: 16)
+```
+
+<!-- shot: form | Four labels in a column and their fields beside them -->
+
+A field's sizing is its width here: a `textbox` fills what the labels leave, a number
+field is as wide as it needs. Beside a text area or a radio group the label stands at
+the first line. Several widgets for one label go into a `row`. `add(label, field)` puts
+a row at the end and returns its label, whose `text =` can change.
+
 ## Scrolling
 
 `Kilim.scroll(child)` is a vertically scrolling viewport with a scrollbar. The

@@ -282,10 +282,7 @@ def main : Int32
   spacing = Kilim.number(1.5, min: 1, max: 3, step: 0.1)
   points = Kilim.number(12, min: 6, max: 72)
   lines = Kilim.number(400, min: 0, max: 5000, step: 50)
-  fields = [{"Lines kept", lines}, {"Line height", spacing}, {"Font size", points}].map do |name, field|
-    Kilim.row([Kilim.label(name, style: "height: 30; line-height: 2"), field] of Widget, spacing: 12).as(Widget)
-  end
-  shoot(dir, "number", 340, 190, Kilim.column(fields, padding: 16, spacing: 8)) do |win|
+  shoot(dir, "number", 340, 190, Kilim.form(["Lines kept", "Line height", "Font size"], [lines, spacing, points] of Widget, padding: 16)) do |win|
     win.ui.focus(points)
     win.inject KeyDown.new(Key::A, Mods.new(false, true))
     win.inject TextInput.new("100")
@@ -295,12 +292,20 @@ def main : Int32
     nil
   end
 
+  # A form: fields of several kinds, each label on its field's text line.
+  shell = Kilim.textbox
+  shell.text = "bash"
+  about = Kilim.text_area
+  about.text = "Runs on the build machine.\nRestart it after an update."
+  shoot(dir, "form", 460, 300, Kilim.form(["Shell", "Font size", "Theme", "About"],
+    [shell, Kilim.number(12, min: 6, max: 72), Kilim.radio_group(["Light", "Dark"]), about] of Widget, padding: 16)) { |_| nil }
+
   # A split pane, the pointer on its line.
   names = Kilim.list_view
   names.rows = rows
   names.selected = 1
-  about = Kilim.markdown("## Release\n\nThe installer is **done**, the signing step is not.\n\n- [x] Notes\n- [ ] Tag")
-  panes = Kilim.split(Kilim.scroll(names), about, at: 190)
+  news = Kilim.markdown("## Release\n\nThe installer is **done**, the signing step is not.\n\n- [x] Notes\n- [ ] Tag")
+  panes = Kilim.split(Kilim.scroll(names), news, at: 190)
   shoot(dir, "split", 460, 220, panes) { |win| hover(win, 194, 60); nil }
 
   # Toggles, a radio group, a primary button.

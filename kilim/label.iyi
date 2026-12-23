@@ -79,6 +79,10 @@ pub class Label < Widget
     invalidate if @lines.size != n || r.h < @lines.size * c.line_height(f)
   end
 
+  pub def text_middle(c : Canvas) : Float32
+    bounds.y + c.line_height(font) / 2
+  end
+
   # A new font measures differently at the same width.
   pub def drop_caches : Nil
     super

@@ -25,6 +25,7 @@ import kilim/radio_group::{RadioGroup}
 import kilim/scroll::{Scroll}
 import kilim/slider::{Slider}
 import kilim/split_pane::{SplitPane}
+import kilim/form::{Form}
 import kilim/tabs::{Tabs}
 import kilim/text_area::{TextArea}
 import kilim/textbox::{Textbox}
@@ -95,6 +96,7 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
   when "column"          then {shown(Box.new(Axis::Column, two, 10_f32, 4_f32)), 48_f32 + 2 * 10, 30_f32 + 4 + 16 + 2 * 10}
   when "panel"           then {shown(Panel.new(two)), 48_f32 + 2 * 12, 30_f32 + 12 + 16 + 2 * 12}
   when "tabs"            then {shown(Tabs.new(["a", "bcd"], [Label.new("a wide page"), Label.new("q")] of Widget)), 88_f32, 34_f32 + 16}
+  when "form"            then {shown(Form.new(["Hello", "Hi"], [NumberField.new(5.0, 0.0, 9.0), Button.new("OK")] of Widget)), 40_f32 + 8 + 80, 30_f32 + 8 + 30}
   when "split"           then {shown(SplitPane.new(Label.new("Hello"), Label.new("Hello"), 100_f32)), 100_f32 + 9 + 80, 16_f32}
   when "split-divider"   then {shown(SplitPane.new(Label.new("Hello"), Label.new("Hello"), 100_f32)).children[1], 9_f32, 0_f32}
   when "image"           then {shown(ImageView.new(nil, Size.new(20_f32, 10_f32))), 20_f32, 10_f32}

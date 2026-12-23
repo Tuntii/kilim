@@ -26,6 +26,7 @@ pub import kilim/toggle
 pub import kilim/radio_group
 pub import kilim/tabs
 pub import kilim/split_pane
+pub import kilim/form
 pub import kilim/panel
 pub import kilim/dialog
 pub import kilim/menu
@@ -212,6 +213,15 @@ pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (
   r.sizing = sizing
   styled(r, id, classes, style, disabled)
   r
+end
+
+# The labels in one column, as wide as the widest, and beside each its field, on the same
+# text line. A field's sizing is its width: `Kilim.fill` takes what the labels leave.
+pub def form(labels : Array(String), fields : Array(Kilim::Widget::Widget), padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Form::Form
+  f = Kilim::Form::Form.new(labels, fields, padding, spacing)
+  f.sizing = sizing
+  styled(f, id, classes, style, disabled)
+  f
 end
 
 # Two panes side by side with a line between them that the user moves. The first is `at`

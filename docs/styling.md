@@ -384,6 +384,7 @@ slider::fill
 | `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
+| `form` | padding, gap (between the rows, and between a label and its field); its labels are `label`s inside it |
 | `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
