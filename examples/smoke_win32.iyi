@@ -612,11 +612,11 @@ def main : Int32
   fail("after a new device at 150 %, the window shows #{hex(got)} where the button is") unless near?(got, fill)
   puts "new device at 150 %: ok"
 
-  # Partial repaint: a frame draws and presents only what changed, and the swap
-  # chain carries the rest over from the frame before, so after changes the window
-  # looks as it does once everything is repainted. Two frames change two places in
-  # a row (each buffer must get the other's change); the title gets shorter, so its
-  # old ink must go. No caret blinks and no colour eases meanwhile.
+  # Partial repaint: a frame draws only what changed, and the canvas carries the rest
+  # over from the frame before, so after changes the window looks as it does once
+  # everything is repainted. Two frames change two places in a row (each buffer must
+  # get the other's change); the title gets shorter, so its old ink must go. No caret
+  # blinks and no colour eases meanwhile.
   had = win.ui.focused
   win.ui.focus(nil)
   win.ui.animations = false
@@ -631,6 +631,15 @@ def main : Int32
   win.step
   fail("the new title did not reach the window") if partial == before
   fail("a partial repaint left the window unlike a full one") unless partial == window_pixels(win)
+  # A driver may paint over the buffers the window shows (a colour filter such as
+  # NVIDIA's RTX Dynamic Vibrance): a partial repaint must bring none of that back.
+  canvas.paint_over(Color.new(255_u8, 0_u8, 0_u8))
+  title.text = "Selam"
+  win.step
+  partial = window_pixels(win)
+  win.ui.repaint_all
+  win.step
+  fail("a partial repaint shows what was painted over the window") unless partial == window_pixels(win)
   puts "partial repaint: ok"
 
   # Layers: shapes on a bitmap, then the whole window through one, on its own device.

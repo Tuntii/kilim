@@ -535,7 +535,7 @@ pub class WinWindow
       return attach_later unless @canvas.attached?
       @ui.repaint_all
     end
-    # Only what changed is drawn and presented; the swap chain keeps the rest.
+    # Only what changed is drawn; the canvas keeps the rest.
     t0 = Time.monotonic
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
@@ -546,7 +546,7 @@ pub class WinWindow
     place_ime
     # Device lost: the target is gone; the next frame recreates it. A layered window
     # gets no WM_PAINT, so the frame is asked for here too.
-    unless @canvas.end_frame(@ui.damage_parts)
+    unless @canvas.end_frame
       @ui.repaint_all
       if fresh
         attach_later
