@@ -133,6 +133,8 @@ end
 
 # Marks piled under and over a letter, and Burmese: glyphs that reach out of their line.
 TALL_TEXTS = ["Z\u0349\u035a\u032f\u031e\u0320\u034d\u0332", "Z\u0306\u0302\u030c\u0303\u0308\u0304", "မြန်မာဘာသာ က္ကြွ"]
+# And one that goes past both its ends by itself: far enough to see in a large font.
+WIDE_TEXTS = ["ĩ"]
 
 # A label of such a text becomes "." by a partial repaint. What stays of the text, which a
 # repaint of the whole surface takes away, or nil. The block paints on c, 240x120, and
@@ -140,11 +142,12 @@ TALL_TEXTS = ["Z\u0349\u035a\u032f\u031e\u0320\u034d\u0332", "Z\u0306\u0302\u030
 pub def text_left(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   wrong = nil
   fonts = [Font.new, Font.new(15_f32, true), Font.new(15_f32, spacing: 4_f32), Font.new(15_f32, leading: 9_f32), Font.new(15_f32, italic: true)]
-  fonts.each_with_index do |font, k|
-    TALL_TEXTS.each_with_index do |s, i|
+  large = [Font.new(200_f32), Font.new(200_f32, true), Font.new(200_f32, italic: true)]
+  (fonts + large).each_with_index do |font, k|
+    (k < fonts.size ? TALL_TEXTS : WIDE_TEXTS).each_with_index do |s, i|
       label = Label.new(s)
       label.font = font
-      ui = Ui.new(Box.new(Axis::Column, [Label.new(" "), label] of Widget), c, MemoryClipboard.new)
+      ui = Ui.new(Box.new(Axis::Column, [Label.new(" "), label] of Widget, padding: 12_f32), c, MemoryClipboard.new)
       ui.resize(240_f32, 120_f32)
       partial = yield -> do
         ui.prepare

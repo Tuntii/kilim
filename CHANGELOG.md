@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.20.0](https://github.com/Tuntii/kilim/compare/v0.19.0...v0.20.0) (2026-12-23)
+
+### Features
+
+* a colour field ([a9cb448](https://github.com/Tuntii/kilim/commit/a9cb4488361bf9f76cd3394aae579e2a30c386f9))
+* a Markdown view ([3c43076](https://github.com/Tuntii/kilim/commit/3c430760e06b96d97be89044124f023c36b106b7))
+* a number field ([ec959dd](https://github.com/Tuntii/kilim/commit/ec959dd7a89f84073bcf534d92bf7515a0d30803))
+* a split pane ([7807e47](https://github.com/Tuntii/kilim/commit/7807e4778e94822b3dd7afed0eb03ebba5c3b950))
+* copy and paste text over 1 MB on Linux ([77e0238](https://github.com/Tuntii/kilim/commit/77e0238ebab0294a4b50a5dcd5a65947b6484456))
+* follow the system's dark setting on Linux, and hear of a change on every platform ([59ccfc1](https://github.com/Tuntii/kilim/commit/59ccfc18ba80a560084d116f759bd7e986617d20))
+* **form:** labels in one column, each on its field's text line ([ae4f830](https://github.com/Tuntii/kilim/commit/ae4f830e8ad3c11a60a6db91d39316b51804dc19))
+* scroll by parts of a notch on Linux ([996d170](https://github.com/Tuntii/kilim/commit/996d17023eec4d8c4205106d584ab0ae51607afb))
+* **win32:** screen readers are told of buttons, checkboxes, fields and lists ([450bad5](https://github.com/Tuntii/kilim/commit/450bad5471a04ebfecee702ad395cdaa124b314f))
+
+### Bug Fixes
+
+* **input:** end a press whose release went elsewhere ([e898d45](https://github.com/Tuntii/kilim/commit/e898d456c23021aea8ab734cf2d9b18cbc3708ec)), closes [#117](https://github.com/Tuntii/kilim/issues/117)
+* **jpeg:** read fill bytes before a restart marker ([764746d](https://github.com/Tuntii/kilim/commit/764746ded725f6dcc0f8524120d412c5b722022f)), closes [#116](https://github.com/Tuntii/kilim/issues/116)
+* **jpeg:** read RGB, CMYK and YCCK files in their own colours ([d9e4835](https://github.com/Tuntii/kilim/commit/d9e48356cb4c14f8feff0db808fbf069d088c1f2)), closes [#115](https://github.com/Tuntii/kilim/issues/115)
+* **text:** forget the kept text areas when text measures change ([28dd5d6](https://github.com/Tuntii/kilim/commit/28dd5d6d185e38ade4a550de9101d38d943a827a))
+* **text:** repaint all of a text whose glyphs leave its line ([9977a52](https://github.com/Tuntii/kilim/commit/9977a52f4e930a5aed9cf74de21b23454ce55375)), closes [#118](https://github.com/Tuntii/kilim/issues/118)
+* **text:** the kept area of a text tells italic from upright ([5d3cf4a](https://github.com/Tuntii/kilim/commit/5d3cf4aab326918de7e06b77ec3f63d4c5c487e3))
+* **win32:** an app starts on a Windows without the Visual C++ package ([e1c25f3](https://github.com/Tuntii/kilim/commit/e1c25f3789475e989f122cf56e04f75e065fb0be))
+* **x11:** a press whose release went elsewhere ends on XInput moves too ([eb5d3da](https://github.com/Tuntii/kilim/commit/eb5d3da07fd756eeadf5adc848500c0605fa0843)), closes [#117](https://github.com/Tuntii/kilim/issues/117)
+* **x11:** asking where a text leaves pixels no longer changes how others measure ([b6d8b0a](https://github.com/Tuntii/kilim/commit/b6d8b0a675d0b0286f402547cd89fe252b7ae695))
+
+### Performance
+
+* **text:** letters of Kilim Sans are recorded without asking how far they reach ([06dfec1](https://github.com/Tuntii/kilim/commit/06dfec193b27a72a2d42fb36448843df40dc9d3e)), closes [#123](https://github.com/Tuntii/kilim/issues/123)
+* **win32:** the linker drops what nothing calls ([3dbbcc9](https://github.com/Tuntii/kilim/commit/3dbbcc9ace83ccce94524a31c3d29c1803cf0ff8))
+
 ## [0.19.0](https://github.com/Tuntii/kilim/compare/v0.18.1...v0.19.0) (2026-12-23)
 
 ### ⚠ BREAKING CHANGES

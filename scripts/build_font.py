@@ -23,6 +23,7 @@ import pathops
 from fontTools import subset
 from fontTools.misc.bezierTools import splitCubicAtT
 from fontTools.otlLib.builder import PairPosBuilder
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.transformPen import TransformPen
@@ -928,6 +929,15 @@ def build(D, style, noto):
     assert not missing, f"Noto Sans has these and the new font does not: {sorted(map(hex, missing))}"
     widths = {hmtx[cmap[ord(ch)]][0] for ch in "0123456789"}
     assert widths == {FIG}, f"figures are not one width: {widths}"
+    # Canvas#known_ink in kilim/canvas.iyi counts on this instead of asking the platform.
+    drawn, line = font.getGlyphSet(), font["hhea"]
+    for cp, name in font.getBestCmap().items():
+        pen = BoundsPen(drawn)
+        drawn[name].draw(pen)
+        if 0x20 <= cp < 0x180 and pen.bounds:
+            x0, y0, x1, y1 = pen.bounds
+            fits = x0 >= -60 and x1 <= hmtx[name][0] + 60 and y0 >= line.descent and y1 <= line.ascent
+            assert fits, f"U+{cp:04X} reaches too far out: {pen.bounds}"
 
     names = font["name"]
     for rec in list(names.names):

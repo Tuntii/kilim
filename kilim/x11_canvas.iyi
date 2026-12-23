@@ -221,6 +221,9 @@ pub class X11Canvas < Canvas
   end
 
   pub def text_ink(s : String, font : Font) : Rect
+    if r = known_ink(s, font, font.face || @font.source)
+      return r
+    end
     none = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
     return none unless cnt = place(s, ft(font), 0.0, 0.0)
     ext = Pointer(Float64).malloc(6_u64)

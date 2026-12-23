@@ -13,7 +13,8 @@ import std/static_array
 # for files that `import kilim/win32` (same as kilim/x11).
 # The compiler's runtime (vcruntime140.dll) does not come with Windows. These functions of
 # it are linked in, before iyi asks for the DLL; the C library (ucrt) is part of Windows.
-@[Link(ldflags: "/INCLUDE:__C_specific_handler /INCLUDE:__current_exception /INCLUDE:__current_exception_context /INCLUDE:__std_type_info_destroy_list libvcruntime.lib")]
+# /OPT:REF: with debug information the linker keeps what nothing calls, about 120 KB of it.
+@[Link(ldflags: "/INCLUDE:__C_specific_handler /INCLUDE:__current_exception /INCLUDE:__current_exception_context /INCLUDE:__std_type_info_destroy_list libvcruntime.lib /OPT:REF")]
 @[Link("user32")]
 @[Link("gdi32")]
 @[Link("kernel32")]
