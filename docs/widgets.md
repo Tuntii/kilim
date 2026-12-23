@@ -118,6 +118,17 @@ A textbox is one line; Enter calls `on_submit`. A text area wraps words,
 scrolls on its own and takes Enter as a new line. Both have selection, copy and
 paste, undo and redo, and a caret API for code: see [Text and fonts](text.md).
 
+```iyi
+title = Kilim.textbox("Title", max_length: 80)
+report = Kilim.text_area(read_only: true)
+```
+
+`max_length` is the most characters the user can bring the text to; a longer paste is cut
+there. An emoji can count as several, and is never cut in two. A `read_only` text can be
+selected and copied, not changed, and stays black where a [disabled](#disabled-widgets)
+one is grey. Your code can still set either text to anything. A number field and a colour
+field have `read_only =` too.
+
 ## Number field
 
 ```iyi

@@ -5,6 +5,7 @@ module kilim/text_edit
 
 import std/indexable
 import kilim/canvas::{Canvas}
+import kilim/event::{Key, KeyDown}
 import kilim/graphemes::*
 
 # One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
@@ -28,6 +29,9 @@ pub class TextEdit
   getter version : Int32 = 0
   # The last change as {from, old length, new length}; nil after set (all of it changed).
   getter last_change : Tuple(Int32, Int32, Int32)? = nil
+
+  # The most characters the user can bring the text to; nil: any number.
+  property max : Int32? = nil
 
   # Steps kept for undo; the oldest goes first.
   pub UNDO_LIMIT = 200
@@ -72,13 +76,30 @@ pub class TextEdit
     @merge = false
   end
 
+  # Would this key change the text? One that is only read passes it on.
+  pub def changed_by?(e : KeyDown) : Bool
+    case e.key
+    when Key::Backspace, Key::Delete    then true
+    when Key::X, Key::V, Key::Z, Key::Y then e.mods.primary
+    else
+      false
+    end
+  end
+
   pub def insert(s : String) : Nil
     # An empty paste (nothing or no text on the clipboard) keeps the selection.
     return if s.empty?
     # One splice: inserting character by character is O(n²) for a large paste.
     add = [] of Char
     s.each_char { |ch| add << ch }
-    if sel = selection
+    sel = selection
+    if m = @max
+      room = m - @chars.size + (sel ? sel[1] - sel[0] : 0)
+      # Never half an emoji.
+      add = add[0, grapheme_floor(add, room)] if room > 0 && room < add.size
+      return if room <= 0 || add.empty?
+    end
+    if sel
       replace(sel[0], sel[1], add, KIND_OTHER)
     else
       replace(@cursor, @cursor, add, add.size == 1 ? KIND_TYPE : KIND_OTHER)

@@ -300,6 +300,7 @@ class ColorFieldBody(T) < ColorField
   end
 
   pub def handle(e : Event, ui : Context) : Bool
+    return super if read_only
     case e
     when MouseDown
       return super unless e.button.left? && on_swatch?(e.x, e.y)

@@ -1,0 +1,139 @@
+# Texts the user can only read, and texts with a longest length.
+
+module test/read_only_test
+
+import kilim/canvas::{Color}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/access::{Spot}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/number_field::{NumberField}
+import kilim/color_field::{ColorField}
+import kilim/testing::*
+
+class Kit
+  getter ui : Ui
+  getter clipboard : MemoryClipboard = MemoryClipboard.new
+
+  def initialize(w : Widget)
+    @ui = Ui.new(Box.new(Axis::Column, [w] of Widget), RecordCanvas.new, @clipboard)
+    @ui.resize(300_f32, 200_f32)
+    @ui.frame
+    @ui.focus(w)
+  end
+
+  def key(k : Key, primary : Bool = false) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new(false, primary, primary))
+  end
+
+  def type(s : String) : Nil
+    @ui.dispatch TextInput.new(s)
+  end
+
+  def paste(s : String) : Nil
+    @clipboard.set(s)
+    key(Key::V, true)
+  end
+
+  # All that would change a text.
+  def try_all : Nil
+    type("x")
+    paste("pasted")
+    key(Key::A, true)
+    [Key::Backspace, Key::Delete, Key::Enter].each { |k| key(k) }
+    [Key::X, Key::Z, Key::Y].each { |k| key(k, true) }
+  end
+end
+
+def read_only : Nil
+  box = Textbox.new("", "some words")
+  k = Kit.new(box)
+  k.type("!")
+  box.read_only = true
+  expect !k.ui.wants_text_input?, "no input method for a text that is only read"
+  k.try_all
+  expect_eq box.text, "some words!", "a textbox keeps its text, also from undo"
+  expect_eq k.clipboard.get, "pasted", "and Ctrl+X copies nothing"
+  k.key(Key::A, true)
+  k.key(Key::C, true)
+  expect_eq k.clipboard.get, "some words!", "but it can be selected and copied"
+  box.text = "from code"
+  expect_eq box.text, "from code", "and set from code"
+  box.read_only = false
+  k.type("!")
+  expect_eq box.text, "from code!", "and typed in again"
+
+  area = TextArea.new("", "one\ntwo")
+  area.read_only = true
+  k = Kit.new(area)
+  k.try_all
+  expect_eq area.text, "one\ntwo", "a text area keeps its text"
+  expect Spot.new(area).read_only?, "a screen reader is told"
+  expect !Spot.new(area).write(k.ui, "by a reader"), "and cannot write to it"
+  k.key(Key::Home)
+  k.key(Key::Down)
+  expect_eq area.caret, 7, "its caret moves"
+
+  number = NumberField.new(12.0, 6.0, 72.0)
+  number.read_only = true
+  k = Kit.new(number)
+  k.try_all
+  [Key::Up, Key::PageDown].each { |x| k.key(x) }
+  b = number.bounds
+  k.ui.dispatch MouseMove.new(b.x + b.w - 6, b.y + 6)
+  k.ui.dispatch MouseDown.new(b.x + b.w - 6, b.y + 6, MouseButton::Left)
+  k.ui.dispatch MouseUp.new(b.x + b.w - 6, b.y + 6, MouseButton::Left)
+  k.ui.dispatch Wheel.new(b.x + 6, b.y + 6, 1_f32)
+  expect_eq number.value, 12.0, "a number field takes no step by key, arrow or wheel"
+
+  ink = ColorField.new(Color.new(229_u8, 72_u8, 77_u8))
+  ink.read_only = true
+  k = Kit.new(ink)
+  k.try_all
+  k.key(Key::Down)
+  expect k.ui.overlay.nil?, "a colour field's picker stays closed"
+  expect_eq ink.text, "#e5484d", "and its text as it was"
+end
+
+def longest : Nil
+  box = Textbox.new
+  box.max_length = 5
+  k = Kit.new(box)
+  k.paste("abcdefgh")
+  expect_eq box.text, "abcde", "a paste is cut"
+  k.type("x")
+  expect_eq box.text, "abcde", "nothing fits any more"
+  k.key(Key::A, true)
+  k.type("xy")
+  expect_eq box.text, "xy", "what is selected makes room"
+  # A family is seven code points here: there is room for three.
+  k.paste("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}")
+  expect_eq box.text, "xy", "an emoji that does not fit is left out whole"
+  k.paste("ab\u{1F468}\u{200D}\u{1F469}")
+  expect_eq box.text, "xyab", "and what is before it goes in"
+  box.text = "longer than five"
+  expect_eq box.text, "longer than five", "code sets what it likes"
+  k.type("x")
+  expect_eq box.text, "longer than five", "which only gets shorter from there"
+  k.key(Key::Backspace)
+  expect_eq box.text, "longer than fiv", "by the user"
+
+  area = TextArea.new
+  area.max_length = 3
+  k = Kit.new(area)
+  k.paste("a\nbc")
+  k.key(Key::Enter)
+  expect_eq area.text, "a\nb", "a line break counts, too"
+end
+
+def main : Int32
+  read_only
+  longest
+  puts "read only, longest: ok"
+  0
+end
+
+exit main

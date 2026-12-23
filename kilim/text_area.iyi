@@ -28,6 +28,26 @@ pub class TextArea < Widget
     @sizing = Sizing.fill
   end
 
+  # Read, selected and copied, but not changed by the user.
+  getter read_only : Bool = false
+
+  pub def read_only=(on : Bool) : Nil
+    @read_only = on
+    # Its caret stops blinking.
+    @caret_visible = true
+    invalidate
+  end
+
+  # The most characters (code points) the user can bring the text to; nil: any number.
+  # Text set from code is not cut.
+  pub def max_length : Int32?
+    @edit.max
+  end
+
+  pub def max_length=(n : Int32?) : Nil
+    @edit.max = n
+  end
+
   pub def text : String
     @edit.text
   end
@@ -114,7 +134,7 @@ pub class TextArea < Widget
   end
 
   pub def wants_text_input? : Bool
-    true
+    !@read_only
   end
 
   pub def focus_changed : Nil
@@ -355,10 +375,12 @@ pub class TextArea < Widget
     when Wheel
       scroll_to(@offset - e.dy * WHEEL_STEP)
     when TextInput
+      return false if @read_only
       @edit.insert(lf(e.text))
       edited
       true
     when KeyDown
+      return false if @read_only && (e.key.enter? || @edit.changed_by?(e))
       shift = e.mods.shift
       case e.key
       when Key::Enter
