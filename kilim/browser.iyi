@@ -5,6 +5,7 @@
 module kilim/browser
 
 import std/static_array
+import std/text
 
 {% if flag?(:win32) %}
   import kilim/win32::{null, wide}

@@ -5,6 +5,8 @@
 
 module kilim/markdown
 
+import std/text
+
 # Quotes and lists in one another; the marker of a deeper one is text.
 pub MAX_DEPTH = 16
 
