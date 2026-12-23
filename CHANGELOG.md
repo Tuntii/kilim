@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/Tuntii/kilim/compare/v0.20.0...v0.20.1) (2026-12-23)
+
+### Performance
+
+* a program carries no widget it never makes ([877633f](https://github.com/Tuntii/kilim/commit/877633f00260fd8b2b5391e4c80383fd4917dba4))
+* the default rules of a new widget are read when it is made ([e12f117](https://github.com/Tuntii/kilim/commit/e12f1178b923da04f1b379675355898380371528))
+
 ## [0.20.0](https://github.com/Tuntii/kilim/compare/v0.19.0...v0.20.0) (2026-12-23)
 
 ### Features
