@@ -162,7 +162,7 @@ month whose items run out early starts the next one.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
 5. feat: follow the system's light or dark setting by itself (today an app
-   asks `system_dark?`).
+   asks `system_dark?` and sets `on_system_dark`).
 6. docs: a theming guide.
 
 ### May 2027: widgets

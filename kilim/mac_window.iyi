@@ -19,6 +19,7 @@ import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
+import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
@@ -153,6 +154,12 @@ def on_backing(v : Void*) : Nil
   end
 end
 
+def on_system_look(v : Void*) : Nil
+  if w = window_of(v)
+    w.system_look_changed
+  end
+end
+
 # The completion handler of a file panel: NSModalResponseOK is 1.
 def on_panel_end(block : Void*, response : Int64) : Nil
   v = block_object(block)
@@ -234,6 +241,7 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("systemLookChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_system_look(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
   mac_fatal("KilimView methods") unless ok
   LibMac.objc_registerClassPair(vc)
@@ -359,6 +367,23 @@ pub class MacWindow
   pub def system_dark? : Bool
     defaults = send(cls("NSUserDefaults"), "standardUserDefaults")
     from_nsstring(send(defaults, "stringForKey:", nsstring("AppleInterfaceStyle"))) == "Dark"
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    unless @dark_watch
+      # 4: also while another app is in front.
+      msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*, UInt64, Nil)).call(send(cls("NSDistributedNotificationCenter"), "defaultCenter"),
+        sel("addObserver:selector:name:object:suspensionBehavior:"), @view, sel("systemLookChanged:"),
+        nsstring("AppleInterfaceThemeChangedNotification"), null, 4_u64)
+    end
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
+  end
+
+  def system_look_changed : Nil
+    if w = @dark_watch
+      w.now(system_dark?)
+    end
   end
 
   # Takes the window off the screen; it keeps running.
@@ -529,6 +554,7 @@ pub class MacWindow
     @gone.update { |_g| true }
     # Callbacks from here on find no window behind the view.
     (@view.as(UInt8*) + SHARED.box_offset).as(Void**).value = null
+    send(send(cls("NSDistributedNotificationCenter"), "defaultCenter"), "removeObserver:", @view) if @dark_watch
     if @panel.address != 0
       send(@panel, "cancel:", null)
       send(@panel, "release")
@@ -804,6 +830,7 @@ pub class MacWindow
   @view : Void*
   @number : Int64
   @on_close : (-> Bool)? = nil
+  @dark_watch : DarkWatch? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool

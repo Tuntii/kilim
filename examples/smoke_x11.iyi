@@ -8,6 +8,7 @@ module examples/smoke_x11
 
 import kilim/x11::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_dark::{check_dark}
 import examples/smoke_files::{check_file_dialogs}
 import examples/smoke_shared::{restless_loop, drag_list}
 import kilim/bmp::{save_bmp}
@@ -825,6 +826,7 @@ def main : Int32
   puts "hidden window: ok"
 
   check_file_dialogs
+  check_dark
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to

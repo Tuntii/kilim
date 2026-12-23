@@ -70,6 +70,15 @@ lib LibPrint
   fun PrintWindow(hwnd : Void*, dc : Void*, flags : UInt32) : Int32
 end
 
+# The registry, seen from this process with a key of the test's own as HKEY_CURRENT_USER.
+@[Link("advapi32")]
+lib LibRegistry
+  fun RegCreateKeyW(key : Void*, name : UInt16*, made : Void**) : Int32
+  fun RegOverridePredefKey(key : Void*, as_key : Void*) : Int32
+  fun RegSetKeyValueW(key : Void*, name : UInt16*, value : UInt16*, type : UInt32, data : Void*, size : UInt32) : Int32
+  fun RegDeleteTreeW(key : Void*, name : UInt16*) : Int32
+end
+
 @[Link("user32")]
 lib LibPointer
   fun GetCursorPos(p : LibWin::Point*) : Int32
@@ -477,6 +486,21 @@ def main : Int32
 
   # The dark palette: the whole window again in its colours, light text on dark.
   puts "system dark: #{win.system_dark?}"
+  told = [] of Bool
+  hkcu = Pointer(Void).new(0xFFFFFFFF80000001_u64)
+  registry = Pointer(Void).new(0_u64)
+  LibRegistry.RegCreateKeyW(hkcu, wide("Software\\kilim-smoke").to_unsafe, pointerof(registry))
+  LibRegistry.RegOverridePredefKey(hkcu, registry)
+  win.on_system_dark { |dark| told << dark; nil }
+  # Light, no change, dark, light: AppsUseLightTheme.
+  [1_u32, 1_u32, 0_u32, 1_u32].each do |light|
+    LibRegistry.RegSetKeyValueW(hkcu, wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").to_unsafe,
+      wide("AppsUseLightTheme").to_unsafe, 4_u32, pointerof(light).as(Void*), 4_u32)
+    LibWin.SendMessageW(win.handle, WM_SETTINGCHANGE, 0_u64, 0_i64)
+  end
+  LibRegistry.RegOverridePredefKey(hkcu, Pointer(Void).new(0_u64))
+  LibRegistry.RegDeleteTreeW(hkcu, wide("Software\\kilim-smoke").to_unsafe)
+  fail("on_system_dark was told #{told}, expected [true, false]") unless told == [true, false]
   win.palette = DARK
   fail("the window's palette is not dark") unless win.palette.dark
   dpx = win.screenshot("smoke_win32_dark.bmp")

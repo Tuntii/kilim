@@ -20,6 +20,8 @@ import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/x11_file_dialog::{X11FileDialog, PORTAL_WAIT_MS}
+import kilim/x11_dark::{DarkSetting}
+import kilim/dark_watch::{DarkWatch}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -250,9 +252,21 @@ pub class X11Window
     LibX11.XSetWindowBackground(@dpy, @window, pixel_of(p.bg))
   end
 
-  # X11 has no one dark mode setting; desktops keep their own. Always false.
+  # Whether the desktop is set to dark, as xdg-desktop-portal has it; false without one.
+  # The first call asks it, and waits half a second at most: a later answer is a change.
   pub def system_dark? : Bool
-    false
+    s = @dark_setting
+    unless s
+      return false if @closed
+      s = DarkSetting.new
+      @dark_setting = s
+    end
+    s.dark
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
   end
 
   # 0xRRGGBB, a pixel on the TrueColor visual check_visual requires.
@@ -348,6 +362,12 @@ pub class X11Window
     if d = @file_dialog
       d.pump
     end
+    if s = @dark_setting
+      s.pump
+      if w = @dark_watch
+        w.now(s.dark)
+      end
+    end
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -430,6 +450,9 @@ pub class X11Window
     if d = @file_dialog
       d.close
     end
+    if s = @dark_setting
+      s.close
+    end
     @canvas.close
     @ui.close
     LibX11.XFree(@image) if @image.address != 0
@@ -453,14 +476,14 @@ pub class X11Window
     {@pw, @ph}
   end
 
-  # Blocks until the X connection, the wake pipe or an open file dialog is readable, or
-  # wait_ms elapses (< 0 blocks with no timeout, so idle costs ~0). Returns true if
+  # Blocks until the X connection, the wake pipe, an open file dialog or the dark setting's
+  # portal is readable, or wait_ms elapses (< 0 blocks with no timeout, so idle costs ~0). Returns true if
   # something woke it.
   # Events already buffered inside Xlib do NOT make the fd readable, so XPending is checked
   # first; skipping that would hang the UI with events waiting.
   def block(wait_ms : Int32) : Bool
     return true if LibX11.XPending(@dpy) > 0
-    fds = uninitialized StaticArray(LibX11::Pollfd, 3)
+    fds = uninitialized StaticArray(LibX11::Pollfd, 4)
     px = LibX11::Pollfd.new
     px.fd = @xfd
     px.events = POLLIN
@@ -474,11 +497,17 @@ pub class X11Window
     pd.fd = d ? d.fd : -1 # poll skips it
     pd.events = POLLIN
     pd.revents = 0_i16
+    pp = LibX11::Pollfd.new
+    s = @dark_setting
+    pp.fd = s ? s.fd : -1
+    pp.events = POLLIN
+    pp.revents = 0_i16
     fds[0] = px
     fds[1] = pw
     fds[2] = pd
+    fds[3] = pp
     # The wake pipe is emptied by deliver, which run calls after this.
-    LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 3_u64, wait_ms) > 0
+    LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 4_u64, wait_ms) > 0
   end
 
   # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
@@ -821,6 +850,9 @@ pub class X11Window
   @inboxes : Array(-> Nil)
   # The one open, if any.
   @file_dialog : X11FileDialog?
+  # From the first system_dark? on.
+  @dark_setting : DarkSetting? = nil
+  @dark_watch : DarkWatch? = nil
   @wake_r : Int32
   @wake_w : Int32
   @xim : Void*
