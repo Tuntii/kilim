@@ -8,9 +8,9 @@ module examples/smoke_x11
 
 import kilim/x11::*
 import examples/smoke_clipboard::{check_long_clipboard}
-import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
 import examples/smoke_dark::{check_dark}
-import examples/smoke_files::{check_file_dialogs}
+import examples/smoke_files::{check_file_dialogs, check_links}
 import examples/smoke_shared::{restless_loop, drag_list, text_left}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
@@ -364,6 +364,10 @@ def main : Int32
   LibX11.cairo_surface_flush(surf)
   bad = wrong_fade { |x, y| p = px[y.to_i * 64 + x.to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
   expect(bad.nil?, "a layer: #{bad}")
+  draw_slants(canvas)
+  LibX11.cairo_surface_flush(surf)
+  bad = wrong_slant { |x, y| p = px[y.to_i * 64 + x.to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  expect(bad.nil?, "italic: #{bad}")
   canvas.fill_rect(Rect.new(0_f32, 0_f32, 64_f32, 64_f32), Color.new(0_u8, 0_u8, 0_u8))
 
   # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
@@ -840,6 +844,7 @@ def main : Int32
 
   check_file_dialogs
   check_dark
+  check_links
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to

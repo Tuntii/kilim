@@ -24,6 +24,7 @@ returns the widget, so you can keep it and change it later.
 | `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
+| `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
@@ -173,6 +174,60 @@ so read `selected` after it. `selected = i` selects from code without calling
 `on_select`. Rows can be dragged between lists: see [Drag and drop](drag-and-drop.md).
 
 <!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
+
+## Markdown
+
+```iyi
+notes = Kilim.markdown("## Today\n\n- [x] water the *plants*\n- [ ] read [the docs](https://kilim.tuntii.com)")
+page = Kilim.scroll(notes)
+notes.text = "Something else"
+```
+
+Shows a text written in Markdown. It wraps to its width and is as high as that
+takes, so put a long one in a `scroll`. It understands:
+
+| | |
+|---|---|
+| Headings | `# One` to `###### Six`, or a line of `===` or `---` under the text |
+| Emphasis | `*italic*`, `**bold**`, `***both***`, or with `_` |
+| Code | `` `in a line` ``, and blocks between lines of ` ``` ` or `~~~`, or indented by four spaces |
+| Lists | `- one`, `* one`, `+ one`, `1. one`, and lists in lists |
+| Task boxes | `- [ ] to do`, `- [x] done`; they show the text's state and cannot be clicked |
+| Quotes | `> quoted`, and quotes in quotes |
+| Links | `[text](https://...)`, `<https://...>`, or the bare address |
+| Lines | `---`, `***` or `___` |
+
+Everything else stays as it was typed: HTML is never run or hidden, and tables,
+images and strikethrough are plain text. A line break in the text is a line break
+on the screen. Code is in the typeface of the rest, on a tint: kilim has no
+monospace typeface yet.
+
+**Links.** Only `http` and `https` addresses become links; any other, such as
+`file:` or `javascript:`, stays text. A click opens the system's browser. On Linux
+that is `xdg-open`; without it nothing happens. Give `on_link:` to do something
+else with the address:
+
+```iyi
+Kilim.markdown(text, on_link: ->(url : String) { open_in_app(url); nil })
+```
+
+With the focus on the text, the arrow keys go from link to link and Enter opens
+the one they are on. Your own code can open an address with `win.ui.open_url(url)`,
+which also refuses anything but `http` and `https`.
+
+**Selection.** Drag to select, double-click for a word, Ctrl+A (⌘A) for all and
+Ctrl+C (⌘C) to copy. What is copied is the text as shown, without the Markdown
+signs; `selected_text` and `select_all` do the same from code.
+
+**Long texts.** A text is read once, when it is set, and only the lines in view are
+drawn. Measuring a very long one is spread over frames, a few milliseconds in each:
+the window stays responsive, while the height, and with it the scrollbar, is an
+estimate until the end is reached.
+
+Its colours, sizes and spaces come from the stylesheet: see its
+[parts](styling.md#parts).
+
+<!-- shot: markdown | A note with a heading, a task list, a quote, code and a link -->
 
 ## Scroll
 

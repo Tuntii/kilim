@@ -380,6 +380,7 @@ slider::fill
 | `label` | color, font |
 | `textbox`, `text-area` | background, color, border-color, radius, padding, muted-color (the placeholder), min-width, height |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
+| `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, background, border-color, radius |
@@ -434,6 +435,7 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `dropdown` | `arrow` (`color`) |
 | `menu-item` | `mark` (the tick: `color`), `shortcut` (`color`, font, and padding on its left) |
+| `markdown` | `h1`, `h2`, `h3` (also for the levels below; `color`, font, and padding above), `code` (`color`, font, `background`, `radius`; padding of a block), `link` (`color`, `cursor`, and `border-color` on `:focus`; `:hover`), `quote` (its bar: `background`, `width`; its text: `color`, and padding on its left), `marker` (bullets and numbers: `color`, font, `width` of their column), `box` (a task's: as a checkbox's, `color` for the tick), `rule` (`background`, `height`), `selection` (`background`) |
 
 A part reads `background`, `color`, `border-color`, `border-width`, `radius`, `opacity`,
 `shadow`, and `width` and `height`. Sizes are in units; a size or radius a part

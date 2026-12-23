@@ -8,7 +8,7 @@ import kilim/theme::{SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
-import kilim/style::{Style, Insets}
+import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors, draw_sides}
 import kilim/report::{Report}
 
@@ -621,6 +621,12 @@ pub abstract class Widget
     false
   end
 
+  # The pointer's shape over this widget: its style's. One that marks what is under the
+  # pointer can have another there.
+  pub def pointer_shape : Cursor
+    style.cursor
+  end
+
   # A right click at x, y is about to open this widget's menu: choose what the menu is
   # for (a list, the row there). false: none for that place, the click goes on up.
   pub def menu_press(x : Float32, y : Float32) : Bool
@@ -748,6 +754,13 @@ end
 # The surface widgets need from Ui. Ui implements it (avoids a widget -> ui cycle).
 pub abstract class Context
   pub abstract def clipboard : Clipboard
+
+  # Opens an http or https address in the system's browser; false if it is neither or there
+  # is no browser to ask.
+  pub def open_url(url : String) : Bool
+    false
+  end
+
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).

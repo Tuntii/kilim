@@ -13,6 +13,7 @@ import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::*
 import kilim/scroll::{Scroll}
+import kilim/markdown::{web_address?}
 import kilim/menu::{MenuPopup}
 import kilim/theme::*
 import kilim/css::{Stylesheet}
@@ -63,7 +64,7 @@ pub class Ui < Context
   # textbox keeps the text cursor), else the hovered widget's.
   pub def cursor : Cursor
     if h = @captured || @hovered
-      return h.style.cursor
+      return h.pointer_shape
     end
     Cursor::Default
   end
@@ -510,6 +511,14 @@ pub class Ui < Context
 
   # A see-through window: each frame starts transparent, not in the palette's bg.
   property transparent : Bool = false
+
+  # Hands an address to the system's browser, true if it could; the window sets it.
+  property opener : (String -> Bool)? = nil
+
+  pub def open_url(url : String) : Bool
+    return false unless web_address?(url)
+    (f = @opener) ? f.call(url) : false
+  end
 
   def draw(c : Canvas) : Nil
     if @transparent

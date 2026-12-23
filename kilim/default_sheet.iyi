@@ -124,6 +124,22 @@ pub DEFAULT_CSS = <<-CSS
 
   list-view { padding: 4 8; }
 
+  markdown { padding: 8; gap: 12; min-width: 120; cursor: text; radius: var(--radius); }
+  markdown:focus { border-color: var(--focus-ring); }
+  /* A heading's padding is more space above it. */
+  markdown::h1 { font-size: calc(widget(font-size) * 1.6); font-weight: bold; padding: 8 0 0 0; }
+  markdown::h2 { font-size: calc(widget(font-size) * 1.3); font-weight: bold; padding: 6 0 0 0; }
+  markdown::h3 { font-size: calc(widget(font-size) * 1.1); font-weight: bold; padding: 4 0 0 0; }
+  /* The padding is a code block's. */
+  markdown::code { background: var(--button-bg); radius: var(--half-radius); padding: 8 10; }
+  markdown::link { color: widget(accent-color); cursor: pointer; radius: var(--half-radius); }
+  markdown::link:focus { border-color: var(--focus-ring); }
+  markdown::quote { width: 3; padding: 0 0 0 12; background: var(--border); color: widget(muted-color); }
+  markdown::marker { width: 24; color: widget(muted-color); }
+  markdown::box { width: 14; height: 14; background: var(--button-bg); border-color: var(--border); radius: var(--half-radius); color: widget(accent-color); }
+  markdown::rule { height: 1; background: var(--border); }
+  markdown::selection { background: var(--selection); }
+
   panel { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
 
   dialog {

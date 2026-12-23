@@ -6,7 +6,7 @@ module kilim/display_list
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Font, Face}
+import kilim/canvas::{Canvas, Color, Font, Face, SLANT}
 import kilim/image::{Image}
 
 FILL   = 0_u8
@@ -284,6 +284,8 @@ pub class DisplayList < Canvas
     end
     # Smoothed edges and rounding to pixels go a little further; bold ones more.
     r = r.inset(font.bold ? -3_f32 : -2_f32)
+    # Italic leans out at the top, and below the baseline to the left.
+    r = Rect.new(r.x - r.h * SLANT, r.y, r.w + 2 * r.h * SLANT, r.h) if font.italic
     @inks.shift? if @inks.size >= INKS_MAX
     @inks[key] = r
     r

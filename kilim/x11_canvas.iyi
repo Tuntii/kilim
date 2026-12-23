@@ -10,7 +10,7 @@ import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
 import kilim/face::{Face, KILIM_SANS}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
@@ -207,7 +207,13 @@ pub class X11Canvas < Canvas
     f = ft(font)
     return unless cnt = place(s, f, (x * @density).round.to_f64, (y * @density).round.to_f64)
     color(c)
+    px = f.px.to_f64
+    if font.italic
+      lean = [px, 0.0, -px * SLANT, px, 0.0, 0.0]
+      LibX11.cairo_set_font_matrix(@cr, lean.to_unsafe)
+    end
     LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+    LibX11.cairo_set_font_size(@cr, px) if font.italic
   end
 
   pub def text_ink(s : String, font : Font) : Rect

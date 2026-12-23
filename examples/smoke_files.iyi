@@ -10,6 +10,8 @@ import kilim/x11::*
 import kilim/x11_window::{X11Window}
 import kilim/dbus::*
 import kilim/label::{Label}
+import kilim/markdown_view::{MarkdownView}
+import kilim/event::*
 import kilim/testing::{expect, expect_eq}
 
 # Takes one caller and answers its log-in, its question for the portal's version, and
@@ -69,6 +71,35 @@ pub def wait_for(w : X11Window, what : String, & : -> Bool) : Nil
     w.step
     LibX11.usleep(1000_u32)
   end
+end
+
+# A click on a link starts xdg-open (scripts/stand-in/xdg-open here) with the address as its
+# one argument, whatever is in it; an address that is not http or https starts nothing.
+pub def check_links : Nil
+  url = "https://a.b/ş?c=$(id)&d='e';f#g"
+  view = MarkdownView.new("[link](#{url})\n\n[file](file:///etc/passwd)")
+  w = X11Window.new("smoke x11 links", 200, 100, view)
+  path = ENV["PATH"]? || ""
+  ENV["PATH"] = "scripts/stand-in:#{path}"
+  File.write("/tmp/kilim-links.txt", "")
+  w.step
+  # The first line, then the second.
+  {18_f32, 48_f32}.each do |y|
+    w.inject MouseDown.new(18_f32, y, MouseButton::Left)
+    w.inject MouseUp.new(18_f32, y, MouseButton::Left)
+    w.step
+  end
+  got = ""
+  wait_for(w, "xdg-open") { got = File.read("/tmp/kilim-links.txt"); !got.empty? }
+  expect(!w.ui.open_url("file:///etc/passwd"), "a file: address was opened")
+  ENV["PATH"] = "/nowhere"
+  expect(!w.ui.open_url("https://a.b"), "a system without xdg-open opened a link")
+  ENV["PATH"] = path
+  LibX11.usleep(100_000_u32)
+  got = File.read("/tmp/kilim-links.txt")
+  expect_eq got, "1|#{url}\n", "what xdg-open was given"
+  w.close
+  puts "links: ok"
 end
 
 pub def check_file_dialogs : Nil

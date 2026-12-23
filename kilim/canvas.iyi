@@ -17,6 +17,8 @@ pub alias Face = Kilim::Face::Face
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
 pub DEFAULT_FONT_SIZE = 15_f32
+# How far italic leans: this much to the right for each unit up, about 12 degrees.
+pub SLANT = 0.21_f32
 
 # How text is set: a size in logical units, regular or bold, and a typeface
 # (nil: Face.default). Bold is the face's own bold; of a face without one, the
@@ -29,12 +31,14 @@ pub struct Font
   getter spacing : Float32
   getter leading : Float32
   getter face : Face?
+  # Slanted by the canvas as it draws (SLANT): it measures as upright.
+  getter italic : Bool
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil)
+  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
   end
 
   pub def default? : Bool
-    @size == DEFAULT_FONT_SIZE && !@bold && @face.nil? && plain?
+    @size == DEFAULT_FONT_SIZE && !@bold && !@italic && @face.nil? && plain?
   end
 
   # No spacing and no leading: a backend draws it whole.
@@ -42,14 +46,19 @@ pub struct Font
     @spacing == 0 && @leading == 0
   end
 
-  # The same size, weight and face without spacing or leading.
+  # The same size, weight, slant and face without spacing or leading.
   pub def core : Font
-    Font.new(@size, @bold, face: @face)
+    Font.new(@size, @bold, face: @face, italic: @italic)
   end
 
   # The same font, bold.
   pub def bolder : Font
-    Font.new(@size, true, @spacing, @leading, @face)
+    Font.new(@size, true, @spacing, @leading, @face, @italic)
+  end
+
+  # The same font, italic.
+  pub def slanted : Font
+    Font.new(@size, @bold, @spacing, @leading, @face, true)
   end
 
   # How much larger than the default size.
