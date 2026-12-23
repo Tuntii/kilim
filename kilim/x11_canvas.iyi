@@ -29,8 +29,9 @@ def x11_fatal(why : String) : NoReturn
   exit 1
 end
 
-# One font: a FreeType face over a Face's data at one pixel size, Cairo's face
-# over it (drawing) and HarfBuzz's (shaping). Bold is synthesized if the Face has none:
+# One font: a Face's data at one pixel size, for Cairo (drawing) and for HarfBuzz
+# (shaping). Each has a FreeType face of its own: Cairo sizes its one as it needs, and
+# leaves it at another size after cairo_glyph_extents. Bold is synthesized if the Face has none:
 # Cairo emboldens the outlines, which FreeType widens by `extra` (26.6) per glyph, so
 # the advances HarfBuzz gives grow by that much too.
 class FtFont
@@ -40,6 +41,7 @@ class FtFont
   getter size : Float32
   getter synthetic : Bool
   getter source : Face
+  # HarfBuzz's.
   getter face : Void*
   getter cairo_face : Void*
   getter hb_font : Void*
@@ -55,17 +57,18 @@ class FtFont
       @source = KILIM_SANS
       face = FtFont.open(@source.cut(bold))
     end
-    x11_fatal("FT_New_Memory_Face") if face.address == 0
+    drawn = FtFont.open(@source.cut(bold))
+    x11_fatal("FT_New_Memory_Face") if face.address == 0 || drawn.address == 0
     @synthetic = bold && @source.bold.nil?
     @face = face
     @px = (@size * density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
-    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
+    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(drawn, 0)
     LibX11.cairo_ft_font_face_set_synthesize(@cairo_face, 1_u32) if @synthetic
     # Cairo keeps faces it may need again and knows them by the FT_Face's address. Freed
     # by us, that address could come back as another font, drawn with this one's glyphs.
     # The key is any address of ours.
-    LibX11.cairo_font_face_set_user_data(@cairo_face, @@ft, @face, ->(f : Void*) do
+    LibX11.cairo_font_face_set_user_data(@cairo_face, @@ft, drawn, ->(f : Void*) do
       LibX11.FT_Done_Face(f)
       nil
     end)
@@ -98,6 +101,7 @@ class FtFont
   # Once no context uses the Cairo face.
   def free : Nil
     LibX11.hb_font_destroy(@hb_font)
+    LibX11.FT_Done_Face(@face)
     LibX11.cairo_font_face_destroy(@cairo_face)
   end
 end

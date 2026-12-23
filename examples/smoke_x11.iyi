@@ -287,6 +287,24 @@ def ink_after_clip(s : String) : Int32
   n
 end
 
+# Asking where one text leaves pixels does not change how wide another is.
+def check_measure_after_ink : Nil
+  [1_f32, 1.5_f32].each do |density|
+    [Font.new, Font.new(20_f32, true)].each do |font|
+      surf = LibX11.cairo_image_surface_create(0, 8, 8)
+      fresh = X11Canvas.new(surf, density)
+      want = fresh.measure("Doing", font).w
+      fresh.close
+      c = X11Canvas.new(surf, density)
+      c.text_ink("Search", font)
+      got = c.measure("Doing", font).w
+      expect(got == want, "after another text's ink, a text is #{got} wide instead of #{want}")
+      c.close
+      LibX11.cairo_surface_destroy(surf)
+    end
+  end
+end
+
 # Where a unit is one and a half pixels, a clip takes the whole of the pixels at its edge.
 def check_fractional_clip : Nil
   surf = LibX11.cairo_image_surface_create(0, 12, 12)
@@ -312,6 +330,7 @@ def main : Int32
   LibX11.XSync(dpy, 0)
 
   check_fractional_clip
+  check_measure_after_ink
   # CAIRO_FORMAT_ARGB32 = 0; little-endian memory order is BGRA, which save_bmp takes.
   surf = LibX11.cairo_image_surface_create(0, 64, 64)
   cr = LibX11.cairo_create(surf)
