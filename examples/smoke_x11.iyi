@@ -12,7 +12,7 @@ import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, a
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
 import examples/smoke_files::{check_file_dialogs, check_links}
-import examples/smoke_shared::{restless_loop, wrong_number, drag_list, text_left}
+import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, text_left}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -820,7 +820,7 @@ def main : Int32
   expect(asked == 2, "close asked on_close")
   puts "on_close, close from a handler: ok"
 
-  why = restless_loop || wrong_number
+  why = restless_loop || wrong_number || sizes_off
   expect(why.nil?, why.to_s)
 
   # Drag and drop with X events: the first row of a list dragged below the second.

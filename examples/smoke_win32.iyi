@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, drag_list, text_left}
+import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, text_left}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -881,7 +881,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || wrong_number
+  if why = restless_loop || wrong_number || sizes_off
     fail(why)
   end
 

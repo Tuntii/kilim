@@ -6,12 +6,18 @@ module examples/smoke_shared
 
 import std/time::{Time}
 import kilim/box::{Box, Axis}
+import kilim/button::{Button}
 import kilim/canvas::{Canvas, Font}
+import kilim/checkbox::{Checkbox}
+import kilim/dropdown::{Dropdown}
 import kilim/event::*
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
 import kilim/testing::{MemoryClipboard}
+import kilim/toggle::{Toggle}
 import kilim/ui::{Ui}
 import kilim/widget::{DragData, Sizing, Widget}
 import kilim/window::{Window}
@@ -69,6 +75,45 @@ pub def wrong_number : String?
   # One step at once and one every 50 ms from 400 ms on; a busy machine makes fewer.
   wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 9.5 || f.value > 15
   wrong
+end
+
+# One of each widget that is as wide as its text.
+def worded : Array(Widget)
+  [Dropdown.new(["Doing", "In progress"], 0), Button.new("In progress"), Checkbox.new("In progress"), Toggle.new("In progress"),
+   RadioGroup.new(["Doing", "In progress"], 0), Tabs.new(["In progress"], [Label.new("Doing")] of Widget), Label.new("In progress"),
+   Label.new("In progress", font: Font.new(28_f32, true))] of Widget
+end
+
+# Each in a row of its own, which leaves it its width.
+def in_rows(ws : Array(Widget)) : Array(Widget)
+  ws.map { |x| Box.new(Axis::Row, [x]).as(Widget) }
+end
+
+# The widgets that come into a window which has drawn their texts are as wide as those a
+# window starts with. What is wrong, or nil.
+pub def sizes_off : String?
+  first = worded
+  w = Window.new("smoke sizes", 400, 400, Box.new(Axis::Column, in_rows(first)))
+  w.step
+  want = first.map { |x| x.bounds.w }
+  w.close
+  # "In progress" in a font of 14 px, and what a widget has around it.
+  want.each_with_index { |n, i| return "#{first[i].style_type} is #{n} wide" if n < 45 || n > (i == 7 ? 300 : 180) }
+
+  # A list measures its texts as it draws them, one after the other's ink; a label before.
+  list = ListView.new
+  list.rows = ["Search", "Doing", "In progress"].map { |s| ListRow.new(s) }
+  list.sizing = Sizing.fixed(90_f32)
+  page = Box.new(Axis::Column, [Label.new("Search"), list] of Widget)
+  w = Window.new("smoke sizes", 400, 500, page)
+  w.step
+  late = worded
+  in_rows(late).each { |x| page.add(x) }
+  w.step
+  got = late.map { |x| x.bounds.w }
+  w.close
+  puts "widths: #{got}"
+  got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
 end
 
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's
