@@ -442,9 +442,11 @@ pub class MarkdownView < Widget
     c.push_clip(bounds)
     top = text_y
     i = first(@places.size) { |k| c.visible?(Rect.new(bounds.x, top, bounds.w, @places[k].y + @places[k].h)) }
+    from = i
     while i < @places.size
       p = @places[i]
       break unless c.visible?(Rect.new(bounds.x, top + p.y - lead(i), bounds.w, FAR))
+      draw_nest(c, i, @doc.blocks[i], p, i == from)
       draw_block(c, i, @doc.blocks[i], p)
       i += 1
     end
@@ -453,7 +455,6 @@ pub class MarkdownView < Widget
 
   def draw_block(c : Canvas, i : Int32, b : Block, p : Place) : Nil
     y = text_y + p.y
-    draw_nest(c, i, b, p)
     if b.kind.rule?
       rule = part_style("rule")
       rule.faded(c) { rule.paint_background(c, Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, 0_f32), p.h), part_radius(rule.radius, 0_f32)) }
@@ -478,25 +479,40 @@ pub class MarkdownView < Widget
     end
   end
 
-  # The bars of the quotes block i is in and the marker of its list item.
-  def draw_nest(c : Canvas, i : Int32, b : Block, p : Place) : Nil
+  # The bars of the quotes that start at block i, or show from it on if it is the first
+  # one drawn, and the marker of its list item.
+  def draw_nest(c : Canvas, i : Int32, b : Block, p : Place, top : Bool) : Nil
     x = text_x
     marked = b.item ? list_of(b).id : -1
     b.nest.each_with_index do |n, l|
       w = nest_w(c, n)
       if n.quote?
-        # One bar through all blocks of the quote.
-        y = p.y
-        if i > 0 && (o = @doc.blocks[i - 1].nest) && l < o.size && o[l].id == n.id
-          y = @places[i - 1].y + @places[i - 1].h
-        end
-        q = part_style("quote")
-        q.faded(c) { q.paint_background(c, Rect.new(x, text_y + y, q.width, p.y + p.h - y), part_radius(q.radius, 0_f32)) }
+        # One bar through all blocks of the quote: pieces would show where they meet.
+        goes_on = in_quote?(i - 1, l, n.id)
+        draw_bar(c, x, goes_on ? @places[i - 1].y : p.y, i, l, n.id) if top || !goes_on
       elsif n.id == marked && (it = b.item)
         draw_marker(c, it, x + w - MARKER_GAP, text_y + p.y, c.line_height(font_of(b)))
       end
       x += w
     end
+  end
+
+  # The bar of quote id, l levels in, from y to the end of its last block that shows.
+  def draw_bar(c : Canvas, x : Float32, y : Float32, i : Int32, l : Int32, id : Int32) : Nil
+    stop = @places[i].y + @places[i].h
+    while in_quote?(i + 1, l, id) && c.visible?(Rect.new(bounds.x, text_y + stop, bounds.w, FAR))
+      i += 1
+      stop = @places[i].y + @places[i].h
+    end
+    q = part_style("quote")
+    q.faded(c) { q.paint_background(c, Rect.new(x, text_y + y, q.width, stop - y), part_radius(q.radius, 0_f32)) }
+  end
+
+  # Whether block k is measured and in quote id, l levels in.
+  def in_quote?(k : Int32, l : Int32, id : Int32) : Bool
+    return false if k < 0 || k >= @places.size
+    nest = @doc.blocks[k].nest
+    l < nest.size && nest[l].id == id
   end
 
   # An item's task box, number or dot, with its right edge at `right` in a line lh high.

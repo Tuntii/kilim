@@ -72,6 +72,17 @@ class Bench
     @rc.colors[i]
   end
 
+  # The tops and bottoms of what is drawn in pure red.
+  def bars : Array({Float64, Float64})
+    found = [] of {Float64, Float64}
+    draw.each_with_index do |c, i|
+      next unless @rc.colors[i] == Color.new(255_u8, 0_u8, 0_u8)
+      p = c.split(' ')[1].split(',')
+      found << {p[1].to_f, p[1].to_f + p[3].to_f}
+    end
+    found
+  end
+
   def click(x : Float32, y : Float32, clicks : Int32 = 1) : Nil
     @ui.dispatch MouseDown.new(x, y, MouseButton::Left, clicks)
     @ui.dispatch MouseUp.new(x, y, MouseButton::Left)
@@ -149,6 +160,16 @@ def main : Int32
   expect_eq b.color_of("said"), LIGHT.muted, "and muted"
   expect_eq c.count { |x2| x2.starts_with?("rstroke") && x2.includes?(",14.0,14.0 ") }, 2, "two task boxes: #{c}"
   expect c.count { |x2| x2.starts_with?("line ") } == 2, "one ticked"
+
+  # test_quote_bar: one bar through a quote, not one for each of its blocks, which would show
+  # where they meet.
+  red = "markdown::quote { background: #ff0000; border-radius: 2px }"
+  b = Bench.new("> a\n>\n> b\n>\n> > c\n\nout\n\n> d", css: red)
+  expect_eq b.bars.size, 3, "the outer quote, the one in it and the last: #{b.bars}"
+  b = Bench.new((1..200).map { |i| "> line #{i}" }.join("\n>\n"), css: red, scroll: true)
+  b.ui.dispatch Wheel.new(20_f32, 20_f32, -10_f32)
+  bar = b.bars
+  expect bar.size == 1 && bar[0][0] <= 0 && bar[0][1] >= 300, "a scrolled quote has one bar from edge to edge: #{bar}"
 
   # test_links
   b = Bench.new("see [the *docs*](https://a.b/c) or http://d.e.\n\n[no](javascript:x)")
