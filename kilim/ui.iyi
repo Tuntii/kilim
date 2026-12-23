@@ -553,6 +553,16 @@ pub class Ui < Context
     finish_drag(false)
   end
 
+  # The mouse went to another window while a button was held, and the release with it: the
+  # press or the drag ends here.
+  pub def mouse_lost : Nil
+    cancel_drag
+    if c = @captured
+      c.pressed = false
+      @captured = nil
+    end
+  end
+
   # Clears the session before the hooks run, so a hook that changes the tree or
   # starts another drag sees a clean Ui.
   def finish_drag(dropped : Bool) : Nil

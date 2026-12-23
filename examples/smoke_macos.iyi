@@ -37,6 +37,7 @@ PAD = 12_f32
 # NSEventType and the virtual key codes the smoke test types.
 LEFT_DOWN = 1_u64
 LEFT_UP   = 2_u64
+MOUSE_MOVED = 5_u64
 LEFT_DRAGGED = 6_u64
 MOUSE_EXITED = 9_u64
 KEY_DOWN  = 10_u64
@@ -631,6 +632,28 @@ def main : Int32
   fail("the drag did not end") unless dw.ui.dragging.nil?
   dw.close
   puts "drag and drop: ok"
+
+  # A menu of AppKit's own opened while a button is held takes the release.
+  # The next move has no button down: else it would be a mouseDragged:.
+  held = Button.new("Hold", -> { nil })
+  pw = Window.new("smoke press", 240, 120, Box.new(Axis::Column, [held] of Widget))
+  pw.step
+  post_mouse(pw, LEFT_DOWN, held.bounds.x + 5, held.bounds.y + 5)
+  pw.step
+  fail("a posted press does not hold the button") unless held.pressed
+  menu = send(send(cls("NSMenu"), "alloc"), "init")
+  item = send(send(cls("NSMenuItem"), "alloc"), "init")
+  send(menu, "addItem:", item)
+  post_mouse(pw, LEFT_UP, held.bounds.x + 5, held.bounds.y + 5)
+  modes = send(cls("NSArray"), "arrayWithObject:", nsstring("NSEventTrackingRunLoopMode"))
+  msg(Proc(Void*, Void*, Void*, Void*, Float64, Void*, Nil)).call(menu, sel("performSelector:withObject:afterDelay:inModes:"), sel("cancelTracking"), null, 0.5, modes)
+  msg(Proc(Void*, Void*, Void*, Float64, Float64, Void*, Bool)).call(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), null, 20.0, 20.0, send(pw.handle, "contentView"))
+  pw.step
+  post_mouse(pw, MOUSE_MOVED, held.bounds.x + 6, held.bounds.y + 5)
+  pw.step
+  fail("the button stays pressed although none is down") if held.pressed || pw.ui.captured
+  pw.close
+  puts "lost press: ok"
   puts "smoke ok"
   0
 end

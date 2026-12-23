@@ -643,6 +643,9 @@ pub class MacWindow
       # AppKit resets the cursor behind sync_cursor's cache (the window becoming key,
       # the pointer back from the title bar): set the current one again on every move.
       send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
+      # With a button down it would be a mouseDragged:. A press still held is over: a menu
+      # of AppKit's own took the release.
+      @ui.mouse_lost if t == EV_MOVED
       @ui.dispatch MouseMove.new(x, y)
     when EV_EXITED
       @ui.dispatch MouseLeave.new

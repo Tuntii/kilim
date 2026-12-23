@@ -333,6 +333,14 @@ pub class WinWindow
     LibWin.DestroyWindow(@handle)
   end
 
+  def press(hwnd : Void*, e : MouseDown) : Nil
+    # Captured so the release arrives even outside the window.
+    LibWin.SetCapture(hwnd)
+    @ui.dispatch e
+    # The handler itself may have given the mouse away (a native menu), before Ui held the press.
+    @ui.mouse_lost unless LibWin.GetCapture.address == hwnd.address
+  end
+
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
   # frame, moving the window), which is why resizing redraws from here.
   def message(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int64
@@ -375,14 +383,11 @@ pub class WinWindow
       @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
-      # Captured so the release arrives even outside the window.
-      LibWin.SetCapture(hwnd)
-      @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg))
+      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg)))
       return 0_i64
     when WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK
       # CS_DBLCLKS: the second press of a double-click, in place of its BUTTONDOWN.
-      LibWin.SetCapture(hwnd)
-      @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg), 2)
+      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg), 2))
       return 0_i64
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
       # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
@@ -392,7 +397,7 @@ pub class WinWindow
       return 0_i64
     when WM_CAPTURECHANGED
       # Another window or the system took the mouse: no MouseUp will come.
-      @ui.cancel_drag unless lp.unsafe_to_u64 == hwnd.address
+      @ui.mouse_lost unless lp.unsafe_to_u64 == hwnd.address
       return 0_i64
     when WM_MOUSEWHEEL
       # Screen coordinates here; WHEEL_DELTA (120) is one notch, positive away from the user (up).
