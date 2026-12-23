@@ -232,7 +232,9 @@ def main : Int32
     frame(ui)
     # What the user waits for: the rest is measured in the frames after it.
     measure("Markdown text set + first frame", n, 1500.0, -> { view.text = ""; view.text = note; frame(ui); nil })
-    frame(ui) while ui.needs_frame?
+    while ui.needs_frame?
+      frame(ui)
+    end
     measure("Markdown wheel + frame", n, 1500.0, -> {
       ui.dispatch Wheel.new(50_f32, 50_f32, -3_f32)
       frame(ui)
