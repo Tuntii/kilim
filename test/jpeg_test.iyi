@@ -6,6 +6,7 @@
 
 module test/jpeg_test
 
+import std/text
 import std/math::{Math}
 import kilim/image::{Image}
 import kilim/testing::*
