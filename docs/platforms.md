@@ -17,6 +17,25 @@ same app code runs on every backend.
 | `-Dkilim_warp` | Windows: draw with WARP, the software rasterizer, first (less memory, more CPU). |
 | `--release` | iyi's optimiser: kilim's own work runs three to five times faster. |
 
+## What differs between them
+
+Widgets, layout, stylesheets, text editing, drag and drop, timers, shortcuts and images are
+the same everywhere. These are not:
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Sharp on a display with another scale | yes, each its own | yes, each its own | one scale for all (`Xft.dpi`) |
+| [Input methods](text.md#input-methods-ime): the text being composed | in a window at the caret | in the field | in a window of its own |
+| Characters the typeface lacks | from the system's fonts | from the system's fonts | an empty box |
+| [Following light and dark](theming.md) | yes | yes | yes, where the desktop says |
+| The title bar in the window's palette | yes | yes | up to the window manager |
+| [File dialogs](windows.md#file-dialogs) | the system's | the system's | the desktop's portal, zenity or kdialog |
+| [Screen readers](widgets.md#screen-readers) | read the widgets | hear notes | hear notes |
+| [See-through windows](windows.md#see-through-windows) | yes | no | no |
+| [A hook for the system's messages](windows.md#hidden-windows-and-tray-apps) | yes | no | no |
+| [Work on other threads](windows.md#background-work-the-inbox) | yes | arm64 only | yes |
+| Copied text once the app has closed | stays | stays | is gone, unless a clipboard manager keeps it |
+
 ## Release builds
 
 Ship with `iyi build --release main.iyi -o app`. A release build of the to-do

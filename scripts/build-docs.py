@@ -43,6 +43,7 @@ NAV = [
         ("docs/styling.md", "styling.html", "Styling with stylesheets"),
         ("docs/images.md", "images.html", "Images"),
         ("docs/custom-widgets.md", "custom-widgets.html", "Custom widgets"),
+        ("docs/performance.md", "performance.html", "Fast apps"),
         ("docs/platforms.md", "platforms.html", "Platforms and performance"),
         ("docs/telemetry.md", "telemetry.html", "Error reports"),
     ]),
