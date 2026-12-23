@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.0](https://github.com/Tuntii/kilim/compare/v0.20.3...v0.21.0) (2026-12-23)
+
+### Features
+
+* **win32:** screen readers read every widget, and a text by its letters ([76f0f73](https://github.com/Tuntii/kilim/commit/76f0f73a70ef530efb2d129d89e4c81ae2f0ccf3))
+
+### Bug Fixes
+
+* **color-field:** pick takes what it took in 0.20.0 ([3d3b001](https://github.com/Tuntii/kilim/commit/3d3b001dbf48fe549289e828faf8d1f1a20cee57))
+
+### Performance
+
+* **win32:** reading a text to a screen reader comes with the first text field ([aed8d8e](https://github.com/Tuntii/kilim/commit/aed8d8e81ef78f410340be9e62564779b06bc49d))
+
 ## [0.20.3](https://github.com/Tuntii/kilim/compare/v0.20.2...v0.20.3) (2026-12-23)
 
 ### Performance
