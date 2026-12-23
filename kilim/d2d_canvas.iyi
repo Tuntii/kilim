@@ -1,6 +1,6 @@
-# Direct2D + DirectWrite implementation of Canvas. It draws into a flip-model DXGI
-# swap chain that keeps the last frame, and presents only the area that changed
-# (Present1 with a dirty rect), so the compositor copies only that. The target's DPI is
+# Direct2D + DirectWrite implementation of Canvas. It draws into a bitmap that keeps
+# the last frame, so only the area that changed is drawn again, and copies all of it
+# to a flip-model DXGI swap chain to show it (see `present`). The target's DPI is
 # 96 * density, so Direct2D takes kilim's logical units (DIPs) directly and
 # scales to pixels itself; DirectWrite lays text out in DIPs too, so sizes do not
 # change with the display scale and need no re-measure.
@@ -74,6 +74,7 @@ pub class D2dCanvas < Canvas
     @d3d_context = null
     @swap = null
     @bitmap = null
+    @frame = null
     @ctx = null
     @ctx_brush = null
     @pw = 0
@@ -256,8 +257,8 @@ pub class D2dCanvas < Canvas
     @brush = @ctx_brush
   end
 
-  # The swap chain's back buffer as the context's target, at the window's DPI. Returns the
-  # error of a lost device; any other is fatal.
+  # The swap chain's back buffer, and a bitmap of its size as the context's target, at the
+  # window's DPI. Returns the error of a lost device; any other is fatal.
   def bind_buffer : Int32
     surface = null
     # IDXGISwapChain::GetBuffer(0, IDXGISurface)
@@ -271,13 +272,20 @@ pub class D2dCanvas < Canvas
     props.dpi_x = 96_f32 * @density
     props.dpi_y = 96_f32 * @density
     props.options = 3_u32         # D2D1_BITMAP_OPTIONS_TARGET | CANNOT_DRAW
-    # ID2D1DeviceContext::CreateBitmapFromDxgiSurface, ::SetTarget
+    # ID2D1DeviceContext::CreateBitmapFromDxgiSurface
     create = com(Proc(Void*, Void*, LibD2D::BitmapProps1*, Void**, Int32), slot(@ctx, 62))
     hr = create.call(@ctx, surface, pointerof(props), pointerof(@bitmap))
     release(surface)
     return hr if lost?(hr)
     hr_fatal(hr, "CreateBitmapFromDxgiSurface")
-    com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, @bitmap)
+    props.options = 1_u32         # D2D1_BITMAP_OPTIONS_TARGET
+    size = @pw.to_u32.to_u64 | (@ph.to_u32.to_u64 << 32)
+    # ID2D1DeviceContext::CreateBitmap(D2D1_SIZE_U, no data, pitch, props, out)
+    make = com(Proc(Void*, UInt64, Void*, UInt32, LibD2D::BitmapProps1*, Void**, Int32), slot(@ctx, 57))
+    hr = make.call(@ctx, size, null, 0_u32, pointerof(props), pointerof(@frame))
+    return hr if lost?(hr)
+    hr_fatal(hr, "CreateBitmap")
+    draw_into(@frame)
     # The context draws at its own DPI, not the target bitmap's, and a new one
     # starts at 96; set_density reaches only a context that already exists.
     # ID2D1RenderTarget::SetDpi
@@ -391,15 +399,21 @@ pub class D2dCanvas < Canvas
       return
     end
     # The buffers can be resized only once nothing refers to them.
-    com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, null)
+    draw_into(null)
+    release(@frame)
     release(@bitmap)
-    @bitmap = null
+    @frame = @bitmap = null
     # IDXGISwapChain::ResizeBuffers(keep count, w, h, keep format, flags)
     hr = com(Proc(Void*, UInt32, UInt32, UInt32, UInt32, UInt32, Int32), slot(@swap, 13)).call(@swap, 0_u32, pw.to_u32, ph.to_u32, 0_u32, 0_u32)
     hr = hooked(hr, DXGI_ERROR_DEVICE_REMOVED)
     return drop_target if lost?(hr)
     hr_fatal(hr, "ResizeBuffers")
     drop_target if lost?(bind_buffer)
+  end
+
+  # ID2D1DeviceContext::SetTarget
+  def draw_into(bitmap : Void*) : Nil
+    com(Proc(Void*, Void*, Nil), slot(@ctx, 74)).call(@ctx, bitmap)
   end
 
   # When the window moves to a display with a different scale.
@@ -421,9 +435,9 @@ pub class D2dCanvas < Canvas
     @smooth = false
   end
 
-  # Ends the frame and, on the window, presents the `dirty` areas (logical units; nil:
-  # all of it). False when the device was lost: everything must be recreated (`attach`).
-  pub def end_frame(dirty : Array(Rect)? = nil) : Bool
+  # Ends the frame and, on the window, presents it. False when the device was lost:
+  # everything must be recreated (`attach`).
+  pub def end_frame : Bool
     until @clips.empty?
       pop_clip
     end
@@ -449,7 +463,7 @@ pub class D2dCanvas < Canvas
     end
     hr_fatal(hr, "EndDraw")
     return true unless on_window
-    hr = present(dirty)
+    hr = present
     if lost?(hr)
       drop_target
       return false
@@ -458,28 +472,18 @@ pub class D2dCanvas < Canvas
     true
   end
 
-  # The back buffer outside the dirty rect is the last frame (flip model copies it),
-  # so only the rect is drawn and handed to the compositor.
-  def present(dirty : Array(Rect)?) : Int32
+  # Copies the frame to the back buffer and shows it, whole. Given only a dirty rect,
+  # DXGI takes the rest from the buffer shown last, and a driver's colour filter
+  # (NVIDIA's RTX Dynamic Vibrance) has painted over that one: it would do so again in
+  # every frame, and the colours drift.
+  def present : Int32
+    # ID2D1Bitmap::CopyFromBitmap(to the top left, source, all of it)
+    hr = com(Proc(Void*, Void*, Void*, Void*, Int32), slot(@bitmap, 8)).call(@bitmap, null, @frame, null)
+    hr < 0 ? hr : show_buffer
+  end
+
+  def show_buffer : Int32
     params = LibD2D::PresentParams.new
-    # Every area that was drawn, and no other: the buffer holds an older frame there.
-    rects = [] of LibWin::RectI
-    if parts = dirty
-      d = @density
-      parts.each do |r|
-        px = LibWin::RectI.new
-        px.left = (r.x * d).floor.to_i.clamp(0, @pw)
-        px.top = (r.y * d).floor.to_i.clamp(0, @ph)
-        px.right = ((r.x + r.w) * d).ceil.to_i.clamp(0, @pw)
-        px.bottom = ((r.y + r.h) * d).ceil.to_i.clamp(0, @ph)
-        rects << px if px.right > px.left && px.bottom > px.top
-      end
-      whole = rects.any? { |px| px.left == 0 && px.top == 0 && px.right == @pw && px.bottom == @ph }
-      unless whole || rects.empty?
-        params.dirty_count = rects.size.to_u32
-        params.dirty = rects.to_unsafe.as(Void*)
-      end
-    end
     # IDXGISwapChain1::Present1(sync interval 0: no vsync wait)
     com(Proc(Void*, UInt32, UInt32, LibD2D::PresentParams*, Int32), slot(@swap, 22)).call(@swap, 0_u32, 0_u32, pointerof(params))
   end
@@ -512,6 +516,19 @@ pub class D2dCanvas < Canvas
     return hr unless @lose_device
     @lose_device = false
     lost
+  end
+
+  # Test hook: shows a buffer painted over in `c`, as a driver's colour filter (NVIDIA's
+  # RTX Dynamic Vibrance) paints over each one it shows.
+  pub def paint_over(c : Color) : Nil
+    draw_into(@bitmap)
+    begin_frame
+    fill_rect(Rect.new(0_f32, 0_f32, @w, @h), c)
+    t1 = t2 = 0_u64
+    # ID2D1RenderTarget::EndDraw
+    hr_fatal(com(Proc(Void*, UInt64*, UInt64*, Int32), slot(@target, 49)).call(@target, pointerof(t1), pointerof(t2)), "EndDraw")
+    draw_into(@frame)
+    hr_fatal(show_buffer, "Present1")
   end
 
   # Draws what the block draws into a memory bitmap of pw x ph pixels and saves it as
@@ -805,6 +822,7 @@ pub class D2dCanvas < Canvas
   def drop_target : Nil
     drop_images
     release(@ctx_brush)
+    release(@frame)
     release(@bitmap)
     release(@ctx)
     release(@swap)
@@ -816,7 +834,7 @@ pub class D2dCanvas < Canvas
     end
     release(@d3d_context)
     release(@d3d)
-    @ctx_brush = @bitmap = @ctx = @swap = @d3d_context = @d3d = null
+    @ctx_brush = @frame = @bitmap = @ctx = @swap = @d3d_context = @d3d = null
     @brush = @target = null
   end
 
@@ -918,8 +936,10 @@ pub class D2dCanvas < Canvas
   @d3d : Void*
   @d3d_context : Void*
   @swap : Void*
-  # The swap chain's back buffer, the context's target.
+  # The swap chain's back buffer.
   @bitmap : Void*
+  # What the window shows, kept from frame to frame: the context's target.
+  @frame : Void*
   # The device context drawing into the window.
   @ctx : Void*
   @ctx_brush : Void*

@@ -157,7 +157,15 @@ def window_pixels(win : Window) : Array(UInt32)
   old = LibWin.SelectObject(mem, dib)
   # A flip-model present shows at one of the compositor's next frames, not always the first.
   3.times { LibDwm.DwmFlush }
+  # PrintWindow sends WM_PAINT, at which the whole window is drawn anew: held back, so
+  # what is read is what the last frame left.
+  win.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) do
+    return false unless m == WM_PAINT
+    LibWin.ValidateRect(win.handle, Pointer(LibWin::RectI).new(0_u64))
+    true
+  end
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
+  win.hook = nil
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
   LibWin.SelectObject(mem, old)
@@ -459,10 +467,7 @@ def main : Int32
   fail("the resize did not use lose_device") if canvas.losing_device?
   fail("render target was not recreated after a resize on a lost device") unless canvas.attached?
   LibWin.GetClientRect(win.handle, pointerof(r))
-  # PrintWindow sends a WM_PAINT, whose redraw would hide a wrong frame.
-  win.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { m == WM_PAINT }
   shown = window_pixels(win)
-  win.hook = nil
   bb = button.bounds
   got = pixel(shown, r.right, d, bb.x + bb.w - 6, bb.y + bb.h / 2)
   fail("after a resize on a lost device, the window shows #{hex(got)} at the button's right end") unless near?(got, button.hovered ? BUTTON_HOVER : BUTTON_BG)
@@ -607,13 +612,14 @@ def main : Int32
   fail("after a new device at 150 %, the window shows #{hex(got)} where the button is") unless near?(got, fill)
   puts "new device at 150 %: ok"
 
-  # Partial repaint: a frame draws and presents only what changed, and the swap
-  # chain carries the rest over from the frame before, so after changes the window
-  # looks as it does once everything is repainted. Two frames change two places in
-  # a row (each buffer must get the other's change); the title gets shorter, so its
-  # old ink must go. No caret blinks meanwhile.
+  # Partial repaint: a frame draws only what changed, and the canvas carries the rest
+  # over from the frame before, so after changes the window looks as it does once
+  # everything is repainted. Two frames change two places in a row (each buffer must
+  # get the other's change); the title gets shorter, so its old ink must go. No caret
+  # blinks and no colour eases meanwhile.
   had = win.ui.focused
   win.ui.focus(nil)
+  win.ui.animations = false
   win.step
   before = window_pixels(win)
   title.text = "Merhaba"
@@ -625,6 +631,15 @@ def main : Int32
   win.step
   fail("the new title did not reach the window") if partial == before
   fail("a partial repaint left the window unlike a full one") unless partial == window_pixels(win)
+  # A driver may paint over the buffers the window shows (a colour filter such as
+  # NVIDIA's RTX Dynamic Vibrance): a partial repaint must bring none of that back.
+  canvas.paint_over(Color.new(255_u8, 0_u8, 0_u8))
+  title.text = "Selam"
+  win.step
+  partial = window_pixels(win)
+  win.ui.repaint_all
+  win.step
+  fail("a partial repaint shows what was painted over the window") unless partial == window_pixels(win)
   puts "partial repaint: ok"
 
   # Layers: shapes on a bitmap, then the whole window through one, on its own device.
@@ -642,6 +657,7 @@ def main : Int32
   win.stylesheet = nil
   win.step
   fail("without the layer the window is not as it was") unless plain == window_pixels(win)
+  win.ui.animations = true
   win.ui.focus(had)
   puts "layers: ok"
 

@@ -13,7 +13,7 @@ import kilim/report_text::{normalise, slug, EXACT_CODES, PREFIX_CODES, SUFFIX_CO
 # The reasons each backend's fatal path names, as written at its call.
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub PLATFORM_REASONS = {
-  "d2d" => ["BindDC", "CreateBitmapFromDxgiSurface", "CreateDCRenderTarget", "CreateDeviceContext",
+  "d2d" => ["BindDC", "CreateBitmap", "CreateBitmapFromDxgiSurface", "CreateDCRenderTarget", "CreateDeviceContext",
             "CreateSolidColorBrush", "CreateSwapChainForHwnd", "CreateTextFormat", "CreateTextLayout",
             "D2D1CreateFactory", "D3D11CreateDevice", "DWriteCreateFactory", "EndDraw", "GetAdapter",
             "GetBuffer", "ID2D1Factory1::CreateDevice", "IDXGIFactory2", "Present1", "ResizeBuffers"],

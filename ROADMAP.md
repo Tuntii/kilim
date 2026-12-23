@@ -37,7 +37,7 @@ what was planned up to July 2027. What shipped, release by release, is under
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
   Linux (Xlib + Cairo + FreeType + HarfBuzz).
 - Partial layout and redraw: only changed subtrees are laid out, and only the
-  area that looks different is drawn and presented.
+  area that looks different is drawn again.
 - CI on all five platforms: Windows x86-64, Linux x86-64 and arm64, macOS
   arm64 and x86-64 (the last two cross-compiled, as iyi has no compiler
   there). Unit tests, smoke tests, a self-driving to-do app with screenshots,

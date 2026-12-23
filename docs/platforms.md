@@ -31,8 +31,9 @@ regular and bold (about 640 KB).
 - **Partial layout.** Only the widgets that changed (and the ones they move)
   are laid out again; widget sizes are cached.
 - **Partial redraw.** Each frame is recorded and compared with the one before;
-  only the area where they differ is drawn again and handed to the compositor or
-  the X server.
+  only the area where they differ is drawn again. macOS and the X server are
+  handed only that area too; Windows gets the whole frame, as a graphics
+  driver's colour filter may have painted over the one shown last.
 - **Skipping what is out of view.** Rows scrolled out of view are not drawn,
   and rendered text is reused.
 
