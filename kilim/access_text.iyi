@@ -130,7 +130,6 @@ pub class Stretch
 
   # Where it is seen, line by line.
   pub def rects : Array(Rect)
-    return [] of Rect if from == upto
     w = @spot.widget
     all = w.is_a?(TextArea) ? w.text_rects(from, upto) : w.as(Textbox).text_rects(from, upto)
     all.map { |r| r.intersect(w.bounds) }.select { |r| r.w > 0 }

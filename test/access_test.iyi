@@ -260,6 +260,11 @@ def parts : Nil
   expect line.set(ui, 5.0), "too far"
   ui.frame
   expect_eq line.value, "80", "it goes as far as it can"
+  before = Button.new("Before")
+  before.sizing = Sizing.fit
+  window([Box.new(Axis::Row, [before, split] of Widget)] of Widget)
+  expect split.bounds.x > 0, "panes that do not begin at the window's edge"
+  expect_eq line.value, "80", "are as wide as before"
 
   # test_a_slider
   s = Slider.new(0_f32, 1_f32, 0.35_f32, on_change: ->(v : Float32) { told << "slider #{v}"; nil })
@@ -279,6 +284,9 @@ def parts : Nil
   expect_eq inside_said(ui), ["Delete it?|Dialog"], "its title is its name"
   d = inside(ui)[0]
   expect_eq inside_said(ui, d), ["It is gone for good.|Text", "Cancel|Button", "Delete|Button"], "and is not said again in it"
+  expect !inside(ui, d)[0].reachable? && inside(ui, d)[1].reachable?, "the user can be at the buttons, not at the text"
+  expect_eq above(ui, Spot.new(ui.root.children[0])), nil, "what is behind it is not in it"
+  expect_eq above(ui, d), nil, "it is in the window itself"
   expect_eq said(focus(ui)), "Delete|Button", "the user is at OK"
   expect_eq said(above(ui, focus(ui).as(Spot))), "Delete it?|Dialog", "in the dialog"
   b = d.rect

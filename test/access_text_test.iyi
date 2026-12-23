@@ -63,6 +63,7 @@ def main : Int32
   expect_eq moved(s, Unit::Word, -3), "-3 the ", "back"
   expect_eq moved(s, Unit::Character, 1), "1 h", "from its start, by another unit"
   expect_eq moved(s, Unit::All, 1), "0 h", "there is only one text"
+  expect_eq moved(stretch(t, 7, 9), Unit::Word, -1), "-1 Write ", "from inside a word to the one before it"
 
   # test_moving_a_caret_along
   s = stretch(t, 8)
@@ -129,7 +130,7 @@ def main : Int32
   a.text = "one two\n\nthree\n"
   ui = window(a)
   expect_eq [0, 7, 8, 9, 15].map { |i| around(a, i, Unit::Line) }, ["one two\n", "one two\n", "\n", "three\n", ""], "lines, with what ends them; the last is empty"
-  expect_eq [3, 7, 8].map { |i| around(a, i, Unit::Word) }, ["one ", "\n", "\n"], "a line's end is a word of its own"
+  expect_eq [3, 7, 8, 15].map { |i| around(a, i, Unit::Word) }, ["one ", "\n", "\n", ""], "a line's end is a word of its own; on the empty line is none"
   s = stretch(a, 0, 8)
   expect_eq moved(s, Unit::Line, 2), "2 three\n", "two lines down"
   expect_eq moved(s, Unit::Line, 2), "1 ", "one more, the empty one"

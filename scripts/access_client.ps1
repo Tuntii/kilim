@@ -149,7 +149,7 @@ Check ($chosen | ForEach-Object { $_.Current.Name }) 'Ship it' 'the list says wh
 Check (Pattern $rows[2] $item).Current.SelectionContainer.Current.Name 'Tasks' 'and the row in which list'
 try { (Pattern $undo ([Windows.Automation.InvokePattern])).Invoke(); Check 'clicked' 'refused' 'a button that is off' } catch { "ok: a button that is off: $($_.Exception.InnerException.GetType().Name)" }
 Start-Sleep -Milliseconds 300
-function Told { ([Heard]::Take() -replace '\w+PatternIdentifiers\.') }
+function Told { ([Heard]::Take() -replace '\b(Value|Toggle|ExpandCollapse)PatternIdentifiers\.') -replace 'RangeValuePatternIdentifiers\.ValueProperty', 'Number' }
 Check (Told) 'focus Save; focus Start with Windows; ToggleStateProperty 1; focus Name; ValueProperty kilim; text; caret; ValueProperty kilim app; text; caret; focus Font size; ValueProperty 8; text; caret; ValueProperty 20; text; caret; focus Tasks; focus Ship it' 'what the reader heard of'
 Check ((Get-Content access.txt) -join '; ') 'saved; start true; name ; name kilim; name ; name kilim app; size 8.0; size 20.0; row 2' 'what the app heard of'
 
@@ -197,11 +197,12 @@ Check (Say $theme) 'ComboBox Theme =System Collapsed' 'chosen from it'
 Until 'the picker' { @(Inside $w).Count -eq 9 }
 $parts = @(Inside (@(Inside $w)[8]))
 Check (($parts | ForEach-Object { Say $_ }) -join '; ') ('Slider Saturation =69 % (0 to 100); Slider Brightness =90 % (0 to 100); Slider Hue =358{0} (0 to 360)' -f [char]0xB0) 'the parts of the picker'
+Check "$((Pattern $ink $opens).Current.ExpandCollapseState) $((Pattern $ink $value).Current.IsReadOnly) $((Pattern $parts[0] $value).Current.IsReadOnly)" 'Expanded False True' 'open, and a text can be put in the field only'
 (Pattern $parts[2] $range).SetValue(120)
 (Pattern $ink $opens).Collapse()
 Check (Say $ink) 'Edit Ink =#48e548 Collapsed' 'another hue'
 Start-Sleep -Milliseconds 300
-Check (Told) 'focus Tasks; focus More; focus Small; focus Large; focus Zoom; ValueProperty 70; focus Panes; ValueProperty 150; focus Theme; focus Dark; focus Theme; focus Ink; focus Saturation; focus Hue; focus Ink' 'what the reader heard of'
+Check (Told) 'focus Tasks; focus More; focus Small; focus Large; focus Zoom; Number 70; focus Panes; Number 150; focus Theme; focus Dark; focus Theme; focus Ink; focus Saturation; focus Hue; focus Ink' 'what the reader heard of'
 # A text goes to the field while the picker is open, which then closes under it.
 (Pattern $ink $opens).Expand()
 Until 'the picker' { @(Inside $w).Count -eq 9 }
