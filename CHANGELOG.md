@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.20.3](https://github.com/Tuntii/kilim/compare/v0.20.2...v0.20.3) (2026-12-23)
+
+### Performance
+
+* **x11:** libXi is loaded when the pointer comes, not as the window opens ([4923da2](https://github.com/Tuntii/kilim/commit/4923da2722afaf230fa7fec8e2b10f96629c401a))
+
 ## [0.20.2](https://github.com/Tuntii/kilim/compare/v0.20.1...v0.20.2) (2026-12-23)
 
 ### Bug Fixes
