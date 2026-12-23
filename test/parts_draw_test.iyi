@@ -18,6 +18,7 @@ import kilim/list_view::{ListView, ListRow}
 import kilim/scroll::{Scroll}
 import kilim/textbox::{Textbox}
 import kilim/number_field::{NumberField}
+import kilim/split_pane::{SplitPane}
 import kilim/text_area::{TextArea}
 import kilim/markdown_view::{MarkdownView}
 import kilim/dropdown::{Dropdown}
@@ -62,6 +63,7 @@ def part_calls(type : String, css : String) : Array(String)
       when "scroll"        then Scroll.new(Box.new(Axis::Column, (0...30).map { |i| Label.new("l#{i}").as(Widget) }))
       when "textbox"       then Textbox.new("", "some text")
       when "number"        then NumberField.new(5.0)
+      when "split-divider" then SplitPane.new(Label.new("a"), Label.new("b"), 100_f32)
       when "text-area"     then TextArea.new("", "line\n" * 40)
       when "markdown"      then MarkdownView.new("# a\n## b\n### c\n> - [x] `d` https://a.b\n> - e\n\n---")
       when "list-view"     then ListView.new

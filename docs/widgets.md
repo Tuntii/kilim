@@ -27,6 +27,7 @@ returns the widget, so you can keep it and change it later.
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
 | `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
+| `split(first, second, at:, min_first:, min_second:, on_change:, sizing:)` | Two panes and a line between them that the user moves. |
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, cancel_text, &on_ok)` | A modal confirmation dialog. |
@@ -288,6 +289,29 @@ widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
 
 <!-- shot: tabs | Settings in three tabs, the first one shown -->
+
+## Split pane
+
+```iyi
+split = Kilim.split(sidebar, content, at: settings.sidebar, min_first: 160, min_second: 320,
+  on_change: ->(at : Float32) { settings.sidebar = at; settings.save; nil })
+split.position = 220   # does not call on_change
+```
+
+Two panes side by side; the user moves the line between them. `at` is the
+first one's width, and the second takes the rest. No pane gets narrower than its
+minimum (80 each unless you say otherwise).
+
+The line is a stop for Tab: Left and Right move it by 10, Home and End as far as
+it goes. `on_change` gets the new width when the user is done, at the end of a
+drag and at each key, so it is the place to save it; give it back as `at` at the
+next start.
+
+In a smaller window the first pane gives way while it has to, and gets its width
+back in a larger one; `position` and what you saved stay as the user chose. For
+three columns, put one split into another.
+
+<!-- shot: split | A list and a note with the line between them, under the pointer -->
 
 ## Panel
 

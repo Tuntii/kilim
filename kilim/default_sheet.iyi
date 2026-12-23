@@ -148,6 +148,13 @@ pub DEFAULT_CSS = <<-CSS
   markdown::rule { height: 1; background: var(--border); }
   markdown::selection { background: var(--selection); }
 
+  split-divider { min-width: 9; cursor: ew-resize; }
+  split-divider::line { width: 1; background: var(--border); }
+  split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
+  split-divider:hover::grip { background: var(--muted); }
+  split-divider:active::line, split-divider:active::grip,
+  split-divider:focus::line, split-divider:focus::grip { background: var(--focus-ring); }
+
   panel { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
 
   dialog {

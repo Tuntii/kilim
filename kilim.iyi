@@ -25,6 +25,7 @@ pub import kilim/progress_bar
 pub import kilim/toggle
 pub import kilim/radio_group
 pub import kilim/tabs
+pub import kilim/split_pane
 pub import kilim/panel
 pub import kilim/dialog
 pub import kilim/menu
@@ -211,6 +212,16 @@ pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (
   r.sizing = sizing
   styled(r, id, classes, style, disabled)
   r
+end
+
+# Two panes side by side with a line between them that the user moves. The first is `at`
+# wide, none gets narrower than its minimum, and on_change gets the new `at` when the user
+# has moved the line: save it and give it back at the next start.
+pub def split(first : Kilim::Widget::Widget, second : Kilim::Widget::Widget, at : Float32 = 240_f32, min_first : Float32 = 80_f32, min_second : Float32 = 80_f32, on_change : (Float32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::SplitPane::SplitPane
+  s = Kilim::SplitPane::SplitPane.new(first, second, at, min_first, min_second, on_change)
+  s.sizing = sizing
+  styled(s, id, classes, style, disabled)
+  s
 end
 
 # A page per title, one shown at a time under a row of tabs. on_change runs when the user switches.

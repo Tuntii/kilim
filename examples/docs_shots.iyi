@@ -295,6 +295,14 @@ def main : Int32
     nil
   end
 
+  # A split pane, the pointer on its line.
+  names = Kilim.list_view
+  names.rows = rows
+  names.selected = 1
+  about = Kilim.markdown("## Release\n\nThe installer is **done**, the signing step is not.\n\n- [x] Notes\n- [ ] Tag")
+  panes = Kilim.split(Kilim.scroll(names), about, at: 190)
+  shoot(dir, "split", 460, 220, panes) { |win| hover(win, 194, 60); nil }
+
   # Toggles, a radio group, a primary button.
   wifi = Kilim.toggle("Wi-Fi", checked: true)
   size = Kilim.radio_group(["Small", "Medium", "Large"], selected: 1)

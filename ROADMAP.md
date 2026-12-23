@@ -176,9 +176,8 @@ month whose items run out early starts the next one.
 3. feat: a table with columns.
 4. feat: resizable and sortable columns.
 5. feat: tree view.
-6. feat: split pane.
-7. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
-8. example: a file-browser style app.
+6. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
+7. example: a file-browser style app.
 
 ### July 2027: pickers
 
