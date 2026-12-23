@@ -106,6 +106,7 @@ lib ::LibWin
   fun InvalidateRect(hwnd : Void*, r : RectI*, erase : Int32) : Int32
   fun ScreenToClient(hwnd : Void*, p : Point*) : Int32
   fun SetCapture(hwnd : Void*) : Void*
+  fun GetCapture : Void*
   fun ReleaseCapture : Int32
   fun TrackMouseEvent(t : TrackMouse*) : Int32
   fun GetKeyState(vk : Int32) : Int16

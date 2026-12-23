@@ -195,8 +195,9 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
 end
 
-# A synthetic MotionNotify (XMotionEvent: window w4, (x, y) w8), the left button down.
-def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Nil
+# A synthetic MotionNotify (XMotionEvent: window w4, (x, y) w8, state w10), the left button
+# down or none.
+def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32, held : Bool = true) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
@@ -205,7 +206,7 @@ def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Nil
   w[4] = win
   w[5] = win
   w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
-  w[10] = 256_u64 # Button1Mask
+  w[10] = held ? 256_u64 : 0_u64 # Button1Mask
   LibX11.XSendEvent(dpy, win, 0, 64_i64, pointerof(ev)) # PointerMotionMask
 end
 
@@ -648,6 +649,20 @@ def main : Int32
   LibX11.XSync(wdpy, 0)
   w.step
   expect(btn.hovered, "an EnterNotify over the button did not hover it")
+
+  # The window was hidden while a button was held: the release went elsewhere, and the
+  # first move after it, over the window or into it, has no button down.
+  [false, true].each do |enters|
+    send_button(wdpy, wwin, true, hx, hy)
+    send_motion(wdpy, wwin, hx + 1, hy)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(btn.pressed, "a move with the button down ended the press")
+    enters ? send_crossing(wdpy, wwin, true, hx, hy) : send_motion(wdpy, wwin, hx, hy, held: false)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(!btn.pressed && w.ui.captured.nil?, "the button stays pressed although none is down (enters: #{enters})")
+  end
 
   # The window's background is the theme's, so the server shows it (not black) where kilim
   # has not drawn yet: on map, and in newly exposed areas on a resize.

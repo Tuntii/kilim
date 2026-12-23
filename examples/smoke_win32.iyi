@@ -20,7 +20,7 @@ import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import examples/smoke_shared::{restless_loop, drag_list}
 import kilim/event::*
-import kilim/widget::{Widget}
+import kilim/widget::{Widget, Context}
 import kilim/box::*
 import kilim/label::{Label}
 import kilim/panel::{Panel}
@@ -46,6 +46,27 @@ WM_SYSCOMMAND = 0x0112_u32
 
 class Counter
   property n = 0
+end
+
+# Gives the mouse to another window while it handles a press, as a native menu does.
+class MouseGiver < Widget
+  def initialize(@to : Void*)
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 30_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    return false unless e.is_a?(MouseDown)
+    self.pressed = true
+    LibWin.SetCapture(@to)
+    LibWin.ReleaseCapture
+    true
+  end
 end
 
 # Loses the window's GPU device in each of its first three frames.
@@ -671,6 +692,23 @@ def main : Int32
   fail("drops after a real drag are #{drops}, expected [\"r0 2\"]") unless drops == ["r0 2"]
   fail("the drag did not end") unless win.ui.dragging.nil?
   puts "drag and drop: ok"
+
+  # Another window takes the mouse while a button is held (a dialog, a menu): the release
+  # goes there, so the press is over.
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, button.bounds.x + 5, button.bounds.y + 5))
+  win.step
+  fail("a posted press does not hold the button") unless button.pressed
+  giver = MouseGiver.new(win.handle)
+  other = Window.new("smoke press", 200, 100, giver)
+  LibWin.SetCapture(other.handle)
+  LibWin.ReleaseCapture
+  fail("the button stays pressed after another window took the mouse") if button.pressed || win.ui.captured
+  post(other, WM_LBUTTONDOWN, 1_u64, at(other, giver.bounds.x + 5, giver.bounds.y + 5))
+  other.step
+  fail("a press that gave the mouse away is still held") if giver.pressed || other.ui.captured
+  other.close
+  win.ui.focus(notes)
+  puts "lost press: ok"
 
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0

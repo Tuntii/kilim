@@ -72,6 +72,8 @@ DOUBLE_CLICK_PX = 4
 SHIFT_MASK   = 1_u64
 CONTROL_MASK = 4_u64
 MOD1_MASK    = 8_u64
+# Buttons 1 to 3 down.
+BUTTONS_MASK = 0x700_u64
 
 # primary: Ctrl on Linux. Ctrl+Alt together is AltGr (produces composed text via the input
 # method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
@@ -570,7 +572,9 @@ pub class X11Window
         end
       end
     when MOTION_NOTIFY, ENTER_NOTIFY
-      # The move that enters the window comes as the EnterNotify alone.
+      # The move that enters the window comes as the EnterNotify alone. With no button down
+      # a press still held is over: the window was hidden, and the release went elsewhere.
+      @ui.mouse_lost if w[t == MOTION_NOTIFY ? 10 : 12] & BUTTONS_MASK == 0_u64
       d = @canvas.density
       @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
     when LEAVE_NOTIFY
