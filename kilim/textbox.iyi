@@ -9,13 +9,16 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/aloud::{read_aloud}
 
 pub class Textbox < Widget
   property caret_visible : Bool = true
   getter scroll_x : Float32 = 0_f32
   getter placeholder : String
 
-  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil)
+  # `forall T`, as for a widget not every app has: see kilim/aloud.
+  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil) forall T
+    read_aloud
     @edit = TextEdit.new
     @edit.set(text)
     @canvas = nil

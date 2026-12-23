@@ -14,7 +14,7 @@ import kilim/label::{Label}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/text_edit::{TextEdit}
-import kilim/number_field::{NumberField}
+import kilim/number_field::{NumberField, decimal}
 import kilim/read_field::{ReadField}
 import kilim/list_view::{ListView}
 import kilim/tabs::{Tabs}
@@ -187,7 +187,8 @@ pub struct Spot
     return w.text if w.is_a?(TextArea)
     return (w.selected < 0 ? nil : w.options[w.selected]?) || "" if w.is_a?(Dropdown)
     return nil unless r = range
-    n = r[0] == r[0].round ? r[0].to_i.to_s : r[0].to_s
+    # Float64#to_s would come into every Windows program for this alone.
+    n = r[0] == r[0] ? decimal((r[0] * 1000).round.clamp(-9e18, 9e18).to_i64, 1000_i64, 3) : ""
     w.is_a?(Picker) ? n + (@row == 2 ? "°" : " %") : n
   end
 

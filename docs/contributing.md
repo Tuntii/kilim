@@ -72,6 +72,8 @@ one, as `SplitPaneBody` its divider, does so in `initialize`.
 
 Its default rules stay beside it too, and its constructor hands them to
 `more_rules`: a program without the widget does not read them at start-up.
+What only some widgets need of a system's side can wait for them too: a screen
+reader's way through a text comes with the first text field (`kilim/aloud.iyi`).
 
 `scripts/program_size.sh` compares the smallest program with the last release's
 in CI, and stops a change that makes it more than 2 % bigger.

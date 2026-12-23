@@ -1,0 +1,43 @@
+# What reads a text to a screen reader by its letters and words is only in a program with a
+# text field: a field's constructor makes an AloudBody, and nothing else calls `ready`
+# (docs/contributing.md, "A new widget").
+
+module kilim/aloud
+
+# The system's side of it.
+pub abstract class TextReader
+  pub abstract def ready : Nil
+end
+
+class Aloud
+  @@field : Aloud? = nil
+
+  def self.field : Aloud?
+    @@field
+  end
+
+  def self.field=(a : Aloud) : Nil
+    @@field = a
+  end
+
+  def ask(r : TextReader) : Nil
+  end
+end
+
+class AloudBody(T) < Aloud
+  def ask(r : TextReader) : Nil
+    r.ready
+  end
+end
+
+# For the constructor of a text field.
+pub def read_aloud : Nil forall T
+  Aloud.field = AloudBody(Nil).new unless Aloud.field
+end
+
+# Makes r ready if there has been a text field.
+pub def aloud(r : TextReader) : Nil
+  if a = Aloud.field
+    a.ask(r)
+  end
+end

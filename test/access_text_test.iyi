@@ -10,6 +10,7 @@ import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/access::{Spot}
 import kilim/access_text::*
+import kilim/aloud::{TextReader, aloud}
 import kilim/theme::*
 import kilim/testing::*
 
@@ -36,7 +37,23 @@ def moved(s : Stretch, u : Unit, n : Int32) : String
   "#{s.move(u, n)} #{s.text}"
 end
 
+class Asked < TextReader
+  getter times : Int32 = 0
+
+  pub def ready : Nil
+    @times += 1
+  end
+end
+
 def main : Int32
+  # test_a_reader_is_made_ready_for_texts_by_the_first_field
+  asked = Asked.new
+  aloud(asked)
+  expect_eq asked.times, 0, "no field, nothing to read"
+  TextArea.new
+  aloud(asked)
+  expect_eq asked.times, 1, "there is one"
+
   # test_a_line_by_its_words
   t = Textbox.new("", "Write the docs, now")
   window(t)

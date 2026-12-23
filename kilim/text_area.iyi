@@ -10,6 +10,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/aloud::{read_aloud}
 import kilim/wrap::{Line, Words, wrap}
 
 pub class TextArea < Widget
@@ -18,7 +19,9 @@ pub class TextArea < Widget
   getter offset : Float32 = 0_f32
   getter placeholder : String
 
-  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil)
+  # `forall T`, as for a widget not every app has: see kilim/aloud.
+  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil) forall T
+    read_aloud
     @edit = TextEdit.new
     @edit.set(lf(text))
     @seen = @edit.version

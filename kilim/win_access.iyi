@@ -16,6 +16,7 @@ import kilim/ui::{Ui}
 import kilim/color_field::{ColorField}
 import kilim/access::*
 import kilim/access_text::*
+import kilim/aloud::{TextReader, aloud}
 
 # Loaded at the first call, so that an app nobody asks does not pay for them.
 @[Link(ldflags: "/DELAYLOAD:uiautomationcore.dll /DELAYLOAD:oleaut32.dll uiautomationcore.lib oleaut32.lib delayimp.lib")]
@@ -77,8 +78,11 @@ class Element
   getter spot : Spot?
   getter stretch : Stretch?
 
+  # NoInline here and below: each of the many callers would have its own copy.
+  @[NoInline]
   def initialize(@access : WinAccess, @spot : Spot?, @stretch : Stretch? = nil)
     @refs = Atomic(Int32).new(1)
+    aloud(TEXTS) if METHODS[TEXT].address == 0_u64
     # For each interface a pointer to its methods and one back to here.
     @faces = Pointer(Void*).malloc(2_u64 * METHODS.size)
     me = Box.box(self)
@@ -127,6 +131,7 @@ class Element
     end
   end
 
+  @[NoInline]
   def there? : Bool
     s = @spot
     @access.open? && (s.nil? || s.there?(@access.ui))
@@ -272,6 +277,7 @@ def control(r : Role?) : Int32
 end
 
 # A SAFEARRAY of objects, each as its interface i. It takes a hold of its own of each.
+@[NoInline]
 def vector(all : Array(Element), i : Int32) : Void*
   a = LibUia.SafeArrayCreateVector(13_u16, 0, all.size.to_u32)
   all.each_with_index do |e, k|
@@ -327,6 +333,8 @@ def methods(own : Array(Void*)) : Void**
   own.each_with_index { |f, i| m[3 + i] = f }
   m
 end
+
+NO_METHODS = Pointer(Void*).new(0_u64)
 
 def simple : Void**
   methods([
@@ -553,6 +561,7 @@ def expand : Void**
   ])
 end
 
+@[NoInline]
 def piece(e : Element, t : Stretch) : Element
   Element.new(e.access, e.spot, t)
 end
@@ -709,8 +718,17 @@ def item : Void**
   ])
 end
 
-# In the order of IIDS.
-METHODS = [simple, fragment, root, invoke, toggle, value, selection, item, range, expand, text_face, stretch_face]
+# In the order of IIDS; the last two are there from the first text field on.
+METHODS = [simple, fragment, root, invoke, toggle, value, selection, item, range, expand, NO_METHODS, NO_METHODS]
+
+class Texts < TextReader
+  pub def ready : Nil
+    METHODS[TEXT] = text_face
+    METHODS[STRETCH] = stretch_face
+  end
+end
+
+TEXTS = Texts.new
 
 # What Windows was told last of the place the user is at.
 struct Told
@@ -779,6 +797,7 @@ pub class WinAccess
   end
 
   # After each pass of the window's loop: where the user is now, and what changed there.
+  @[NoInline]
   pub def tell : Nil
     return unless @asked
     KEPT.sweep
