@@ -66,8 +66,8 @@ what was planned up to July 2027. What shipped, release by release, is under
   test on each platform, and nothing to install or ship beside the app.
 - **Five platforms:** Windows x86-64, Linux x86-64, Linux arm64, macOS arm64
   and macOS x86-64.
-- **Everything runs in CI**, on every platform, including benchmarks with a
-  regression gate from January 2027.
+- **Everything runs in CI**, on every platform, including the benchmarks; a pull
+  request that makes kilim slower turns red.
 - **Performance comes before new features**, so the first two months are
   fixes and speed.
 
@@ -123,11 +123,10 @@ month whose items run out early starts the next one.
 
 ### January 2027: performance gaps and CI
 
-1. ci: benchmark regression gate (median of several runs, agreed threshold).
-2. ci: benchmarks from all five platforms in one summary.
-3. test: invalidation and dirty-rectangle tests for every widget.
-4. docs: a performance guide for app authors.
-5. docs: a platform support table.
+1. ci: benchmarks from all five platforms in one summary.
+2. test: invalidation and dirty-rectangle tests for every widget.
+3. docs: a performance guide for app authors.
+4. docs: a platform support table.
 
 ### February 2027: text input complete
 

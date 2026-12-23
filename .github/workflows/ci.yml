@@ -171,6 +171,41 @@ jobs:
             todo_x11.bmp
           if-no-files-found: warn
 
+  # A pull request against the master it would be merged into, both built and measured on
+  # one runner: from one runner to the next the same code differs up to four times. Red
+  # when a case got slower than scripts/bench_compare.py allows.
+  slowdown:
+    name: slowdown check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The merge commit GitHub tests, and its first parent: master.
+          fetch-depth: 2
+      - name: Install iyi
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The pull request's benchmarks on both sides, unless master's kilim cannot build them.
+      - name: Build both
+        run: |
+          python3 scripts/bench_compare.py --self-test
+          iyi build bench/core.iyi -o ../after
+          git worktree add ../master HEAD^1
+          cp bench/*.iyi ../master/bench/
+          cd ../master
+          iyi build bench/core.iyi -o ../before || { git checkout bench; iyi build bench/core.iyi -o ../before; }
+      - name: Compare
+        shell: bash
+        run: python3 scripts/bench_compare.py ../before ../after | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Linux arm64 and Intel macOS: iyi ships no compiler for them, so a runner that has one
   # cross-compiles every test and example (scripts/cross-build.sh) and the target runner
   # links and runs them, the same checks as the smoke job's.
