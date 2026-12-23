@@ -116,7 +116,7 @@ pub class ColorField < ReadField
   end
 
   # The user moved a part of the picker.
-  pub def pick(part : Int32, h : Hsb, a : UInt8) : Nil
+  pub def pick(h : Hsb, a : UInt8, part : Int32 = 0) : Nil
     @part = part
     @hsb = h
     take(h.color(a))
@@ -319,7 +319,7 @@ pub class ColorField < ReadField
       return false
     end
     @repeats = e.repeat ? @repeats + 1 : 0
-    pick(part, h, a)
+    pick(h, a, part)
     true
   end
 
@@ -395,7 +395,7 @@ pub class Picker < Widget
     when 2 then h = Hsb.new(v, h.s, h.b)
     else        a = (v * 255 / 100).round.to_u8
     end
-    @field.pick(i, h, a)
+    @field.pick(h, a, i)
   end
 
   def bars : Int32
@@ -504,7 +504,7 @@ pub class Picker < Widget
     along = ((x - r.x) / Math.max(r.w, 1_f32)).clamp(0_f32, 1_f32)
     case @on
     when 0
-      @field.pick(0, Hsb.new(h.h, along, 1 - ((y - r.y) / Math.max(r.h, 1_f32)).clamp(0_f32, 1_f32)), a)
+      @field.pick(Hsb.new(h.h, along, 1 - ((y - r.y) / Math.max(r.h, 1_f32)).clamp(0_f32, 1_f32)), a)
     when 1 then set(2, 360 * along)
     else        set(3, 100 * along)
     end
