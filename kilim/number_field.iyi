@@ -12,6 +12,7 @@ import kilim/theme::*
 import kilim/style::{Cursor}
 import kilim/css::{HOVER, ACTIVE, DISABLED}
 import kilim/read_field::{ReadField, pace}
+import kilim/default_sheet::{more_rules}
 
 # Why a text is not taken.
 pub enum Problem
@@ -42,12 +43,32 @@ def decimals_of(x : Float64) : Int32
   d
 end
 
-pub class NumberField < ReadField
+# What apps name. The rest is in NumberFieldBody, which only comes along where one is made.
+pub abstract class NumberField < ReadField
   # Says in the app's words why a typed text (the second argument) was not taken.
   property explain : (Problem, String -> String)? = nil
 
+  pub def self.new(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, on_value : (Float64 -> Nil)? = nil) : NumberField forall T
+    NumberFieldBody(Nil).new(value, min, max, step, decimals, on_value)
+  end
+
+  pub abstract def value : Float64
+  # Sets the value from code, rounded to its decimals and kept in the range; on_change is
+  # not called.
+  pub abstract def value=(v : Float64) : Nil
+end
+
+NUMBER_RULES = <<-CSS
+  number::arrow { width: 22; color: widget(muted-color); radius: var(--half-radius); }
+  number::arrow:hover { background: var(--button-hover); color: widget(color); }
+  number::arrow:active { background: var(--button-pressed); }
+  number::arrow:disabled { background: transparent; color: var(--disabled-border); }
+  CSS
+
+class NumberFieldBody(T) < NumberField
   def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
     super("", "")
+    more_rules(NUMBER_RULES)
     d = 0
     [step, min || 0.0, max || 0.0].each { |x| d = Math.max(d, decimals_of(x)) }
     @decimals = (decimals || d).clamp(0, MAX_DECIMALS)
@@ -65,8 +86,6 @@ pub class NumberField < ReadField
     @units.to_f / @scale.to_f
   end
 
-  # Sets the value from code, rounded to its decimals and kept in the range; on_change is
-  # not called.
   pub def value=(v : Float64) : Nil
     return if v != v
     n = units(v).clamp(@low, @high)
@@ -184,8 +203,21 @@ pub class NumberField < ReadField
     part == "arrow" ? ARROW_STATES : super
   end
 
+  pub def settle(ui : Context) : Nil
+    settle_text(ui)
+  end
+
+  def changed : Nil
+    super
+    reread
+  end
+
+  pub def state_bits : UInt8
+    marked(super)
+  end
+
   def tail : Float32
-    super + part_style("arrow").width
+    mark_room + part_style("arrow").width
   end
 
   # As wide as its longest value; without a bound, as nine digits.
@@ -294,7 +326,8 @@ pub class NumberField < ReadField
       when Key::PageUp   then step(10)
       when Key::PageDown then step(-10)
       else
-        return super
+        r = read_key(e, ui)
+        return r.nil? ? super : r
       end
       true
     else

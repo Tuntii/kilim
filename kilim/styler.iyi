@@ -72,6 +72,8 @@ pub class Styler
   pub def resolve(root : Widget) : Bool
     @changed = false
     forget if @interned.size > KEPT_STYLES
+    # A widget's own default rules came with it since: they are for no widget seen before.
+    add(@base_sheet, 0, @base_rules) if @base_sheet.rules.size != @base_rules
     # An overlay's root inherits from its owner, resolved in another tree: when the
     # owner's style changed, the overlay resolves again.
     walk(root, !root.style_from.same?(inherited(root)), false)
@@ -647,8 +649,11 @@ pub class Styler
     end
   end
 
-  def add(s : Stylesheet, sheet : Int32) : Nil
-    s.rules.each do |r|
+  # Its rules from number `from` on.
+  def add(s : Stylesheet, sheet : Int32, from : Int32 = 0) : Nil
+    @base_rules = s.rules.size if sheet == 0
+    (from...s.rules.size).each do |i|
+      r = s.rules[i]
       e = Entry.new(r, sheet)
       ps = r.selector.parts
       @combinators = true if ps.size > 1
@@ -702,6 +707,8 @@ pub class Styler
   @combinators : Bool
   # Does any rule ask for a state above its last part (`row:hover label`)?
   @ancestor_states : Bool = false
+  # How many of the default sheet's rules are in.
+  @base_rules : Int32 = 0
   @changed : Bool = false
   @top : Style = Style.new
   @started = [] of {Widget, Style}
