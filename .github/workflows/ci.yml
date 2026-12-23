@@ -168,7 +168,7 @@ jobs:
           cat bench_x11.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- Every system ---
-      - name: Size of the smallest program
+      - name: Size of three programs
         shell: bash
         run: bash scripts/program_size.sh
 
