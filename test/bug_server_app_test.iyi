@@ -37,6 +37,14 @@ def main : Int32
   expect_eq app.handle(req("POST", "/v1/events", "nope"), NOW).status, 400, "bad body"
   expect_eq app.handle(req("GET", "/v1/events"), NOW).status, 405, "GET on the POST route"
 
+  # test_unknown_code: a report from another version is taken, stored and shown.
+  old = App.new(Store.new("#{dir}_old"), "admin", "pw")
+  expect_eq old.handle(req("POST", "/v1/events", "[#{ev("platform", "oldlib.oldlib_init", "OldLib_Init: no display")}]"), NOW).status, 202, "an unknown code is accepted"
+  shown = old.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW)
+  expect shown.status == 200 && shown.body.includes?("<code>unknown</code>"), "and shown as unknown"
+  expect !shown.body.downcase.includes?("oldlib"), "without its words"
+  FileUtils.rm_rf("#{dir}_old")
+
   # test_rate_limit
   lim = App.new(Store.new(dir), "admin", "pw", 3)
   3.times { lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW) }

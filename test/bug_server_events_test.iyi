@@ -12,8 +12,8 @@ import kilim/testing::*
 NOW = 1_766_188_800_000_i64 # 2025-12-20T00:00:00Z
 DAY = 86_400_000_i64
 
-def event_json(kind : String = "style_error", message : String = "unknown variable '…'", count : Int32 = 1, extra : String = "", code : String = "css.unknown_variable", os : String = "linux", kilim : String = "0.9.0", install : String = "6f1c2a52-8d0e-4c3b-9a7e-1f2d3c4b5a69") : String
-  %({"kind":"#{kind}","code":"#{code}","message":"#{message}","count":#{count},"kilim":"#{kilim}","os":"#{os}","arch":"x86_64","backend":"x11","install":"#{install}"#{extra}})
+def event_json(kind : String = "style_error", message : String = "unknown variable '…'", count : Int32 = 1, extra : String = "", code : String = "css.unknown_variable", os : String = "linux", kilim : String = "0.9.0", install : String = "6f1c2a52-8d0e-4c3b-9a7e-1f2d3c4b5a69", backend : String = "x11") : String
+  %({"kind":"#{kind}","code":"#{code}","message":"#{message}","count":#{count},"kilim":"#{kilim}","os":"#{os}","arch":"x86_64","backend":"#{backend}","install":"#{install}"#{extra}})
 end
 
 def ok(body : String) : Array(Event)
@@ -64,11 +64,21 @@ def main : Int32
   # test_only_what_kilim_says (catalogue)
   expect_eq status("[#{event_json(message: "unknown variable '…' you idiot")}]"), 400, "a word kilim never says"
   expect_eq status("[#{event_json(message: "hello world")}]"), 400, "free text"
-  expect_eq status("[#{event_json(code: "css.lol")}]"), 400, "an invented code"
-  expect_eq status("[#{event_json("platform", "ID2D1Factory1::CreateDevice", code: "css.unknown_variable")}]"), 400, "a code of another kind"
   expect_eq status("[#{event_json(os: "haiku")}]"), 400, "an OS kilim does not name"
   expect_eq status("[#{event_json(install: "abc")}]"), 400, "an install id that is not a UUID"
   expect_eq status("[#{event_json(kilim: "nine")}]"), 400, "a version that is not x.y.z"
+
+  # test_unknown_code: another version's report, with a backend this one does not have,
+  # in one batch with a known one. Both are kept, the unknown one without its words.
+  evs2 = ok("[#{event_json("platform", "OldLib_Init: no display", 2, code: "oldlib.oldlib_init", kilim: "0.18.0", backend: "oldlib")}, #{event_json}]")
+  expect_eq evs2.size, 2, "an unknown code does not refuse the batch"
+  expect_eq evs2[0].code, "unknown", "stored as unknown"
+  expect_eq evs2[0].message, "", "without its message"
+  expect_eq evs2[0].backend, "other", "an unknown backend is other"
+  expect_eq "#{evs2[0].kind} #{evs2[0].count} #{evs2[0].kilim}", "platform 2 0.18.0", "what is known stays"
+  expect_eq evs2[1].code, "css.unknown_variable", "the known one is untouched"
+  expect_eq ok("[#{event_json("platform", "ID2D1Factory1::CreateDevice", code: "css.unknown_variable")}]")[0].code, "unknown", "a code of another kind"
+  expect_eq status("[#{event_json(code: "css.lol", os: "haiku")}]"), 400, "the other fields are still checked"
 
   # test_renormalised
   expect_eq ok("[#{event_json(message: "unknown variable 'secret' at /home/ali/x.css")}]")[0].message, "unknown variable '…' at <path>", "the server normalises again"

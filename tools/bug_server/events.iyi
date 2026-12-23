@@ -1,5 +1,6 @@
 # What the receiver accepts: a JSON array of developer-experience events, checked field
-# by field. Anything unexpected is refused rather than stored.
+# by field. Anything unexpected is refused rather than stored, but for a code or a backend
+# that only another version of kilim has: those are kept as unknown, without their words.
 
 module tools/bug_server/events
 
@@ -19,7 +20,9 @@ OSES = ["windows", "macos", "linux", "other"]
 @[SafeReach("set before the first parallel task starts, then only read")]
 ARCHES = ["x86_64", "aarch64", "other"]
 @[SafeReach("set before the first parallel task starts, then only read")]
-BACKENDS = ["win32", "macos", "x11", "sdl", "other"]
+BACKENDS = ["win32", "macos", "x11", "other"]
+# The code stored for one this server does not know.
+UNKNOWN = "unknown"
 # Short fields: a code, a version, an OS name; and how long each may be.
 @[SafeReach("set before the first parallel task starts, then only read")]
 SHORT = {"code" => 64, "kilim" => 32, "iyi" => 32, "os" => 16, "arch" => 16, "backend" => 16, "install" => 64}
@@ -155,15 +158,18 @@ def check(item : Any, now_ms : Int64) : Event | BatchError
     return BatchError.new(400, "#{name} is empty or too long") if v.nil? || v.empty? || v.bytesize > max
     return BatchError.new(400, "#{name} has characters it may not") unless word?(v, name == "install")
   end
-  return BatchError.new(400, "os, arch or backend kilim does not name") unless OSES.includes?(e.os) && ARCHES.includes?(e.arch) && BACKENDS.includes?(e.backend)
+  return BatchError.new(400, "os or arch kilim does not name") unless OSES.includes?(e.os) && ARCHES.includes?(e.arch)
   return BatchError.new(400, "a version is x.y.z") unless version?(e.kilim) && ((v = e.iyi).nil? || version?(v))
   return BatchError.new(400, "install is a UUID") unless uuid?(e.install)
+  backend = BACKENDS.includes?(e.backend) ? e.backend : "other"
+  # From a kilim older or newer than this server: counted, but neither its code nor its
+  # message is kept, as either could be anything typed by hand.
+  return Event.new(e.kind, UNKNOWN, "", e.count, e.kilim, e.iyi, e.os, e.arch, backend, e.install, now_ms) unless known_code?(e.kind, e.code)
   # The client already took out the developer's words; do it again, in case it did not.
   message = normalise(e.message)
   # Only what kilim itself says: a report typed by hand can carry nothing else.
-  return BatchError.new(400, "not a code kilim makes") unless known_code?(e.kind, e.code)
   return BatchError.new(400, "not words kilim's messages use") unless known_words?(message, css_words)
-  Event.new(e.kind, e.code, message, e.count, e.kilim, e.iyi, e.os, e.arch, e.backend, e.install, now_ms)
+  Event.new(e.kind, e.code, message, e.count, e.kilim, e.iyi, e.os, e.arch, backend, e.install, now_ms)
 end
 
 # Only what a version, an OS name or a code is made of (install: hex and dashes, a UUID):
