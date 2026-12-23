@@ -609,7 +609,7 @@ pub class X11Window
       if btn == 4_u64 || btn == 5_u64
         # Wheel: button 4 up, 5 down. Only the press carries a notch; the release is ignored.
         s = @scroll
-        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
+        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32, mods_of(w[10] & 0xFFFF_FFFF_u64)) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
           @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
@@ -646,8 +646,7 @@ pub class X11Window
       k = key(ks)
       # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
       k = key(LibX11.XLookupKeysym(ev, 0)) if k.other? && primary_down?(state)
-      mods = Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary_down?(state), word: primary_down?(state))
-      @ui.dispatch KeyDown.new(k, mods, repeat)
+      @ui.dispatch KeyDown.new(k, mods_of(state), repeat)
       return if @quit
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) is down.
@@ -685,12 +684,19 @@ pub class X11Window
     dy = s.turned(e)
     moved = dy == 0 || s.moved?(e)
     held = s.held?(e)
+    mods = mods_of(s.keys(e))
     # Before a handler can close the display.
     LibX11.XFreeEventData(@dpy, ev)
     # As for MotionNotify: the release of a press still held went elsewhere.
     @ui.mouse_lost unless held
     @ui.dispatch MouseMove.new(x, y) if moved
-    @ui.dispatch Wheel.new(x, y, dy) if dy != 0 && !@quit
+    @ui.dispatch Wheel.new(x, y, dy, mods) if dy != 0 && !@quit
+  end
+
+  # From a core event's state.
+  def mods_of(state : UInt64) : Mods
+    primary = primary_down?(state)
+    Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary, word: primary)
   end
 
   # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image

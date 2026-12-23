@@ -6,7 +6,7 @@
 # XIDeviceEvent (LP64, UInt64 words): w5 time, w6 (deviceid, sourceid), w13 and w14 the
 # pointer in the window (Float64), w16 bytes in the mask of w17: which buttons are down, w18
 # bytes in the mask of w19: which axes changed, w20 their values (Float64), one for each
-# bit set.
+# bit set, w21 and w22 the keys held (base, latched, locked, effective).
 
 @[Unsafe("calls libXi through function pointers and reads its structures")]
 module kilim/x11_scroll
@@ -123,6 +123,11 @@ pub class X11Scroll
   # Is a button of the mouse down: left, middle or right, bits 1 to 3?
   pub def held?(e : UInt64*) : Bool
     e[16] & 0xFFFF_FFFF_u64 != 0_u64 && Pointer(UInt8).new(e[17]).value.to_i32 & 0b1110 != 0
+  end
+
+  # The keys held, as a core event's state has them.
+  pub def keys(e : UInt64*) : UInt64
+    e[22] >> 32
   end
 
   def changed?(e : UInt64*, axis : Int32) : Bool

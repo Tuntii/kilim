@@ -69,6 +69,23 @@ class MouseGiver < Widget
   end
 end
 
+# Notes how the wheel turned over it, and the keys held.
+class WheelProbe < Widget
+  getter turns = [] of Tuple(Float32, Bool, Bool)
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 50_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @turns << {e.dy, e.mods.shift, e.mods.primary} if e.is_a?(Wheel)
+    true
+  end
+end
+
 # Loses the window's GPU device in each of its first three frames.
 class LossProbe < Widget
   getter frames = 0
@@ -780,6 +797,23 @@ def main : Int32
   other.close
   win.ui.focus(notes)
   puts "lost press: ok"
+
+  # The wheel, alone and with keys: MK_SHIFT 4, MK_CONTROL 8. Its place is on the screen.
+  wheel = WheelProbe.new
+  other = Window.new("smoke wheel", 200, 100, wheel)
+  other.step
+  o = LibWin::Point.new
+  LibWin.ScreenToClient(other.handle, pointerof(o))
+  spot = ((10 - o.x).to_i64 & 0xFFFF_i64) | (((10 - o.y).to_i64 & 0xFFFF_i64) << 16)
+  post(other, WM_MOUSEWHEEL, 120_u64 << 16, spot)
+  post(other, WM_MOUSEWHEEL, (120_u64 << 16) | 4_u64, spot)
+  post(other, WM_MOUSEWHEEL, (0xFF88_u64 << 16) | 8_u64, spot)
+  other.step
+  turns = [{1_f32, false, false}, {1_f32, true, false}, {-1_f32, false, true}]
+  fail("the wheel came as #{wheel.turns}, expected #{turns}") unless wheel.turns == turns
+  other.close
+  win.ui.focus(notes)
+  puts "wheel with keys: ok"
 
   # Timers: a repeating timer ticks while the loop steps, and stops once cancelled.
   ticks = 0

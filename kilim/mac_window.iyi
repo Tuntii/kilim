@@ -707,10 +707,17 @@ pub class MacWindow
   def wheel(e : Void*) : Nil
     x, y = position(e)
     dy = send_f64(e, "scrollingDeltaY")
+    mods = mods_of(modifiers(e))
+    # With Shift down macOS turns a mouse's wheel sideways; elsewhere it stays as it was.
+    dy = send_f64(e, "scrollingDeltaX") if dy == 0 && mods.shift
     precise = msg(Proc(Void*, Void*, Bool)).call(e, sel("hasPreciseScrollingDeltas"))
     dy *= 0.1 if precise
     return if dy == 0
-    @ui.dispatch Wheel.new(x, y, dy.to_f32)
+    @ui.dispatch Wheel.new(x, y, dy.to_f32, mods)
+  end
+
+  def mods_of(flags : UInt64) : Mods
+    Mods.new(shift: flags & MOD_SHIFT != 0, primary: flags & MOD_COMMAND != 0, word: flags & MOD_OPTION != 0)
   end
 
   def modifiers(e : Void*) : UInt64
@@ -724,7 +731,7 @@ pub class MacWindow
     code = msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode"))
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
-    mods = Mods.new(shift: flags & MOD_SHIFT != 0, primary: primary, word: flags & MOD_OPTION != 0)
+    mods = mods_of(flags)
     @pacer.restart_blink(clock_ms)
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
