@@ -17,9 +17,9 @@ import kilim/textbox::{Textbox}
 import kilim/window::{Window, BACKEND}
 
 # The window's first events (map, focus, expose) are over by then. On macOS AppKit is busy
-# for about six seconds after a program's first window opens.
+# for up to nine seconds after a program's first window opens (on CI's runners).
 SETTLE_MS = 1000
-FIRST_SETTLE_MS = {{ flag?(:darwin) ? 7000 : 1000 }}
+FIRST_SETTLE_MS = {{ flag?(:darwin) ? 12000 : 1000 }}
 WATCH_MS = 4000
 
 {% if flag?(:darwin) %}
