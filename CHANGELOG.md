@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.19.0](https://github.com/Tuntii/kilim/compare/v0.18.1...v0.19.0) (2026-12-23)
+
+### ⚠ BREAKING CHANGES
+
+* the optional second backend and the build flag that selected
+it are gone; the flag now has no effect and every program uses the system's own
+backend. Drop the flag from build commands, and the libraries it needed from
+what you install or ship. Code that imported that backend's modules or called
+its library through `win.handle` has to use the native window. On Linux that
+backend could also do what the X11 one cannot: run on Wayland without XWayland,
+follow the system's dark setting, scroll smoothly with a trackpad, paste very
+large text, run without an X server, and draw on displays that are not 24 or
+32-bit TrueColor.
+
+### Features
+
+* one native backend on each platform ([cb65f2a](https://github.com/Tuntii/kilim/commit/cb65f2a968aa208dc2c1f43b172d5c8cf3c1f579))
+
+### Bug Fixes
+
+* **windows:** timers fire on time ([d3fc74f](https://github.com/Tuntii/kilim/commit/d3fc74f2eca48eabee1a3d84ad32cf294c3d4873))
+
 ## [0.18.1](https://github.com/Tuntii/kilim/compare/v0.18.0...v0.18.1) (2026-12-23)
 
 ### Bug Fixes
