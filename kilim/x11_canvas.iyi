@@ -205,15 +205,32 @@ pub class X11Canvas < Canvas
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ft(font)
+    return unless cnt = place(s, f, (x * @density).round.to_f64, (y * @density).round.to_f64)
+    color(c)
+    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+  end
+
+  pub def text_ink(s : String, font : Font) : Rect
+    none = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
+    return none unless cnt = place(s, ft(font), 0.0, 0.0)
+    ext = Pointer(Float64).malloc(6_u64)
+    LibX11.cairo_glyph_extents(@cr, @glyphs, cnt, ext)
+    return none unless ext[2] > 0 && ext[3] > 0
+    d = @density.to_f64
+    Rect.new(((@glyphs[1] + ext[0]) / d).to_f32, ((@glyphs[2] + ext[1]) / d).to_f32, (ext[2] / d).to_f32, (ext[3] / d).to_f32)
+  end
+
+  # Fills @glyphs with s in f, its line's top left at (pen, top) in pixels, and sets f.
+  # How many there are; nil: none.
+  def place(s : String, f : FtFont, pen : Float64, top : Float64) : Int32?
     run = shaped(s, f)
     cnt = run.size // 3
-    return if cnt == 0
+    return nil if cnt == 0
     if cnt > @glyph_cap
       @glyph_cap = cnt * 2
       @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64)
     end
-    pen = (x * @density).round.to_f64
-    base = (y * @density).round.to_f64 + f.ascent
+    base = top + f.ascent
     i = 0
     while i < run.size
       @glyphs[i] = run.unsafe_fetch(i)
@@ -221,9 +238,8 @@ pub class X11Canvas < Canvas
       @glyphs[i + 2] = base + run.unsafe_fetch(i + 2)
       i += 3
     end
-    color(c)
     use(f)
-    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+    cnt
   end
 
   # s shaped in f: for each glyph its index (a UInt64's bits, as cairo_glyph_t has it)

@@ -1,12 +1,16 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, and the list they drag a row of.
+# turns, the list they drag a row of, and that text which changes leaves nothing behind.
 
 module examples/smoke_shared
 
 import std/time::{Time}
+import kilim/box::{Box, Axis}
+import kilim/canvas::{Canvas, Font}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
-import kilim/widget::{DragData, Sizing}
+import kilim/testing::{MemoryClipboard}
+import kilim/ui::{Ui}
+import kilim/widget::{DragData, Sizing, Widget}
 import kilim/window::{Window}
 
 # Counts the run loop's passes: it hands over inbox values once in each.
@@ -42,4 +46,41 @@ pub def drag_list(drops : Array(String)) : ListView
   list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
   list.sizing = Sizing.fixed(60_f32)
   list
+end
+
+# Marks piled under and over a letter, and Burmese: glyphs that reach out of their line.
+TALL_TEXTS = ["Z\u0349\u035a\u032f\u031e\u0320\u034d\u0332", "Z\u0306\u0302\u030c\u0303\u0308\u0304", "မြန်မာဘာသာ က္ကြွ"]
+
+# A label of such a text becomes "." by a partial repaint. What stays of the text, which a
+# repaint of the whole surface takes away, or nil. The block paints on c, 240x120, and
+# gives its pixels: a window would repaint all of itself to be read.
+pub def text_left(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  wrong = nil
+  fonts = [Font.new, Font.new(15_f32, true), Font.new(15_f32, spacing: 4_f32), Font.new(15_f32, leading: 9_f32)]
+  fonts.each_with_index do |font, k|
+    TALL_TEXTS.each_with_index do |s, i|
+      label = Label.new(s)
+      label.font = font
+      ui = Ui.new(Box.new(Axis::Column, [Label.new(" "), label] of Widget), c, MemoryClipboard.new)
+      ui.resize(240_f32, 120_f32)
+      partial = yield -> do
+        ui.prepare
+        ui.paint_damage
+        label.text = "."
+        ui.prepare
+        ui.paint_damage
+        nil
+      end
+      whole = yield -> do
+        ui.repaint_all
+        ui.frame
+        nil
+      end
+      n = 0
+      whole.each_with_index { |p, at| n += 1 unless partial[at] == p }
+      puts "text #{i} in font #{k}: #{n} pixels left" if n > 0
+      wrong = "#{n} pixels of text #{i} in font #{k} stay after it changed" if n > 0
+    end
+  end
+  wrong
 end

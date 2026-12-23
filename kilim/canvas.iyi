@@ -175,6 +175,13 @@ pub abstract class Canvas
     font.default? ? line_height : line_height * font.scale
   end
 
+  # Where s drawn at 0, 0 leaves pixels, in a font without spacing or leading. A backend
+  # whose glyphs can reach out of the line (piled marks, a fallback font's) says how far.
+  pub def text_ink(s : String, font : Font) : Rect
+    m = measure(s, font)
+    Rect.new(0_f32, 0_f32, m.w, m.h)
+  end
+
   # Text with letter spacing and/or leading, drawn on the core font (the backends'
   # `text` hands a non-plain font here). Without spacing it is one call, shifted
   # to centre the line in its leading.

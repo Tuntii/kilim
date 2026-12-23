@@ -261,6 +261,16 @@ pub class CgCanvas < Canvas
     m
   end
 
+  pub def text_ink(s : String, font : Font) : Rect
+    f = ct(font)
+    line = make_line(s, null, f.font, false)
+    b = glyph_bounds(line)
+    LibMac.CFRelease(line)
+    # No outline at all (spaces) answers an endless or empty box.
+    return Rect.new(0_f32, 0_f32, 0_f32, 0_f32) unless b.size.w > 0 && b.size.h > 0 && b.size.w < 1.0e6 && b.size.h < 1.0e6
+    Rect.new(b.origin.x.to_f32, (f.ascent - b.origin.y - b.size.h).to_f32, b.size.w.to_f32, b.size.h.to_f32)
+  end
+
   pub def line_height : Float32
     @height.to_f32
   end

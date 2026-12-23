@@ -47,6 +47,8 @@ end
 
 # Text layouts kept, the least lately used dropped first.
 LAYOUT_CACHE_MAX = 4096
+# The width and height a layout is made with: text does not wrap.
+LAYOUT_BOX = 100000_f32
 
 # D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges;
 # PER_PRIMITIVE: smooth curves and slants. Square edges take the first, rounded
@@ -814,6 +816,18 @@ pub class D2dCanvas < Canvas
     out
   end
 
+  pub def text_ink(s : String, font : Font) : Rect
+    t = layout(s, font)
+    m = LibDWrite::OverhangMetrics.new
+    # IDWriteTextLayout::GetOverhangMetrics, against the box the layout was made with.
+    hr = com(Proc(Void*, LibDWrite::OverhangMetrics*, Int32), slot(t.layout, 61)).call(t.layout, pointerof(m))
+    w = LAYOUT_BOX + m.right + m.left
+    h = LAYOUT_BOX + m.bottom + m.top
+    # No ink at all, as of spaces.
+    return Rect.new(0_f32, 0_f32, 0_f32, 0_f32) unless hr >= 0 && w > 0 && h > 0
+    Rect.new(-m.left, -m.top, w, h)
+  end
+
   def layout(s : String, font : Font = Font.new) : TextLayout
     key = {s, font.size, font.bold, font.face}
     # A hit moves to the end; the first entry is the one used least lately.
@@ -832,7 +846,7 @@ pub class D2dCanvas < Canvas
     tl = null
     # IDWriteFactory::CreateTextLayout(text, length, format, max_w, max_h, out)
     create = com(Proc(Void*, UInt16*, UInt32, Void*, Float32, Float32, Void**, Int32), slot(@dwrite, 18))
-    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), 100000_f32, 100000_f32, pointerof(tl)), "CreateTextLayout")
+    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), LAYOUT_BOX, LAYOUT_BOX, pointerof(tl)), "CreateTextLayout")
     m = LibDWrite::TextMetrics.new
     # IDWriteTextLayout::GetMetrics
     com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60)).call(tl, pointerof(m))
