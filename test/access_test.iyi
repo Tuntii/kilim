@@ -111,6 +111,8 @@ def main : Int32
   ], "names, roles and states"
 
   # test_rows
+  expect_eq Spot.new(k.tasks).chosen, nil, "no row chosen"
+  expect inside(k.ui, Spot.new(k.tasks)).empty?, "its rows are parts of it, not widgets in it"
   k.tasks.selected = 2
   expect_eq parts_said(k.tasks), [
     "Today|Header",
