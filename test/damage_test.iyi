@@ -22,6 +22,23 @@ import kilim/label::{Label}
 import kilim/textbox::{Textbox}
 import kilim/dropdown::{Dropdown}
 import kilim/scroll::{Scroll}
+import kilim/text_area::{TextArea}
+import kilim/number_field::{NumberField}
+import kilim/color_field::{ColorField}
+import kilim/slider::{Slider}
+import kilim/progress_bar::{ProgressBar}
+import kilim/toggle::{Toggle}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
+import kilim/panel::{Panel}
+import kilim/image_view::{ImageView}
+import kilim/split_pane::{SplitPane}
+import kilim/markdown_view::{MarkdownView}
+import kilim/list_view::{ListView, ListRow}
+import kilim/form::{Form}
+import kilim/menu::{Menu, MenuItem}
+import kilim/dialog::{confirm}
+import kilim/toast::{toast}
 import kilim/testing::*
 
 W = 320
@@ -399,11 +416,243 @@ def deep(d : Float32) : Nil
   end
 end
 
+# A widget between two labels in a window of its own. Each step has to show, by itself:
+# a change that asks for no frame would be seen only when something else is drawn.
+class Bench
+  getter ui : Ui
+  getter widget : Widget
+
+  def initialize(@name : String, @widget : Widget, density : Float32)
+    @pc = PixelCanvas.new(density)
+    root = Box.new(Axis::Column, [Label.new("above"), @widget, Label.new("below")] of Widget)
+    @ui = Ui.new(root, @pc, MemoryClipboard.new)
+    @ui.resize(W.to_f32, H.to_f32)
+    check(@ui, @pc, "#{@name}, first frame")
+  end
+
+  def step(what : String, &act : -> Nil) : Nil
+    act.call
+    r = check(@ui, @pc, "#{@name}, #{what}")
+    expect !r.nil?, "#{@name}, #{what}: it is drawn without anything else asking for a frame"
+  end
+
+  # What every widget can go through. greys: whether it looks different while disabled.
+  def common(greys : Bool = true) : Nil
+    if greys
+      step("disabled") { @widget.disabled = true }
+      step("enabled") { @widget.disabled = false }
+    end
+    step("another height") { @widget.sizing = Sizing.fixed(71_f32) }
+    step("styled") { @widget.style = "opacity: 0.5" }
+  end
+
+  def key(k : Key, shift : Bool = false) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new(shift: shift))
+  end
+
+  def type(s : String) : Nil
+    @ui.dispatch TextInput.new(s)
+  end
+
+  def move(x : Float32, y : Float32) : Nil
+    @ui.dispatch MouseMove.new(x, y)
+  end
+
+  def click(w : Widget) : Nil
+    x, y = centre(w)
+    press(@ui, x, y)
+  end
+
+  @pc : PixelCanvas
+end
+
+# Every widget of kilim, through each change it can show.
+def widgets(d : Float32) : Nil
+  button = Button.new("Save")
+  b = Bench.new("button", button, d)
+  b.step("focused") { b.ui.focus(button) }
+  b.step("primary") { button.primary = true }
+  b.step("under the pointer") { b.move(centre(button)[0], centre(button)[1]) }
+  b.common
+
+  label = Label.new("a few words that wrap")
+  b = Bench.new("label", label, d)
+  b.step("another font") { label.font = Font.new(20_f32, true) }
+  b.step("another text") { label.text = "a few words that are too long for the window and wrap" }
+  b.step("wrapped") { label.wrap = true }
+  b.common
+
+  check_box = Checkbox.new("Done")
+  b = Bench.new("checkbox", check_box, d)
+  b.step("checked") { check_box.checked = true }
+  b.common
+
+  toggle = Toggle.new("Wi-Fi")
+  b = Bench.new("toggle", toggle, d)
+  b.step("on") { toggle.checked = true }
+  b.step("off, by a click") { b.click(toggle) }
+  b.common
+
+  radio = RadioGroup.new(["Small", "Large"])
+  b = Bench.new("radio group", radio, d)
+  b.step("another option") { radio.selected = 1 }
+  b.step("focused") { b.ui.focus(radio) }
+  b.step("by a key") { b.key(Key::Up) }
+  b.step("under the pointer") { b.move(radio.option_rect(1).x + 4, radio.option_rect(1).y + 4) }
+  b.common
+
+  slider = Slider.new(0_f32, 100_f32, 40_f32)
+  b = Bench.new("slider", slider, d)
+  b.step("another value") { slider.value = 80_f32 }
+  b.step("focused") { b.ui.focus(slider) }
+  b.step("by a key") { b.key(Key::Left) }
+  b.step("by a click") { b.click(slider) }
+  b.common
+
+  bar = ProgressBar.new(0.2_f32)
+  b = Bench.new("progress bar", bar, d)
+  b.step("further") { bar.value = 0.7_f32 }
+  b.common
+
+  field = Textbox.new("Name")
+  b = Bench.new("textbox", field, d)
+  b.step("a text") { field.text = "some words" }
+  b.step("focused") { b.ui.focus(field) }
+  b.step("the caret goes out") { b.ui.blink }
+  b.step("the caret comes back") { b.ui.blink }
+  b.step("the caret elsewhere") { field.caret = 2 }
+  b.step("all selected") { field.select_all }
+  b.step("typed over") { b.type("x") }
+  b.common
+
+  area = TextArea.new("Notes")
+  area.sizing = Sizing.fixed(80_f32)
+  b = Bench.new("text area", area, d)
+  b.step("a text") { area.text = (1..20).map { |i| "line #{i} of the notes" }.join("\n") }
+  b.step("focused") { b.ui.focus(area) }
+  b.step("the caret goes out") { b.ui.blink }
+  b.step("the caret comes back") { b.ui.blink }
+  b.step("the caret elsewhere") { area.caret = 3 }
+  b.step("some selected") { area.select(2, 30) }
+  b.step("typed over") { b.type("x") }
+  b.step("scrolled") { b.ui.dispatch Wheel.new(centre(area)[0], centre(area)[1], -2_f32) }
+  b.common
+
+  number = NumberField.new(12.0, 6.0, 72.0)
+  b = Bench.new("number field", number, d)
+  b.step("another value") { number.value = 13.0 }
+  b.step("focused") { b.ui.focus(number) }
+  b.step("a step") { b.key(Key::Up) }
+  b.step("a text it does not take") { b.type("999") }
+  b.step("which it says") { b.key(Key::Enter) }
+  b.common
+
+  ink = ColorField.new(Color.new(229_u8, 72_u8, 77_u8))
+  b = Bench.new("colour field", ink, d)
+  b.step("another colour") { ink.value = Color.new(48_u8, 164_u8, 108_u8) }
+  b.step("focused") { b.ui.focus(ink) }
+  b.step("its picker opens") { b.key(Key::Down) }
+  b.step("another hue") { b.key(Key::PageUp) }
+  b.step("less colour") { b.key(Key::Left) }
+  b.step("its picker closes") { b.key(Key::Enter) }
+  b.common
+
+  drop = Dropdown.new(["Open", "Done"])
+  b = Bench.new("dropdown", drop, d)
+  b.step("another option") { drop.selected = 1 }
+  b.step("focused") { b.ui.focus(drop) }
+  b.step("opens") { b.key(Key::Enter) }
+  b.step("a key in it") { b.key(Key::Up) }
+  b.step("closes") { b.key(Key::Escape) }
+  b.common
+
+  tabs = Tabs.new(["One", "Two"], [Label.new("the first page"), Button.new("the second")] of Widget)
+  b = Bench.new("tabs", tabs, d)
+  b.step("another page") { tabs.selected = 1 }
+  b.step("focused") { b.ui.focus(tabs) }
+  b.step("by a key") { b.key(Key::Left) }
+  b.step("under the pointer") { b.move(tabs.tab_rect(1).x + 4, tabs.tab_rect(1).y + 4) }
+  b.common
+
+  inside = Label.new("in it")
+  panel = Panel.new([inside] of Widget)
+  b = Bench.new("panel", panel, d)
+  b.step("a background") { panel.background = Color.new(200_u8, 220_u8, 240_u8) }
+  b.step("a border") { panel.border = Color.new(20_u8, 20_u8, 20_u8) }
+  b.step("rounder") { panel.radius = 12_f32 }
+  b.step("more in it") { panel.add(Label.new("and this")) }
+  b.step("less in it") { panel.remove(inside) }
+  b.common
+
+  one = Image.new(2, 2, "\0" * 16)
+  picture = ImageView.new(one, Size.new(40_f32, 40_f32))
+  b = Bench.new("image", picture, d)
+  b.step("another image") { picture.image = Image.new(2, 2, "\xff" * 16) }
+  b.step("another size") { picture.size = Size.new(60_f32, 30_f32) }
+  b.step("rounder") { picture.radius = 8_f32 }
+  b.step("none") { picture.image = nil }
+  b.step("and back") { picture.image = one }
+  b.common(greys: false)
+
+  left = Label.new("left")
+  split = SplitPane.new(left, Label.new("right"), 120_f32, 20_f32, 20_f32)
+  b = Bench.new("split pane", split, d)
+  b.step("another place") { split.position = 160_f32 }
+  b.step("under the pointer") { b.move(centre(split.divider)[0], centre(split.divider)[1]) }
+  b.step("the pointer leaves") { b.move(1_f32, 1_f32) }
+  b.step("focused") { b.ui.focus(split.divider) }
+  b.step("by a key") { b.key(Key::Left) }
+  b.common
+
+  notes = MarkdownView.new("# Today\n\n- [x] water the *plants*\n- [ ] read [the docs](https://kilim.tuntii.com)")
+  b = Bench.new("Markdown view", notes, d)
+  b.step("all selected") { notes.select_all }
+  b.step("another text") { notes.text = "Something `else`" }
+  b.common
+
+  list = ListView.new
+  scroll = Scroll.new(list)
+  scroll.sizing = Sizing.fixed(120_f32)
+  b = Bench.new("list view", scroll, d)
+  b.step("rows") { list.rows = (1..30).map { |i| ListRow.new("row #{i}", i % 3 == 0 ? "more" : "", key: "k#{i}") } }
+  b.step("a row chosen") { list.selected = 1 }
+  b.step("focused") { b.ui.focus(list) }
+  b.step("by a key, out of view") { b.key(Key::PageDown) }
+  b.step("under the pointer") { b.move(scroll.bounds.x + 20, scroll.bounds.y + 60) }
+  b.step("scrolled") { b.ui.dispatch Wheel.new(scroll.bounds.x + 20, scroll.bounds.y + 60, -1_f32) }
+  b.step("fewer rows") { list.rows = [ListRow.new("the only one")] }
+  b.common
+
+  form = Form.new(["Name"], [Textbox.new("x")] of Widget)
+  b = Bench.new("form", form, d)
+  b.step("another field") { form.add("A longer label", Textbox.new("y")) }
+  b.common
+
+  host = Button.new("Right click")
+  host.menu = Menu.new { [MenuItem.new("Copy", nil, "Ctrl+C"), MenuItem.new("Wrap", nil, "", true)] }
+  b = Bench.new("context menu", host, d)
+  b.ui.focus(host)
+  b.step("opens") { b.key(Key::Menu) }
+  b.step("the next row") { b.key(Key::Down) }
+  b.step("closes") { b.key(Key::Escape) }
+
+  b = Bench.new("dialog", Label.new("behind"), d)
+  b.step("opens") { confirm(b.ui, "Delete it?", "It is gone for good.", "Delete") { } }
+  b.step("the other button") { b.key(Key::Tab) }
+  b.step("closes") { b.key(Key::Escape) }
+
+  b = Bench.new("message", Label.new("behind"), d)
+  b.step("comes") { toast(b.ui, "Synced 4 tasks") }
+  b.step("a second one") { toast(b.ui, "Not saved", bad: true) }
+  b.step("goes") { b.ui.close_toast(b.ui.toasts[0]) }
+end
+
 def main : Int32
   [1_f32, 1.25_f32, 1.5_f32].each do |d|
     neighbours(d)
     faded(d)
     deep(d)
+    widgets(d)
     run(d)
   end
   0
