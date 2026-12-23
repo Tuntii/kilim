@@ -187,7 +187,6 @@ pub class X11Window
     end
 
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
-    @scroll = X11Scroll.start(@dpy, @window)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
@@ -622,8 +621,10 @@ pub class X11Window
       # The move that enters the window comes as the EnterNotify alone. With no button down
       # a press still held is over: the window was hidden, and the release went elsewhere.
       @ui.mouse_lost if w[t == MOTION_NOTIFY ? 10 : 12] & BUTTONS_MASK == 0_u64
-      if t == ENTER_NOTIFY && (s = @scroll)
-        s.read_wheels
+      if t == ENTER_NOTIFY
+        # Not as the window opens: loading libXi would make its first frame later.
+        s = (@scroll ||= X11Scroll.start(@dpy, @window))
+        s.read_wheels if s
       end
       d = @canvas.density
       @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
