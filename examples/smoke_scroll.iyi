@@ -104,6 +104,7 @@ def main : Int32
   expect_eq probe.presses, [seen], "where the button went down, and the last move before it"
   mouse(w, MOVE_X, 3)
   mouse(w, WHEEL, 120)
+  expect(!w.ui.captured.nil?, "a move with the button held ended the press")
   mouse(w, LEFT, 0)
   sum = probe.turned
   expect(near?(sum, 1_f32), "one notch with the button held turned #{sum}")
@@ -111,6 +112,12 @@ def main : Int32
   sum = probe.turned
   expect(near?(sum, -1_f32), "one notch after that turned #{sum}")
   expect_eq probe.presses.size, 1, "presses"
+
+  # A press whose release went elsewhere (this one has none) ends with the next move.
+  w.inject MouseDown.new(seen[0], seen[1], MouseButton::Left)
+  expect(!w.ui.captured.nil?, "the press was not taken")
+  mouse(w, MOVE_X, 3)
+  expect(w.ui.captured.nil?, "the press goes on, though no button is down")
   w.close
   puts "scroll: ok"
   0

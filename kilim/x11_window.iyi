@@ -671,8 +671,11 @@ pub class X11Window
     y = (e + 14).as(Float64*).value.floor.to_f32 / d
     dy = s.turned(e)
     moved = dy == 0 || s.moved?(e)
+    held = s.held?(e)
     # Before a handler can close the display.
     LibX11.XFreeEventData(@dpy, ev)
+    # As for MotionNotify: the release of a press still held went elsewhere.
+    @ui.mouse_lost unless held
     @ui.dispatch MouseMove.new(x, y) if moved
     @ui.dispatch Wheel.new(x, y, dy) if dy != 0 && !@quit
   end
