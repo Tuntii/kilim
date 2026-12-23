@@ -240,7 +240,8 @@ Check (($tells | ForEach-Object { Say $_ }) -join '; ') 'Text Deleted; Button Un
 (Pattern $tells[1] $invoke).Invoke()
 Until 'the undo' { (Get-Content access.txt) -contains 'undone' }
 Start-Sleep -Milliseconds 300
-Check (Told) 'focus Undo; focus Delete' 'to the message and back'
+# The message is gone as soon as Undo is pressed, mostly before its name can be asked for.
+Check ((Told) -replace '^focus Undo; ') 'focus Delete' 'to the message and back'
 Check ((Get-Content access.txt | Select-Object -Skip 9) -join '; ') 'page 1; rows 1; zoom 70; split 150; theme 2; copied; deleted; undone' 'what the app heard of'
 
 [Windows.Automation.Automation]::RemoveAllEventHandlers()

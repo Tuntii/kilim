@@ -40,7 +40,9 @@ def main : Nil
     if u = front
       Kilim.confirm(u, "Delete it?", "It is gone for good.", "Delete") do
         say.call("deleted")
-        Kilim.toast(u, "Deleted", "Undo") { say.call("undone"); nil }
+        if v = front
+          Kilim.toast(v, "Deleted", "Undo") { say.call("undone"); nil }
+        end
         nil
       end
     end
