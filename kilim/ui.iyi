@@ -104,6 +104,7 @@ pub class Ui < Context
 
   # After a font size or pixel density change: every widget measures again.
   pub def drop_caches : Nil
+    @list.drop_inks
     @root.drop_caches
     if m = @modal
       m.drop_caches

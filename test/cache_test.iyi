@@ -5,7 +5,7 @@ module test/cache_test
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/widget::*
 import kilim/box::*
 import kilim/label::{Label}
@@ -24,19 +24,24 @@ class CountingCanvas < RecordCanvas
     @measures += 1
     Size.new(s.size * @char_w, 16_f32)
   end
+
+  # Recording a frame measures a text it has not drawn before, and asks for its ink (real
+  # canvases cache the measure). Taken back here: what is left is what layout measured.
+  pub def text_ink(s : String, font : Font) : Rect
+    @measures -= 1
+    Rect.new(0_f32, 0_f32, s.size * @char_w, 16_f32)
+  end
 end
 
 def texts(rc : RecordCanvas) : Array(String)
   rc.calls.select { |c| c.starts_with?("text ") }
 end
 
-# A frame, and how many measurements its layout made: recording the frame measures
-# each text it draws once more (real canvases cache that).
+# A frame, and how many measurements its layout made.
 def layout_measures(rc : CountingCanvas, ui : Ui) : Int32
-  rc.calls.clear
   n = rc.measures
   ui.frame
-  rc.measures - n - texts(rc).size
+  rc.measures - n
 end
 
 def main : Int32
@@ -124,6 +129,22 @@ def main : Int32
   ui2.drop_caches
   ui2.frame
   expect_eq dlg.cached_preferred(rc).w, 6 * 8_f32, "the modal is measured again"
+
+  # And the area repainted for a text: it is as wide as the text now is.
+  rc.char_w = 8_f32
+  word = Label.new("abcdefghij")
+  ui3 = Ui.new(Box.new(Axis::Column, [word] of Widget), rc, MemoryClipboard.new)
+  ui3.resize(300_f32, 100_f32)
+  ui3.prepare
+  rc.char_w = 12_f32
+  ui3.drop_caches
+  ui3.prepare
+  word.text = "."
+  if r = ui3.prepare
+    expect r.x + r.w >= word.bounds.x + 120, "a wider text is repainted to its end (#{r.x + r.w})"
+  else
+    expect false, "the changed text is repainted"
+  end
 
   puts "cache ok"
   0

@@ -6,7 +6,7 @@ module kilim/display_list
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/image::{Image}
 
 FILL   = 0_u8
@@ -31,6 +31,8 @@ PART_WASTE = 4096_f32
 # Past this many bytes of images, those no longer on screen are forgotten: a canvas
 # keeps its own copy of each it drew. About two 4K screens.
 IMAGES_MAX = 64_000_000_i64
+# How many texts' inks are kept; the oldest goes first.
+INKS_MAX = 4096
 # How far `parts` looks for the next command two frames share.
 RESYNC = 8
 
@@ -67,6 +69,7 @@ pub class DisplayList < Canvas
     @parts = [] of Rect
     @clips = [] of Rect
     @images = {} of UInt64 => Tuple(Image, Int64)
+    @inks = {} of Tuple(String, Float32, Bool, Float32, Float32, Face?) => Rect
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
@@ -244,22 +247,56 @@ pub class DisplayList < Canvas
     add(LINE, x1, y1, x2, y2, c, "", Rect.new(x, y, (x2 - x1).abs + 1, (y2 - y1).abs + 1).inset(-1_f32))
   end
 
-  # Glyphs may reach a little past their advance and line height.
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     text(x, y, s, c, Font.new)
   end
 
-  # Bold glyphs reach a little further: the ink is padded by more.
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
+    r = ink_of(s, font)
+    add(TEXT, x, y, 0_f32, 0_f32, c, s, Rect.new(x + r.x, y + r.y, r.w, r.h), font)
+  end
+
+  # Where s drawn at 0, 0 can leave pixels: its line and its glyphs. Kept, as every frame
+  # asks again for all the text it shows.
+  def ink_of(s : String, font : Font) : Rect
+    key = {s, font.size, font.bold, font.spacing, font.leading, font.face}
+    if r = @inks[key]?
+      return r
+    end
     # A leading below the face's own draws glyphs above and below the line (spaced_text
     # centres them); a negative spacing draws characters past both ends of the measure.
+    core = font.core
     lh = line_height(font)
-    core = line_height(font.core)
+    ch = line_height(core)
+    dy = (lh - ch) / 2
     out = font.spacing < 0 ? -font.spacing * (s.size - 1) : 0_f32
-    ink = Rect.new(x - out, y + Math.min(0_f32, (lh - core) / 2), measure(s, font).w + 2 * out, Math.max(lh, core))
-    ink = ink.inset(font.bold ? -3_f32 : -2_f32)
-    add(TEXT, x, y, 0_f32, 0_f32, c, s, ink, font)
+    r = Rect.new(-out, Math.min(0_f32, dy), measure(s, font).w + 2 * out, Math.max(lh, ch))
+    if font.spacing == 0
+      r = join(r, ink_at(0_f32, dy, s, core))
+    else
+      x = 0_f32
+      s.each_char do |c|
+        t = c.to_s
+        r = join(r, ink_at(x, dy, t, core))
+        x += measure(t, core).w + font.spacing
+      end
+    end
+    # Smoothed edges and rounding to pixels go a little further; bold ones more.
+    r = r.inset(font.bold ? -3_f32 : -2_f32)
+    @inks.shift? if @inks.size >= INKS_MAX
+    @inks[key] = r
+    r
+  end
+
+  # Text measures otherwise from now on.
+  pub def drop_inks : Nil
+    @inks.clear
+  end
+
+  def ink_at(x : Float32, y : Float32, s : String, core : Font) : Rect
+    k = @real.text_ink(s, core)
+    Rect.new(x + k.x, y + k.y, k.w, k.h)
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
@@ -338,6 +375,7 @@ pub class DisplayList < Canvas
     @cmds.clear
     @was.clear
     @images.clear
+    @inks.clear
     @image_bytes = 0_i64
   end
 
@@ -397,5 +435,6 @@ pub class DisplayList < Canvas
   # The images drawn and not forgotten, each with the last frame that drew it.
   @images : Hash(UInt64, Tuple(Image, Int64))
   @image_bytes : Int64 = 0_i64
+  @inks : Hash(Tuple(String, Float32, Bool, Float32, Float32, Face?), Rect)
   @frame : Int64 = 0_i64
 end

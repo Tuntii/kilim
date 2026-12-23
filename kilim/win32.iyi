@@ -318,6 +318,14 @@ lib ::LibDWrite
     line_count : UInt32
   end
 
+  # How far the ink reaches past each edge of the layout box; negative inside it.
+  struct OverhangMetrics
+    left : Float32
+    top : Float32
+    right : Float32
+    bottom : Float32
+  end
+
   fun DWriteCreateFactory(type : UInt32, riid : LibD2D::Guid*, out : Void**) : Int32
 end
 

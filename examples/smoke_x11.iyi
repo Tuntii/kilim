@@ -9,7 +9,7 @@ module examples/smoke_x11
 import kilim/x11::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import examples/smoke_files::{check_file_dialogs}
-import examples/smoke_shared::{restless_loop, drag_list}
+import examples/smoke_shared::{restless_loop, drag_list, text_left}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -864,6 +864,20 @@ def main : Int32
   expect(kp5.texts == ["ğ"], "with a dead XMODIFIERS input method ğ typed #{kp5.texts}")
   w5.close
   puts "input method fallback: ok"
+
+  # Text whose glyphs reach out of its line leaves nothing behind when it changes.
+  surf = LibX11.cairo_image_surface_create(0, 240, 120)
+  ink = X11Canvas.new(surf, 1_f32)
+  wrong = text_left(ink) do |paint|
+    paint.call
+    LibX11.cairo_surface_flush(surf)
+    px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+    Array(UInt32).new(240 * 120) { |i| px[i] }
+  end
+  ink.close
+  LibX11.cairo_surface_destroy(surf)
+  expect(wrong.nil?, "#{wrong}")
+  puts "text ink: ok"
 
   LibX11.XCloseDisplay(dpy)
   puts "smoke ok"
