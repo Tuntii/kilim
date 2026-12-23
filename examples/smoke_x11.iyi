@@ -12,7 +12,7 @@ import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, a
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
 import examples/smoke_files::{check_file_dialogs, check_links}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, text_left}
+import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -894,7 +894,7 @@ def main : Int32
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   surf = LibX11.cairo_image_surface_create(0, 240, 120)
   ink = X11Canvas.new(surf, 1_f32)
-  wrong = text_left(ink) do |paint|
+  wrong = ink_off(ink) do |paint|
     paint.call
     LibX11.cairo_surface_flush(surf)
     px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
@@ -903,7 +903,7 @@ def main : Int32
   ink.close
   LibX11.cairo_surface_destroy(surf)
   expect(wrong.nil?, "#{wrong}")
-  puts "text ink: ok"
+  puts "text ink, picker: ok"
 
   LibX11.XCloseDisplay(dpy)
   puts "smoke ok"

@@ -1,16 +1,19 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, the list they drag a row of, a number field held on its arrow, and that text which
-# changes leaves nothing behind.
+# turns, the list they drag a row of, a number field held on its arrow, that text which
+# changes leaves nothing behind, and the colours of a colour picker.
 
 module examples/smoke_shared
 
 import std/time::{Time}
 import kilim/box::{Box, Axis}
 import kilim/button::{Button}
-import kilim/canvas::{Canvas, Font}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/checkbox::{Checkbox}
+import kilim/color_field::{ColorField, Picker}
+import kilim/css::{Stylesheet}
 import kilim/dropdown::{Dropdown}
 import kilim/event::*
+import kilim/geom::{Rect}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
@@ -163,4 +166,48 @@ pub def text_left(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
     end
   end
   wrong
+end
+
+# What is wrong with the colours an open picker shows, or nil: gradients with a clear end one
+# over the other, and the board under what is not solid. The block is as text_left's.
+pub def picker_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  f = ColorField.new(Color.hex("#40804080"), true)
+  ui = Ui.new(Box.new(Axis::Column, [f] of Widget), c, MemoryClipboard.new)
+  sheet = Stylesheet.parse("color-field::swatch { radius: 0; border-width: 0; } color-picker { padding: 4; gap: 4; } " \
+                           "color-picker::plane { width: 120; height: 36; radius: 0; } color-picker::bar { radius: 0; }")
+  return sheet.to_s unless sheet.is_a?(Stylesheet)
+  ui.stylesheet = sheet
+  ui.resize(240_f32, 120_f32)
+  px = yield -> do
+    ui.frame
+    ui.focus(f)
+    ui.dispatch KeyDown.new(Key::Down, Mods.new)
+    ui.repaint_all
+    ui.frame
+    nil
+  end
+  p = ui.overlay
+  return "Down opened no picker" unless p.is_a?(Picker)
+  r = p.plane
+  hue = p.bar(0)
+  solid = p.bar(1)
+  wrong = nil
+  [{"white", r.x, r.y, "#ffffff"}, {"half the colour", r.x + 60, r.y, "#80ff80"}, {"the hue", r.x + 119, r.y, "#00ff00"},
+   {"half as bright", r.x + 119, r.y + 18, "#008000"}, {"black", r.x, r.y + 35, "#000000"}, {"black, too", r.x + 119, r.y + 35, "#000000"},
+   {"yellow", hue.x + 20, hue.y + 6, "#ffff00"}, {"blue", hue.x + 80, hue.y + 6, "#0000ff"},
+   {"the board", solid.x, solid.y + 2, "#ffffff"}, {"its grey", solid.x + 8, solid.y + 2, "#c3c7c3"}, {"the solid end", solid.x + 119, solid.y + 2, "#408040"},
+   {"the swatch", f.bounds.x + f.bounds.w - 21, f.bounds.y + 9, "#9fbf9f"}].each do |what, x, y, want|
+    at = px[y.to_i * 240 + x.to_i]
+    w = Color.hex(want)
+    # A pixel is up to half a step of the gradient off: 7 of 255.
+    off = {16 => w.r, 8 => w.g, 0 => w.b}.any? { |shift, v| (((at >> shift) & 0xFF_u32).to_i - v.to_i).abs > 12 }
+    wrong = "#{what} is #{(at & 0xFFFFFF_u32).to_s(16)} in the picker, not #{want}" if off
+    puts wrong if off
+  end
+  wrong
+end
+
+# text_left, then picker_off.
+pub def ink_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint }
 end

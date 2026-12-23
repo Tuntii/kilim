@@ -15,6 +15,7 @@ pub import kilim/button
 pub import kilim/checkbox
 pub import kilim/textbox
 pub import kilim/number_field
+pub import kilim/color_field
 pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
@@ -143,6 +144,16 @@ pub def number(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil
   n.sizing = sizing
   styled(n, id, classes, style, disabled)
   n
+end
+
+# A colour the user types (#e5484d) or picks: a press on its swatch, or Down, opens a picker.
+# With `alpha` it may be less than solid (#e5484d80). on_change runs when the user changed the
+# colour: on Enter, on leaving the field and at each move in the picker, not while typing.
+pub def color(value : String | Kilim::Canvas::Color = "#000000", alpha : Bool = false, on_change : (Kilim::Canvas::Color -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::ColorField::ColorField
+  c = Kilim::ColorField::ColorField.new(value.is_a?(String) ? Kilim::Canvas::Color.hex(value) : value, alpha, on_change)
+  c.sizing = sizing
+  styled(c, id, classes, style, disabled)
+  c
 end
 
 pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::TextArea::TextArea

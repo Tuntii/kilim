@@ -10,8 +10,8 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/style::{Cursor}
-import kilim/css::{HOVER, ACTIVE, DISABLED, INVALID}
-import kilim/textbox::{Textbox}
+import kilim/css::{HOVER, ACTIVE, DISABLED}
+import kilim/read_field::{ReadField, pace}
 
 # Why a text is not taken.
 pub enum Problem
@@ -27,17 +27,10 @@ end
 # three of 0.1 are 0.3. Up to here a Float64 holds each such count.
 LIMIT        = 9_007_199_254_740_992_i64
 MAX_DECIMALS =                         9
-# The mark's room beside itself.
-MARK_GAP = 4_f32
 
 # The states an arrow is drawn in; disabled: the value is at that end.
 @[SafeReach("set before the first parallel task starts, then only read")]
 ARROW_STATES = [0_u8, HOVER, HOVER | ACTIVE, DISABLED]
-
-# How many steps the nth repeat of a held key or arrow takes.
-def pace(n : Int32) : Int32
-  n < 10 ? 1 : n < 20 ? 2 : n < 40 ? 5 : 10
-end
 
 def decimals_of(x : Float64) : Int32
   d = 0
@@ -49,11 +42,9 @@ def decimals_of(x : Float64) : Int32
   d
 end
 
-pub class NumberField < Textbox
+pub class NumberField < ReadField
   # Says in the app's words why a typed text (the second argument) was not taken.
   property explain : (Problem, String -> String)? = nil
-  # What is typed now is not taken: `number:invalid`, and the mark.
-  getter invalid : Bool = false
 
   def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
     super("", "")
@@ -68,10 +59,6 @@ pub class NumberField < Textbox
     @units = units(value).clamp(@low, @high)
     @sizing = Sizing.fit
     show
-  end
-
-  pub def invalid? : Bool
-    @invalid
   end
 
   pub def value : Float64
@@ -101,10 +88,8 @@ pub class NumberField < Textbox
     "#{s}.#{rest.to_s.rjust(@decimals, '0').rstrip('0')}"
   end
 
-  # The value's text in the field, and nothing typed.
-  def show : Nil
-    s = written(@units)
-    self.text = s if text != s
+  pub def written : String
+    written(@units)
   end
 
   # The count s stands for, or why it is not taken.
@@ -142,12 +127,17 @@ pub class NumberField < Textbox
     n
   end
 
-  def reason(p : Problem, s : String) : String
+  pub def taken?(s : String) : Bool
+    !read(s).is_a?(Problem)
+  end
+
+  pub def refusal(s : String) : String
+    p = read(s)
+    return "" unless p.is_a?(Problem)
     if f = @explain
       return f.call(p, s)
     end
-    s = s.strip
-    s = "#{s[0, 24]}…" if s.size > 25
+    s = brief(s)
     why = case p
           when Problem::Empty     then "A number is needed"
           when Problem::NotNumber then "\"#{s}\" is not a number"
@@ -159,21 +149,9 @@ pub class NumberField < Textbox
     "#{why}. #{written(@units)} stays."
   end
 
-  # Takes what is typed, or brings the value back and says why. False: it was not taken.
-  def commit(ui : Context) : Bool
-    typed = text
-    n = read(typed)
-    if n.is_a?(Problem)
-      show
-      ui.tell(self, reason(n, typed))
-      return false
-    end
-    take(n)
-    true
-  end
-
-  pub def settle(ui : Context) : Nil
-    enabled? ? commit(ui) : show
+  pub def accept(s : String) : Nil
+    n = read(s)
+    take(n) unless n.is_a?(Problem)
   end
 
   # A change by the user: on_change runs if the value moved.
@@ -194,18 +172,6 @@ pub class NumberField < Textbox
     take((n + k * @by).clamp(@low, @high))
   end
 
-  def changed : Nil
-    super
-    bad = read(text).is_a?(Problem)
-    return if bad == @invalid
-    @invalid = bad
-    state_changed
-  end
-
-  pub def state_bits : UInt8
-    @invalid ? super | INVALID : super
-  end
-
   pub def style_type : String
     "number"
   end
@@ -218,14 +184,8 @@ pub class NumberField < Textbox
     part == "arrow" ? ARROW_STATES : super
   end
 
-  def mark_size : Size
-    p = part_style("mark")
-    Size.new(part_size(p.width, 14_f32), part_size(p.height, 14_f32))
-  end
-
-  # The mark's place is always kept, so the text does not move when it shows.
   def tail : Float32
-    mark_size.w + MARK_GAP + part_style("arrow").width
+    super + part_style("arrow").width
   end
 
   # As wide as its longest value; without a bound, as nine digits.
@@ -276,11 +236,7 @@ pub class NumberField < Textbox
     super
     b = bounds
     ax = b.x + b.w - part_style("arrow").width
-    if @invalid
-      m = mark_size
-      p = part_style("mark")
-      p.faded(c) { draw_bang(c, Rect.new(ax - MARK_GAP - m.w, b.y + (b.h - m.h) / 2, m.w, m.h), p.background, p.color) }
-    end
+    draw_mark(c, ax)
     return unless ax < b.x + b.w
     draw_arrow(c, 1, Rect.new(ax, b.y + 2, b.x + b.w - ax - 2, b.h / 2 - 2))
     draw_arrow(c, -1, Rect.new(ax, b.y + b.h / 2, b.x + b.w - ax - 2, b.h / 2 - 2))
@@ -337,12 +293,6 @@ pub class NumberField < Textbox
         step(e.key.up? ? pace(@repeats) : -pace(@repeats))
       when Key::PageUp   then step(10)
       when Key::PageDown then step(-10)
-      when Key::Enter
-        # A number it takes is also the dialog's OK.
-        return !commit(ui)
-      when Key::Escape
-        return false if text == written(@units)
-        show
       else
         return super
       end

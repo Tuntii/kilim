@@ -119,6 +119,7 @@ Override what your widget needs; the defaults do nothing.
 | `menu_press(x, y) : Bool`, `menu_anchor` | A right click at x, y is about to open the widget's [`menu`](widgets.md#context-menu): choose what it is for, or return `false` for none there. `menu_anchor` is where it opens from the keyboard; `nil` for none now. A list selects a row in one and gives its rect in the other. |
 | `settle(ui)` | The user turned elsewhere: a press outside the widget, a shortcut, or the focus went. A widget that holds back what is typed takes it now. |
 | `held(n) : Bool` | The button that pressed the widget is still down: after 400 ms, then every 50 ms, while you return `true`. |
+| `escaped` | Escape is about to close the widget, a popup: one that changes something while it is open takes it back. |
 | `drag_start`, `accepts_drop?`, `drop`, ... | Drag and drop: see [Drag and drop](drag-and-drop.md). |
 
 `ui.tell(self, "100 is more than 72")`, from `handle` or `settle`, shows a short

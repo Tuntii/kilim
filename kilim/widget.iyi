@@ -625,6 +625,10 @@ pub abstract class Widget
   pub def settle(ui : Context) : Nil
   end
 
+  # Esc is about to close this popup: it takes back what was done in it.
+  pub def escaped : Nil
+  end
+
   # The button that pressed this widget is still down: called after HOLD_MS and then every
   # HOLD_EVERY_MS, n counting from 1, while it answers true.
   pub def held(n : Int32) : Bool

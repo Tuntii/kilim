@@ -146,7 +146,7 @@ braces can also sit inside an indented block (`label { color: muted }` under
 | `.primary` | a widget with that class |
 | `#sidebar` | the widget with that id |
 | `*` | every widget |
-| `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:invalid` | a widget under the pointer, pressed, focused, a checked checkbox or toggle, a [disabled](widgets.md#disabled-widgets) widget, or a [number field](widgets.md#number-field) with a text it does not take |
+| `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:invalid` | a widget under the pointer, pressed, focused, a checked checkbox or toggle, a [disabled](widgets.md#disabled-widgets) widget, or a [number](widgets.md#number-field) or [colour field](widgets.md#colour-field) with a text it does not take |
 | `column#sidebar button` | a button anywhere inside `#sidebar` |
 | `row > button` | a button that is a direct child of a row |
 
@@ -380,6 +380,7 @@ slider::fill
 | `label` | color, font |
 | `textbox`, `text-area` | background, color, border-color, radius, padding, muted-color (the placeholder), min-width, height |
 | `number` | as a textbox, but muted-color is its arrows' |
+| `color-field` | as a textbox; its open picker `color-picker`: background, border-color, radius, padding, gap |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
 | `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
@@ -393,7 +394,7 @@ slider::fill
 
 Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
-`textbox`, `number`, `text-area`, `panel` and `dialog` draw a shadow; `row` and `column`
+`textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel` and `dialog` draw a shadow; `row` and `column`
 only when they have a background. A context menu has the font of the widget it
 belongs to, but the window's colours.
 
@@ -437,6 +438,8 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `scroll`, `text-area`, `dropdown-list`, `menu` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `number` | `selection`, `caret`, `arrow` (each of the two: `color`, `background`, `radius`; `width: 0` hides them), `mark` (beside a text it does not take: `background`, and `color` for the sign in it) |
+| `color-field` | `selection`, `caret`, `mark` (as a number field's), `swatch` (`width`, `height`, `radius`, `border-color`) |
+| `color-picker` | `plane` (`width`, `height`, `radius`), `bar` (the hue's, and the one for transparency: `height`, `radius`), `thumb` (`width`, `border-color`, `border-width`) |
 | `dropdown` | `arrow` (`color`) |
 | `split-divider` | `line`, `grip` (`width`, `height`, `background`, `radius`); the pointer catches the whole divider, its `min-width` |
 | `menu-item` | `mark` (the tick: `color`), `shortcut` (`color`, font, and padding on its left) |

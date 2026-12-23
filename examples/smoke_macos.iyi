@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, text_left}
+import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -644,7 +644,7 @@ def main : Int32
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = CgCanvas.new
   ink.resize(240, 120)
-  wrong = text_left(ink) do |paint|
+  wrong = ink_off(ink) do |paint|
     ink.begin_frame
     paint.call
     ink.end_frame
@@ -652,7 +652,7 @@ def main : Int32
   end
   ink.close
   fail(wrong) if wrong
-  puts "text ink: ok"
+  puts "text ink, picker: ok"
 
   # Drag and drop with real NSEvents: the first row of a list dragged below the second.
   drops = [] of String

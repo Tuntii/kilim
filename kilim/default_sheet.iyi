@@ -110,25 +110,26 @@ pub DEFAULT_CSS = <<-CSS
   list-view::header { color: widget(muted-color); }
 
   *::scrollbar { width: 6; background: var(--scrollbar); }
-  textbox::selection, number::selection, text-area::selection { background: var(--selection); }
-  textbox::caret, number::caret, text-area::caret { background: widget(color); }
+  textbox::selection, number::selection, color-field::selection, text-area::selection { background: var(--selection); }
+  textbox::caret, number::caret, color-field::caret, text-area::caret { background: widget(color); }
   number::arrow { width: 22; color: widget(muted-color); radius: var(--half-radius); }
   number::arrow:hover { background: var(--button-hover); color: widget(color); }
   number::arrow:active { background: var(--button-pressed); }
   number::arrow:disabled { background: transparent; color: var(--disabled-border); }
-  number::mark { width: 14; height: 14; background: var(--invalid); color: widget(background); }
+  number::mark, color-field::mark { width: 14; height: 14; background: var(--invalid); color: widget(background); }
+  color-field::swatch { width: 18; height: 18; radius: var(--half-radius); border-color: var(--border); }
   dropdown::arrow { color: var(--muted); }
 
   label.muted { color: var(--muted); }
 
-  textbox, number, text-area {
+  textbox, number, color-field, text-area {
     background: var(--button-bg); border-color: var(--border); radius: var(--radius);
     padding: 8; min-width: 120; height: 30; cursor: text;
   }
-  number { min-width: 80; }
+  number, color-field { min-width: 80; }
   text-area { height: 90; }
-  textbox:focus, number:focus, text-area:focus { border-color: var(--focus-ring); }
-  number:invalid { border-color: var(--invalid); }
+  textbox:focus, number:focus, color-field:focus, text-area:focus { border-color: var(--focus-ring); }
+  number:invalid, color-field:invalid { border-color: var(--invalid); }
 
   list-view { padding: 4 8; }
 
@@ -150,6 +151,11 @@ pub DEFAULT_CSS = <<-CSS
 
   form { gap: 8; }
 
+  color-picker { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
+  color-picker::plane { width: 216; height: 140; radius: var(--half-radius); }
+  color-picker::bar { height: 12; radius: var(--pill); }
+  color-picker::thumb { width: 14; border-color: #ffffff; border-width: 2; }
+
   split-divider { min-width: 9; cursor: ew-resize; }
   split-divider::line { width: 1; background: var(--border); }
   split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
@@ -168,9 +174,10 @@ pub DEFAULT_CSS = <<-CSS
      :active or :focus. */
   *:disabled { color: var(--disabled); muted-color: var(--disabled); accent-color: var(--disabled); cursor: default; }
   button:disabled, button.primary:disabled, dropdown:disabled, checkbox:disabled, radio-group:disabled,
-  progress-bar:disabled, textbox:disabled, number:disabled, text-area:disabled {
+  progress-bar:disabled, textbox:disabled, number:disabled, color-field:disabled, text-area:disabled {
     background: var(--disabled-bg); border-color: var(--disabled-border); color: var(--disabled);
   }
+  color-field:disabled::swatch { opacity: 0.4; }
   toggle:disabled, slider:disabled { background: var(--disabled-border); border-color: var(--disabled-border); }
   toggle:disabled::knob { background: mix(var(--on-accent), var(--bg), 0.5); }
   slider:disabled::thumb { background: var(--disabled-bg); }
