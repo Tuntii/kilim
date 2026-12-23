@@ -14,8 +14,8 @@ import kilim/widget::*
 KEY_STEP = 10_f32
 
 # The line. A widget of its own: Tab stops at it, and a press in a pane is not one on it.
-class Divider < Widget
-  def split : SplitPane
+pub class Divider < Widget
+  pub def split : SplitPane
     parent.as(SplitPane)
   end
 
@@ -118,12 +118,12 @@ pub class SplitPane < Widget
   end
 
   # at, as far as the two minimums let it in a split w wide.
-  def fit(at : Float32, w : Float32, line : Float32) : Float32
+  pub def fit(at : Float32, w : Float32, line : Float32) : Float32
     Math.max(Math.min(at, w - line - @min_second), Math.min(@min_first, Math.max(w - line, 0_f32)))
   end
 
   # The user moved the line to at.
-  def move(at : Float32) : Nil
+  pub def move(at : Float32) : Nil
     line = @divider.bounds.w
     at = fit(at.round, bounds.w, line)
     # Where it is seen: in a small window not at @position, which stays.
@@ -133,7 +133,7 @@ pub class SplitPane < Widget
   end
 
   # The user is done with a move: on_change, if there was one.
-  def told : Nil
+  pub def told : Nil
     return if @position == @told
     @told = @position
     if f = @on_change

@@ -3,6 +3,7 @@
 module kilim/text_area
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
@@ -15,6 +16,7 @@ pub class TextArea < Widget
   property caret_visible : Bool = true
   property on_change : (String -> Nil)?
   getter offset : Float32 = 0_f32
+  getter placeholder : String
 
   def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil)
     @edit = TextEdit.new
@@ -64,6 +66,44 @@ pub class TextArea < Widget
     @edit.select_all
     @upstream = false
     horizontal
+  end
+
+  # Selects [from, upto) with the caret at its end. Not a user edit: no on_change.
+  pub def select(from : Int32, upto : Int32) : Nil
+    @edit.select(from, upto)
+    @upstream = false
+    horizontal
+  end
+
+  # For a screen reader: the text with its caret, its lines as they are seen, and where
+  # [from, upto) of it is, also where that is scrolled out of sight.
+  pub def edit : TextEdit
+    @edit
+  end
+
+  pub def lines : Array(Line)
+    @lines
+  end
+
+  pub def text_rects(from : Int32, upto : Int32) : Array(Rect)
+    found = [] of Rect
+    return found unless c = @canvas
+    (line_of(from)..line_of(upto)).each do |k|
+      a = Math.max(from, @lines[k].start)
+      b = Math.min(upto, @lines[k].stop)
+      next if a >= b
+      x = x_in(k, a, c)
+      found << Rect.new(@bounds.x + style.padding.l + x, line_y(k), x_in(k, b, c) - x, @lh)
+    end
+    found
+  end
+
+  # The caret's place nearest to x, y.
+  pub def index_at(x : Float32, y : Float32) : Int32
+    c = @canvas
+    return 0 unless c
+    l = @lines[line_at(y)]
+    @edit.index_near(c, l.start, l.stop, x - @bounds.x - style.padding.l)
   end
 
   pub def focusable? : Bool
@@ -154,7 +194,7 @@ pub class TextArea < Widget
 
   # The visual line of the caret. At a soft break the index is both the end of one line
   # and the start of the next; @upstream picks the end (after End, or a click past it).
-  def caret_line : Int32
+  pub def caret_line : Int32
     i = @edit.cursor
     lo = line_of(i)
     lo -= 1 if @upstream && lo > 0 && @lines[lo - 1].stop == i
@@ -162,7 +202,7 @@ pub class TextArea < Widget
   end
 
   # The last line that starts at or before index i (binary search).
-  def line_of(i : Int32) : Int32
+  pub def line_of(i : Int32) : Int32
     lo = 0
     hi = @lines.size - 1
     while lo < hi
@@ -312,7 +352,7 @@ pub class TextArea < Widget
     when Wheel
       scroll_to(@offset - e.dy * WHEEL_STEP)
     when TextInput
-      @edit.insert(e.text)
+      @edit.insert(lf(e.text))
       edited
       true
     when KeyDown

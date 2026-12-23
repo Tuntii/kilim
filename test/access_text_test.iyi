@@ -1,0 +1,154 @@
+# A field's text as a screen reader walks through it: by letter, word, line and paragraph.
+
+module test/access_text_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/ui::{Ui}
+import kilim/box::{Box, Axis}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/access::{Spot}
+import kilim/access_text::*
+import kilim/theme::*
+import kilim/testing::*
+
+def window(w : Widget, wide : Float32 = 400_f32) : Ui
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(wide, 200_f32)
+  ui.frame
+  ui
+end
+
+def stretch(w : Widget, from : Int32, upto : Int32 = from) : Stretch
+  Stretch.new(Spot.new(w), from, upto)
+end
+
+# What a reader says of the unit that i is in.
+def around(w : Widget, i : Int32, u : Unit) : String
+  s = stretch(w, i)
+  s.expand(u)
+  s.text
+end
+
+# How far a stretch gets, and what it holds then.
+def moved(s : Stretch, u : Unit, n : Int32) : String
+  "#{s.move(u, n)} #{s.text}"
+end
+
+def main : Int32
+  # test_a_line_by_its_words
+  t = Textbox.new("", "Write the docs, now")
+  window(t)
+  expect_eq [0, 3, 5, 6, 10, 14, 15, 16, 19].map { |i| around(t, i, Unit::Word) }, ["Write ", "Write ", "Write ", "the ", "docs", ", ", ", ", "now", "now"], "a word has the spaces after it; at the end it is the last one"
+  expect_eq around(t, 7, Unit::Line), "Write the docs, now", "a field is one line"
+  expect_eq around(t, 7, Unit::Paragraph), "Write the docs, now", "and one paragraph"
+  expect_eq around(t, 7, Unit::All), "Write the docs, now", "all of it"
+
+  # test_by_its_letters
+  expect_eq around(t, 0, Unit::Character), "W", "a letter"
+  expect_eq around(t, 19, Unit::Character), "", "none at the end"
+  odd = Textbox.new("", "ae\u0301👍🏽b")
+  window(odd)
+  expect_eq around(odd, 1, Unit::Character), "e\u0301", "a letter with its sign is one"
+  s = stretch(odd, 0)
+  s.expand(Unit::Character)
+  expect_eq moved(s, Unit::Character, 2), "2 👍🏽", "and so is an emoji"
+
+  # test_moving_a_word_along
+  s = stretch(t, 0, 6)
+  expect_eq moved(s, Unit::Word, 2), "2 docs", "two on"
+  expect_eq moved(s, Unit::Word, 10), "2 now", "as far as it goes"
+  expect_eq moved(s, Unit::Word, 1), "0 now", "and stays there"
+  expect_eq moved(s, Unit::Word, -3), "-3 the ", "back"
+  expect_eq moved(s, Unit::Character, 1), "1 h", "from its start, by another unit"
+  expect_eq moved(s, Unit::All, 1), "0 h", "there is only one text"
+
+  # test_moving_a_caret_along
+  s = stretch(t, 8)
+  expect_eq moved(s, Unit::Word, 1), "1 ", "an empty stretch stays one"
+  expect_eq s.from, 10, "at the next word"
+  s = stretch(t, 8)
+  s.move(Unit::Word, -1)
+  expect_eq s.from, 6, "back to where its own begins"
+  s = stretch(t, 18)
+  expect_eq moved(s, Unit::Character, 5), "1 ", "to the end, which is a place for a caret"
+  expect_eq s.from, 19, "the end"
+  expect_eq moved(s, Unit::Character, -1), "-1 ", "and back: what Backspace takes"
+  s.expand(Unit::Character)
+  expect_eq s.text, "w", "is read before it goes"
+  expect_eq stretch(t, 0).move(Unit::Character, -1), 0, "nothing before the start"
+
+  # test_moving_an_end
+  s = stretch(t, 6, 10)
+  expect_eq s.move_end(1, Unit::Word, 1), 1, "its end"
+  expect_eq s.text, "the docs", "one word more"
+  expect_eq s.move_end(0, Unit::Character, 1), 1, "its start"
+  expect_eq s.text, "he docs", "a letter less"
+  expect_eq s.move_end(0, Unit::Word, 9), 4, "past the other end"
+  expect_eq [s.from, s.upto], [19, 19], "takes that along"
+  s = stretch(t, 6, 10)
+  s.move_end(1, Unit::Word, -9)
+  expect_eq [s.from, s.upto], [0, 0], "and the other way round"
+  s = stretch(t, 0, 5)
+  s.put_end(1, 10)
+  expect_eq s.text, "Write the ", "to a given place"
+  s.put_end(0, 12)
+  expect_eq [s.from, s.upto], [12, 12], "past the other end, too"
+
+  # test_a_text_that_got_shorter
+  s = stretch(t, 6, 19)
+  t.text = "Hi"
+  expect_eq s.text, "", "nothing of it is left"
+  expect_eq [s.from, s.upto], [2, 2], "it is at the end now"
+  expect_eq stretch(t, 0, 2).text(1), "H", "no more than asked for"
+
+  # test_selecting
+  t.text = "Write the docs"
+  stretch(t, 6, 9).select
+  expect_eq t.selected_text, "the", "a reader selects"
+  expect_eq t.caret, 9, "the caret at its end"
+  expect_eq stretch_at_user(Spot.new(t)).text, "the", "and finds it again"
+  stretch(t, 3).select
+  expect_eq t.caret, 3, "or only moves the caret"
+  expect_eq t.selected_text, "", "with nothing selected"
+  at = stretch_at_user(Spot.new(t))
+  expect_eq [at.from, at.upto], [3, 3], "an empty stretch at the caret"
+
+  # test_where_it_is
+  # The test canvas has 8 units a letter, lines of 16.
+  b = t.bounds
+  r = stretch(t, 6, 9).rects
+  expect_eq r.size, 1, "one place"
+  expect_eq [r[0].x, r[0].w, r[0].h], [b.x + PADDING + 48, 24_f32, 16_f32], "under its letters"
+  expect stretch(t, 3).rects.empty?, "a caret has no size"
+  expect_eq stretch_under(Spot.new(t), b.x + PADDING + 49, b.y + 5).from, 6, "and the other way: what is under a point"
+
+  # test_a_text_of_many_lines
+  a = TextArea.new
+  a.text = "one two\n\nthree\n"
+  ui = window(a)
+  expect_eq [0, 7, 8, 9, 15].map { |i| around(a, i, Unit::Line) }, ["one two\n", "one two\n", "\n", "three\n", ""], "lines, with what ends them; the last is empty"
+  expect_eq [3, 7, 8].map { |i| around(a, i, Unit::Word) }, ["one ", "\n", "\n"], "a line's end is a word of its own"
+  s = stretch(a, 0, 8)
+  expect_eq moved(s, Unit::Line, 2), "2 three\n", "two lines down"
+  expect_eq moved(s, Unit::Line, 2), "1 ", "one more, the empty one"
+  r = stretch(a, 4, 12).rects
+  expect_eq r.map { |x| [x.x - a.bounds.x - PADDING, x.y - a.bounds.y - PADDING, x.w] }, [[32_f32, 0_f32, 24_f32], [0_f32, 32_f32, 24_f32]], "a place on each line that has something of it"
+  expect_eq stretch_under(Spot.new(a), a.bounds.x + PADDING + 17, a.bounds.y + PADDING + 33).from, 11, "a letter two lines down"
+
+  # test_a_line_that_wraps
+  a = TextArea.new
+  a.text = "aaaa bbbb cccc"
+  ui = window(a, 10 * 8 + 2 * PADDING)
+  expect_eq around(a, 2, Unit::Line), "aaaa bbbb ", "a line as it is seen"
+  expect_eq around(a, 2, Unit::Paragraph), "aaaa bbbb cccc", "a paragraph is all of them"
+  ui.focus(a)
+  ui.dispatch KeyDown.new(Key::End, Mods.new)
+  s = stretch_at_user(Spot.new(a))
+  s.expand(Unit::Line)
+  expect_eq s.text, "aaaa bbbb ", "with the caret at the end of a line, that one, not the next"
+  0
+end
+
+exit main

@@ -1,7 +1,7 @@
 # Answers Windows when a screen reader (Narrator, NVDA, JAWS) asks what is in the window:
 # kilim/access through UI Automation. The window is the root; the widgets a reader is told
-# of are its children, whatever rows and columns they stand in, and a list's rows are the
-# list's. Nothing here runs before something asks.
+# of are its children, whatever rows and columns they stand in, or a dialog's, and the rows
+# of a list are the list's. Nothing here runs before something asks.
 
 @[Unsafe("hands objects of its own to Windows through COM")]
 module kilim/win_access
@@ -13,14 +13,16 @@ import std/static_array
 import kilim/win32::*
 import kilim/geom::{Rect}
 import kilim/ui::{Ui}
-import kilim/list_view::{ListView}
+import kilim/color_field::{ColorField}
 import kilim/access::*
+import kilim/access_text::*
 
 # Loaded at the first call, so that an app nobody asks does not pay for them.
 @[Link(ldflags: "/DELAYLOAD:uiautomationcore.dll /DELAYLOAD:oleaut32.dll uiautomationcore.lib oleaut32.lib delayimp.lib")]
 @[Link("ole32")]
 @[Link("user32")]
 lib ::LibUia
+  fun UiaGetReservedNotSupportedValue(to : Void**) : Int32
   fun UiaHostProviderFromHwnd(window : Void*, to : Void**) : Int32
   fun UiaReturnRawElementProvider(window : Void*, wp : UInt64, lp : Int64, provider : Void*) : Int64
   fun UiaRaiseAutomationEvent(provider : Void*, event : Int32) : Int32
@@ -36,11 +38,14 @@ end
 
 # What an element answers to, two words each: IUnknown and IRawElementProviderSimple,
 # IRawElementProviderFragment, IRawElementProviderFragmentRoot, IInvokeProvider,
-# IToggleProvider, IValueProvider, ISelectionProvider, ISelectionItemProvider.
+# IToggleProvider, IValueProvider, ISelectionProvider, ISelectionItemProvider,
+# IRangeValueProvider, IExpandCollapseProvider, ITextProvider, ITextRangeProvider.
 IIDS = [0x4332_86FD_D6DD_68D1_u64, 0x4CD2_A2DE_BE9A_6686_u64, 0x439C_8359_F706_3DA8_u64, 0x877D_9A29_C5BB_9792_u64,
         0x40A9_AB8F_620C_E2A5_u64, 0x589B_5975_3CDE_CB86_u64, 0x47A2_E18E_54FC_B24B_u64, 0xA299_75E7_CBEC_D3B4_u64,
         0x433C_C4F4_56D0_0BD0_u64, 0x9208_7EA5_521A_36A8_u64, 0x4201_6FB3_C793_5180_u64, 0x4AF6_DB3A_F77D_74B1_u64,
-        0x48D4_3BDF_FB8B_03AF_u64, 0x68E1_3B79_651A_36BD_u64, 0x452D_B2D4_2ACA_D808_u64, 0xB267_D11A_FF91_07A4_u64]
+        0x48D4_3BDF_FB8B_03AF_u64, 0x68E1_3B79_651A_36BD_u64, 0x452D_B2D4_2ACA_D808_u64, 0xB267_D11A_FF91_07A4_u64,
+        0x4691_33E6_36DC_7AEF_u64, 0x333D_4B27_E72B_E1AF_u64, 0x4A98_CAB0_D847_D3A5_u64, 0x24AD_595C_B4EC_328C_u64,
+        0x4367_63F3_3589_C92C_u64, 0xF27C_B753_A6AD_BB99_u64, 0x46F8_C355_5347_AD7B_u64, 0x632F_5833_9090_F5AF_u64]
 SIMPLE    = 0
 FRAGMENT  = 1
 ROOT      = 2
@@ -49,22 +54,30 @@ TOGGLE    = 4
 VALUE     = 5
 SELECTION = 6
 ITEM      = 7
+RANGE     = 8
+EXPAND    = 9
+TEXT      = 10
+STRETCH   = 11
 
 # UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_INVALIDOPERATION
 GONE    = -2147220991
 OFF     = -2147220992
 REFUSED = -2146233079
 
-FOCUS_CHANGED = 20005
+FOCUS_CHANGED     = 20005
+SELECTION_CHANGED = 20014
+TEXT_CHANGED      = 20015
 
-# A place in the window as Windows holds it: a COM object. It is kept in KEPT until
-# Windows lets go of it, as the collector does not see that Windows has it.
+# A place in the window as Windows holds it, or a stretch of a field's text: a COM object.
+# It is kept in KEPT until Windows lets go of it, as the collector does not see that
+# Windows has it.
 class Element
   getter access : WinAccess
   # nil: the window itself.
   getter spot : Spot?
+  getter stretch : Stretch?
 
-  def initialize(@access : WinAccess, @spot : Spot?)
+  def initialize(@access : WinAccess, @spot : Spot?, @stretch : Stretch? = nil)
     @refs = Atomic(Int32).new(1)
     # For each interface a pointer to its methods and one back to here.
     @faces = Pointer(Void*).malloc(2_u64 * METHODS.size)
@@ -97,16 +110,20 @@ class Element
 
   # Does it have interface i?
   def face?(i : Int32) : Bool
+    return i == STRETCH if @stretch
     return true if i <= FRAGMENT
     s = @spot
     return i == ROOT unless s
     case s.role
-    when Role::Button              then i == INVOKE
-    when Role::CheckBox            then i == TOGGLE
-    when Role::Edit, Role::Spinner then i == VALUE
-    when Role::List                then i == SELECTION
-    when Role::Row                 then i == ITEM
-    else                                false
+    when Role::Button                          then i == INVOKE
+    when Role::MenuItem                        then i == INVOKE || (i == TOGGLE && !s.checked.nil?)
+    when Role::CheckBox                        then i == TOGGLE
+    when Role::Edit, Role::Spinner             then i == VALUE || i == TEXT || (i == EXPAND && s.widget.is_a?(ColorField))
+    when Role::DropDown                        then i == VALUE || i == EXPAND
+    when Role::Slider, Role::Divider           then i == VALUE || i == RANGE
+    when Role::List, Role::Tabs, Role::Choices then i == SELECTION
+    when Role::Row, Role::Tab, Role::Choice    then i == ITEM
+    else                                            false
     end
   end
 
@@ -124,12 +141,16 @@ class Element
     case id
     when 30003 then number(to, control(s.role))
     when 30005 then text(to, s.name)
+    # The keys that do the same.
+    when 30006 then text(to, s.shortcut) unless s.shortcut.empty?
     when 30008 then bool(to, (at = focus(@access.ui)) ? at.same?(s) : false)
-    when 30009 then bool(to, s.enabled? && s.role != Role::Header)
+    when 30009 then bool(to, s.reachable?)
     when 30010 then bool(to, s.enabled?)
     # In the views without decoration.
     when 30016, 30017 then bool(to, true)
     when 30103        then bool(to, !s.invalid?)
+    # A dialog?
+    when 30174 then bool(to, s.role == Role::Dialog)
     # The row's number, and of how many.
     when 30152, 30153
       if at = s.position
@@ -140,25 +161,24 @@ class Element
 
   # The place in a direction: 0 up, 1 next, 2 previous, 3 the first in it, 4 the last in it.
   def beside(way : Int32) : Element?
+    ui = @access.ui
     s = @spot
-    unless s
-      inside = spots(@access.ui)
-      return way < 3 ? nil : @access.element(inside[way == 3 ? 0 : inside.size - 1]?)
-    end
-    w = s.widget
     if way >= 3
-      return nil unless w.is_a?(ListView) && s.row < 0 && !w.rows.empty?
-      return @access.element(Spot.new(w, way == 3 ? 0 : w.rows.size - 1))
+      n = s ? s.parts : 0
+      return @access.element(s.part(way == 3 ? 0 : n - 1)) if s && n > 0
+      all = inside(ui, s)
+      return @access.element(all[way == 3 ? 0 : all.size - 1]?)
     end
+    return nil unless s
+    return Element.new(@access, above(ui, s)) if way == 0
+    d = way == 1 ? 1 : -1
     if s.row >= 0
-      return @access.element(Spot.new(w)) if way == 0
-      i = s.row + (way == 1 ? 1 : -1)
-      return i >= 0 && w.is_a?(ListView) && i < w.rows.size ? @access.element(Spot.new(w, i)) : nil
+      i = s.row + d
+      return i >= 0 && i < Spot.new(s.widget).parts ? @access.element(s.part(i)) : nil
     end
-    return Element.new(@access, nil) if way == 0
-    all = spots(@access.ui)
+    all = inside(ui, above(ui, s))
     return nil unless at = all.index { |o| o.same?(s) }
-    at += way == 1 ? 1 : -1
+    at += d
     at < 0 ? nil : @access.element(all[at]?)
   end
 end
@@ -218,6 +238,11 @@ def bool(to : UInt64*, b : Bool) : Nil
   to[1] = b ? 0xFFFF_u64 : 0_u64
 end
 
+def real(to : UInt64*, v : Float64) : Nil
+  to[0] = 5_u64
+  (to + 1).as(Float64*).value = v
+end
+
 def text(to : UInt64*, s : String) : Nil
   to[0] = 8_u64
   to[1] = LibUia.SysAllocString(wide(s).to_unsafe).address
@@ -232,8 +257,44 @@ def control(r : Role?) : Int32
   when Role::Spinner  then 50016
   when Role::List     then 50008
   when Role::Row      then 50007
-  else                     50020
+  when Role::Tabs     then 50018
+  when Role::Tab      then 50019
+  when Role::Choice   then 50013
+  when Role::DropDown then 50003
+  when Role::Slider   then 50015
+  when Role::Menu     then 50009
+  when Role::MenuItem then 50011
+  when Role::Dialog   then 50033
+  when Role::Divider, Role::Separator then 50038
+  when Role::Choices, Role::Group     then 50026
+  else                                     50020
   end
+end
+
+# A SAFEARRAY of objects, each as its interface i. It takes a hold of its own of each.
+def vector(all : Array(Element), i : Int32) : Void*
+  a = LibUia.SafeArrayCreateVector(13_u16, 0, all.size.to_u32)
+  all.each_with_index do |e, k|
+    at = k
+    LibUia.SafeArrayPutElement(a, pointerof(at), e.face(i))
+    e.let_go
+  end
+  a
+end
+
+# A pixel of the screen as a place in the window.
+def place(a : WinAccess, x : Float64, y : Float64) : Tuple(Float32, Float32)
+  p = LibWin::Point.new
+  LibUia.ClientToScreen(a.window, pointerof(p))
+  {((x - p.x) / a.density).to_f32, ((y - p.y) / a.density).to_f32}
+end
+
+# And r the other way round: left, top, width, height in pixels of the screen.
+def pixels(a : WinAccess, r : Rect) : Array(Float64)
+  d = a.density
+  p = LibWin::Point.new
+  LibUia.ClientToScreen(a.window, pointerof(p))
+  [p.x + (r.x * d).to_f64, p.y + (r.y * d).to_f64, (r.w * d).to_f64, (r.h * d).to_f64]
 end
 
 def code(f : P) : Void* forall P
@@ -249,7 +310,7 @@ def methods(own : Array(Void*)) : Void**
     i = -1
     # IUnknown
     i = SIMPLE if id[0] == 0_u64 && id[1] == 0x4600_0000_0000_00C0_u64
-    8.times { |k| i = k if IIDS[2 * k] == id[0] && IIDS[2 * k + 1] == id[1] && e.face?(k) }
+    12.times { |k| i = k if IIDS[2 * k] == id[0] && IIDS[2 * k + 1] == id[1] && e.face?(k) }
     if i < 0
       to.value = Pointer(Void).new(0_u64)
       # E_NOINTERFACE
@@ -282,6 +343,9 @@ def simple : Void**
           when 10002 then VALUE
           when 10001 then SELECTION
           when 10010 then ITEM
+          when 10003 then RANGE
+          when 10005 then EXPAND
+          when 10014 then TEXT
           else            -1
           end
       to.value = null
@@ -345,14 +409,7 @@ def fragment : Void**
         GONE
       else
         if s = e.spot
-          r = s.rect
-          d = e.access.density
-          p = LibWin::Point.new
-          LibUia.ClientToScreen(e.access.window, pointerof(p))
-          to[0] = p.x + (r.x * d).to_f64
-          to[1] = p.y + (r.y * d).to_f64
-          to[2] = (r.w * d).to_f64
-          to[3] = (r.h * d).to_f64
+          pixels(e.access, s.rect).each_with_index { |v, i| to[i] = v }
         end
         0
       end
@@ -365,9 +422,8 @@ def fragment : Void**
       if !e.there?
         GONE
       else
-        if s = e.spot
-          e.access.ui.focus(s.widget)
-        end
+        s = e.spot
+        e.access.ui.focus(s.widget) if s && s.widget.focusable?
         0
       end
     end),
@@ -385,11 +441,8 @@ def root : Void**
       if !e.there?
         GONE
       else
-        a = e.access
-        p = LibWin::Point.new
-        LibUia.ClientToScreen(a.window, pointerof(p))
-        s = at(a.ui, ((x - p.x) / a.density).to_f32, ((y - p.y) / a.density).to_f32)
-        give(to, Element.new(a, s), FRAGMENT)
+        p = place(e.access, x, y)
+        give(to, Element.new(e.access, at(e.access.ui, p[0], p[1])), FRAGMENT)
       end
     end),
     # GetFocus
@@ -419,7 +472,7 @@ def invoke : Void**
     # Invoke: at the next pass of the loop, as what the app does then may take long.
     code(->(me : Face) do
       done(element(me)) do |s, ui|
-        ui.after(0) { s.press(ui); nil }
+        ui.after(0) { s.press(ui) if s.there?(ui); nil }
         true
       end
     end),
@@ -453,8 +506,169 @@ def value : Void**
     # get_IsReadOnly
     code(->(me : Face, to : Int32*) do
       s = element(me).spot
-      flag(to, s ? !s.enabled? : true)
+      flag(to, s ? !s.enabled? || s.edit.nil? : true)
     end),
+  ])
+end
+
+# The answer about a place that is still there.
+def asked(me : Face, & : Element, Spot -> Nil) : Int32
+  e = element(me)
+  s = e.spot
+  return GONE unless s && e.there?
+  yield e, s
+  0
+end
+
+def number_of(me : Face, to : Float64*, & : Tuple(Float64, Float64, Float64) -> Float64) : Int32
+  to.value = 0.0
+  asked(me) do |e, s|
+    if r = s.range
+      to.value = yield r
+    end
+  end
+end
+
+def range : Void**
+  methods([
+    # SetValue, get_Value, get_IsReadOnly
+    code(->(me : Face, v : Float64) { done(element(me)) { |s, ui| s.set(ui, v) } }),
+    code(->(me : Face, to : Float64*) { number_of(me, to) { |r| r[0] } }),
+    code(->(me : Face, to : Int32*) { asked(me) { |e, s| flag(to, !s.enabled?) } }),
+    # get_Maximum, get_Minimum, get_LargeChange, get_SmallChange
+    code(->(me : Face, to : Float64*) { number_of(me, to) { |r| r[2] } }),
+    code(->(me : Face, to : Float64*) { number_of(me, to) { |r| r[1] } }),
+    code(->(me : Face, to : Float64*) { number_of(me, to) { |r| (r[2] - r[1]) / 10 } }),
+    code(->(me : Face, to : Float64*) { number_of(me, to) { |r| (r[2] - r[1]) / 100 } }),
+  ])
+end
+
+def expand : Void**
+  methods([
+    # Expand, Collapse
+    code(->(me : Face) { done(element(me)) { |s, ui| s.expand(ui, true) } }),
+    code(->(me : Face) { done(element(me)) { |s, ui| s.expand(ui, false) } }),
+    # get_ExpandCollapseState
+    code(->(me : Face, to : Int32*) { asked(me) { |e, s| flag(to, s.expanded(e.access.ui) == true) } }),
+  ])
+end
+
+def piece(e : Element, t : Stretch) : Element
+  Element.new(e.access, e.spot, t)
+end
+
+def text_face : Void**
+  methods([
+    # GetSelection: a caret alone is an empty stretch. GetVisibleRanges: all of it, seen or not.
+    code(->(me : Face, to : Void**) { asked(me) { |e, s| to.value = vector([piece(e, stretch_at_user(s))], STRETCH) } }),
+    code(->(me : Face, to : Void**) { asked(me) { |e, s| to.value = vector([piece(e, whole_text(s))], STRETCH) } }),
+    # RangeFromChild: a field has none.
+    code(->(me : Face, child : Void*, to : Void**) { give(to, nil, STRETCH) }),
+    # RangeFromPoint: two Float64, by reference as they are 16 bytes.
+    code(->(me : Face, at : Float64*, to : Void**) do
+      asked(me) do |e, s|
+        p = place(e.access, at[0], at[1])
+        give(to, piece(e, stretch_under(s, p[0], p[1])), STRETCH)
+      end
+    end),
+    # get_DocumentRange
+    code(->(me : Face, to : Void**) { asked(me) { |e, s| give(to, piece(e, whole_text(s)), STRETCH) } }),
+    # get_SupportedTextSelection: one at a time
+    code(->(me : Face, to : Int32*) { flag(to, true) }),
+  ])
+end
+
+# TextUnit_..: a format, a page and the document are all of the text.
+def unit(u : Int32) : Unit
+  case u
+  when 0 then Unit::Character
+  when 2 then Unit::Word
+  when 3 then Unit::Line
+  when 4 then Unit::Paragraph
+  else        Unit::All
+  end
+end
+
+# The answer about a stretch of a text that is still there.
+def walked(me : Face, & : Element, Stretch -> Nil) : Int32
+  e = element(me)
+  t = e.stretch
+  return GONE unless t && e.there?
+  yield e, t
+  0
+end
+
+# A stretch Windows hands back, if it is one of ours.
+def other(p : Face) : Stretch?
+  p.address != 0_u64 && p[0] == METHODS[STRETCH].address ? element(p).stretch : nil
+end
+
+def end_of(t : Stretch, which : Int32) : Int32
+  which == 0 ? t.from : t.upto
+end
+
+def stretch_face : Void**
+  methods([
+    # Clone
+    code(->(me : Face, to : Void**) { walked(me) { |e, t| give(to, piece(e, Stretch.new(t.spot, t.from, t.upto)), STRETCH) } }),
+    # Compare, CompareEndpoints
+    code(->(me : Face, o : Face, to : Int32*) do
+      walked(me) do |e, t|
+        n = other(o)
+        flag(to, !n.nil? && n.spot.same?(t.spot) && n.from == t.from && n.upto == t.upto)
+      end
+    end),
+    code(->(me : Face, which : Int32, o : Face, its : Int32, to : Int32*) do
+      return REFUSED unless n = other(o)
+      walked(me) { |e, t| to.value = end_of(t, which) - end_of(n, its) }
+    end),
+    # ExpandToEnclosingUnit
+    code(->(me : Face, u : Int32) { walked(me) { |e, t| t.expand(unit(u)) } }),
+    # FindAttribute, FindText: not offered
+    code(->(me : Face, id : Int32, v : UInt64*, back : Int32, to : Void**) { give(to, nil, STRETCH) }),
+    code(->(me : Face, s : UInt16*, back : Int32, any : Int32, to : Void**) { give(to, nil, STRETCH) }),
+    # GetAttributeValue: nothing is said of fonts and colours. An IUnknown that stands for it.
+    code(->(me : Face, id : Int32, to : UInt64*) do
+      to[0] = 13_u64
+      LibUia.UiaGetReservedNotSupportedValue((to + 1).as(Void**))
+    end),
+    # GetBoundingRectangles: four Float64 for each line
+    code(->(me : Face, to : Void**) do
+      walked(me) do |e, t|
+        all = t.rects
+        a = LibUia.SafeArrayCreateVector(5_u16, 0, (4 * all.size).to_u32)
+        i = 0
+        all.each do |r|
+          pixels(e.access, r).each do |v|
+            n = v
+            LibUia.SafeArrayPutElement(a, pointerof(i), pointerof(n).as(Void*))
+            i += 1
+          end
+        end
+        to.value = a
+      end
+    end),
+    # GetEnclosingElement
+    code(->(me : Face, to : Void**) { walked(me) { |e, t| give(to, Element.new(e.access, e.spot), SIMPLE) } }),
+    # GetText: -1 is all of it
+    code(->(me : Face, most : Int32, to : Void**) do
+      walked(me) { |e, t| to.value = LibUia.SysAllocString(wide(most < 0 ? t.text : t.text(most)).to_unsafe) }
+    end),
+    # Move, MoveEndpointByUnit, MoveEndpointByRange
+    code(->(me : Face, u : Int32, n : Int32, to : Int32*) { walked(me) { |e, t| to.value = t.move(unit(u), n) } }),
+    code(->(me : Face, which : Int32, u : Int32, n : Int32, to : Int32*) { walked(me) { |e, t| to.value = t.move_end(which, unit(u), n) } }),
+    code(->(me : Face, which : Int32, o : Face, its : Int32) do
+      return REFUSED unless n = other(o)
+      walked(me) { |e, t| t.put_end(which, end_of(n, its)) }
+    end),
+    # Select, AddToSelection, RemoveFromSelection
+    code(->(me : Face) { walked(me) { |e, t| t.select } }),
+    code(->(me : Face) { REFUSED }),
+    code(->(me : Face) { REFUSED }),
+    # ScrollIntoView: the caret's place always is
+    code(->(me : Face, top : Int32) { 0 }),
+    # GetChildren
+    code(->(me : Face, to : Void**) { walked(me) { |e, t| to.value = vector(Array(Element).new, SIMPLE) } }),
   ])
 end
 
@@ -462,24 +676,10 @@ def selection : Void**
   methods([
     # GetSelection
     code(->(me : Face, to : Void**) do
-      e = element(me)
       to.value = null
-      s = e.spot
-      w = s ? s.widget : nil
-      if w.is_a?(ListView) && e.there?
-        i = w.selected
-        a = LibUia.SafeArrayCreateVector(13_u16, 0, i ? 1_u32 : 0_u32)
-        if i
-          row = Element.new(e.access, Spot.new(w, i))
-          first = 0
-          # It takes a hold of its own.
-          LibUia.SafeArrayPutElement(a, pointerof(first), row.face(SIMPLE))
-          row.let_go
-        end
-        to.value = a
-        0
-      else
-        GONE
+      asked(me) do |e, s|
+        i = s.chosen
+        to.value = vector(i ? [Element.new(e.access, s.part(i))] : Array(Element).new, SIMPLE)
       end
     end),
     # get_CanSelectMultiple, get_IsSelectionRequired
@@ -510,20 +710,33 @@ def item : Void**
 end
 
 # In the order of IIDS.
-METHODS = [simple, fragment, root, invoke, toggle, value, selection, item]
+METHODS = [simple, fragment, root, invoke, toggle, value, selection, item, range, expand, text_face, stretch_face]
 
 # What Windows was told last of the place the user is at.
 struct Told
   getter spot : Spot
   getter name : String
   getter value : String?
+  # What a slider stands at.
+  getter number : Float64?
   getter checked : Bool?
+  getter expanded : Bool?
   getter invalid : Bool
+  # A field's text, by its version, and its caret and selection.
+  getter version : Int32
+  getter caret : Tuple(Int32, Int32)
 
-  def initialize(@spot : Spot)
+  def initialize(@spot : Spot, ui : Ui)
     @name = @spot.name
-    @value = @spot.value
+    e = @spot.edit
+    # Not a long text at each pass.
+    @value = e ? nil : @spot.value
+    r = @spot.range
+    @number = r ? r[0] : nil
+    @version = e ? e.version : 0
+    @caret = e ? {e.cursor, e.anchor || e.cursor} : {0, 0}
     @checked = @spot.checked
+    @expanded = @spot.expanded(ui)
     @invalid = @spot.invalid?
   end
 end
@@ -574,27 +787,37 @@ pub class WinAccess
       @told = nil
       return
     end
-    now = Told.new(s)
+    now = Told.new(s, @ui)
     was = @told
     @told = now
     # A row with another text is another row to the user.
     if was && was.spot.same?(s) && (s.row < 0 || was.name == now.name)
       tell_changes(s, was, now)
     else
-      e = Element.new(self, s)
-      LibUia.UiaRaiseAutomationEvent(e.face(SIMPLE), FOCUS_CHANGED)
-      e.let_go
+      happened(s, FOCUS_CHANGED)
     end
+  end
+
+  def happened(s : Spot, event : Int32) : Nil
+    e = Element.new(self, s)
+    LibUia.UiaRaiseAutomationEvent(e.face(SIMPLE), event)
+    e.let_go
   end
 
   def tell_changes(s : Spot, was : Told, now : Told) : Nil
     changed(s, 30005) { |to, old| text(to, old ? was.name : now.name) } if was.name != now.name
-    # A reader says each letter typed by itself; told of the value too, it reads the whole
-    # text again at every one.
-    if was.value != now.value && !(s.role == Role::Edit && (now.value || "").size > (was.value || "").size)
+    if was.number != now.number
+      changed(s, 30047) { |to, old| real(to, (old ? was.number : now.number) || 0.0) }
+    elsif was.value != now.value
       changed(s, 30045) { |to, old| text(to, (old ? was.value : now.value) || "") }
     end
+    if was.version != now.version
+      changed(s, 30045) { |to, old| text(to, s.value || "") unless old }
+      happened(s, TEXT_CHANGED)
+    end
+    happened(s, SELECTION_CHANGED) if was.version != now.version || was.caret != now.caret
     changed(s, 30086) { |to, old| number(to, (old ? was.checked : now.checked) ? 1 : 0) } if was.checked != now.checked
+    changed(s, 30070) { |to, old| number(to, (old ? was.expanded : now.expanded) ? 1 : 0) } if was.expanded != now.expanded
     changed(s, 30103) { |to, old| bool(to, !(old ? was.invalid : now.invalid)) } if was.invalid != now.invalid
   end
 

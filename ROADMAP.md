@@ -196,11 +196,10 @@ month whose items run out early starts the next one.
 
 ### September 2027: accessibility
 
-1. docs: accessibility design (roles, names, focus, actions).
-2. feat(win32): UI Automation for basic widgets.
-3. feat(win32): UI Automation for text fields.
-4. feat(macos): NSAccessibility for basic widgets.
-5. feat: a high-contrast theme, and a keyboard-only pass over every widget.
+1. feat(macos): NSAccessibility.
+2. feat(x11): AT-SPI.
+3. feat(win32): UI Automation for the Markdown view.
+4. feat: a high-contrast theme, and a keyboard-only pass over every widget.
 
 ### October 2027: packaging
 

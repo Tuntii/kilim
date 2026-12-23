@@ -13,12 +13,19 @@ import kilim/scroll::{Scroll}
 import kilim/theme::*
 
 # The open list: a column of rows on a white card; it scrolls when the window cuts it.
-class Popup < Scroll
+pub class Popup < Scroll
   # The row to scroll into view at the next layout; -1 for none.
   property show_row : Int32 = -1
 
-  def initialize(rows : Array(Widget))
+  getter dropdown : Dropdown
+
+  def initialize(@dropdown : Dropdown, rows : Array(Widget))
     super(Box.new(Axis::Column, rows))
+  end
+
+  # Where option i is.
+  pub def option_rect(i : Int32) : Rect
+    @child.children[i].bounds
   end
 
   pub def preferred(c : Canvas) : Size
@@ -193,19 +200,19 @@ pub class Dropdown < Widget
     choose(i)
   end
 
-  def open?(ui : Context) : Bool
+  pub def open?(ui : Context) : Bool
     if o = ui.overlay
       return o.owner == self
     end
     false
   end
 
-  def open(ui : Context) : Nil
+  pub def open(ui : Context) : Nil
     return if @options.empty? || open?(ui)
     @highlight = @selected < 0 ? 0 : (@selected >= @options.size ? @options.size - 1 : @selected)
     rows = [] of Widget
     @options.each_with_index { |o, i| rows << OptionRow.new(self, i, o) }
-    popup = Popup.new(rows)
+    popup = Popup.new(self, rows)
     popup.owner = self
     popup.show_row = @highlight
     @popup = popup

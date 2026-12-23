@@ -77,6 +77,10 @@ pub class ColorField < ReadField
   getter value : Color
   # The value as the picker moves it.
   getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
+  # What the picker has to move, for a screen reader.
+  property part_names : Array(String) = ["Saturation", "Brightness", "Hue", "Opacity"]
+  # The one of them the user moved last; nil while typing.
+  getter part : Int32? = nil
   # May it be less than solid?
   getter alpha : Bool
 
@@ -111,8 +115,9 @@ pub class ColorField < ReadField
     end
   end
 
-  # The picker moved.
-  pub def pick(h : Hsb, a : UInt8) : Nil
+  # The user moved a part of the picker.
+  pub def pick(part : Int32, h : Hsb, a : UInt8) : Nil
+    @part = part
     @hsb = h
     take(h.color(a))
   end
@@ -238,14 +243,15 @@ pub class ColorField < ReadField
     end
   end
 
-  def open?(ui : Context) : Bool
+  pub def open?(ui : Context) : Bool
     (o = ui.overlay) ? o.owner == self : false
   end
 
   # What is typed counts before.
-  def open(ui : Context) : Nil
+  pub def open(ui : Context) : Nil
     commit(ui)
     @before = @value
+    @part = 0
     p = Picker.new(self)
     p.owner = self
     ui.show_overlay(p, bounds)
@@ -268,6 +274,7 @@ pub class ColorField < ReadField
     when KeyDown
       if open?(ui)
         return true if picker_key(e)
+        @part = nil
         if e.key.enter?
           ui.hide_overlay
           commit(ui)
@@ -277,6 +284,9 @@ pub class ColorField < ReadField
         open(ui)
         return true
       end
+      super
+    when TextInput
+      @part = nil
       super
     else
       super
@@ -290,12 +300,15 @@ pub class ColorField < ReadField
     h = @hsb.color(c.a) == c ? @hsb : @hsb.of(c)
     a = c.a
     d = 0.01_f32 * n * (e.mods.shift ? 10 : 1)
+    part = 0
     case e.key
     when Key::Left  then h = Hsb.new(h.h, Math.max(h.s - d, 0_f32), h.b)
     when Key::Right then h = Hsb.new(h.h, Math.min(h.s + d, 1_f32), h.b)
-    when Key::Up    then h = Hsb.new(h.h, h.s, Math.min(h.b + d, 1_f32))
-    when Key::Down  then h = Hsb.new(h.h, h.s, Math.max(h.b - d, 0_f32))
+    when Key::Up, Key::Down
+      part = 1
+      h = Hsb.new(h.h, h.s, (e.key.up? ? h.b + d : h.b - d).clamp(0_f32, 1_f32))
     when Key::PageUp, Key::PageDown
+      part = e.mods.shift ? 3 : 2
       up = e.key.page_up? ? n : -n
       if e.mods.shift
         a = (a.to_i32 + up * 13).clamp(0, 255).to_u8
@@ -306,7 +319,7 @@ pub class ColorField < ReadField
       return false
     end
     @repeats = e.repeat ? @repeats + 1 : 0
-    pick(h, a)
+    pick(part, h, a)
     true
   end
 
@@ -344,6 +357,45 @@ pub class Picker < Widget
   def layout(r : Rect, c : Canvas) : Nil
     w = Math.min(r.w, cached_preferred(c).w)
     super(Rect.new(r.x + r.w - w, r.y, w, r.h), c)
+  end
+
+  pub def field : ColorField
+    @field
+  end
+
+  # How many parts it has, in the order of the field's part_names.
+  pub def parts : Int32
+    bars + 2
+  end
+
+  # Where one is; the first two share the plane.
+  pub def part_rect(i : Int32) : Rect
+    i < 2 ? plane : bar(i - 2)
+  end
+
+  # A part's value and the most it can be.
+  pub def reading(i : Int32) : Tuple(Float32, Float32)
+    h = @field.hsb
+    case i
+    when 0 then {h.s * 100, 100_f32}
+    when 1 then {h.b * 100, 100_f32}
+    when 2 then {h.h, 360_f32}
+    else        {@field.value.a.to_f32 * 100 / 255, 100_f32}
+    end
+  end
+
+  # Moves a part to a value like reading's.
+  pub def set(i : Int32, v : Float32) : Nil
+    h = @field.hsb
+    a = @field.value.a
+    v = v.clamp(0_f32, reading(i)[1])
+    case i
+    when 0 then h = Hsb.new(h.h, v / 100, h.b)
+    when 1 then h = Hsb.new(h.h, h.s, v / 100)
+    when 2 then h = Hsb.new(v, h.s, h.b)
+    else        a = (v * 255 / 100).round.to_u8
+    end
+    @field.pick(i, h, a)
   end
 
   def bars : Int32
@@ -451,11 +503,11 @@ pub class Picker < Widget
     a = @field.value.a
     along = ((x - r.x) / Math.max(r.w, 1_f32)).clamp(0_f32, 1_f32)
     case @on
-    when 0 then h = Hsb.new(h.h, along, 1 - ((y - r.y) / Math.max(r.h, 1_f32)).clamp(0_f32, 1_f32))
-    when 1 then h = Hsb.new(360 * along, h.s, h.b)
-    else        a = (255 * along).round.to_u8
+    when 0
+      @field.pick(0, Hsb.new(h.h, along, 1 - ((y - r.y) / Math.max(r.h, 1_f32)).clamp(0_f32, 1_f32)), a)
+    when 1 then set(2, 360 * along)
+    else        set(3, 100 * along)
     end
-    @field.pick(h, a)
   end
 
   pub def escaped : Nil
