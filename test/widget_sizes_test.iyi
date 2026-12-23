@@ -19,6 +19,8 @@ import kilim/list_view::{ListView, ListRow}
 import kilim/markdown_view::{MarkdownView}
 import kilim/menu::{Menu, MenuItem}
 import kilim/number_field::{NumberField}
+import kilim/color_field::{ColorField, Picker}
+import kilim/color::{Color}
 import kilim/panel::{Panel}
 import kilim/progress_bar::{ProgressBar}
 import kilim/radio_group::{RadioGroup}
@@ -62,6 +64,14 @@ def popup : Widget
   over(ui)
 end
 
+def picker : Widget
+  f = ColorField.new(Color.hex("#e5484d"))
+  ui = ui_of(f)
+  ui.focus(f)
+  ui.dispatch KeyDown.new(Key::Down, Mods.new)
+  over(ui)
+end
+
 def shown(w : Widget) : Widget
   ui_of(w)
   w
@@ -81,6 +91,8 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
   when "radio-group"     then {shown(RadioGroup.new(["a", "bcd"], 0)), 16_f32 + 8 + 24, 2_f32 * 30}
   when "textbox"         then {shown(Textbox.new("", "a text that is longer than the box")), 120_f32, 30_f32}
   when "number"          then {shown(NumberField.new(5.0, 0.0, 100_000.0, 0.01)), 9_f32 * 8 + 1 + 2 * 8 + 14 + 4 + 22, 30_f32}
+  when "color-field"     then {shown(ColorField.new(Color.hex("#e5484d"))), 7_f32 * 8 + 1 + 2 * 8 + 14 + 4 + 18 + 6, 30_f32}
+  when "color-picker"    then {picker, 216_f32 + 2 * 12, 140_f32 + 12 + 12 + 2 * 12}
   when "text-area"       then {shown(TextArea.new("", "a\nb\nc\nd\ne\nf\ng\nh")), 120_f32, 90_f32}
   when "dropdown"        then {shown(Dropdown.new(["Open", "In progress"], 0)), 88_f32 + 2 * 8 + 16, 30_f32}
   when "dropdown-option" then {drop_list.children[0].children[1], 88_f32 + 2 * 8, 30_f32}
@@ -126,6 +138,7 @@ def main : Int32
   pages = Tabs.new(["a", "bcd"], [Label.new("p"), Label.new("q")] of Widget)
   expect_eq shown(pages).preferred(rc).w, 8_f32 + 24 + 4 * 8, "tabs wider than their page"
   expect_eq shown(NumberField.new(5.0, 0.0, 9.0)).preferred(rc).w, 80_f32, "a number field for one digit"
+  expect_eq shown(ColorField.new(Color.hex("#e5484d"), true)).preferred(rc).w, 9_f32 * 8 + 1 + 2 * 8 + 14 + 4 + 18 + 6, "a colour that may be see-through"
   expect_eq shown(ImageView.new).preferred(rc).w, 0_f32, "an image that is not there yet"
   0
 end

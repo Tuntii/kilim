@@ -1085,7 +1085,8 @@ pub PARTS = {
   "radio-group" => ["option", "dot"], "progress-bar" => ["track", "fill"],
   "tabs" => ["tab", "indicator", "divider"], "scroll" => ["scrollbar"],
   "text-area" => ["scrollbar", "selection", "caret"], "textbox" => ["selection", "caret"],
-  "number" => ["selection", "caret", "arrow", "mark"],
+  "number" => ["selection", "caret", "arrow", "mark"], "color-field" => ["selection", "caret", "mark", "swatch"],
+  "color-picker" => ["plane", "bar", "thumb"],
   "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
   "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"], "split-divider" => ["line", "grip"],
   "markdown" => ["h1", "h2", "h3", "code", "link", "quote", "marker", "box", "rule", "selection"],
@@ -1104,7 +1105,7 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "number", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
-                   "split", "split-divider", "form"]
+                   "split", "split-divider", "form", "color-field", "color-picker"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8

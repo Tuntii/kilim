@@ -30,6 +30,9 @@ def err(text : String, types : Array(String) = [] of String) : String
 end
 
 def main : Int32
+  # test_no_type_is_a_property: `color #f00` in a block would be a rule for that type
+  expect_eq KNOWN_TYPES.select { |t| PROPS.has_key?(t) }, [] of String, "types named as a property"
+
   # test_part
   s = sheet("slider::thumb { width: 20 }").rules[0].selector
   expect_eq s.part, "thumb", "the part"

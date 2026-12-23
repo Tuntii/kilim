@@ -68,7 +68,7 @@ SHOT_MARK = re.compile(r"^<!-- shot: ([\w-]+) \| (.+?) -->$", re.M)
 # API modules by group; anything not named lands in "Internals".
 API_GROUPS = [
     ("Facade", ["kilim"]),
-    ("Widgets", ["kilim/label", "kilim/button", "kilim/checkbox", "kilim/textbox", "kilim/number_field", "kilim/text_area",
+    ("Widgets", ["kilim/label", "kilim/button", "kilim/checkbox", "kilim/textbox", "kilim/number_field", "kilim/color_field", "kilim/read_field", "kilim/text_area",
                  "kilim/dropdown", "kilim/list_view", "kilim/markdown_view", "kilim/scroll", "kilim/box", "kilim/image_view",
                  "kilim/split_pane", "kilim/form", "kilim/dialog"]),
     ("Core", ["kilim/widget", "kilim/ui", "kilim/canvas", "kilim/event", "kilim/geom", "kilim/theme",

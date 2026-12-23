@@ -996,7 +996,8 @@ pub class Ui < Context
       @spent = nil if e.is_a?(KeyDown) && !e.repeat
       if e.is_a?(KeyDown) && e.key.escape? && @dragging
         cancel_drag
-      elsif e.is_a?(KeyDown) && e.key.escape? && @overlay
+      elsif e.is_a?(KeyDown) && e.key.escape? && (o = @overlay)
+        o.escaped
         hide_overlay
       elsif m = open_menu
         menu_input(m, e) if e.is_a?(KeyDown)

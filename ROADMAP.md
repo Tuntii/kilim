@@ -182,7 +182,6 @@ month whose items run out early starts the next one.
 ### July 2027: pickers
 
 1. feat: date picker.
-2. feat: colour picker.
 
 ### August 2027: app features
 

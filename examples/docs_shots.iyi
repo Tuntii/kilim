@@ -292,6 +292,14 @@ def main : Int32
     nil
   end
 
+  # A colour field, its picker open.
+  shade = Kilim.color("#30a46ccc", alpha: true)
+  shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|
+    win.ui.focus(shade)
+    win.inject KeyDown.new(Key::Down, Mods.new)
+    nil
+  end
+
   # A form: fields of several kinds, each label on its field's text line.
   shell = Kilim.textbox
   shell.text = "bash"

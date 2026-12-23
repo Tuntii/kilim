@@ -18,6 +18,7 @@ returns the widget, so you can keep it and change it later.
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
 | `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
+| `color(value, alpha:, on_change:, sizing:)` | A colour, typed or picked. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
 | `menu(&rows)` | The menu a right click on a widget opens. |
@@ -154,6 +155,44 @@ end
 ```
 
 <!-- shot: number | A number field, one with a text it does not take, and the note that says why -->
+
+## Colour field
+
+```iyi
+heart = Kilim.color("#e5484d", on_change: ->(c : Kilim::Canvas::Color) { settings.heart = c; nil })
+heart.value = Kilim.hex("#30a46c")   # does not call on_change
+shade = Kilim.color("#00000080", alpha: true)
+```
+
+The user types a colour or picks one: a press on the swatch at the field's end, or
+Down, opens the picker. The focus stays in the field, so typing goes on while it is
+open. The value changes, and `on_change` runs, at each move in the picker, on Enter
+and on leaving the field, not while typing.
+
+| Keys while the picker is open | |
+|---|---|
+| Left, Right | Less and more colour. |
+| Up, Down | Brighter and darker. |
+| Page Up, Page Down | The hue. |
+| Shift with Page Up, Page Down | More and less solid, with `alpha: true`. |
+| Shift with an arrow | Ten steps. Held keys repeat and get faster. |
+| Enter | Closes it. |
+| Escape | Closes it and brings back the colour from before. |
+
+`#e5484d`, `E5484D` and `#e54` are read; the field writes `#e5484d`. With
+`alpha: true` two more digits say how solid the colour is (`#e5484d80`, or `#e548`
+for short). A field without it refuses them rather than drop them, and holds solid
+colours only.
+
+A text that is no colour is marked while it is typed and refused as in a
+[number field](#number-field): the old colour comes back and a note says why.
+`explain` puts that in your words:
+
+```iyi
+heart.explain = ->(typed : String) { "#{typed} bir renk değil" }
+```
+
+<!-- shot: color | A colour field with its picker open -->
 
 ## Dropdown
 

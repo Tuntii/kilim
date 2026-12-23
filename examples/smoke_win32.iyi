@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, text_left}
+import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -976,10 +976,10 @@ def main : Int32
   puts "device lost in its first frame: ok"
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
-  wrong = text_left(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
+  wrong = ink_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
   ink.close
   fail(wrong) if wrong
-  puts "text ink: ok"
+  puts "text ink, picker: ok"
 
   puts "smoke ok"
   0
