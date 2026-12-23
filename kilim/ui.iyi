@@ -38,6 +38,7 @@ NOTE_MARK = 14_f32
 FRAME_MS = 16
 
 pub class Ui < Context
+  getter root : Widget
   getter hovered : Widget? = nil
   getter captured : Widget? = nil
   getter focused : Widget? = nil
@@ -225,7 +226,7 @@ pub class Ui < Context
   end
 
   # In the window: under the root, the modal or the popup shown now.
-  def attached?(w : Widget) : Bool
+  pub def attached?(w : Widget) : Bool
     top = w.root
     top == @root || top == @modal || top == @overlay
   end
@@ -354,7 +355,7 @@ pub class Ui < Context
   end
 
   # The overlay is on top, then the modal; with a modal up the root is out of reach.
-  def hit_at(x : Float32, y : Float32) : Widget?
+  pub def hit_at(x : Float32, y : Float32) : Widget?
     if o = @overlay
       if h = o.hit(x, y)
         return h
@@ -529,7 +530,7 @@ pub class Ui < Context
   # The window sets it to its own `after`, whose clock need not be this one's (macOS).
   property later : Proc(Int32, Proc(Nil), Nil)? = nil
 
-  def after(ms : Int32, &fn : -> Nil) : Nil
+  pub def after(ms : Int32, &fn : -> Nil) : Nil
     if f = @later
       f.call(ms, fn)
     end
@@ -1207,7 +1208,6 @@ pub class Ui < Context
     end
   end
 
-  @root : Widget
   @modal_prev : Widget? = nil
   # Had the focus when it was disabled: gets it back when enabled, unless something else
   # was focused in between.

@@ -14,6 +14,7 @@ import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/browser::{browse}
 import kilim/win_announce::{announce, live_region}
+import kilim/win_access::{WinAccess}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -229,6 +230,7 @@ pub class WinWindow
       drain
       deliver
       present
+      tell_reader
     end
     @running = false
     LibWinmm.timeEndPeriod(1_u32)
@@ -243,6 +245,14 @@ pub class WinWindow
     drain
     deliver
     present
+    tell_reader
+  end
+
+  # A screen reader hears where the user is now, and what changed there.
+  def tell_reader : Nil
+    if a = @access
+      a.tell
+    end
   end
 
   # Runs the block every ms milliseconds on the event loop (no threads); returns an id for cancel_timer.
@@ -340,6 +350,9 @@ pub class WinWindow
     end
     @canvas.close
     @ui.close
+    if a = @access
+      a.close
+    end
     LibWin.DestroyWindow(@handle)
   end
 
@@ -363,6 +376,11 @@ pub class WinWindow
       return 0_i64
     when WM_ERASEBKGND
       return 1_i64
+    when WM_GETOBJECT
+      a = @access || (@access = WinAccess.new(@ui, hwnd))
+      if r = a.answer(wp, lp)
+        return r
+      end
     when WM_APP
       # An inbox's wake; the loop delivers after its drain.
       return 0_i64
@@ -675,6 +693,8 @@ pub class WinWindow
   @box : Void*
   # Where a screen reader finds what it is told, from the first text on.
   @label : Void*? = nil
+  # Made when a screen reader, or another program, asks what is in the window.
+  @access : WinAccess? = nil
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor

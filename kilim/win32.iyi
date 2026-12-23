@@ -343,6 +343,7 @@ pub WM_PAINT         = 0x000F_u32
 pub WM_CLOSE         = 0x0010_u32
 pub WM_QUIT          = 0x0012_u32
 pub WM_ERASEBKGND    = 0x0014_u32
+pub WM_GETOBJECT     = 0x003D_u32
 pub WM_KEYDOWN       = 0x0100_u32
 pub WM_CHAR          = 0x0102_u32
 pub WM_SYSKEYDOWN    = 0x0104_u32

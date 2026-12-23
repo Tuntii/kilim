@@ -93,6 +93,9 @@ pub abstract class Widget
   # A widget's name for `#id` selectors, its `.class` names and its own declarations
   # (the `style:` of a builder), above every rule.
   getter id : String? = nil
+  # What a screen reader calls it, where its own text, its label in a form or its
+  # placeholder does not say it: a list's name, a button that is only a sign.
+  property spoken_name : String? = nil
   getter classes : Array(String) = [] of String
   getter inline_decls : Array(Decl) = [] of Decl
 

@@ -112,6 +112,11 @@ jobs:
         env:
           KILIM_SELFTEST: todo_win32.bmp
         run: iyi run examples/todo.iyi
+      - name: Read by a screen reader's client (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          iyi build examples/smoke_access.iyi -o smoke_access
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/access_client.ps1 ./smoke_access.exe
       # Everything it asks for has to come with Windows, or it does not start.
       - name: DLLs of a sample (Windows)
         if: runner.os == 'Windows'

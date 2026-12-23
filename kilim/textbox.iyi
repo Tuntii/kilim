@@ -13,6 +13,7 @@ import kilim/text_edit::{TextEdit}
 pub class Textbox < Widget
   property caret_visible : Bool = true
   getter scroll_x : Float32 = 0_f32
+  getter placeholder : String
 
   def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil)
     @edit = TextEdit.new
@@ -280,7 +281,6 @@ pub class Textbox < Widget
     o < 0x20 || (o >= 0x7f && o < 0xa0)
   end
 
-  @placeholder : String
   @on_change : (String -> Nil)?
   @on_submit : (String -> Nil)?
   @edit : TextEdit

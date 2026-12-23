@@ -409,6 +409,31 @@ it gets the focus back when it is enabled, unless the user has moved on.
 
 <!-- shot: disabled | A form, and next to it the same form disabled -->
 
+## Screen readers
+
+On Windows a screen reader says what the focus is on, and what changes there:
+
+| Widget | It says |
+|---|---|
+| Button | its text, "button" |
+| Checkbox | its text, "check box", checked or not |
+| Textbox | its name, "edit", its text |
+| Number field | its name, "spin button", its number, whether that is refused |
+| List view | its name, "list"; the chosen row, and which of how many it is |
+
+A disabled one is said to be unavailable. The name of a field is its label in a
+[form](layout.md#forms), else its placeholder. Where neither says it, or a button is
+only a sign, give it a name:
+
+```iyi
+tasks.spoken_name = "Tasks"
+close = Kilim.button("×")
+close.spoken_name = "Close"
+```
+
+The other widgets are passed over so far, and macOS and Linux readers hear only the
+notes kilim says, such as why a number field did not take a text.
+
 ## Your own widgets
 
 Anything kilim does not have, you can draw: see [Custom widgets](custom-widgets.md).

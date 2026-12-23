@@ -29,6 +29,13 @@ pub class Form < Widget
     l
   end
 
+  # The label beside field, nil if that is empty.
+  pub def label_of(field : Widget) : String?
+    return nil unless i = @kids.index(field)
+    l = @kids[i - 1]?
+    l.is_a?(Label) && !l.text.empty? ? l.text : nil
+  end
+
   pub def style_type : String
     "form"
   end
