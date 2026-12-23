@@ -56,7 +56,7 @@ TALL_TEXTS = ["Z\u0349\u035a\u032f\u031e\u0320\u034d\u0332", "Z\u0306\u0302\u030
 # gives its pixels: a window would repaint all of itself to be read.
 pub def text_left(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   wrong = nil
-  fonts = [Font.new, Font.new(15_f32, true), Font.new(15_f32, spacing: 4_f32), Font.new(15_f32, leading: 9_f32)]
+  fonts = [Font.new, Font.new(15_f32, true), Font.new(15_f32, spacing: 4_f32), Font.new(15_f32, leading: 9_f32), Font.new(15_f32, italic: true)]
   fonts.each_with_index do |font, k|
     TALL_TEXTS.each_with_index do |s, i|
       label = Label.new(s)

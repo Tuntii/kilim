@@ -5,7 +5,7 @@ module test/cache_test
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Font}
+import kilim/canvas::{Canvas, Font, SLANT}
 import kilim/widget::*
 import kilim/box::*
 import kilim/label::{Label}
@@ -144,6 +144,22 @@ def main : Int32
     expect r.x + r.w >= word.bounds.x + 120, "a wider text is repainted to its end (#{r.x + r.w})"
   else
     expect false, "the changed text is repainted"
+  end
+
+  # A text seen upright has another area in italic, which leans out of the first.
+  big = Label.new("tall")
+  big.font = Font.new(60_f32)
+  ui4 = Ui.new(Box.new(Axis::Column, [big] of Widget), rc, MemoryClipboard.new)
+  ui4.resize(300_f32, 200_f32)
+  ui4.prepare
+  big.font = Font.new(60_f32, italic: true)
+  ui4.prepare
+  right = big.bounds.x + rc.measure("tall", big.font).w + rc.line_height(big.font) * SLANT
+  big.text = "."
+  if r = ui4.prepare
+    expect r.x + r.w >= right, "italic is repainted to where it leans (#{r.x + r.w} of #{right})"
+  else
+    expect false, "the changed italic is repainted"
   end
 
   puts "cache ok"

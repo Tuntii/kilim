@@ -69,7 +69,7 @@ pub class DisplayList < Canvas
     @parts = [] of Rect
     @clips = [] of Rect
     @images = {} of UInt64 => Tuple(Image, Int64)
-    @inks = {} of Tuple(String, Float32, Bool, Float32, Float32, Face?) => Rect
+    @inks = {} of Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?) => Rect
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
@@ -260,7 +260,7 @@ pub class DisplayList < Canvas
   # Where s drawn at 0, 0 can leave pixels: its line and its glyphs. Kept, as every frame
   # asks again for all the text it shows.
   def ink_of(s : String, font : Font) : Rect
-    key = {s, font.size, font.bold, font.spacing, font.leading, font.face}
+    key = {s, font.size, font.bold, font.italic, font.spacing, font.leading, font.face}
     if r = @inks[key]?
       return r
     end
@@ -437,6 +437,6 @@ pub class DisplayList < Canvas
   # The images drawn and not forgotten, each with the last frame that drew it.
   @images : Hash(UInt64, Tuple(Image, Int64))
   @image_bytes : Int64 = 0_i64
-  @inks : Hash(Tuple(String, Float32, Bool, Float32, Float32, Face?), Rect)
+  @inks : Hash(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect)
   @frame : Int64 = 0_i64
 end
