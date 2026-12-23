@@ -25,6 +25,12 @@ iyi run bench/render.iyi   # one full frame in a real window, text included
 iyi run bench/idle.iyi     # how often an untouched window wakes up, per second
 ```
 
+On a pull request, CI's "slowdown check" builds `bench/core.iyi` with and without the
+change and runs the two in turn, five times each, on one Linux machine. It is red when
+the median of a case is more than 30 % and 0.05 ms slower. The same code compared with
+itself 20 times moved by 6 % at most in the cases that differed by 0.05 ms, so a red
+check is hardly ever noise: the table in the job's summary names the case.
+
 The README's pictures come from a real window under X11 (`xvfb-run` works):
 
 ```sh
