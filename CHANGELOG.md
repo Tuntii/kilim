@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.20.2](https://github.com/Tuntii/kilim/compare/v0.20.1...v0.20.2) (2026-12-23)
+
+### Bug Fixes
+
+* **win32:** a driver's colour filter no longer adds up from frame to frame ([45b680b](https://github.com/Tuntii/kilim/commit/45b680b7aca11eb3c44dbac39221172c6121e785))
+
 ## [0.20.1](https://github.com/Tuntii/kilim/compare/v0.20.0...v0.20.1) (2026-12-23)
 
 ### Performance
