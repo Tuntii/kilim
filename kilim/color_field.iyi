@@ -14,6 +14,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/style::{Cursor}
 import kilim/read_field::{ReadField, pace}
+import kilim/default_sheet::{more_rules}
 
 # Around a thumb's white ring, so that it is seen on white, too.
 RING = Color.new(0_u8, 0_u8, 0_u8, 90_u8)
@@ -71,28 +72,58 @@ def board(old : Image?, r : Rect) : Image
   end)
 end
 
-pub class ColorField < ReadField
+# What apps name. The rest is in ColorFieldBody, which only comes along where one is made.
+pub abstract class ColorField < ReadField
   # Says in the app's words why a typed text (the argument) was not taken.
   property explain : (String -> String)? = nil
-  getter value : Color
+
+  pub def self.new(value : Color, alpha : Bool = false, on_value : (Color -> Nil)? = nil) : ColorField forall T
+    ColorFieldBody(Nil).new(value, alpha, on_value)
+  end
+
+  pub abstract def value : Color
+  # Sets the value from code; on_change is not called.
+  pub abstract def value=(c : Color) : Nil
   # The value as the picker moves it.
-  getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
+  pub abstract def hsb : Hsb
   # What the picker has to move, for a screen reader.
   property part_names : Array(String) = ["Saturation", "Brightness", "Hue", "Opacity"]
   # The one of them the user moved last; nil while typing.
-  getter part : Int32? = nil
+  pub abstract def part : Int32?
   # May it be less than solid?
+  pub abstract def alpha : Bool
+  # The picker moved.
+  pub abstract def pick(h : Hsb, a : UInt8, part : Int32 = 0) : Nil
+  # Takes back what the picker did.
+  pub abstract def back : Nil
+  pub abstract def open?(ui : Context) : Bool
+  pub abstract def open(ui : Context) : Nil
+end
+
+COLOR_RULES = <<-CSS
+  color-field::swatch { width: 18; height: 18; radius: var(--half-radius); border-color: var(--border); }
+  color-picker { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
+  color-picker::plane { width: 216; height: 140; radius: var(--half-radius); }
+  color-picker::bar { height: 12; radius: var(--pill); }
+  color-picker::thumb { width: 14; border-color: #ffffff; border-width: 2; }
+  color-field:disabled::swatch { opacity: 0.4; }
+  CSS
+
+class ColorFieldBody(T) < ColorField
+  getter value : Color
+  getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
+  getter part : Int32? = nil
   getter alpha : Bool
 
   def initialize(value : Color, @alpha : Bool = false, @on_value : (Color -> Nil)? = nil)
     super("", "")
+    more_rules(COLOR_RULES)
     @value = value
     @before = value
     @sizing = Sizing.fit
     put(value)
   end
 
-  # Sets the value from code; on_change is not called.
   pub def value=(c : Color) : Nil
     put(c) unless c == @value
   end
@@ -115,14 +146,12 @@ pub class ColorField < ReadField
     end
   end
 
-  # The user moved a part of the picker.
   pub def pick(h : Hsb, a : UInt8, part : Int32 = 0) : Nil
     @part = part
     @hsb = h
     take(h.color(a))
   end
 
-  # Takes back what the picker did.
   pub def back : Nil
     take(@before)
   end
@@ -200,9 +229,22 @@ pub class ColorField < ReadField
     Rect.new(b.x + b.w - m - s.w, b.y + m, s.w, s.h)
   end
 
+  pub def settle(ui : Context) : Nil
+    settle_text(ui)
+  end
+
+  def changed : Nil
+    super
+    reread
+  end
+
+  pub def state_bits : UInt8
+    marked(super)
+  end
+
   def tail : Float32
     s = swatch_size
-    super + s.w + (style.height - s.h) / 2
+    mark_room + s.w + (style.height - s.h) / 2
   end
 
   # As wide as its longest colour.
@@ -284,7 +326,8 @@ pub class ColorField < ReadField
         open(ui)
         return true
       end
-      super
+      r = read_key(e, ui)
+      r.nil? ? super : r
     when TextInput
       @part = nil
       super
@@ -333,7 +376,27 @@ end
 
 # The popup: a plane, saturation to the right and brightness up, the hue's bar below it, and
 # one for how solid the colour is. The keys go to the field, which keeps the focus.
-pub class Picker < Widget
+pub abstract class Picker < Widget
+  pub def self.new(field : ColorField) : Picker forall T
+    PickerBody(Nil).new(field)
+  end
+
+  # Where saturation and brightness are picked.
+  pub abstract def plane : Rect
+  # The hue's bar, then the one for how solid the colour is.
+  pub abstract def bar(i : Int32) : Rect
+  pub abstract def field : ColorField
+  # How many parts it has, in the order of the field's part_names.
+  pub abstract def parts : Int32
+  # Where one is; the first two share the plane.
+  pub abstract def part_rect(i : Int32) : Rect
+  # A part's value and the most it can be.
+  pub abstract def reading(i : Int32) : Tuple(Float32, Float32)
+  # Moves a part to a value like reading's.
+  pub abstract def set(i : Int32, v : Float32) : Nil
+end
+
+class PickerBody(T) < Picker
   def initialize(@field : ColorField)
     white = Color.new(255_u8, 255_u8, 255_u8)
     @white = Gradient.new(90_f32, [Stop.new(white, 0_f32), Stop.new(Color.new(255_u8, 255_u8, 255_u8, 0_u8), 1_f32)])
@@ -363,17 +426,14 @@ pub class Picker < Widget
     @field
   end
 
-  # How many parts it has, in the order of the field's part_names.
   pub def parts : Int32
     bars + 2
   end
 
-  # Where one is; the first two share the plane.
   pub def part_rect(i : Int32) : Rect
     i < 2 ? plane : bar(i - 2)
   end
 
-  # A part's value and the most it can be.
   pub def reading(i : Int32) : Tuple(Float32, Float32)
     h = @field.hsb
     case i
@@ -384,7 +444,6 @@ pub class Picker < Widget
     end
   end
 
-  # Moves a part to a value like reading's.
   pub def set(i : Int32, v : Float32) : Nil
     h = @field.hsb
     a = @field.value.a

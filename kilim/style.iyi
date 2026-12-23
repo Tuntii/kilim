@@ -6,7 +6,7 @@ import std/math::{Math}
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Color, Font, DEFAULT_FONT_SIZE}
 import kilim/gradient::{Gradient}
-import kilim/corners::{Corners, SideColors}
+import kilim/corners::{Corners, SideColors, draw_sides}
 
 pub struct Insets
   getter t : Float32
@@ -88,7 +88,40 @@ pub class Style
     Style.fill(c, r, radius, @corners, @background, @gradient)
   end
 
+  # The shadow of r with its corners rounded by k, or by ks. NoInline here and below: a
+  # program has a copy of what is inlined for each kind of widget, also those it never shows.
+  @[NoInline]
+  pub def paint_shadow(c : Canvas, r : Rect, k : Float32, ks : Corners?) : Nil
+    return unless @shadow_color.a > 0
+    if ks
+      # Split in the middle of the shadow, not of the box it falls from.
+      m = Rect.new(r.x + @shadow_x, r.y + @shadow_y, r.w, r.h)
+      ks.each(c, m, @shadow_blur + @shadow_spread.abs) { |q| paint_shadow(c, r, q, nil) }
+    else
+      c.shadow(r, k, @shadow_x, @shadow_y, @shadow_blur, @shadow_spread, @shadow_color)
+    end
+  end
+
+  # The border of r in col, with its corners rounded by k, or by ks.
+  @[NoInline]
+  pub def paint_border(c : Canvas, r : Rect, k : Float32, col : Color, ks : Corners?) : Nil
+    w = @border_width
+    sides = @border_sides
+    cs = col == @border_color ? @border_colors : nil
+    if sides || cs
+      n = sides || Insets.new(w, w, w, w)
+      draw_sides(c, r, ks || Corners.new(k, k, k, k), n.t, n.r, n.b, n.l, cs || SideColors.new(col, col, col, col)) if col.a > 0
+    elsif ks
+      ks.each(c, r, 0_f32) { |q| c.stroke_round_rect(r, q, col, w) } if w > 0
+    elsif w == 1
+      c.stroke_round_rect(r, k, col)
+    elsif w > 0
+      c.stroke_round_rect(r, k, col, w)
+    end
+  end
+
   # g, or bg without one, over r with its corners rounded by k, or by radius without one.
+  @[NoInline]
   pub def self.fill(c : Canvas, r : Rect, radius : Float32, k : Corners?, bg : Color, g : Gradient?) : Nil
     if k
       k.each(c, r, 0_f32) { |q| fill(c, r, q, nil, bg, g) } if g || bg.a > 0

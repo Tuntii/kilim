@@ -4,7 +4,7 @@
 
 module kilim/default_sheet
 
-import kilim/css::{Stylesheet, StyleError}
+import kilim/css::{Stylesheet, StyleError, Rule}
 
 pub DEFAULT_CSS = <<-CSS
   :root {
@@ -112,12 +112,7 @@ pub DEFAULT_CSS = <<-CSS
   *::scrollbar { width: 6; background: var(--scrollbar); }
   textbox::selection, number::selection, color-field::selection, text-area::selection { background: var(--selection); }
   textbox::caret, number::caret, color-field::caret, text-area::caret { background: widget(color); }
-  number::arrow { width: 22; color: widget(muted-color); radius: var(--half-radius); }
-  number::arrow:hover { background: var(--button-hover); color: widget(color); }
-  number::arrow:active { background: var(--button-pressed); }
-  number::arrow:disabled { background: transparent; color: var(--disabled-border); }
   number::mark, color-field::mark { width: 14; height: 14; background: var(--invalid); color: widget(background); }
-  color-field::swatch { width: 18; height: 18; radius: var(--half-radius); border-color: var(--border); }
   dropdown::arrow { color: var(--muted); }
 
   label.muted { color: var(--muted); }
@@ -133,35 +128,7 @@ pub DEFAULT_CSS = <<-CSS
 
   list-view { padding: 4 8; }
 
-  markdown { padding: 8; gap: 12; min-width: 120; cursor: text; radius: var(--radius); }
-  markdown:focus { border-color: var(--focus-ring); }
-  /* A heading's padding is more space above it. */
-  markdown::h1 { font-size: calc(widget(font-size) * 1.6); font-weight: bold; padding: 8 0 0 0; }
-  markdown::h2 { font-size: calc(widget(font-size) * 1.3); font-weight: bold; padding: 6 0 0 0; }
-  markdown::h3 { font-size: calc(widget(font-size) * 1.1); font-weight: bold; padding: 4 0 0 0; }
-  /* The padding is a code block's. */
-  markdown::code { background: var(--button-bg); radius: var(--half-radius); padding: 8 10; }
-  markdown::link { color: widget(accent-color); cursor: pointer; radius: var(--half-radius); }
-  markdown::link:focus { border-color: var(--focus-ring); }
-  markdown::quote { width: 3; padding: 0 0 0 12; background: var(--border); color: widget(muted-color); }
-  markdown::marker { width: 24; color: widget(muted-color); }
-  markdown::box { width: 14; height: 14; background: var(--button-bg); border-color: var(--border); radius: var(--half-radius); color: widget(accent-color); }
-  markdown::rule { height: 1; background: var(--border); }
-  markdown::selection { background: var(--selection); }
-
   form { gap: 8; }
-
-  color-picker { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
-  color-picker::plane { width: 216; height: 140; radius: var(--half-radius); }
-  color-picker::bar { height: 12; radius: var(--pill); }
-  color-picker::thumb { width: 14; border-color: #ffffff; border-width: 2; }
-
-  split-divider { min-width: 9; cursor: ew-resize; }
-  split-divider::line { width: 1; background: var(--border); }
-  split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
-  split-divider:hover::grip { background: var(--muted); }
-  split-divider:active::line, split-divider:active::grip,
-  split-divider:focus::line, split-divider:focus::grip { background: var(--focus-ring); }
 
   panel { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
 
@@ -177,7 +144,6 @@ pub DEFAULT_CSS = <<-CSS
   progress-bar:disabled, textbox:disabled, number:disabled, color-field:disabled, text-area:disabled {
     background: var(--disabled-bg); border-color: var(--disabled-border); color: var(--disabled);
   }
-  color-field:disabled::swatch { opacity: 0.4; }
   toggle:disabled, slider:disabled { background: var(--disabled-border); border-color: var(--disabled-border); }
   toggle:disabled::knob { background: mix(var(--on-accent), var(--bg), 0.5); }
   slider:disabled::thumb { background: var(--disabled-bg); }
@@ -185,10 +151,13 @@ pub DEFAULT_CSS = <<-CSS
   list-view:disabled::row:selected { background: var(--button-hover); }
   CSS
 
-DEFAULT_SHEET = parse_default
+DEFAULT_SHEET = parse_default(DEFAULT_CSS)
 
-def parse_default : Stylesheet
-  r = Stylesheet.parse(DEFAULT_CSS)
+# What more_rules has added.
+MORE = [] of String
+
+def parse_default(css : String) : Stylesheet
+  r = Stylesheet.parse(css)
   if r.is_a?(StyleError)
     puts "kilim: the default stylesheet: #{r}"
     exit 1
@@ -198,4 +167,14 @@ end
 
 pub def default_sheet : Stylesheet
   DEFAULT_SHEET
+end
+
+# Adds the rules of a widget not every app has, after all others: it gives them as it is
+# made, so an app without one never reads them.
+pub def more_rules(css : String) : Nil
+  return if MORE.includes?(css)
+  MORE << css
+  rules = DEFAULT_SHEET.rules
+  after = rules.size
+  parse_default(css).rules.each { |r| rules << Rule.new(r.selector, r.decls, r.order + after, r.scheme) }
 end
