@@ -1,7 +1,9 @@
 # Installation
 
 kilim needs iyi and, on Linux, four development packages. Windows and macOS
-need nothing else: kilim uses only libraries the system already has.
+need nothing else: kilim uses only libraries the system already has. The same
+holds for the program you give to others: the compiler's runtime, which Windows does
+not have (`vcruntime140.dll`), is linked in.
 
 ## iyi 0.22.0
 

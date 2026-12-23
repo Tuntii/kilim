@@ -112,6 +112,15 @@ jobs:
         env:
           KILIM_SELFTEST: todo_win32.bmp
         run: iyi run examples/todo.iyi
+      # Everything it asks for has to come with Windows, or it does not start.
+      - name: DLLs of a sample (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          iyi build --release examples/todo.iyi -o todo_dlls
+          objdump -p todo_dlls.exe | sed -n 's/.*DLL Name: //p' | sort -f | tee dlls.txt
+          grep -qi "^user32.dll" dlls.txt
+          ! grep -i "vcruntime\|msvcp" dlls.txt
       - name: Benchmarks (Windows)
         if: runner.os == 'Windows'
         shell: bash
