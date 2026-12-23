@@ -8,6 +8,7 @@ import std/float
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/x11_scroll::{X11Scroll}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
@@ -40,6 +41,7 @@ CONFIGURE_NOTIFY  = 22
 PROPERTY_NOTIFY   = 28
 SELECTION_REQUEST = 30
 CLIENT_MESSAGE    = 33
+GENERIC_EVENT     = 35
 
 # Event mask bits for XSelectInput.
 KEY_PRESS_MASK        =       1_i64
@@ -179,6 +181,7 @@ pub class X11Window
     end
 
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
+    @scroll = X11Scroll.start(@dpy, @window)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
@@ -561,7 +564,8 @@ pub class X11Window
       btn = (w[10] >> 32) & 0xFFFF_FFFF_u64
       if btn == 4_u64 || btn == 5_u64
         # Wheel: button 4 up, 5 down. Only the press carries a notch; the release is ignored.
-        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS
+        s = @scroll
+        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
           @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
@@ -571,8 +575,14 @@ pub class X11Window
       end
     when MOTION_NOTIFY, ENTER_NOTIFY
       # The move that enters the window comes as the EnterNotify alone.
+      if t == ENTER_NOTIFY && (s = @scroll)
+        s.read_wheels
+      end
       d = @canvas.density
       @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
+    when GENERIC_EVENT
+      s = @scroll
+      pointer(s, ev) if s && lo32(w[4]) == s.opcode && LibX11.XGetEventData(@dpy, ev) != 0
     when LEAVE_NOTIFY
       @ui.dispatch MouseLeave.new
     when KEY_PRESS
@@ -612,6 +622,21 @@ pub class X11Window
       c = @ui.clipboard
       c.serve(ev) if c.is_a?(X11Clipboard)
     end
+  end
+
+  # XInput's motion, the only event asked of it: MotionNotify and the wheel in one.
+  def pointer(s : X11Scroll, ev : LibX11::XEvent*) : Nil
+    d = @canvas.density
+    e = Pointer(UInt64).new(ev.as(UInt64*)[6])
+    # Whole pixels, as in the core protocol's events.
+    x = (e + 13).as(Float64*).value.floor.to_f32 / d
+    y = (e + 14).as(Float64*).value.floor.to_f32 / d
+    dy = s.turned(e)
+    moved = dy == 0 || s.moved?(e)
+    # Before a handler can close the display.
+    LibX11.XFreeEventData(@dpy, ev)
+    @ui.dispatch MouseMove.new(x, y) if moved
+    @ui.dispatch Wheel.new(x, y, dy) if dy != 0 && !@quit
   end
 
   # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image
@@ -809,6 +834,7 @@ pub class X11Window
   @gc : Void*
   @image : Void*
   @event : LibX11::XEvent
+  @scroll : X11Scroll?
   @xfd : Int32
   @on_close : (-> Bool)? = nil
   @quit : Bool

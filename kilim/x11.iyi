@@ -12,6 +12,7 @@ module kilim/x11
 @[Link("cairo")]
 @[Link("freetype")]
 @[Link("harfbuzz")]
+@[Link("dl")]
 lib ::LibX11
   # Xlib
   fun XOpenDisplay(name : UInt8*) : Void*
@@ -59,6 +60,14 @@ lib ::LibX11
   fun XSelectInput(dpy : Void*, win : UInt64, mask : Int64) : Int32
   fun XStoreName(dpy : Void*, win : UInt64, name : UInt8*) : Int32
   fun XSetWMProtocols(dpy : Void*, win : UInt64, protocols : UInt64*, count : Int32) : Int32
+  # GenericEvent (35), XInput's: (extension:int, evtype:int) w4, cookie w5, data w6, which
+  # is there from XGetEventData to XFreeEventData.
+  fun XQueryExtension(dpy : Void*, name : UInt8*, opcode : Int32*, event : Int32*, error : Int32*) : Int32
+  fun XGetEventData(dpy : Void*, ev : XEvent*) : Int32
+  fun XFreeEventData(dpy : Void*, ev : XEvent*) : Void
+  # Optional libraries: libXi (kilim/x11_scroll).
+  fun dlopen(file : UInt8*, mode : Int32) : Void*
+  fun dlsym(handle : Void*, name : UInt8*) : Void*
   fun XNextEvent(dpy : Void*, ev : XEvent*) : Int32
   fun XPending(dpy : Void*) : Int32
   fun XFlush(dpy : Void*) : Int32
