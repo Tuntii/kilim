@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.22.0](https://github.com/Tuntii/kilim/compare/v0.21.0...v0.22.0) (2026-12-23)
+
+### Features
+
+* **toast:** messages at the bottom of the window ([aac48cb](https://github.com/Tuntii/kilim/commit/aac48cb797cc7b68c123dd0efcd1624b882887cb))
+
 ## [0.21.0](https://github.com/Tuntii/kilim/compare/v0.20.3...v0.21.0) (2026-12-23)
 
 ### Features
