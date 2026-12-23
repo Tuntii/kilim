@@ -165,7 +165,7 @@ month whose items run out early starts the next one.
 ### May 2027: widgets
 
 1. feat: spinner.
-2. feat: tooltip and toast notifications.
+2. feat: tooltip.
 3. example: a widget gallery.
 
 ### June 2027: lists and data

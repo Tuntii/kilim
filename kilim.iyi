@@ -31,6 +31,7 @@ pub import kilim/split_pane
 pub import kilim/form
 pub import kilim/panel
 pub import kilim/dialog
+pub import kilim/toast
 pub import kilim/menu
 pub import kilim/image
 pub import kilim/canvas
@@ -315,6 +316,19 @@ end
 # message wraps.
 pub def confirm(ui : Kilim::Widget::Context, title : String, message : String, ok_text : String = "OK", cancel_text : String = "Cancel", &on_ok : -> Nil) : Nil
   Kilim::Dialog.confirm(ui, title, message, ok_text, cancel_text, &on_ok)
+end
+
+# A short message at the bottom of the window that waits for no answer. It takes neither the
+# focus nor the clicks beside it, goes by itself after a while (not from under the pointer),
+# and a screen reader says it. bad: true for what went wrong: it has a mark and stays until
+# the user closes it. Up to three are shown at once.
+pub def toast(ui : Kilim::Widget::Context, text : String, bad : Bool = false, close_text : String = "Close") : Nil forall T
+  Kilim::Toast.toast(ui, text, bad, close_text)
+end
+
+# With a button that says action ("Undo"); the block runs when the user presses it.
+pub def toast(ui : Kilim::Widget::Context, text : String, action : String, bad : Bool = false, close_text : String = "Close", &on_action : -> Nil) : Nil forall T
+  Kilim::Toast.toast(ui, text, action, bad, close_text, &on_action)
 end
 
 pub def fit : Kilim::Widget::Sizing

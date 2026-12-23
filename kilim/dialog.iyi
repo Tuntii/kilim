@@ -20,7 +20,7 @@ DIALOG_PAD = 16_f32
 
 # A wrapping label that asks for its longest line's width, up to `max`: a dialog is as
 # wide as its texts.
-class Text < Label
+pub class Text < Label
   def initialize(text : String, muted : Bool, @max : Float32)
     super(text, wrap: true, muted: muted)
   end

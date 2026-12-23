@@ -1,0 +1,139 @@
+# Kilim.toast: a short message at the bottom of the window that waits for no answer. Ui
+# shows them, above everything but an open list or menu, and takes them away.
+
+module kilim/toast
+
+import std/float
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/dialog::{Text}
+import kilim/style::{Insets}
+import kilim/theme::*
+import kilim/default_sheet::{more_rules}
+
+MAX_W = 360_f32
+MARK  = 14_f32
+
+TOAST_RULES = <<-CSS
+  toast { padding: 4 4 4 12; gap: 4; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
+  toast button { background: transparent; border-color: transparent; color: var(--accent); }
+  toast button.close { color: var(--muted); }
+  CSS
+
+class Message(T) < Text
+  # More lines keep as far from the edge as one does, which is as tall as a button.
+  pub def preferred(c : Canvas) : Size
+    s = super
+    Size.new(s.w, s.h + PADDING)
+  end
+
+  # In the middle of the row, where the buttons have their words.
+  pub def layout(r : Rect, c : Canvas) : Nil
+    super
+    h = Math.min(@lines.size * c.line_height(font), r.h)
+    @bounds = Rect.new(r.x, r.y + (r.h - h) / 2, r.w, h)
+  end
+end
+
+pub abstract class Toast < Box
+  getter text : String
+  # Something went wrong: it stays until the user closes it.
+  getter bad : Bool
+  getter action : Button?
+  getter close : Button
+  # Which time of its own runs: an older one does not take it away.
+  property time : Int32 = 0
+
+  # done runs when the user is done with it: true for the action.
+  pub def self.new(text : String, action : String, bad : Bool, close_text : String, done : Bool -> Nil) : Toast forall T
+    ToastBody(Nil).new(text, action, bad, close_text, done)
+  end
+
+  def initialize(@text : String, @bad : Bool, @action : Button?, @close : Button)
+    super(Axis::Row)
+  end
+end
+
+class ToastBody(T) < Toast
+  def initialize(text : String, action : String, bad : Bool, close_text : String, done : Bool -> Nil)
+    b = action.empty? ? nil : Button.new(action, -> { done.call(true) })
+    super(text, bad, b, Button.new("×", -> { done.call(false) }))
+    more_rules(TOAST_RULES)
+    @close.spoken_name = close_text
+    @close.add_class("close")
+    w = Message(T).new(text, false, MAX_W)
+    w.sizing = Sizing.fill
+    add(w)
+    add(b) if b
+    add(@close)
+  end
+
+  # The buttons stay as tall as they are, beside the middle of a long text.
+  pub def layout(r : Rect, c : Canvas) : Nil
+    super
+    [@action, @close].each do |b|
+      next unless b
+      at = b.bounds
+      h = Math.min(b.cached_preferred(c).h, at.h)
+      b.place(Rect.new(at.x, at.y + (at.h - h) / 2, at.w, h), c)
+    end
+  end
+
+  # Its look is the `toast` rule.
+  pub def style_type : String
+    "toast"
+  end
+
+  # With room for the mark.
+  def pad : Insets
+    p = style.padding
+    @bad ? Insets.new(p.t, p.r, p.b, p.l + MARK + PADDING) : p
+  end
+
+  pub def draw(c : Canvas) : Nil
+    super
+    return unless @bad
+    s = style
+    draw_bang(c, Rect.new(bounds.x + s.padding.l, bounds.y + (bounds.h - MARK) / 2, MARK, MARK), s.color, s.background)
+  end
+end
+
+# Those shown now, the newest at the bottom.
+class Toasts(T) < Box
+  def initialize
+    super(Axis::Column, spacing: PADDING)
+  end
+
+  # Not a `column` for the app's stylesheet.
+  pub def style_type : String
+    "toasts"
+  end
+
+  # Between two of them is the window.
+  pub def hit(x : Float32, y : Float32) : Widget?
+    w = super
+    w == self ? nil : w
+  end
+end
+
+pub def toast(ui : Context, text : String, action : String, bad : Bool = false, close_text : String = "Close", &on_action : -> Nil) : Nil forall T
+  shown : Toast? = nil
+  t = Toast.new(text, action, bad, close_text, ->(acted : Bool) {
+    if w = shown
+      ui.close_toast(w)
+    end
+    on_action.call if acted
+    nil
+  })
+  shown = t
+  ui.toast_box ||= Toasts(Nil).new
+  ui.show_toast(t)
+end
+
+pub def toast(ui : Context, text : String, bad : Bool = false, close_text : String = "Close") : Nil forall T
+  toast(ui, text, "", bad, close_text) { nil }
+end

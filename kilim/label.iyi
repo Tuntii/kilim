@@ -128,7 +128,7 @@ pub class Label < Widget
   # nil: the style's.
   @color : Color?
   @font : Font?
-  @wrap_font : Font = Font.new
+  @wrap_font : Font = Kilim::Canvas::Font.new
   @wrap_w : Float32 = -1_f32
-  @lines : Array(Line) = [] of Line
+  @lines : Array(Line) = [] of Kilim::Wrap::Line
 end

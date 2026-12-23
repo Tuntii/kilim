@@ -1,0 +1,308 @@
+# Kilim.toast: messages at the bottom of the window that take nothing from the user.
+
+module test/toast_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/dropdown::{Dropdown}
+import kilim/dialog::{confirm}
+import kilim/toast::{Toast, toast}
+import kilim/canvas::{Palette}
+import kilim/css::{Stylesheet}
+import kilim/timers::{Timers}
+import kilim/testing::*
+
+class Kit
+  getter ui : Ui
+  getter canvas : RecordCanvas = RecordCanvas.new
+  getter field : Textbox
+  getter pick : Dropdown
+  getter save : Button
+  getter said : Array(String) = [] of String
+  getter done : Array(String) = [] of String
+  getter timers : Timers = Timers.new
+
+  def initialize
+    done = @done
+    said = @said
+    timers = @timers
+    @field = Textbox.new("x")
+    @pick = Dropdown.new(["a", "b", "c"])
+    @save = Button.new("Save", -> { done << "saved"; nil })
+    # At the top, or they reach down to where the messages are.
+    [@field, @save, @pick].each { |w| w.sizing = Sizing.fit }
+    ui = Ui.new(Box.new(Axis::Column, [@field, @save, @pick] of Widget), @canvas, MemoryClipboard.new)
+    @ui = ui
+    ui.announcer = ->(s : String) { said << s; nil }
+    ui.later = ->(ms : Int32, fn : -> Nil) { timers.add(ms, false, ui.now_ms, &fn); nil }
+    ui.now_ms = 0_i64
+    ui.resize(500_f32, 400_f32)
+    ui.frame
+  end
+
+  def at(ms : Int64) : Nil
+    @ui.now_ms = ms
+    @timers.fire(ms)
+    @ui.frame
+  end
+
+  def shown : Array(String)
+    @ui.toasts.map { |w| w.as(Toast).text }
+  end
+
+  def last : Toast
+    @ui.frame
+    @ui.toasts.last.as(Toast)
+  end
+
+  def key(k : Key, shift : Bool = false) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new(shift: shift))
+  end
+
+  def move(w : Widget) : Nil
+    @ui.dispatch MouseMove.new(w.bounds.x + w.bounds.w / 2, w.bounds.y + w.bounds.h / 2)
+  end
+
+  def click(w : Widget) : Nil
+    x = w.bounds.x + w.bounds.w / 2
+    y = w.bounds.y + w.bounds.h / 2
+    @ui.dispatch MouseMove.new(x, y)
+    @ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+    @ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+    @ui.frame
+  end
+end
+
+def shows_and_goes : Nil
+  k = Kit.new
+  k.ui.focus(k.field)
+  expect !k.ui.needs_frame? || k.ui.frame, "at rest"
+  toast(k.ui, "Synced 4 tasks")
+  expect k.ui.needs_frame?, "it is drawn by itself"
+  k.canvas.calls.clear
+  t = k.last
+  expect k.canvas.calls.any? { |s| s.ends_with?(",Synced 4 tasks") }, "where the user sees it"
+  expect k.ui.attached?(t), "it is in the window"
+  expect_eq t.close.spoken_name, "Close", "a reader is told what its × is"
+  b = t.bounds
+  expect b.w > 0 && b.h > 0 && (b.x + b.w / 2 - 250).abs <= 1, "in the middle (#{b.x}, #{b.w})"
+  expect b.y + b.h < 400 && b.y + b.h > 360, "at the bottom (#{b.y + b.h})"
+  expect_eq k.said, ["Synced 4 tasks"], "a screen reader says it"
+  expect k.ui.focused == k.field, "the user types on"
+  k.at(7999_i64)
+  expect_eq k.shown, ["Synced 4 tasks"], "there is time to read it"
+  k.at(8000_i64)
+  expect k.shown.empty?, "then it goes"
+  expect !k.ui.needs_frame?, "and leaves nothing to do"
+end
+
+def stays_while_looked_at : Nil
+  k = Kit.new
+  toast(k.ui, "One")
+  k.move(k.last)
+  k.at(8000_i64)
+  expect_eq k.shown, ["One"], "not from under the pointer"
+  k.ui.dispatch MouseMove.new(1_f32, 1_f32)
+  k.at(16_000_i64)
+  expect k.shown.empty?, "after it"
+  toast(k.ui, "Two")
+  k.ui.focus(k.last.close)
+  k.at(24_000_i64)
+  expect_eq k.shown, ["Two"], "nor with the focus in it"
+end
+
+def bad_ones_stay : Nil
+  k = Kit.new
+  toast(k.ui, "Not saved", bad: true)
+  k.at(3_600_000_i64)
+  expect_eq k.shown, ["Not saved"], "it is there until the user closes it"
+  # Its mark, a disc with a sign, stands before its text.
+  disc = "rfill #{k.last.bounds.x + 12},#{k.last.bounds.y + (k.last.bounds.h - 14) / 2},14.0,14.0 r7.0"
+  expect !k.canvas.calls.index(disc).nil?, "it is marked"
+  expect k.last.children[0].bounds.x >= k.last.bounds.x + 12 + 14, "and not over the text"
+  k.click(k.last.close)
+  expect k.shown.empty?, "closed"
+end
+
+def at_most_three : Nil
+  k = Kit.new
+  toast(k.ui, "Not saved", bad: true)
+  toast(k.ui, "a")
+  toast(k.ui, "b")
+  toast(k.ui, "c")
+  expect_eq k.shown, ["Not saved", "b", "c"], "the oldest that is not bad makes room"
+  k.ui.frame
+  ys = k.ui.toasts.map { |w| w.bounds.y }
+  expect ys[0] < ys[1] && ys[1] < ys[2], "the newest is the lowest"
+  k = Kit.new
+  ["a", "b", "c", "d"].each { |s| toast(k.ui, s, bad: true) }
+  expect_eq k.shown, ["b", "c", "d"], "all bad: the oldest"
+end
+
+def the_same_again : Nil
+  k = Kit.new
+  toast(k.ui, "Not saved")
+  k.at(5000_i64)
+  toast(k.ui, "Not saved")
+  expect_eq k.shown, ["Not saved"], "not twice"
+  expect_eq k.said.size, 1, "nor said twice"
+  k.at(8000_i64)
+  expect_eq k.shown, ["Not saved"], "its time starts anew"
+  k.at(13_000_i64)
+  expect k.shown.empty?, "and ends"
+  toast(k.ui, "Sync")
+  toast(k.ui, "Sync", bad: true)
+  expect_eq k.shown, ["Sync", "Sync"], "a bad one is another one"
+  k = Kit.new
+  toast(k.ui, "Task deleted", "Undo") { nil }
+  toast(k.ui, "Task deleted", "Undo") { nil }
+  expect_eq k.shown.size, 2, "with an action each is about its own thing"
+end
+
+def with_an_action : Nil
+  k = Kit.new
+  done = k.done
+  k.ui.focus(k.field)
+  toast(k.ui, "Task deleted", "Undo") { done << "undone (#{k.shown.size})"; nil }
+  t = k.last
+  expect_eq k.said, ["Task deleted, Undo"], "the reader hears that there is something to do"
+  k.click(t.children[0])
+  expect k.ui.focused == k.field, "a click on its text leaves the focus"
+  k.click(t.action.as(Widget))
+  expect_eq k.done, ["undone (0)"], "it is gone before the app acts"
+  expect k.ui.focused == k.field, "a click on it leaves the focus"
+  k.ui.dispatch TextInput.new("a")
+  expect_eq k.field.text, "a", "and the user types on"
+  toast(k.ui, "Task deleted", "Undo") { done << "undone again"; nil }
+  k.click(k.last.close)
+  expect_eq k.done, ["undone (0)"], "the × only closes it"
+end
+
+def by_keys : Nil
+  k = Kit.new
+  done = k.done
+  k.ui.focus(k.field)
+  toast(k.ui, "Task deleted", "Undo") { done << "undone"; nil }
+  t = k.last
+  k.key(Key::Tab, true)
+  expect k.ui.focused == t.close, "last in the order of Tab"
+  k.key(Key::Tab, true)
+  expect k.ui.focused == t.action, "its action before it"
+  k.key(Key::Escape)
+  expect k.shown.empty?, "Escape closes it"
+  expect k.ui.focused == k.field, "back to where the user was"
+  expect k.done.empty?, "and nothing is done"
+  toast(k.ui, "Task deleted", "Undo") { done << "undone"; nil }
+  k.key(Key::Tab, true)
+  k.key(Key::Tab, true)
+  k.key(Key::Enter)
+  expect_eq k.done, ["undone"], "Enter does it"
+  expect k.ui.focused == k.field, "and back again"
+  toast(k.ui, "One")
+  k.key(Key::Escape)
+  expect_eq k.shown, ["One"], "Escape elsewhere is not for it"
+end
+
+def under_a_dialog : Nil
+  k = Kit.new
+  confirm(k.ui, "Delete it?", "It is gone then.") { nil }
+  k.ui.frame
+  toast(k.ui, "Not saved", bad: true)
+  t = k.last
+  k.click(t.close)
+  expect_eq k.shown, ["Not saved"], "the dialog owns the clicks"
+  5.times do
+    k.key(Key::Tab)
+    f = k.ui.focused
+    expect !f.nil? && f.attached_to?(k.ui.modal.as(Widget)), "and Tab"
+  end
+  was = k.ui.focused
+  k.key(Key::Tab)
+  expect k.ui.focused != was, "which goes round in it"
+  k.key(Key::Escape)
+  expect k.ui.modal.nil?, "Escape is the dialog's"
+  k.ui.frame
+  k.click(t.close)
+  expect k.shown.empty?, "then the message has its turn"
+end
+
+def clicks_go_past_it : Nil
+  k = Kit.new
+  toast(k.ui, "a")
+  toast(k.ui, "a longer one")
+  k.ui.frame
+  a, b = k.ui.toasts
+  gap = a.bounds.y + a.bounds.h + (b.bounds.y - a.bounds.y - a.bounds.h) / 2
+  h = k.ui.hit_at(a.bounds.x + 5, gap)
+  expect h == k.ui.root, "between two of them is the window"
+  k.click(k.save)
+  expect_eq k.done, ["saved"], "the rest of the window works"
+  k.click(k.pick)
+  expect !k.ui.overlay.nil?, "a list opens"
+  k.click(k.last.close)
+  expect_eq k.shown.size, 2, "outside an open list a click only closes it, here too"
+end
+
+def a_small_window : Nil
+  k = Kit.new
+  k.ui.resize(160_f32, 400_f32)
+  toast(k.ui, "a message that is longer than this window is wide", "Undo") { nil }
+  t = k.last
+  b = t.bounds
+  expect b.x >= 0 && b.x + b.w <= 160, "inside the window (#{b.x}, #{b.w})"
+  expect b.h > 40, "on more lines (#{b.h})"
+  c = t.close.bounds
+  expect c.x + c.w <= b.x + b.w, "with its button"
+  expect_eq c.h, k.save.preferred(RecordCanvas.new).h, "which is not as tall as the text"
+  expect (c.y + c.h / 2 - b.y - b.h / 2).abs < 1, "but in the middle of it"
+  w = t.children[0].bounds
+  expect w.y - b.y >= 8, "the text keeps away from the edge (#{w.y - b.y})"
+end
+
+def in_the_look_of_now : Nil
+  k = Kit.new
+  toast(k.ui, "a")
+  k.click(k.last.close)
+  k.ui.palette = Palette.dark
+  k.ui.frame
+  toast(k.ui, "b")
+  expect_eq k.last.children[0].style.color, Palette.dark.fg, "the palette changed while none was shown"
+  k.click(k.last.close)
+  k.ui.stylesheet = Stylesheet.parse("toast { gap: 50 }").as(Stylesheet)
+  k.ui.frame
+  toast(k.ui, "c")
+  text = k.last.children[0].bounds
+  expect_eq k.last.close.bounds.x - text.x - text.w, 50_f32, "so did the app's stylesheet"
+end
+
+def costs_nothing_unseen : Nil
+  k = Kit.new
+  k.ui.frame
+  expect !k.ui.needs_frame?, "no message: no work"
+  toast(k.ui, "a")
+  k.click(k.last.close)
+  k.ui.frame
+  expect !k.ui.needs_frame?, "nor after one"
+end
+
+def main : Int32
+  shows_and_goes
+  stays_while_looked_at
+  bad_ones_stay
+  at_most_three
+  the_same_again
+  with_an_action
+  by_keys
+  under_a_dialog
+  clicks_go_past_it
+  a_small_window
+  in_the_look_of_now
+  costs_nothing_unseen
+  0
+end
+
+exit main

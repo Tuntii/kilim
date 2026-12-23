@@ -38,7 +38,11 @@ def main : Nil
   front : Ui? = nil
   delete = Kilim.button("Delete", on_click: -> {
     if u = front
-      Kilim.confirm(u, "Delete it?", "It is gone for good.", "Delete") { say.call("deleted"); nil }
+      Kilim.confirm(u, "Delete it?", "It is gone for good.", "Delete") do
+        say.call("deleted")
+        Kilim.toast(u, "Deleted", "Undo") { say.call("undone"); nil }
+        nil
+      end
     end
     nil
   })

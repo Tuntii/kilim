@@ -13,6 +13,7 @@ import kilim/textbox::{Textbox}
 import kilim/number_field::{NumberField}
 import kilim/list_view::{ListView, ListRow}
 import kilim/form::{Form}
+import kilim/toast::{toast}
 import kilim/dialog::{confirm}
 import kilim/tabs::{Tabs}
 import kilim/menu::{Menu, MenuItem}
@@ -112,6 +113,7 @@ def main : Int32
 
   # test_rows
   expect_eq Spot.new(k.tasks).chosen, nil, "no row chosen"
+  expect_eq Spot.new(Tabs.new([] of String, [] of Widget)).chosen, nil, "nor a page where there is none"
   expect inside(k.ui, Spot.new(k.tasks)).empty?, "its rows are parts of it, not widgets in it"
   k.tasks.selected = 2
   expect_eq parts_said(k.tasks), [
@@ -187,6 +189,22 @@ def main : Int32
   k.ui.close_modal
   expect !Spot.new(ok).there?(k.ui), "gone with the dialog"
   expect !d.there?(k.ui), "which is gone, too"
+
+  # test_a_message
+  k = Case.new
+  told = k.told
+  n = inside(k.ui).size
+  toast(k.ui, "Task deleted", "Undo") { told << "undone"; nil }
+  k.ui.frame
+  all = inside(k.ui)
+  expect_eq all[n, 3].map { |s| said(s, k.ui) }, ["Task deleted|Text", "Undo|Button", "Close|Button"], "a message comes after the rest"
+  expect all[n + 1].there?(k.ui), "it is in the window"
+  k.ui.show_modal(Box.new(Axis::Row, [Button.new("OK")] of Widget))
+  expect_eq inside_said(k.ui), ["|Dialog"], "it waits for the dialog"
+  k.ui.close_modal
+  expect all[n + 1].press(k.ui), "a reader answers it"
+  expect_eq told, ["undone"], "the app hears of it"
+  expect !all[n + 1].there?(k.ui), "and it is gone"
 
   # test_what_a_reader_can_do
   k = Case.new

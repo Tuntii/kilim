@@ -11,6 +11,7 @@ import kilim/button::{Button}
 import kilim/checkbox::{Checkbox}
 import kilim/css::{KNOWN_TYPES}
 import kilim/dialog::{Dialog}
+import kilim/toast::{Toast}
 import kilim/dropdown::{Dropdown}
 import kilim/event::*
 import kilim/image_view::{ImageView}
@@ -113,6 +114,7 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
   when "split-divider"   then {shown(SplitPane.new(Label.new("Hello"), Label.new("Hello"), 100_f32)).children[1], 9_f32, 0_f32}
   when "image"           then {shown(ImageView.new(nil, Size.new(20_f32, 10_f32))), 20_f32, 10_f32}
   when "dialog"          then {shown(Dialog.new("Delete it?", "It is gone then.", "OK", ->(ok : Bool) { nil })), 128_f32 + 2 * 16, 16_f32 + 12 + 16 + 12 + 30 + 2 * 16}
+  when "toast"           then {shown(Toast.new("Task deleted", "Undo", false, "Close", ->(ok : Bool) { nil })), 12_f32 + 96 + 4 + 48 + 4 + 24 + 4, 30_f32 + 2 * 4}
   when "menu"            then {popup, 24_f32 + 72 + 24 + 48 + 2 * 8 + 2 * 4, 30_f32 + 9 + 30 + 2 * 4}
   when "menu-item"       then {popup.children[0].children[0], 24_f32 + 72 + 24 + 48 + 2 * 8, 30_f32}
   when "menu-separator"  then {popup.children[0].children[1], 0_f32, 9_f32}

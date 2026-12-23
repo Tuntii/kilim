@@ -403,6 +403,16 @@ def main : Int32
     nil
   end
 
+  # Two messages over a window.
+  under = Kilim.column([Kilim.label("Tasks", size: 20, bold: true), Kilim.checkbox("Water the plants"),
+                        Kilim.checkbox("Write the docs", checked: true)] of Widget,
+    padding: 16, spacing: 8)
+  shoot(dir, "toast", 440, 260, under) do |win|
+    Kilim.toast(win.ui, "Not saved: the disk is full", bad: true)
+    Kilim.toast(win.ui, "Task deleted", "Undo") { }
+    nil
+  end
+
   # A custom widget.
   meter = Meter.new
   meter.value = 0.62_f32

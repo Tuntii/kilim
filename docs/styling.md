@@ -389,12 +389,13 @@ slider::fill
 | `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
+| `toast` | padding, gap, background, border-color, radius, color (the mark); its text is a `label` inside it, its buttons `button`s, the × with the class `close` |
 | `scroll` | its `scrollbar` part (see Parts) |
 | `image` | nothing yet: it can be matched (`image` inside a `row`, ...) |
 
 Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
-`textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel` and `dialog` draw a shadow; `row` and `column`
+`textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel`, `dialog` and `toast` draw a shadow; `row` and `column`
 only when they have a background. A context menu has the font of the widget it
 belongs to, but the window's colours.
 

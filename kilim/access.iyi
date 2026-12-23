@@ -404,7 +404,8 @@ pub struct Spot
 end
 
 # What is in the window (nil), or in a dialog: the widgets a reader is told of in the order
-# of Tab, whatever rows and columns they stand in. An open dialog hides what is behind it.
+# of Tab, whatever rows and columns they stand in, the messages last. An open dialog hides
+# what is behind it.
 # Parts are not among them, see Spot#parts.
 pub def inside(ui : Ui, s : Spot? = nil) : Array(Spot)
   found = [] of Spot
@@ -418,6 +419,7 @@ pub def inside(ui : Ui, s : Spot? = nil) : Array(Spot)
     found << Spot.new(m, DIALOG)
   else
     gather(ui.root, found)
+    ui.toasts.each { |t| gather(t, found) }
   end
   if o = ui.overlay
     gather(o, found)
