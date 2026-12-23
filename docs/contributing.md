@@ -21,7 +21,8 @@ build it and give it to `scripts/real-x.sh`, which starts one with a mouse of it
 (needs `sudo`; meant for CI).
 
 Benchmarks print Markdown tables (median and 95th percentile per case, for
-100, 1,000 and 10,000 list rows); CI shows them in the job summary:
+100, 1,000 and 10,000 list rows). CI runs them on all five platforms and shows the
+medians side by side in the summary of its "benchmarks" job:
 
 ```sh
 iyi run bench/core.iyi     # layout, draw traversal, hit-testing, typing; no window
