@@ -1,6 +1,6 @@
-# D-Bus messages as bytes, as far as asking xdg-desktop-portal for a file dialog needs
+# D-Bus messages as bytes, as far as asking xdg-desktop-portal needs
 # them: method calls written, replies and signals read. Little-endian, like every system
-# kilim runs on. No sockets here (kilim/x11_file_dialog has them).
+# kilim runs on. No sockets here (kilim/x11_bus has them).
 
 module kilim/dbus
 
