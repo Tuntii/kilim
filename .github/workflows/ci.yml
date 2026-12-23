@@ -96,6 +96,7 @@ jobs:
         run: |
           echo "## Benchmarks: ${{ matrix.os }} (native)" > bench_macos.md
           iyi run bench/render.iyi | tee -a bench_macos.md
+          iyi run bench/idle.iyi | tee -a bench_macos.md
           cat bench_macos.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- native Windows backend (Win32 + Direct2D + DirectWrite): needs no SDL ---
@@ -114,6 +115,7 @@ jobs:
         run: |
           echo "## Benchmarks: ${{ matrix.os }} (native)" > bench_win32.md
           iyi run bench/render.iyi | tee -a bench_win32.md
+          iyi run bench/idle.iyi | tee -a bench_win32.md
           cat bench_win32.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- native Linux backend (Xlib + Cairo + FreeType + HarfBuzz): needs no SDL ---
@@ -147,6 +149,7 @@ jobs:
           echo "## Benchmarks: ${{ matrix.label }} (native)" > bench_x11.md
           iyi run bench/core.iyi | tee -a bench_x11.md
           ${{ matrix.wrap }} iyi run bench/render.iyi | tee -a bench_x11.md
+          ${{ matrix.wrap }} iyi run bench/idle.iyi | tee -a bench_x11.md
           cat bench_x11.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- SDL3 + SDL3_ttf (every row with -Dsdl) ---
@@ -232,6 +235,7 @@ jobs:
           echo "## Benchmarks: ${{ matrix.label }}" > bench.md
           iyi run bench/core.iyi | tee -a bench.md
           ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} bench/render.iyi | tee -a bench.md
+          ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} bench/idle.iyi | tee -a bench.md
           cat bench.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload benchmark results

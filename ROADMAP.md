@@ -128,19 +128,18 @@ month whose items run out early starts the next one.
 
 ### January 2027: performance gaps and CI
 
-1. bench: count idle wake-ups per second.
-2. ci: benchmark regression gate (median of several runs, agreed threshold).
-3. ci: benchmarks from all five platforms in one summary.
-4. perf(sdl): redraw only the dirty rectangles (SDL still paints a changed
+1. ci: benchmark regression gate (median of several runs, agreed threshold).
+2. ci: benchmarks from all five platforms in one summary.
+3. perf(sdl): redraw only the dirty rectangles (SDL still paints a changed
    frame whole).
-5. perf(sdl): glyph atlas through SDL3_ttf's text engine, so a changed string
+4. perf(sdl): glyph atlas through SDL3_ttf's text engine, so a changed string
    needs no new texture.
-6. fix(sdl): a failing `SDL_WaitEvent` no longer busy-loops; a `Window` dropped
+5. fix(sdl): a failing `SDL_WaitEvent` no longer busy-loops; a `Window` dropped
    without `close` no longer leaves a dangling event-watch pointer.
-7. test: invalidation and dirty-rectangle tests for every widget.
-8. test: pixel checks on the SDL screenshots, like the native smoke tests.
-9. docs: a performance guide for app authors.
-10. docs: a platform support table.
+6. test: invalidation and dirty-rectangle tests for every widget.
+7. test: pixel checks on the SDL screenshots, like the native smoke tests.
+8. docs: a performance guide for app authors.
+9. docs: a platform support table.
 
 ### February 2027: text input complete
 
