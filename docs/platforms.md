@@ -95,10 +95,9 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 
 ## Not supported yet
 
-- Multiple windows per process, a menu bar and context menus.
-- Accessibility: [screen readers](widgets.md#screen-readers) are told of buttons,
-  checkboxes, textboxes, number fields and lists, on Windows only. The other widgets,
-  reading a text letter by letter, macOS and Linux are missing, as is a high-contrast
+- Multiple windows per process and a menu bar.
+- Accessibility: [screen readers](widgets.md#screen-readers) read kilim's widgets on
+  Windows only. The Markdown view, macOS and Linux are missing, as is a high-contrast
   theme.
 - Styled spans inside one text.
 - Inline IME composition on Windows and Linux: until text is committed, the input

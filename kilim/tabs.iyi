@@ -113,7 +113,7 @@ pub class Tabs < Widget
     lh = part_size(ind.height, TAB_LINE)
     @titles.each_with_index do |t, i|
       break if i + 1 >= @tab_x.size
-      tab = Rect.new(@tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], th)
+      tab = tab_rect(i)
       on = i == @selected
       st = 0_u8
       st |= HOVER if hovered && i == @hover
@@ -165,6 +165,11 @@ pub class Tabs < Widget
     end
   end
 
+  # Where title i is.
+  pub def tab_rect(i : Int32) : Rect
+    i + 1 < @tab_x.size ? Rect.new(@tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], tab_h) : bounds
+  end
+
   # The tab under x, y, or -1.
   def tab_at(x : Float32, y : Float32) : Int32
     return -1 if y < bounds.y || y >= bounds.y + tab_h
@@ -177,7 +182,7 @@ pub class Tabs < Widget
   end
 
   # A switch by the user: on_change runs if the page changed.
-  def pick(i : Int32) : Nil
+  pub def pick(i : Int32) : Nil
     old = @selected
     self.selected = i
     return if @selected == old

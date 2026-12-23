@@ -13,6 +13,16 @@ import kilim/textbox::{Textbox}
 import kilim/number_field::{NumberField}
 import kilim/list_view::{ListView, ListRow}
 import kilim/form::{Form}
+import kilim/dialog::{confirm}
+import kilim/tabs::{Tabs}
+import kilim/menu::{Menu, MenuItem}
+import kilim/split_pane::{SplitPane}
+import kilim/slider::{Slider}
+import kilim/radio_group::{RadioGroup}
+import kilim/dropdown::{Dropdown}
+import kilim/text_area::{TextArea}
+import kilim/color::{Color}
+import kilim/color_field::{ColorField}
 import kilim/access::*
 import kilim/testing::*
 
@@ -36,13 +46,33 @@ class Case
     @tasks.spoken_name = "Tasks"
     both = Box.new(Axis::Row, [@size, Button.new("Reset")] of Widget)
     @form = Form.new(["Name", "Font size"], [@name, both] of Widget)
-    @ui = Ui.new(Box.new(Axis::Column, [@save, Label.new("passed over"), @start, @form, @find, @tasks] of Widget), RecordCanvas.new, MemoryClipboard.new)
+    @ui = Ui.new(Box.new(Axis::Column, [@save, Label.new("passed over"), Label.new(""), @start, @form, @find, @tasks] of Widget), RecordCanvas.new, MemoryClipboard.new)
     @ui.resize(400_f32, 500_f32)
     @ui.frame
   end
 end
 
-def said(s : Spot?) : String
+def window(kids : Array(Widget)) : Ui
+  ui = Ui.new(Box.new(Axis::Column, kids), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(400_f32, 500_f32)
+  ui.frame
+  ui
+end
+
+def key(ui : Ui, k : Key, shift : Bool = false) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new(shift))
+end
+
+def inside_said(ui : Ui, s : Spot? = nil) : Array(String)
+  inside(ui, s).map { |k| said(k, ui) }
+end
+
+def parts_said(w : Widget) : Array(String)
+  s = Spot.new(w)
+  (0...s.parts).map { |i| said(s.part(i)) }
+end
+
+def said(s : Spot?, ui : Ui? = nil) : String
   return "nothing" unless s
   r = s.role
   words = [s.name, r ? r.to_s : "no role"]
@@ -51,6 +81,10 @@ def said(s : Spot?) : String
   end
   c = s.checked
   words << (c ? "checked" : "not checked") unless c.nil?
+  if ui && !(o = s.expanded(ui)).nil?
+    words << (o ? "open" : "closed")
+  end
+  words << s.shortcut unless s.shortcut.empty?
   words << "disabled" unless s.enabled?
   words << "invalid" if s.invalid?
   words << "selected" if s.selected?
@@ -63,10 +97,13 @@ end
 def main : Int32
   # test_everything_in_the_order_of_tab
   k = Case.new
-  expect_eq spots(k.ui).map { |s| said(s) }, [
+  expect_eq inside_said(k.ui), [
     "Save|Button",
+    "passed over|Text",
     "Start with Windows|CheckBox|not checked",
+    "Name|Text",
     "Name|Edit|=loser",
+    "Font size|Text",
     "Font size|Spinner|=12",
     "Reset|Button",
     "Find|Edit|=",
@@ -74,8 +111,10 @@ def main : Int32
   ], "names, roles and states"
 
   # test_rows
+  expect_eq Spot.new(k.tasks).chosen, nil, "no row chosen"
+  expect inside(k.ui, Spot.new(k.tasks)).empty?, "its rows are parts of it, not widgets in it"
   k.tasks.selected = 2
-  expect_eq rows(k.tasks).map { |s| said(s) }, [
+  expect_eq parts_said(k.tasks), [
     "Today|Header",
     "Write the docs, kilim|Row|1 of 3",
     "Ship it|Row|selected|2 of 3",
@@ -123,7 +162,7 @@ def main : Int32
   r = Spot.new(k.tasks, 2).rect
   expect_eq said(at(k.ui, r.x + 5, r.y + 5)), "Ship it|Row|2 of 3", "a row"
   l = k.form.children[0].bounds
-  expect_eq said(at(k.ui, l.x + 2, l.y + 2)), "nothing", "a label is passed over"
+  expect_eq said(at(k.ui, l.x + 2, l.y + 2)), "Name|Text", "a label"
   expect_eq said(at(k.ui, 399_f32, 499_f32)), "Tasks|List", "below the last row, the list"
 
   # test_rows_replaced_before_the_next_frame
@@ -133,15 +172,21 @@ def main : Int32
   expect_eq said(at(k.ui, 5_f32, y + 5)), "Tasks|List", "and not found under a point"
   k.tasks.rows = [] of ListRow
   expect !Spot.new(k.tasks, 40).there?(k.ui), "a row that went"
+  # Windows asks what an element can do on a thread of its own, at any time.
+  expect_eq Spot.new(k.tasks, 40).role, Role::Row, "asked about all the same, it does no harm"
 
   # test_a_dialog
   k = Case.new
   ok = Button.new("OK")
   k.ui.show_modal(Box.new(Axis::Row, [ok] of Widget))
-  expect_eq spots(k.ui).map { |s| said(s) }, ["OK|Button"], "a dialog is all there is"
+  expect_eq inside_said(k.ui), ["|Dialog"], "a dialog is all there is"
+  d = inside(k.ui)[0]
+  expect_eq inside_said(k.ui, d), ["OK|Button"], "what is in it"
+  expect d.there?(k.ui), "it is in the window"
   expect Spot.new(ok).there?(k.ui), "in the window"
   k.ui.close_modal
   expect !Spot.new(ok).there?(k.ui), "gone with the dialog"
+  expect !d.there?(k.ui), "which is gone, too"
 
   # test_what_a_reader_can_do
   k = Case.new
@@ -160,7 +205,219 @@ def main : Int32
   k.ui.focus(k.start)
   expect !Spot.new(k.save).press(k.ui), "not one that is off"
   expect_eq k.told.size, 3, "and nothing else is pressed instead"
+  parts
+  popups
   0
+end
+
+# Widgets with parts of their own, and dialogs.
+def parts : Nil
+  told = [] of String
+
+  # test_tabs
+  tabs = Tabs.new(["General", "Look", "Keys"], [Label.new("first page"), Button.new("Inside"), Label.new("third page")] of Widget, 1, ->(i : Int32) { told << "tab #{i}"; nil })
+  tabs.spoken_name = "Settings"
+  ui = window([tabs, Button.new("After")] of Widget)
+  expect_eq inside_said(ui), ["Settings|Tabs", "Inside|Button", "After|Button"], "tabs, then what the shown page has"
+  expect_eq parts_said(tabs), ["General|Tab|1 of 3", "Look|Tab|selected|2 of 3", "Keys|Tab|3 of 3"], "each tab"
+  ui.focus(tabs)
+  expect_eq said(focus(ui)), "Look|Tab|selected|2 of 3", "the user is at the shown one"
+  key(ui, Key::Right)
+  expect_eq said(focus(ui)), "Keys|Tab|selected|3 of 3", "and goes on with the keys"
+  expect Spot.new(tabs, 0).choose(ui), "a reader shows a page"
+  expect_eq told, ["tab 2", "tab 0"], "the app hears of both"
+  ui.frame
+  expect_eq inside_said(ui)[1], "first page|Text", "the page shown now"
+  r = Spot.new(tabs, 1).rect
+  expect_eq said(at(ui, r.x + 5, r.y + 5)), "Look|Tab|2 of 3", "a tab under a point"
+  expect r.x > tabs.bounds.x && r.w < tabs.bounds.w / 2 && r.h < tabs.bounds.h, "where a tab is"
+
+  # test_radio_buttons
+  size = RadioGroup.new(["Small", "Large"], -1, ->(i : Int32) { told << "size #{i}"; nil })
+  size.spoken_name = "Size"
+  ui = window([size] of Widget)
+  ui.focus(size)
+  expect_eq said(focus(ui)), "Size|Choices", "nothing chosen yet"
+  key(ui, Key::Down)
+  expect_eq said(focus(ui)), "Small|Choice|selected|1 of 2", "the one chosen"
+  expect Spot.new(size, 1).choose(ui), "a reader chooses"
+  expect_eq told.last, "size 1", "and the app hears of it"
+  r = Spot.new(size, 1).rect
+  expect_eq said(at(ui, r.x + 5, r.y + 5)), "Large|Choice|selected|2 of 2", "one under a point"
+
+  # test_a_line_between_panes
+  split = SplitPane.new(Button.new("Left"), Button.new("Right"), 120_f32, on_change: ->(at : Float32) { told << "split #{at.to_i}"; nil })
+  split.divider.spoken_name = "Sidebar"
+  ui = window([split] of Widget)
+  line = Spot.new(split.divider)
+  expect_eq inside_said(ui), ["Left|Button", "Sidebar|Divider|=120", "Right|Button"], "the line in its place"
+  most = 400.0 - split.divider.bounds.w.to_f64 - 80.0
+  expect_eq line.range, {120.0, 80.0, most}, "how far it goes"
+  ui.focus(split.divider)
+  key(ui, Key::Right)
+  ui.frame
+  expect_eq said(focus(ui)), "Sidebar|Divider|=130", "a step"
+  expect line.set(ui, 200.0), "a reader moves it"
+  expect_eq told.last, "split 200", "and the app hears of it"
+  expect line.set(ui, 5.0), "too far"
+  ui.frame
+  expect_eq line.value, "80", "it goes as far as it can"
+  before = Button.new("Before")
+  before.sizing = Sizing.fit
+  window([Box.new(Axis::Row, [before, split] of Widget)] of Widget)
+  expect split.bounds.x > 0, "panes that do not begin at the window's edge"
+  expect_eq line.value, "80", "are as wide as before"
+
+  # test_a_slider
+  s = Slider.new(0_f32, 1_f32, 0.35_f32, on_change: ->(v : Float32) { told << "slider #{v}"; nil })
+  ui = window([s, Slider.new(0_f32, 100_f32, 40_f32)] of Widget)
+  expect_eq inside_said(ui), ["|Slider|=0.35", "|Slider|=40"], "its number as people write it"
+  expect_eq Spot.new(s).range, {0.35, 0.0, 1.0}, "and between which"
+  long = [-0.25_f32, -12_f32, 0.005_f32, 3_000_000_000_f32].map { |v| Spot.new(Slider.new(-20_f32, 4_000_000_000_f32, v)).value }
+  expect_eq long, ["-0.25", "-12", "0.005", "3000000000"], "also below nought, by thousandths and past what an Int32 holds"
+  expect Spot.new(s).set(ui, 0.5), "a reader sets it"
+  expect_eq told.last, "slider 0.5", "and the app hears of it"
+  s.disabled = true
+  expect !Spot.new(s).set(ui, 0.7), "not one that is off"
+  expect !Spot.new(Button.new("x")).set(ui, 1.0), "nor a button"
+
+  # test_what_a_dialog_says
+  ui = window([Button.new("Behind")] of Widget)
+  confirm(ui, "Delete it?", "It is gone for good.", "Delete") { told << "deleted"; nil }
+  ui.frame
+  expect_eq inside_said(ui), ["Delete it?|Dialog"], "its title is its name"
+  d = inside(ui)[0]
+  expect_eq inside_said(ui, d), ["It is gone for good.|Text", "Cancel|Button", "Delete|Button"], "and is not said again in it"
+  expect !inside(ui, d)[0].reachable? && inside(ui, d)[1].reachable?, "the user can be at the buttons, not at the text"
+  expect_eq above(ui, Spot.new(ui.root.children[0])), nil, "what is behind it is not in it"
+  expect_eq above(ui, d), nil, "it is in the window itself"
+  expect_eq said(focus(ui)), "Delete|Button", "the user is at OK"
+  expect_eq said(above(ui, focus(ui).as(Spot))), "Delete it?|Dialog", "in the dialog"
+  b = d.rect
+  expect_eq said(at(ui, b.x + 2, b.y + 2)), "Delete it?|Dialog", "its background"
+  expect focus(ui).as(Spot).press(ui), "OK"
+  expect_eq told.last, "deleted", "it works as a click does"
+  expect_eq above(ui, Spot.new(ui.root.children[0])), nil, "what is not in a dialog is in the window"
+
+  # test_a_dialog_of_the_app
+  form = Form.new(["Name"], [Textbox.new] of Widget)
+  ui.show_modal(Box.new(Axis::Column, [form] of Widget))
+  expect_eq inside_said(ui), ["|Dialog"], "a field's label is not the dialog's name"
+  ui.close_modal
+  own = Box.new(Axis::Column, [Label.new("Nothing to do")] of Widget)
+  own.spoken_name = "Update"
+  ui.show_modal(own)
+  expect_eq said(focus(ui)), "Update|Dialog", "with nothing in it to be at, the user is at the dialog"
+  expect_eq inside_said(ui, inside(ui)[0]), ["Nothing to do|Text"], "named by the app, it says its first text, too"
+  ui.close_modal
+  list = ListView.new
+  ui.show_modal(list)
+  expect_eq inside_said(ui, inside(ui)[0]), ["|List"], "a list shown as a dialog is in one"
+
+  # test_a_longer_text
+  notes = TextArea.new("Notes")
+  notes.text = "one\ntwo"
+  expect_eq said(Spot.new(notes)), "Notes|Edit|=one\ntwo", "a text area"
+  expect Spot.new(notes).write(window([notes] of Widget), "new"), "written by a reader"
+  expect_eq notes.text, "new", "its text"
+end
+
+# What opens over the window and has the keys, though not the focus.
+def popups : Nil
+  told = [] of String
+
+  # test_a_menu
+  save = Button.new("Save")
+  off = MenuItem.new("Paste")
+  off.disabled = true
+  save.menu = Menu.new do
+    [MenuItem.new("Copy", -> { told << "copied"; nil }, "Ctrl+C"), MenuItem.new("Wrap", -> { told << "wrap"; nil }, checked: true), MenuItem.new("", separator: true), off]
+  end
+  ui = window([save] of Widget)
+  ui.focus(save)
+  key(ui, Key::Menu)
+  ui.frame
+  expect_eq inside_said(ui), ["Save|Button", "|Menu"], "an open menu"
+  menu = inside(ui)[1]
+  expect_eq parts_said(menu.widget), ["Copy|MenuItem|Ctrl+C|selected|1 of 3", "Wrap|MenuItem|checked|2 of 3", "|Separator", "Paste|MenuItem|disabled|3 of 3"], "its rows; opened by a key, the first is lit"
+  expect_eq said(focus(ui)), "Copy|MenuItem|Ctrl+C|selected|1 of 3", "opened by a key, the user is at the first"
+  key(ui, Key::Down)
+  expect_eq said(focus(ui)), "Wrap|MenuItem|checked|selected|2 of 3", "and goes down"
+  r = menu.part(1).rect
+  expect_eq said(at(ui, r.x + 5, r.y + 5)), "Wrap|MenuItem|checked|selected|2 of 3", "a row under a point"
+  expect !menu.part(3).press(ui), "one that is off is not picked"
+  expect menu.part(0).press(ui), "another one is"
+  expect_eq told, ["copied"], "as by a click"
+  expect !menu.part(0).there?(ui), "and the menu is gone"
+  expect_eq said(focus(ui)), "Save|Button", "the user is back"
+  ui.dispatch MouseMove.new(5_f32, 5_f32)
+  ui.dispatch MouseDown.new(5_f32, 5_f32, MouseButton::Right)
+  expect_eq said(focus(ui)), "|Menu", "opened by the mouse, no row is lit yet"
+
+  # test_a_dropdown
+  theme = Dropdown.new(["Light", "Dark", "System"], 1, ->(i : Int32) { told << "theme #{i}"; nil })
+  theme.spoken_name = "Theme"
+  ui = window([theme, Button.new("x")] of Widget)
+  expect_eq inside_said(ui)[0], "Theme|DropDown|=Dark|closed", "a dropdown"
+  ui.focus(theme)
+  expect_eq said(focus(ui)), "Theme|DropDown|=Dark", "the user is at it"
+  expect Spot.new(theme).expand(ui, true), "a reader opens it"
+  ui.frame
+  expect_eq inside_said(ui), ["Theme|DropDown|=Dark|open", "x|Button", "Theme|List"], "open, its list is there"
+  expect_eq said(focus(ui)), "Dark|Row|selected|2 of 3", "and the user in it"
+  key(ui, Key::Down)
+  expect_eq said(focus(ui)), "System|Row|selected|3 of 3", "down"
+  list = inside(ui)[2]
+  r = list.part(0).rect
+  expect_eq said(at(ui, r.x + 5, r.y + 5)), "Light|Row|1 of 3", "one under a point"
+  expect list.part(0).choose(ui), "a reader chooses"
+  expect_eq told.last, "theme 0", "the app hears of it"
+  expect_eq inside_said(ui)[0], "Theme|DropDown|=Light|closed", "and it is closed"
+  Spot.new(theme).expand(ui, true)
+  expect Spot.new(theme).expand(ui, false), "a reader closes it"
+  expect_eq Spot.new(theme).expanded(ui), false, "closed"
+  expect_eq said(Spot.new(Dropdown.new(["a"], -1))), "|DropDown|=", "nothing chosen"
+
+  # test_the_colour_picker
+  ink = ColorField.new(Color.hex("#e5484d"), true, ->(c : Color) { told << "ink"; nil })
+  ink.spoken_name = "Ink"
+  ui = window([ink] of Widget)
+  ui.focus(ink)
+  expect_eq said(focus(ui), ui), "Ink|Edit|=#e5484d|closed", "a colour field"
+  key(ui, Key::Down)
+  ui.frame
+  expect_eq inside_said(ui), ["Ink|Edit|=#e5484d|open", "Ink|Group"], "open, the picker is there"
+  picker = inside(ui)[1]
+  expect_eq parts_said(picker.widget), ["Saturation|Slider|=69 %", "Brightness|Slider|=90 %", "Hue|Slider|=358°", "Opacity|Slider|=100 %"], "what can be moved in it"
+  expect_eq said(focus(ui)), "Saturation|Slider|=69 %", "the user is in it"
+  key(ui, Key::Left)
+  expect_eq said(focus(ui)), "Saturation|Slider|=68 %", "a key says what it moved"
+  key(ui, Key::Up)
+  expect_eq said(focus(ui)), "Brightness|Slider|=91 %", "up is another part"
+  key(ui, Key::PageUp)
+  expect_eq said(focus(ui)), "Hue|Slider|=3°", "and so is the hue"
+  key(ui, Key::PageDown, shift: true)
+  expect_eq said(focus(ui)), "Opacity|Slider|=95 %", "and how solid it is"
+  expect picker.part(2).set(ui, 120.0), "a reader sets one"
+  expect_eq picker.part(2).range, {120.0, 0.0, 360.0}, "the hue"
+  expect picker.part(0).set(ui, 100.0) && picker.part(1).set(ui, 100.0) && picker.part(3).set(ui, 100.0), "all of them"
+  expect_eq ink.text, "#00ff00", "the colour of it"
+  r = picker.part(3).rect
+  expect_eq said(at(ui, r.x + 5, r.y + 5)), "Opacity|Slider|=100 %", "a bar under a point"
+  ui.dispatch MouseMove.new(r.x + r.w / 2, r.y + 5)
+  ui.dispatch MouseDown.new(r.x + r.w / 2, r.y + 5, MouseButton::Left)
+  expect_eq said(focus(ui)), "Opacity|Slider|=50 %", "moved by the mouse, the user is there"
+  ui.dispatch TextInput.new("a")
+  expect_eq said(focus(ui)), "Ink|Edit|=#00ff0080a|invalid", "who types is in the text"
+  ui.dispatch KeyDown.new(Key::Left, Mods.new)
+  ui.dispatch KeyDown.new(Key::Backspace, Mods.new)
+  expect said(focus(ui)).starts_with?("Ink|Edit|"), "and so is who deletes"
+  expect_eq Spot.new(ink).expand(ui, false), true, "closed"
+  solid = ColorField.new(Color.hex("#e5484d"))
+  solid.part_names = ["Doygunluk", "Parlaklık", "Ton", "Opaklık"]
+  ui = window([solid] of Widget)
+  expect Spot.new(solid).expand(ui, true), "opened by a reader"
+  expect_eq parts_said(inside(ui)[1].widget), ["Doygunluk|Slider|=69 %", "Parlaklık|Slider|=90 %", "Ton|Slider|=358°"], "in the app's words, and no opacity where there is none"
 end
 
 exit main

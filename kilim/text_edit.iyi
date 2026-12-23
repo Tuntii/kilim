@@ -216,6 +216,13 @@ pub class TextEdit
     @cursor = i
   end
 
+  # Selects [from, upto) with the caret at its end; where there is nothing in it, only
+  # moves the caret.
+  pub def select(from : Int32, upto : Int32) : Nil
+    move_to(from, false)
+    move_to(upto, true) if upto > from
+  end
+
   pub def select_all : Nil
     @merge = false
     @anchor = 0
@@ -303,6 +310,46 @@ pub class TextEdit
     @anchor = a
     @cursor = b
     @merge = false
+  end
+
+  # What a screen reader reads as one letter: where the one at i starts, and the next one.
+  pub def letter_start(i : Int32) : Int32
+    grapheme_floor(@chars, i)
+  end
+
+  pub def letter_after(i : Int32) : Int32
+    i >= @chars.size ? i : grapheme_after(@chars, i)
+  end
+
+  # And as one word: the spaces after it are part of it, and a line break and a run of
+  # signs are words, too. At the text's end it is the last one.
+  pub def word_start(i : Int32) : Int32
+    i -= 1 if i > 0 && i == @chars.size && !break_at?(i - 1)
+    i = letter_start(i)
+    while !word_at?(i)
+      i = grapheme_before(@chars, i)
+    end
+    i
+  end
+
+  pub def word_after(i : Int32) : Int32
+    i = letter_after(i)
+    while !word_at?(i)
+      i = letter_after(i)
+    end
+    i
+  end
+
+  # A line break at i?
+  pub def break_at?(i : Int32) : Bool
+    @chars[i] == '\n'
+  end
+
+  def word_at?(i : Int32) : Bool
+    return true if i <= 0 || i >= @chars.size
+    a = char_kind(@chars[grapheme_before(@chars, i)])
+    b = char_kind(@chars[i])
+    a == 2 || b == 2 || (b != 1 && a != b)
   end
 
   # 0 word, 1 space, 2 line break, 3 other.

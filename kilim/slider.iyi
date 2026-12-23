@@ -139,7 +139,7 @@ pub class Slider < Widget
   end
 
   # A change by the user: on_change runs if the value moved.
-  def change(v : Float32) : Nil
+  pub def change(v : Float32) : Nil
     old = @value
     self.value = v
     return if @value == old

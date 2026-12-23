@@ -3,15 +3,27 @@
 
 module kilim/access
 
+import std/float
 import kilim/geom::{Rect}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/checkbox::{Checkbox}
+import kilim/label::{Label}
 import kilim/textbox::{Textbox}
-import kilim/number_field::{NumberField}
+import kilim/text_area::{TextArea}
+import kilim/text_edit::{TextEdit}
+import kilim/number_field::{NumberField, decimal}
+import kilim/read_field::{ReadField}
 import kilim/list_view::{ListView}
+import kilim/tabs::{Tabs}
+import kilim/radio_group::{RadioGroup}
+import kilim/dropdown::{Dropdown, Popup}
+import kilim/slider::{Slider}
+import kilim/split_pane::{Divider}
+import kilim/menu::{MenuPopup, MenuItem}
+import kilim/color_field::{ColorField, Picker}
 import kilim/form::{Form}
 
 pub enum Role
@@ -22,9 +34,26 @@ pub enum Role
   List
   Row
   Header
+  Text
+  Tabs
+  Tab
+  Choices
+  Choice
+  DropDown
+  Slider
+  Divider
+  Menu
+  MenuItem
+  Separator
+  Group
+  Dialog
 end
 
-# A place a reader can be at: a widget, or a row of a list.
+# Spot#row of a widget as a dialog: it may be something else, too, such as a list.
+pub DIALOG = -2
+
+# A place a reader can be at: a widget, or a part of one, such as a row of a list, a tab or
+# a slider of the colour picker.
 pub struct Spot
   getter widget : Widget
   # -1: the widget itself.
@@ -37,35 +66,87 @@ pub struct Spot
     @widget == other.widget && @row == other.row
   end
 
-  # nil: a reader is not told of it.
+  # How many parts it has.
+  pub def parts : Int32
+    return 0 unless @row == -1
+    w = @widget
+    case w
+    when ListView   then w.rows.size
+    when Tabs       then w.titles.size
+    when RadioGroup then w.options.size
+    when Popup      then w.dropdown.options.size
+    when MenuPopup  then w.items.size
+    when Picker     then w.parts
+    else                 0
+    end
+  end
+
+  pub def part(i : Int32) : Spot
+    Spot.new(@widget, i)
+  end
+
+  # nil: a reader is not told of it. Also right for a part that is gone, as Windows asks at
+  # any time.
   pub def role : Role?
     w = @widget
-    if w.is_a?(ListView)
-      return Role::List if @row < 0
-      return w.rows[@row].header ? Role::Header : Role::Row
+    return Role::Dialog if @row == DIALOG
+    if @row >= 0
+      return case w
+      when ListView   then (r = w.rows[@row]?) && r.header ? Role::Header : Role::Row
+      when Tabs       then Role::Tab
+      when RadioGroup then Role::Choice
+      when MenuPopup  then (r = w.items[@row]?) && r.separator ? Role::Separator : Role::MenuItem
+      when Picker     then Role::Slider
+      else                 Role::Row
+      end
     end
     case w
-    when NumberField then Role::Spinner
-    when Textbox     then Role::Edit
-    when Button      then Role::Button
-    when Checkbox    then Role::CheckBox
+    when NumberField       then Role::Spinner
+    when Textbox, TextArea then Role::Edit
+    when Button            then Role::Button
+    when Checkbox          then Role::CheckBox
+    when Label             then w.text.empty? ? nil : Role::Text
+    when ListView, Popup   then Role::List
+    when Tabs              then Role::Tabs
+    when RadioGroup        then Role::Choices
+    when Dropdown          then Role::DropDown
+    when Slider            then Role::Slider
+    when Divider           then Role::Divider
+    when MenuPopup         then Role::Menu
+    when Picker            then Role::Group
     end
   end
 
   # What the app says it is called, its own text, its label in a form, its placeholder.
   pub def name : String
     w = @widget
-    if w.is_a?(ListView) && @row >= 0
-      r = w.rows[@row]
-      return r.detail.empty? ? r.title : "#{r.title}, #{r.detail}"
+    if @row >= 0
+      case w
+      when ListView
+        r = w.rows[@row]
+        return r.detail.empty? ? r.title : "#{r.title}, #{r.detail}"
+      when Tabs       then return w.titles[@row]
+      when RadioGroup then return w.options[@row]
+      when Popup      then return w.dropdown.options[@row]
+      when MenuPopup  then return w.items[@row].text
+      when Picker     then return w.field.part_names[@row]? || ""
+      end
     end
     if n = w.spoken_name
       return n
     end
+    if @row == DIALOG
+      t = title
+      return t ? t.text : ""
+    end
     case w
     when Button   then w.text
     when Checkbox then w.text
+    when Label    then w.text
     when Textbox  then label || w.placeholder
+    when TextArea then label || w.placeholder
+    when Popup    then Spot.new(w.dropdown).name
+    when Picker   then Spot.new(w.field).name
     else               label || ""
     end
   end
@@ -80,55 +161,169 @@ pub struct Spot
     nil
   end
 
-  # A field's text.
+  # The text a dialog begins with, which names it unless the app does.
+  pub def title : Label?
+    return nil if @widget.spoken_name
+    found = [] of Spot
+    gather(@widget, found)
+    s = found[0]?
+    w = s ? s.widget : nil
+    w.is_a?(Label) && !w.parent.is_a?(Form) ? w : nil
+  end
+
+  # The text of a field, with its caret.
+  pub def edit : TextEdit?
+    w = @widget
+    case w
+    when Textbox  then w.edit
+    when TextArea then w.edit
+    end
+  end
+
+  # What stands in it: a field's text, the option chosen, a number.
   pub def value : String?
     w = @widget
-    w.is_a?(Textbox) ? w.text : nil
+    return w.text if w.is_a?(Textbox)
+    return w.text if w.is_a?(TextArea)
+    return (w.selected < 0 ? nil : w.options[w.selected]?) || "" if w.is_a?(Dropdown)
+    return nil unless r = range
+    # Float64#to_s would come into every Windows program for this alone.
+    n = r[0] == r[0] ? decimal((r[0] * 1000).round.clamp(-9e18, 9e18).to_i64, 1000_i64, 3) : ""
+    w.is_a?(Picker) ? n + (@row == 2 ? "°" : " %") : n
+  end
+
+  # A number that is moved between two others: the number, the least and the most.
+  pub def range : Tuple(Float64, Float64, Float64)?
+    w = @widget
+    case w
+    when Slider then {short(w.value), short(w.min), short(w.max)}
+    when Divider
+      s = w.split
+      {short(w.bounds.x - s.bounds.x), short(s.fit(0_f32, s.bounds.w, w.bounds.w)), short(s.fit(s.bounds.w, s.bounds.w, w.bounds.w))}
+    when Picker
+      return nil if @row < 0
+      v, most = w.reading(@row)
+      {v.round.to_f64, 0.0, most.to_f64}
+    end
+  end
+
+  # 0.35 is 0.3499999940395355 as a Float32.
+  def short(v : Float32) : Float64
+    (v.to_f64 * 1000).round / 1000
   end
 
   pub def checked : Bool?
     w = @widget
-    w.is_a?(Checkbox) ? w.checked : nil
+    return w.checked if w.is_a?(Checkbox)
+    i = item
+    i ? i.checked : nil
+  end
+
+  # What a menu's row shows at its right.
+  pub def shortcut : String
+    i = item
+    i ? i.shortcut : ""
+  end
+
+  def item : MenuItem?
+    w = @widget
+    w.is_a?(MenuPopup) && @row >= 0 ? w.items[@row]? : nil
+  end
+
+  # Does it open something, and is that open? nil: it does not.
+  pub def expanded(ui : Ui) : Bool?
+    w = @widget
+    case w
+    when Dropdown   then w.open?(ui)
+    when ColorField then w.open?(ui)
+    end
   end
 
   pub def enabled? : Bool
-    @widget.enabled?
+    i = item
+    i ? i.enabled? : @widget.enabled?
   end
 
-  # A number field with a text it does not take.
+  # Can the user be at it?
+  pub def reachable? : Bool
+    case role
+    when Role::Header, Role::Text, Role::Separator, Role::Group then false
+    else                                                             enabled?
+    end
+  end
+
+  # A field with a text it does not take.
   pub def invalid? : Bool
     w = @widget
-    w.is_a?(NumberField) && w.invalid?
+    w.is_a?(ReadField) && w.invalid?
   end
 
+  # The part the user is at: the row chosen, the page shown, the row of a menu that is lit.
+  pub def chosen : Int32?
+    w = @widget
+    i = case w
+        when ListView   then w.selected
+        when Tabs       then w.selected
+        when RadioGroup then w.selected
+        when Popup      then w.dropdown.highlight
+        when Picker     then w.field.part
+        when MenuPopup
+          r = w.lit
+          r ? w.items.index(r) : nil
+        end
+    i && i >= 0 && i < parts ? i : nil
+  end
+
+  # The picker's parts are not a choice: one of them has the keys.
   pub def selected? : Bool
-    w = @widget
-    w.is_a?(ListView) && @row >= 0 && w.selected == @row
+    @row >= 0 && !@widget.is_a?(Picker) && Spot.new(@widget).chosen == @row
   end
 
-  # A row's number among those that can be chosen, from 1, and how many there are.
+  # A part's number among those that can be chosen, from 1, and how many there are.
   pub def position : Tuple(Int32, Int32)?
-    w = @widget
-    return nil unless w.is_a?(ListView) && @row >= 0 && !w.rows[@row].header
+    return nil if @row < 0 || aside? || @widget.is_a?(Picker)
     n = 0
     all = 0
-    w.rows.each_with_index do |r, i|
-      next if r.header
+    Spot.new(@widget).parts.times do |i|
+      next if part(i).aside?
       all += 1
       n = all if i == @row
     end
     {n, all}
   end
 
+  # Only between the parts that can be chosen?
+  def aside? : Bool
+    r = role
+    r == Role::Header || r == Role::Separator
+  end
+
   pub def rect : Rect
     w = @widget
-    w.is_a?(ListView) && @row >= 0 ? w.row_bounds(@row) || w.bounds : w.bounds
+    return w.bounds if @row < 0
+    case w
+    when ListView   then w.row_bounds(@row) || w.bounds
+    when Tabs       then w.tab_rect(@row)
+    when RadioGroup then w.option_rect(@row)
+    when Popup      then w.option_rect(@row)
+    when MenuPopup  then w.items[@row].bounds
+    when Picker     then w.part_rect(@row)
+    else                 w.bounds
+    end
+  end
+
+  # The part at x, y.
+  def under(x : Float32, y : Float32) : Int32?
+    w = @widget
+    return w.row_under(y) if w.is_a?(ListView)
+    parts.times { |i| return i if part(i).rect.contains?(x, y) }
+    nil
   end
 
   # Still in the window?
   pub def there?(ui : Ui) : Bool
-    w = @widget
-    ui.attached?(w) && (@row < 0 || (w.is_a?(ListView) && @row < w.rows.size))
+    return ui.modal == @widget if @row == DIALOG
+    ui.attached?(@widget) && (@row < 0 || @row < Spot.new(@widget).parts)
   end
 
   # What a reader does for its user goes the way of the keys, so the app hears of it as
@@ -138,24 +333,68 @@ pub struct Spot
     ui.focused == @widget
   end
 
-  # Clicks a button, turns a checkbox over.
+  # Clicks a button, turns a checkbox over, picks a row of a menu.
   pub def press(ui : Ui) : Bool
+    if i = item
+      return false unless i.live?
+      i.pick(ui)
+      return true
+    end
     return false unless focused?(ui)
     ui.dispatch KeyDown.new(Key::Space, Mods.new)
     true
   end
 
-  # Chooses a row.
+  # Chooses a row, shows a page.
   pub def choose(ui : Ui) : Bool
+    return false if @row < 0 || aside?
     w = @widget
-    return false unless w.is_a?(ListView) && @row >= 0 && !w.rows[@row].header && focused?(ui)
-    w.choose(@row)
+    if w.is_a?(Popup)
+      w.dropdown.pick(@row, ui)
+      return true
+    end
+    return false unless focused?(ui)
+    case w
+    when ListView   then w.choose(@row)
+    when Tabs       then w.pick(@row)
+    when RadioGroup then w.pick(@row)
+    else                 return false
+    end
+    true
+  end
+
+  # Opens or closes what it opens.
+  pub def expand(ui : Ui, on : Bool) : Bool
+    return false unless focused?(ui)
+    w = @widget
+    if !on
+      ui.hide_overlay
+    elsif w.is_a?(Dropdown)
+      w.open(ui)
+    elsif w.is_a?(ColorField)
+      w.open(ui)
+    end
+    true
+  end
+
+  # Moves a number as far to v as it goes.
+  pub def set(ui : Ui, v : Float64) : Bool
+    return false unless enabled?
+    w = @widget
+    case w
+    when Slider then w.change(v.to_f32)
+    when Divider
+      w.split.move(v.to_f32)
+      w.split.told
+    when Picker then w.set(@row, v.to_f32)
+    else             return false
+    end
     true
   end
 
   # Puts s in place of a field's text.
   pub def write(ui : Ui, s : String) : Bool
-    return false unless focused?(ui)
+    return false unless edit && focused?(ui)
     ui.dispatch KeyDown.new(Key::A, Mods.new(false, true))
     ui.dispatch KeyDown.new(Key::Backspace, Mods.new)
     ui.dispatch TextInput.new(s)
@@ -165,11 +404,25 @@ pub struct Spot
   end
 end
 
-# The places in the window, in the order of Tab; with a dialog open, those in it. A list's
-# rows are not among them.
-pub def spots(ui : Ui) : Array(Spot)
+# What is in the window (nil), or in a dialog: the widgets a reader is told of in the order
+# of Tab, whatever rows and columns they stand in. An open dialog hides what is behind it.
+# Parts are not among them, see Spot#parts.
+pub def inside(ui : Ui, s : Spot? = nil) : Array(Spot)
   found = [] of Spot
-  gather(ui.modal || ui.root, found)
+  if s
+    gather(s.widget, found) if s.row == DIALOG
+    # Not again what names it.
+    found.shift if s.row == DIALOG && s.title
+    return found
+  end
+  if m = ui.modal
+    found << Spot.new(m, DIALOG)
+  else
+    gather(ui.root, found)
+  end
+  if o = ui.overlay
+    gather(o, found)
+  end
   found
 end
 
@@ -179,18 +432,27 @@ def gather(w : Widget, found : Array(Spot)) : Nil
   w.children.each { |k| gather(k, found) }
 end
 
-pub def rows(w : ListView) : Array(Spot)
-  (0...w.rows.size).map { |i| Spot.new(w, i) }
+# What it is in: a widget for a part, the dialog, or the window (nil).
+pub def above(ui : Ui, s : Spot) : Spot?
+  return Spot.new(s.widget) if s.row >= 0
+  m = ui.modal
+  m && s.row != DIALOG && s.widget.attached_to?(m) ? Spot.new(m, DIALOG) : nil
 end
 
-# Where the user is: the focused widget, in a list the row chosen.
+# Where the user is: the focused widget, or the part of it that is chosen.
 pub def focus(ui : Ui) : Spot?
   w = ui.focused
-  return nil unless w
-  if w.is_a?(ListView) && (i = w.selected)
-    return Spot.new(w, i)
+  # These have the keys while they are open.
+  o = ui.overlay
+  w = o if o.is_a?(MenuPopup) || o.is_a?(Popup) || (o.is_a?(Picker) && o.field.part)
+  unless w
+    m = ui.modal
+    return m ? Spot.new(m, DIALOG) : nil
   end
   s = Spot.new(w)
+  if i = s.chosen
+    s = s.part(i)
+  end
   s.role ? s : nil
 end
 
@@ -198,11 +460,12 @@ end
 pub def at(ui : Ui, x : Float32, y : Float32) : Spot?
   w = ui.hit_at(x, y)
   while w
-    if w.is_a?(ListView) && (i = w.row_under(y))
-      return Spot.new(w, i)
-    end
     s = Spot.new(w)
+    if i = s.under(x, y)
+      return s.part(i)
+    end
     return s if s.role
+    return Spot.new(w, DIALOG) if w == ui.modal
     w = w.parent
   end
   nil

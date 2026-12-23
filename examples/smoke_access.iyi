@@ -1,9 +1,10 @@
 # A window for scripts/access_client.ps1, which reads it as a screen reader does. It says
-# what the app hears of, and closes by itself after a minute.
+# what the app hears of, and closes by itself after four minutes.
 
 module examples/smoke_access
 
 import kilim
+import kilim/ui::{Ui}
 import kilim/widget::{Widget}
 import kilim/list_view::{ListRow}
 import kilim/win_access::{held}
@@ -15,15 +16,43 @@ def main : Nil
   tasks.spoken_name = "Tasks"
   name = Kilim.textbox("Your name", on_change: ->(s : String) { say.call("name #{s}"); nil })
   size = Kilim.number(12, min: 6, max: 72, on_change: ->(v : Float64) { say.call("size #{v}"); nil })
-  win = Kilim.window("Access", 420, 380, Kilim.column([
+  first = Kilim.column([
     Kilim.button("Save", on_click: -> { say.call("saved"); nil }),
     Kilim.button("Undo", disabled: true),
     Kilim.checkbox("Start with Windows", on_change: ->(on : Bool) { say.call("start #{on}"); nil }),
     Kilim.form(["Name", "Font size"], [name, size] of Widget),
     tasks,
-  ] of Widget, padding: 12, spacing: 8))
+  ] of Widget, padding: 12, spacing: 8)
+
+  theme = Kilim.dropdown(["Light", "Dark", "System"], 1, on_change: ->(i : Int32) { say.call("theme #{i}"); nil })
+  theme.spoken_name = "Theme"
+  rows = Kilim.radio_group(["Small", "Large"], on_change: ->(i : Int32) { say.call("rows #{i}"); nil })
+  rows.spoken_name = "Rows"
+  zoom = Kilim.slider(0_f32, 100_f32, 40_f32, on_change: ->(v : Float32) { say.call("zoom #{v.to_i}"); nil })
+  zoom.spoken_name = "Zoom"
+  ink = Kilim.color("#e5484d")
+  ink.spoken_name = "Ink"
+  notes = Kilim.text_area("Notes")
+  notes.text = "one two\nthree"
+  # Known once the window is there.
+  front : Ui? = nil
+  delete = Kilim.button("Delete", on_click: -> {
+    if u = front
+      Kilim.confirm(u, "Delete it?", "It is gone for good.", "Delete") { say.call("deleted"); nil }
+    end
+    nil
+  })
+  delete.menu = Kilim.menu { [Kilim.menu_item("Copy", -> { say.call("copied"); nil }, "Ctrl+C"), Kilim.menu_item("Wrap", checked: true), Kilim.menu_separator, Kilim.menu_item("Paste", disabled: true)] }
+  split = Kilim.split(notes, Kilim.column([rows, zoom] of Widget), 200_f32, on_change: ->(at : Float32) { say.call("split #{at.to_i}"); nil })
+  split.divider.spoken_name = "Panes"
+  second = Kilim.column([theme, ink, delete, split] of Widget, padding: 12, spacing: 8)
+
+  pages = Kilim.tabs(["Tasks", "More"], [first, second] of Widget, on_change: ->(i : Int32) { say.call("page #{i}"); nil })
+  pages.spoken_name = "Pages"
+  win = Kilim.window("Access", 420, 420, pages)
+  front = win.ui
   name.text = "loser"
-  win.after(60_000) { win.close; nil }
+  win.after(240_000) { win.close; nil }
   win.run
   say.call("Windows still holds #{held}")
 end

@@ -139,6 +139,11 @@ pub class RadioGroup < Widget
     end
   end
 
+  # Where option i is.
+  pub def option_rect(i : Int32) : Rect
+    Rect.new(bounds.x, bounds.y + i * style.height, bounds.w, style.height)
+  end
+
   # The option at y, or -1 off the rows.
   def row(y : Float32) : Int32
     rh = style.height
@@ -148,7 +153,7 @@ pub class RadioGroup < Widget
   end
 
   # A choice by the user: on_change runs if it moved.
-  def pick(i : Int32) : Nil
+  pub def pick(i : Int32) : Nil
     return if i < 0 || i == @selected
     self.selected = i
     if f = @on_change

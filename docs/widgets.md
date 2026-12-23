@@ -455,22 +455,33 @@ On Windows a screen reader says what the focus is on, and what changes there:
 | Widget | It says |
 |---|---|
 | Button | its text, "button" |
-| Checkbox | its text, "check box", checked or not |
-| Textbox | its name, "edit", its text |
+| Checkbox, toggle | its text, "check box", checked or not |
+| Textbox, text area | its name, "edit", its text; then each letter, word or line the caret comes to, what is typed, deleted and selected |
 | Number field | its name, "spin button", its number, whether that is refused |
+| Colour field | as a textbox; with the picker open the part a key moves and its value, "Hue slider 120°" |
 | List view | its name, "list"; the chosen row, and which of how many it is |
+| Dropdown | its name, "combo box", the option chosen; open, the option the keys are at |
+| Radio group | its name; the option chosen, "radio button", and which of how many |
+| Tabs | the tab chosen, and which of how many |
+| Slider | its name, "slider", its value |
+| Split pane | the name of its line, "separator", how wide the first pane is |
+| Context menu | the row the keys are at, its shortcut, whether it is ticked |
+| Confirmation dialog | its title, "dialog", its message, then the button with the focus |
 
 A disabled one is said to be unavailable. The name of a field is its label in a
-[form](layout.md#forms), else its placeholder. Where neither says it, or a button is
+[form](layout.md#forms), else its placeholder. Labels are read when the user goes through
+the window with the reader's own keys. Where neither says it, or a button is
 only a sign, give it a name:
 
 ```iyi
 tasks.spoken_name = "Tasks"
 close = Kilim.button("×")
 close.spoken_name = "Close"
+panes.divider.spoken_name = "Width of the list"
+ink.part_names = ["Sättigung", "Helligkeit", "Farbton", "Deckkraft"]
 ```
 
-The other widgets are passed over so far, and macOS and Linux readers hear only the
+A widget of your own, the Markdown view, images and progress bars are passed over so far, and macOS and Linux readers hear only the
 notes kilim says, such as why a number field did not take a text.
 
 ## Your own widgets

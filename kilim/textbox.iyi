@@ -9,13 +9,16 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/aloud::{read_aloud}
 
 pub class Textbox < Widget
   property caret_visible : Bool = true
   getter scroll_x : Float32 = 0_f32
   getter placeholder : String
 
-  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil)
+  # `forall T`, as for a widget not every app has: see kilim/aloud.
+  def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil) forall T
+    read_aloud
     @edit = TextEdit.new
     @edit.set(text)
     @canvas = nil
@@ -55,6 +58,24 @@ pub class Textbox < Widget
   pub def select_all : Nil
     @edit.select_all
     changed
+  end
+
+  # Selects [from, upto) with the caret at its end. Not a user edit: no on_change.
+  pub def select(from : Int32, upto : Int32) : Nil
+    @edit.select(from, upto)
+    changed
+  end
+
+  # For a screen reader: the text with its caret, and where [from, upto) of it is, also
+  # where that is scrolled out of sight.
+  pub def edit : TextEdit
+    @edit
+  end
+
+  pub def text_rects(from : Int32, upto : Int32) : Array(Rect)
+    return [] of Rect unless c = @canvas
+    x = bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(from)).w
+    [Rect.new(x, bounds.y + (bounds.h - c.line_height) / 2, c.measure(@edit.join(from, upto)).w, c.line_height)]
   end
 
   pub def focusable? : Bool

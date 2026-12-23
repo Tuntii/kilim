@@ -1,0 +1,161 @@
+# A field's text as a screen reader walks through it: a stretch of it, moved by letters,
+# words, lines and paragraphs. kilim/win_access hands it to Windows.
+
+module kilim/access_text
+
+import std/math::{Math}
+import kilim/geom::{Rect}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/text_edit::{TextEdit}
+import kilim/access::{Spot}
+
+pub enum Unit
+  Character
+  Word
+  Line
+  Paragraph
+  All
+end
+
+# [from, upto) of the text of a field, in characters. An empty one is a caret's place. The
+# text may change under it: what is past its end now is at the end.
+pub class Stretch
+  getter spot : Spot
+
+  def initialize(@spot : Spot, @from : Int32, @upto : Int32)
+  end
+
+  def edit : TextEdit
+    @spot.edit.as(TextEdit)
+  end
+
+  pub def from : Int32
+    Math.min(@from, edit.size)
+  end
+
+  pub def upto : Int32
+    Math.min(@upto, edit.size)
+  end
+
+  # At most `most` characters of it.
+  pub def text(most : Int32 = 2147483647) : String
+    edit.join(from, from + Math.min(upto - from, most))
+  end
+
+  # Where the unit that i is in starts.
+  def start_of(u : Unit, i : Int32) : Int32
+    case u
+    when Unit::Character then edit.letter_start(i)
+    when Unit::Word      then edit.word_start(i)
+    when Unit::Line
+      w = @spot.widget
+      w.is_a?(TextArea) ? w.lines[w.line_of(i)].start : 0
+    when Unit::Paragraph
+      while i > 0 && !edit.break_at?(i - 1)
+        i -= 1
+      end
+      i
+    else 0
+    end
+  end
+
+  # Where the next one starts, or the text's end.
+  def after(u : Unit, i : Int32) : Int32
+    n = edit.size
+    case u
+    when Unit::Character then edit.letter_after(i)
+    when Unit::Word      then edit.word_after(i)
+    when Unit::Line
+      w = @spot.widget
+      k = w.is_a?(TextArea) ? w.line_of(i) + 1 : 0
+      w.is_a?(TextArea) && k < w.lines.size ? w.lines[k].start : n
+    when Unit::Paragraph
+      while i < n && !edit.break_at?(i)
+        i += 1
+      end
+      Math.min(i + 1, n)
+    else n
+    end
+  end
+
+  # i, n units on or back, and how many it were. whole: only to where one starts, which the
+  # text's end is just for a line, after a line break.
+  def walk(i : Int32, u : Unit, n : Int32, whole : Bool) : Tuple(Int32, Int32)
+    done = 0
+    n.abs.times do
+      j = n > 0 ? after(u, i) : i > 0 ? start_of(u, i - 1) : 0
+      break if j == i
+      break if whole && j == edit.size && !((u.line? || u.paragraph?) && edit.break_at?(j - 1))
+      i = j
+      done += n > 0 ? 1 : -1
+    end
+    {i, done}
+  end
+
+  # Becomes the unit it starts in.
+  pub def expand(u : Unit) : Nil
+    i = from
+    w = @spot.widget
+    # A caret at the end of a wrapped line is where the next one starts, too.
+    i -= 1 if u.line? && i == upto && w.is_a?(TextArea) && i == w.caret && w.line_of(i) != w.caret_line
+    @from = start_of(u, i)
+    @upto = after(u, @from)
+  end
+
+  # Goes n units on or back; one that is not empty becomes the unit there. How many it were.
+  pub def move(u : Unit, n : Int32) : Int32
+    whole = from < upto
+    i, done = walk(whole ? start_of(u, from) : from, u, n, whole)
+    return 0 if done == 0
+    @from = i
+    @upto = whole ? after(u, i) : i
+    done
+  end
+
+  # Moves its start (0) or its end (1).
+  pub def move_end(which : Int32, u : Unit, n : Int32) : Int32
+    i, done = walk(which == 0 ? from : upto, u, n, false)
+    put_end(which, i)
+    done
+  end
+
+  # Puts its start or its end at i; the other one goes along where it would be passed.
+  pub def put_end(which : Int32, i : Int32) : Nil
+    a = from
+    b = upto
+    @from = which == 0 ? i : Math.min(a, i)
+    @upto = which == 0 ? Math.max(b, i) : i
+  end
+
+  # Where it is seen, line by line.
+  pub def rects : Array(Rect)
+    w = @spot.widget
+    all = w.is_a?(TextArea) ? w.text_rects(from, upto) : w.as(Textbox).text_rects(from, upto)
+    all.map { |r| r.intersect(w.bounds) }.select { |r| r.w > 0 }
+  end
+
+  # Selects it in the field, or puts the caret there.
+  pub def select : Nil
+    w = @spot.widget
+    w.is_a?(TextArea) ? w.select(from, upto) : w.as(Textbox).select(from, upto)
+  end
+end
+
+pub def whole_text(s : Spot) : Stretch
+  Stretch.new(s, 0, s.edit.as(TextEdit).size)
+end
+
+# What is selected, or the caret's place.
+pub def stretch_at_user(s : Spot) : Stretch
+  e = s.edit.as(TextEdit)
+  a = e.selection || {e.cursor, e.cursor}
+  Stretch.new(s, a[0], a[1])
+end
+
+# The caret's place nearest to x, y of the window.
+pub def stretch_under(s : Spot, x : Float32, y : Float32) : Stretch
+  w = s.widget
+  i = w.is_a?(TextArea) ? w.index_at(x, y) : w.as(Textbox).index_at(x)
+  Stretch.new(s, i, i)
+end

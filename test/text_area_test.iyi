@@ -232,6 +232,12 @@ def main : Int32
   key(ui, Key::C, primary: true)
   expect mem.get != "none", "a press on the text still selects"
 
+  # A reader or an input method may put in more than a letter.
+  ta.text = ""
+  ui.focus(ta)
+  ui.dispatch TextInput.new("c\r\nd")
+  expect_eq ta.text, "c\nd", "line ends of Windows are one line break here, too"
+
   puts "text area ok"
   0
 end
