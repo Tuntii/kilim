@@ -235,14 +235,21 @@ Check (Say-All $asks) 'Text It is gone for good.; Button Cancel; Button Delete' 
 Until 'the answer' { (Get-Content access.txt) -contains 'deleted' }
 Start-Sleep -Milliseconds 300
 Check (Told) 'focus Delete; focus Delete' 'to the dialog and back'
-Check ((Get-Content access.txt | Select-Object -Skip 9) -join '; ') 'page 1; rows 1; zoom 70; split 150; theme 2; copied; deleted' 'what the app heard of'
+$tells = @(Inside $w)[-3..-1]
+Check (($tells | ForEach-Object { Say $_ }) -join '; ') 'Text Deleted; Button Undo; Button Close' 'a message, after the rest'
+(Pattern $tells[1] $invoke).Invoke()
+Until 'the undo' { (Get-Content access.txt) -contains 'undone' }
+Start-Sleep -Milliseconds 300
+# The message is gone as soon as Undo is pressed, mostly before its name can be asked for.
+Check ((Told) -replace '^focus Undo; ') 'focus Delete' 'to the message and back'
+Check ((Get-Content access.txt | Select-Object -Skip 9) -join '; ') 'page 1; rows 1; zoom 70; split 150; theme 2; copied; deleted; undone' 'what the app heard of'
 
 [Windows.Automation.Automation]::RemoveAllEventHandlers()
 # A reader asks all day long: what it let go of must not stay.
 "$([Reader]::Times($p.MainWindowHandle, 60)) read"
 $t = Pattern $notes $text
 foreach ($i in 1..400) { $null = @($t.GetSelection())[0].Clone() }
-Remove-Variable all, rows, save, undo, start, name, size, tasks, chosen, pages, theme, ink, delete, notes, panes, sizes, zoom, t, at, caret, back, under, parts, asks, menu, lines
+Remove-Variable all, rows, save, undo, start, name, size, tasks, chosen, pages, theme, ink, delete, notes, panes, sizes, zoom, t, at, caret, back, under, parts, asks, menu, lines, tells
 [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 Start-Sleep -Milliseconds 300
 $p.CloseMainWindow() | Out-Null

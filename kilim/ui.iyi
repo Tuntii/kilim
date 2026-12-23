@@ -13,9 +13,11 @@ import kilim/clipboard::{Clipboard}
 import kilim/speaker::{Speaker}
 import kilim/event::*
 import kilim/widget::*
+import kilim/box::{Box}
 import kilim/scroll::{Scroll}
 import kilim/markdown::{web_address?}
 import kilim/menu::{MenuPopup}
+import kilim/toast::{Toast}
 import kilim/wrap::{wrap}
 import kilim/theme::*
 import kilim/css::{Stylesheet}
@@ -34,6 +36,10 @@ end
 
 # The mark in a note.
 NOTE_MARK = 14_f32
+
+# Messages at the bottom of the window: how many at once, and how far from its edges.
+MAX_TOASTS = 3
+TOAST_EDGE = 16_f32
 
 # A frame every 16 ms (about 60 a second) while a transition runs.
 FRAME_MS = 16
@@ -113,13 +119,7 @@ pub class Ui < Context
   # After a font size or pixel density change: every widget measures again.
   pub def drop_caches : Nil
     @list.drop_inks
-    @root.drop_caches
-    if m = @modal
-      m.drop_caches
-    end
-    if o = @overlay
-      o.drop_caches
-    end
+    layers { |w| w.drop_caches }
     @root.needs_frame = true
     @fresh = true
   end
@@ -226,35 +226,43 @@ pub class Ui < Context
     @styler.take_started
   end
 
-  # In the window: under the root, the modal or the popup shown now.
+  # What the window shows, from the back: the root, the modal, the messages, the popup.
+  # One yield, as each is a copy of the block.
+  def layers(& : Widget -> Nil) : Nil
+    4.times do |i|
+      w = case i
+          when 0 then @root
+          when 1 then @modal
+          when 2 then @toast_box
+          else        @overlay
+          end
+      yield w if w
+    end
+  end
+
+  # The messages at the bottom of the window (Kilim.toast), the newest last.
+  pub def toasts : Array(Widget)
+    (t = @toast_box) ? t.children : [] of Widget
+  end
+
+  # In the window: under one of its layers.
   pub def attached?(w : Widget) : Bool
     top = w.root
-    top == @root || top == @modal || top == @overlay
+    top == @root || top == @modal || top == @toast_box || top == @overlay
   end
 
   # Resolves the styles that went stale (a state, class, id or parent changed); a
   # change that alters size invalidates its widget, one that alters only colour repaints.
   def resolve_styles : Nil
     return unless styles_pending?
-    changed = @styler.resolve(@root)
-    if m = @modal
-      changed = @styler.resolve(m) || changed
-    end
-    if o = @overlay
-      changed = @styler.resolve(o) || changed
-    end
+    changed = false
+    layers { |w| changed = @styler.resolve(w) || changed }
     @paint_pending = true if changed
     start_transitions
   end
 
   def styles_pending? : Bool
-    return true if @root.style_stale? || @root.style_below?
-    if m = @modal
-      return true if m.style_stale? || m.style_below?
-    end
-    if o = @overlay
-      return true if o.style_stale? || o.style_below?
-    end
+    layers { |w| return true if w.style_stale? || w.style_below? }
     false
   end
 
@@ -275,25 +283,13 @@ pub class Ui < Context
 
   def restyle_all : Nil
     stop_transitions
-    @styler.stale_all(@root)
-    if m = @modal
-      @styler.stale_all(m)
-    end
-    if o = @overlay
-      @styler.stale_all(o)
-    end
+    layers { |w| @styler.stale_all(w) }
     @paint_pending = true
   end
 
   # Something changed what the widgets measure or where they sit (hover alone only repaints).
   def needs_layout? : Bool
-    return true if @root.needs_frame
-    if m = @modal
-      return true if m.needs_frame
-    end
-    if o = @overlay
-      return o.needs_frame
-    end
+    layers { |w| return true if w.needs_frame }
     false
   end
 
@@ -355,7 +351,8 @@ pub class Ui < Context
     end
   end
 
-  # The overlay is on top, then the modal; with a modal up the root is out of reach.
+  # The overlay is on top, then the modal; with a modal up the root is out of reach, and
+  # so are the messages, which are over the root.
   pub def hit_at(x : Float32, y : Float32) : Widget?
     if o = @overlay
       if h = o.hit(x, y)
@@ -364,6 +361,9 @@ pub class Ui < Context
     end
     if m = @modal
       return m.hit(x, y)
+    end
+    if (t = @toast_box) && (h = t.hit(x, y))
+      return h
     end
     @root.hit(x, y)
   end
@@ -374,6 +374,14 @@ pub class Ui < Context
     w = s.w < @w ? s.w : @w
     h = s.h < @h ? s.h : @h
     m.place(Rect.new((@w - w) / 2, (@h - h) / 2, w, h), @canvas)
+  end
+
+  def layout_toasts : Nil
+    return unless t = @toast_box
+    return if t.children.empty?
+    s = t.cached_preferred(@canvas)
+    w = Math.min(s.w, Math.max(@w - 2 * TOAST_EDGE, 0_f32))
+    t.place(Rect.new(((@w - w) / 2).round, @h - TOAST_EDGE - s.h, w, s.h), @canvas)
   end
 
   def layout_overlay : Nil
@@ -410,15 +418,10 @@ pub class Ui < Context
     # depend on its height, so a second pass settles it; the third is for nesting.
     3.times do
       break unless needs_layout?
-      @root.needs_frame = false
-      if m = @modal
-        m.needs_frame = false
-      end
-      if o = @overlay
-        o.needs_frame = false
-      end
+      layers { |w| w.needs_frame = false }
       @root.place(Rect.new(0_f32, 0_f32, @w, @h), @canvas)
       layout_modal
+      layout_toasts
       layout_overlay
     end
     @paint_pending = true
@@ -554,6 +557,10 @@ pub class Ui < Context
     @note_drawer ||= ->(c : Canvas) { draw_note(c) }
     no = @told_no
     after(NOTE_MS) { hide_note if no == @told_no }
+    announce(text)
+  end
+
+  def announce(text : String) : Nil
     if f = @announcer
       f.call(text)
     end
@@ -570,6 +577,55 @@ pub class Ui < Context
   end
 
   @note_drawer : (Canvas -> Nil)? = nil
+
+  pub def show_toast(w : Widget) : Nil
+    return unless w.is_a?(Toast) && (box = @toast_box)
+    all = box.children.map { |t| t.as(Toast) }
+    # An app may say it again at each try. With an action it is about another thing.
+    if old = all.find { |t| t.text == w.text && t.bad == w.bad && t.action.nil? && w.action.nil? }
+      return time_toast(old)
+    end
+    close_toast(all.find { |t| !t.bad } || all[0]) if all.size == MAX_TOASTS
+    box.as(Box).add(w)
+    time_toast(w)
+    a = w.action
+    announce(a ? "#{w.text}, #{a.text}" : w.text)
+  end
+
+  pub def close_toast(w : Widget) : Nil
+    return unless (box = @toast_box) && w.parent == box
+    back = toast_of(@focused) == w
+    box.as(Box).remove(w)
+    @paint_pending = true
+    return unless back
+    # To where the user was before.
+    focus(nil)
+    @refocus = @toast_prev
+    sanitize
+  end
+
+  # It goes after a while, but not from under the user.
+  def time_toast(t : Toast) : Nil
+    t.time += 1
+    return if t.bad
+    no = t.time
+    after(NOTE_MS) do
+      if no == t.time && t.parent
+        toast_of(@hovered) == t || toast_of(@focused) == t ? time_toast(t) : close_toast(t)
+      end
+      nil
+    end
+  end
+
+  # The message w is in.
+  def toast_of(w : Widget?) : Widget?
+    return nil unless box = @toast_box
+    at = w
+    while at && at.parent != box
+      at = at.parent
+    end
+    at
+  end
 
   # What the user does next takes the note away, but not a key in another widget: who
   # tabs on and types still sees it.
@@ -613,6 +669,9 @@ pub class Ui < Context
     if m = @modal
       c.fill_rect(surface, c.palette.scrim)
       m.paint(c)
+    end
+    if t = @toast_box
+      t.paint(c)
     end
     if o = @overlay
       o.paint(c)
@@ -758,6 +817,7 @@ pub class Ui < Context
     return if w == @focused
     self.preedit = ""
     old = @focused
+    @toast_prev = old if toast_of(w) && !toast_of(old)
     if o = old
       o.focused = false
       o.focus_changed
@@ -1027,6 +1087,8 @@ pub class Ui < Context
         if !handled && e.is_a?(KeyDown)
           if m = @modal
             m.handle(e, self) if m.enabled?
+          elsif e.key.escape? && (t = toast_of(@focused))
+            close_toast(t)
           end
         end
       end
@@ -1052,9 +1114,14 @@ pub class Ui < Context
     false
   end
 
-  # In the root tree, the modal's or the overlay's.
+  # Where the focus can be: in the root tree, the modal's or the messages'.
+  def in_reach?(w : Widget) : Bool
+    w.attached_to?(@root) || in_modal?(w) || !toast_of(w).nil?
+  end
+
+  # In one of these, or the overlay's.
   def live?(w : Widget) : Bool
-    w.attached_to?(@root) || in_modal?(w) || in_overlay?(w)
+    in_reach?(w) || in_overlay?(w)
   end
 
   # The target or its nearest focusable ancestor.
@@ -1072,6 +1139,7 @@ pub class Ui < Context
   def move_focus(dir : Int32) : Nil
     order = [] of Widget
     collect(@modal || @root, order)
+    toasts.each { |t| collect(t, order) } unless @modal
     n = order.size
     i = nil
     if f = @focused || @refocus
@@ -1104,8 +1172,9 @@ pub class Ui < Context
     @press_y = e.y
     @press_button = e.button
     @drag_asked = false
-    # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb.
-    focus(focus_target(@hovered)) unless in_overlay?(@hovered) || handler.is_a?(Scroll)
+    # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb, nor a
+    # message, which the user answers in passing.
+    focus(focus_target(@hovered)) unless in_overlay?(@hovered) || toast_of(@hovered) || handler.is_a?(Scroll)
     @press_no += 1
     hold(handler, @press_no, 1) if handler
   end
@@ -1187,7 +1256,7 @@ pub class Ui < Context
       end
     end
     if f = @focused
-      if !(f.attached_to?(@root) || in_modal?(f))
+      if !in_reach?(f)
         f.focused = false
         @focused = nil
       elsif !f.enabled?
@@ -1195,7 +1264,7 @@ pub class Ui < Context
         @refocus = f
       end
     elsif f = @refocus
-      if f.attached_to?(@root) || in_modal?(f)
+      if in_reach?(f)
         focus(f)
       else
         @refocus = nil
@@ -1203,7 +1272,7 @@ pub class Ui < Context
     end
     if o = @overlay
       if w = o.owner
-        hide_overlay unless (w.attached_to?(@root) || in_modal?(w)) && w.enabled?
+        hide_overlay unless in_reach?(w) && w.enabled?
       end
     end
     if w = @told_at
@@ -1221,6 +1290,8 @@ pub class Ui < Context
   end
 
   @modal_prev : Widget? = nil
+  # Had the focus before a message got it.
+  @toast_prev : Widget? = nil
   # Had the focus when it was disabled: gets it back when enabled, unless something else
   # was focused in between.
   @refocus : Widget? = nil

@@ -33,8 +33,9 @@ returns the widget, so you can keep it and change it later.
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, cancel_text, &on_ok)` | A modal confirmation dialog. |
+| `toast(ui, text, action, bad:, close_text:, &on_action)` | A short message at the bottom of the window. |
 
-Every builder but `window`, `menu`, `menu_separator` and `confirm` also takes
+Every builder but `window`, `menu`, `menu_separator`, `confirm` and `toast` also takes
 `id:`, `classes:` and `style:`, for [stylesheets](styling.md):
 `Kilim.button("Save", classes: "wide", style: "radius: 999")`. Those of the
 widgets that take input also have `disabled:`: see
@@ -427,6 +428,32 @@ message scrolls and the buttons stay in view.
 Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
 any widget as a modal.
 
+## Messages
+
+```iyi
+Kilim.toast(win.ui, "Synced 4 tasks")
+Kilim.toast(win.ui, "Task deleted", "Undo") { restore(task) }
+Kilim.toast(win.ui, "Not saved: the disk is full", bad: true)
+```
+
+A message at the bottom of the window that waits for no answer. It does not take the
+focus, so who is typing types on, and the window beside it can be clicked as before.
+
+It goes by itself after 8 seconds, but not while the pointer or the focus is on it. With
+`bad: true` it has a mark and stays until the user closes it: use that for what the user
+must not miss. Up to three are shown, the newest at the bottom; a fourth takes the place of
+the oldest that is not `bad`.
+
+With an action it has a button, which closes the message and runs the block. Tab comes to
+its buttons after everything else in the window; Escape there closes the message and goes
+back to where the user was. While a dialog is open, a message is seen but waits for the
+dialog to close.
+
+A screen reader says each one. The same text again, without an action, is not shown or said
+twice: its time starts anew. `close_text:` is what a screen reader calls the × button.
+
+<!-- shot: toast | A window with two messages at its bottom: one with an Undo button, one that something went wrong -->
+
 ## Disabled widgets
 
 ```iyi
@@ -467,6 +494,7 @@ On Windows a screen reader says what the focus is on, and what changes there:
 | Split pane | the name of its line, "separator", how wide the first pane is |
 | Context menu | the row the keys are at, its shortcut, whether it is ticked |
 | Confirmation dialog | its title, "dialog", its message, then the button with the focus |
+| Message | its text and its action when it comes; its buttons are after the rest of the window |
 
 A disabled one is said to be unavailable. The name of a field is its label in a
 [form](layout.md#forms), else its placeholder. Labels are read when the user goes through
@@ -481,8 +509,9 @@ panes.divider.spoken_name = "Width of the list"
 ink.part_names = ["Sättigung", "Helligkeit", "Farbton", "Deckkraft"]
 ```
 
-A widget of your own, the Markdown view, images and progress bars are passed over so far, and macOS and Linux readers hear only the
-notes kilim says, such as why a number field did not take a text.
+A widget of your own, the Markdown view, images and progress bars are passed over so far,
+and macOS and Linux readers hear only messages and the notes kilim says, such as why a
+number field did not take a text.
 
 ## Your own widgets
 

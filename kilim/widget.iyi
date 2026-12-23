@@ -783,6 +783,16 @@ pub abstract class Context
   pub def tell(w : Widget, text : String) : Nil
   end
 
+  # Kilim.toast's: what holds the messages, made with the first of them; shows one, takes
+  # one away.
+  property toast_box : Widget? = nil
+
+  pub def show_toast(w : Widget) : Nil
+  end
+
+  pub def close_toast(w : Widget) : Nil
+  end
+
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).
