@@ -291,6 +291,8 @@ def parts : Nil
   ui = window([s, Slider.new(0_f32, 100_f32, 40_f32)] of Widget)
   expect_eq inside_said(ui), ["|Slider|=0.35", "|Slider|=40"], "its number as people write it"
   expect_eq Spot.new(s).range, {0.35, 0.0, 1.0}, "and between which"
+  long = [-0.25_f32, -12_f32, 0.005_f32, 3_000_000_000_f32].map { |v| Spot.new(Slider.new(-20_f32, 4_000_000_000_f32, v)).value }
+  expect_eq long, ["-0.25", "-12", "0.005", "3000000000"], "also below nought, by thousandths and past what an Int32 holds"
   expect Spot.new(s).set(ui, 0.5), "a reader sets it"
   expect_eq told.last, "slider 0.5", "and the app hears of it"
   s.disabled = true

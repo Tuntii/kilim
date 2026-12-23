@@ -65,6 +65,14 @@ NUMBER_RULES = <<-CSS
   number::arrow:disabled { background: transparent; color: var(--disabled-border); }
   CSS
 
+# n parts of a whole of scale, 10 to the decimals: no zeros at the end.
+pub def decimal(n : Int64, scale : Int64, decimals : Int32) : String
+  a = n.abs
+  s = "#{n < 0 ? "-" : ""}#{a // scale}"
+  rest = a % scale
+  rest == 0 ? s : "#{s}.#{rest.to_s.rjust(decimals, '0').rstrip('0')}"
+end
+
 class NumberFieldBody(T) < NumberField
   def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
     super("", "")
@@ -100,11 +108,7 @@ class NumberFieldBody(T) < NumberField
   end
 
   def written(n : Int64) : String
-    a = n.abs
-    s = "#{n < 0 ? "-" : ""}#{a // @scale}"
-    rest = a % @scale
-    return s if rest == 0
-    "#{s}.#{rest.to_s.rjust(@decimals, '0').rstrip('0')}"
+    decimal(n, @scale, @decimals)
   end
 
   pub def written : String
