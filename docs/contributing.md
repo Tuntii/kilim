@@ -16,6 +16,10 @@ iyi run examples/smoke_macos.iyi                    # macOS: the backend end to 
 xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: the backend end to end
 ```
 
+`examples/smoke_scroll.iyi` checks trackpad scrolling on Linux and needs a real X server:
+build it and give it to `scripts/real-x.sh`, which starts one with a mouse of its own
+(needs `sudo`; meant for CI).
+
 Benchmarks print Markdown tables (median and 95th percentile per case, for
 100, 1,000 and 10,000 list rows); CI shows them in the job summary:
 

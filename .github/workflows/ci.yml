@@ -76,6 +76,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+          sudo apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput
       # The last line, without a CR: what the program printed, not the build's output.
       - name: Backend name
         shell: bash
@@ -129,6 +130,12 @@ jobs:
         run: |
           iyi build examples/smoke_x11.iyi -o smoke_x11
           timeout 120 ${{ matrix.wrap }} ./smoke_x11
+      # Xvfb's mouse has no wheel axis, so this one runs on Xorg, with a mouse made for it.
+      - name: Scroll smoke (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          iyi build examples/smoke_scroll.iyi -o smoke_scroll
+          sh scripts/real-x.sh ./smoke_scroll
       - name: Todo self-test (Linux)
         if: runner.os == 'Linux'
         env:

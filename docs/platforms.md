@@ -99,9 +99,8 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 - Styled spans inside one text.
 - Inline IME composition on Windows and Linux: until text is committed, the input
   method shows it in its own window.
-- On Linux: Wayland as a native backend, smooth trackpad scrolling (it moves in
-  wheel steps), pasting text over 64 MB, and displays that are not 24 or 32-bit
-  TrueColor.
+- On Linux: Wayland as a native backend, pasting text over 64 MB, and displays that
+  are not 24 or 32-bit TrueColor.
 - Mobile and web.
 
 See the [roadmap](../ROADMAP.md).

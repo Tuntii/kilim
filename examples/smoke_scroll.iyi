@@ -1,0 +1,119 @@
+# Scrolling on a real X server, with a mouse whose wheel reports parts of a notch, as a
+# trackpad does. Run by scripts/real-x.sh, which makes the mouse; Xvfb has none like it.
+
+@[Unsafe("waits through libc")]
+module examples/smoke_scroll
+
+import std/file::{File}
+import std/time::{Time}
+import kilim/x11::*
+import kilim/x11_window::{X11Window}
+import kilim/canvas::{Canvas}
+import kilim/geom::{Size}
+import kilim/event::*
+import kilim/widget::{Widget, Context, Sizing}
+import kilim/box::*
+import kilim/testing::{expect, expect_eq}
+
+# Linux input events: a type and a code.
+MOVE_X = "2 0"
+WHEEL = "2 11" # REL_WHEEL_HI_RES: 120 is one notch up
+LEFT = "1 272"
+
+# Records what the pointer does over it.
+class Probe < Widget
+  getter wheels = [] of Float32
+  getter moves = [] of Tuple(Float32, Float32)
+  getter presses = [] of Tuple(Float32, Float32)
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(100_f32, 100_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    @moves << {x, y}
+    false
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @wheels << e.dy if e.is_a?(Wheel)
+    @presses << {e.x, e.y} if e.is_a?(MouseDown)
+    true
+  end
+
+  # What the wheel has turned since the last time.
+  pub def turned : Float32
+    sum = @wheels.sum
+    @wheels.clear
+    sum
+  end
+end
+
+# Has the mouse do something, and the window hear of it.
+def mouse(w : X11Window, event : String, value : Int32) : Nil
+  File.write(ENV["KILIM_MOUSE"], "#{event} #{value}\n")
+  t0 = Time.monotonic_nanoseconds
+  while Time.monotonic_nanoseconds - t0 < 150_000_000_u64
+    w.step
+    LibX11.usleep(1000_u32)
+  end
+end
+
+def near?(a : Float32, b : Float32) : Bool
+  (a - b).abs < 0.01_f32
+end
+
+def main : Int32
+  probe = Probe.new
+  probe.sizing = Sizing.fill
+  # No window manager: at the screen's corner, with the pointer (its middle) inside.
+  w = X11Window.new("smoke scroll", 700, 600, Box.new(Axis::Column, [probe] of Widget))
+  mouse(w, WHEEL, 120)
+  expect_eq probe.wheels, [1_f32], "one notch up"
+  probe.turned
+  mouse(w, WHEEL, -120)
+  expect_eq probe.wheels, [-1_f32], "one notch down"
+  probe.turned
+
+  # Parts of a notch arrive as they come, and add up.
+  mouse(w, WHEEL, -30)
+  mouse(w, WHEEL, -30)
+  mouse(w, WHEEL, -60)
+  expect(probe.wheels.size == 3 && near?(probe.wheels[0], -0.25_f32), "a quarter, a quarter and a half of a notch down came as #{probe.wheels}")
+  sum = probe.turned
+  expect(near?(sum, -1_f32), "a quarter, a quarter and a half of a notch add up to #{sum}")
+
+  # What is scrolled over another window is not made up for on the way back.
+  probe.moves.clear
+  mouse(w, MOVE_X, 40)
+  expect(!probe.moves.empty?, "the pointer moved unseen")
+  mouse(w, MOVE_X, 900)
+  3.times { mouse(w, WHEEL, 120) }
+  expect_eq probe.wheels, [] of Float32, "the wheel next to the window"
+  mouse(w, MOVE_X, -600)
+  mouse(w, WHEEL, 120)
+  sum = probe.turned
+  expect(near?(sum, 1_f32), "one notch after three over another window turned #{sum}")
+
+  # While a button is held, X tells of whole notches only; none is lost or told twice.
+  seen = probe.moves.last
+  mouse(w, LEFT, 1)
+  expect_eq probe.presses, [seen], "where the button went down, and the last move before it"
+  mouse(w, MOVE_X, 3)
+  mouse(w, WHEEL, 120)
+  mouse(w, LEFT, 0)
+  sum = probe.turned
+  expect(near?(sum, 1_f32), "one notch with the button held turned #{sum}")
+  mouse(w, WHEEL, -120)
+  sum = probe.turned
+  expect(near?(sum, -1_f32), "one notch after that turned #{sum}")
+  expect_eq probe.presses.size, 1, "presses"
+  w.close
+  puts "scroll: ok"
+  0
+end
+
+exit main
