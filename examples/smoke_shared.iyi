@@ -3,6 +3,7 @@
 
 module examples/smoke_shared
 
+import std/time::{Time}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/widget::{DragData, Sizing}
@@ -24,8 +25,10 @@ pub def restless_loop : String?
   fired = 0
   w = CountedWindow.new("smoke timers", 200, 100, Label.new("timers"), show: false)
   w.every(20) { fired += 1; w.close if fired == 20; nil }
+  t0 = Time.monotonic_nanoseconds
   w.run
-  puts "timer passes: #{w.passes} for #{fired} timers"
+  took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+  puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
 end
 

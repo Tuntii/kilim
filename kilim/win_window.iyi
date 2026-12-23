@@ -277,8 +277,10 @@ pub class WinWindow
     file_dialog_done(a.paths.to_a, a.why)
   end
 
+  # Not GetTickCount64: it moves in steps of about 16 ms, so a timer came late and the
+  # loop turned without sleeping long enough until it did.
   def clock_ms : Int64
-    LibWin.GetTickCount64.unsafe_to_i64
+    (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With

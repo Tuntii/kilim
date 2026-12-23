@@ -475,7 +475,7 @@ pub class MacWindow
   end
 
   def clock_ms : Int64
-    # CLOCK_UPTIME_RAW: monotonic, does not run while asleep (like GetTickCount64 does not matter here).
+    # CLOCK_UPTIME_RAW: monotonic, does not run while asleep (which does not matter here).
     (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64).to_i64
   end
 
