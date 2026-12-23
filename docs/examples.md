@@ -35,6 +35,6 @@ how a program can drive a window from code: `step`, `inject` and `screenshot`.
 ## Small programs
 
 - [`backend_name.iyi`](../examples/backend_name.iyi) prints which window backend
-  a build uses (`win32`, `macos`, `x11` or `sdl`).
+  a build uses (`win32`, `cocoa` or `x11`).
 - `smoke*.iyi` are CI's checks for each backend: they open a window, draw text
   and images, and compare pixels.

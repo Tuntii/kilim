@@ -1,4 +1,4 @@
-# Event dispatch (hover/capture/focus) and frame (layout + drawing). Independent of SDL.
+# Event dispatch (hover/capture/focus) and frame (layout + drawing). Independent of the backend.
 
 module kilim/ui
 
@@ -663,7 +663,7 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
-  # Is there a widget with text input focus (Window turns SDL text input on and off).
+  # Is there a widget with text input focus (the window turns the input method on and off).
   pub def wants_text_input? : Bool
     # An open menu has the keys.
     return false if open_menu

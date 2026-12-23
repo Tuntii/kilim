@@ -1,6 +1,5 @@
 # Rendering benchmarks: frames in a real window, text included.
-# Run: iyi run bench/render.iyi (Windows: native backend; add -Dsdl for SDL, which
-# needs SDL on PATH / IYI_LIBRARY_PATH, see docs/installation.md).
+# Run: iyi run bench/render.iyi
 
 module bench/render
 
@@ -13,9 +12,7 @@ import kilim/event::{TextInput, MouseMove}
 import kilim/window::{BACKEND}
 
 def main : Int32
-  if BACKEND == "sdl"
-    header("Render (SDL, renderer: #{ENV["SDL_RENDER_DRIVER"]? || "default"})")
-  elsif BACKEND == "cocoa"
+  if BACKEND == "cocoa"
     header("Render (AppKit + CoreGraphics + CoreText)")
   elsif BACKEND == "x11"
     header("Render (Xlib + Cairo + FreeType + HarfBuzz)")

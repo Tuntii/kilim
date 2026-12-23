@@ -1,4 +1,4 @@
-# Prints which backend kilim/window selected: win32, cocoa, x11 or sdl.
+# Prints which backend kilim/window selected: win32, cocoa or x11.
 module examples/backend_name
 
 import kilim/window::{BACKEND}

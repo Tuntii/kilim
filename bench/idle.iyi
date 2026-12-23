@@ -1,10 +1,9 @@
 # Idle benchmark: how often an untouched window wakes up, per second.
-# Run: iyi run bench/idle.iyi (add -Dsdl for SDL, as for bench/render.iyi).
+# Run: iyi run bench/idle.iyi
 #
 # `loop` counts the passes of kilim's own event loop. `process` is what the system
-# counted for the whole program, so a library that polls by itself shows as well. Without
-# a GPU, SDL's frames wake every thread of Mesa's software driver, so on such a Linux
-# machine a blinking caret shows many. Windows has no simple count: its column stays empty.
+# counted for the whole program, so a library that polls by itself shows as well. Windows
+# has no simple count: its column stays empty.
 
 @[Unsafe("reads the system's counters for this process")]
 module bench/idle

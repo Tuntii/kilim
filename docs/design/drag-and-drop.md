@@ -20,7 +20,7 @@ catalogue need the same core:
   only receives drops; nothing is dragged out of kilim.
 
 Not a goal for now: dragging between two different applications. That means OLE
-`DoDragDrop` on Windows and `NSDraggingSession` on macOS, and SDL has nothing for it
+`DoDragDrop` on Windows and `NSDraggingSession` on macOS, and XDND
 on Linux.
 
 ## What kilim has today
@@ -93,8 +93,8 @@ built in, and an `on_move(from_col, from_index, to_col, to_index)` callback.
 
 - **For:** dragging to and from other applications.
 - **Against:**
-  - Three different native APIs (OLE/COM on Windows, AppKit on macOS, nothing in
-    SDL for Linux).
+  - Three different native APIs (OLE/COM on Windows, AppKit on macOS, XDND on
+    Linux).
   - The most code, and the least testable in CI.
   - pano does not need it.
 
@@ -231,7 +231,7 @@ end
 - **Escape cancels.** So do a modal opening, a resize, and the source being
   removed from the tree during the drag. `sanitize` already watches for that.
 - **Lost capture.** On Windows `WM_CAPTURECHANGED` (another window or the system
-  took the mouse) cancels. SDL reports the button release even outside the window.
+  took the mouse) cancels. macOS and X11 report the button release even outside the window.
 - **Dropping back where the row came from** is the app's no-op to make.
   `on_drop` gets the index, and the app compares.
 - **Auto-scroll.** When the pointer is held near the top or bottom edge of a

@@ -109,8 +109,7 @@ its inboxes and drawing go on. Only one can be open: another call does nothing.
   extension gets its type's, unless that is a file the user was not asked about.
 
 On Linux kilim asks xdg-desktop-portal, which most desktops have, then zenity or
-kdialog. Without any of them the block does not run and stderr says why. With
-`-Dsdl`, a dialog stays open when its window closes.
+kdialog. Without any of them the block does not run and stderr says why.
 
 ## Hidden windows and tray apps
 
@@ -162,7 +161,7 @@ win = Kilim.window("Now playing", 360, 96, pill, transparent: true)
   button, set the extended styles you want there. Keep `WS_EX_LAYERED`, which
   makes it see-through.
 - **Platforms.** On Windows it is a layered window that Direct2D draws into, with
-  per-pixel alpha. On macOS, X11 and SDL the window is opaque for now, and a
+  per-pixel alpha. On macOS and Linux the window is opaque for now, and a
   debug build says so on stderr.
 
 ## Light and dark

@@ -18,7 +18,7 @@ import std/time::{Time}
 import std/static_array
 import kilim/report::{Report}
 
-# shortcut: both caches are cleared whole when full (no LRU), like SdlCanvas; a frame
+# shortcut: both caches are cleared whole when full (no LRU); a frame
 # needs far fewer entries. Shaping was about a third of a full repaint.
 MEASURE_CACHE_MAX = 4096
 RUN_CACHE_MAX     = 1024
@@ -132,7 +132,7 @@ pub class X11Canvas < Canvas
     LibX11.cairo_fill(@cr)
   end
 
-  # A one-pixel outline inside r, like SdlCanvas: the stroke is centred half a pixel in.
+  # A one-pixel outline inside r: the stroke is centred half a pixel in.
   pub def stroke_rect(r : Rect, c : Color) : Nil
     color(c)
     d = @density
@@ -195,7 +195,7 @@ pub class X11Canvas < Canvas
     LibX11.cairo_stroke(@cr)
   end
 
-  # (x, y) is the top-left of the line box, like SdlCanvas; the baseline is one ascent
+  # (x, y) is the top-left of the line box; the baseline is one ascent
   # below it. Rounded to whole pixels so the glyphs stay sharp.
   pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
     text(x, y, s, c, Font.new)

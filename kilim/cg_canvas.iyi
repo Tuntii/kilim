@@ -19,7 +19,7 @@ import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
-# shortcut: both caches are cleared whole when full (no LRU), as in SdlCanvas.
+# shortcut: both caches are cleared whole when full (no LRU).
 MEASURE_CACHE_MAX = 4096
 LINE_CACHE_MAX    = 1024
 # Bold of a face without one is the regular filled and stroked: a negative stroke width (in percent of

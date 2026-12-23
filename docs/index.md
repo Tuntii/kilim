@@ -69,8 +69,8 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
 - **Speed**: a 10 000-row list draws only the rows in view, and a frame paints
   only what differs from the last one. See
   [the numbers](platforms.md#what-kilim-does-to-stay-fast).
-- **Native on three platforms**, with SDL3 as a fallback everywhere, tested in
-  CI on Windows, Linux (x86-64 and arm64) and macOS (arm64 and Intel). See
+- **Native on three platforms**, tested in CI on Windows, Linux (x86-64 and
+  arm64) and macOS (arm64 and Intel). See
   [Platforms and performance](platforms.md).
 
 ## Where to start

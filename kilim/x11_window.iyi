@@ -645,7 +645,7 @@ pub class X11Window
          (@depth == 24 || @depth == 32) && img[6] == 0 && img[12] == 32
     return if ok
     Report.platform("x11", "unsupported X visual")
-    STDERR.puts "kilim: unsupported X visual (need 24/32-bit TrueColor, LSBFirst); build with -Dsdl"
+    STDERR.puts "kilim: unsupported X visual (need 24/32-bit TrueColor, LSBFirst)"
     exit 1
   end
 
@@ -696,7 +696,7 @@ pub class X11Window
 
   # The click count for a press: one more than the last when it is the same button, within
   # DOUBLE_CLICK_MS of it (X server time, event word 7) and DOUBLE_CLICK_PX of it; else 1.
-  # The other backends get this from the system (SDL clicks, Win32 CS_DBLCLKS).
+  # The other backends get this from the system (AppKit's clickCount, Win32 CS_DBLCLKS).
   def count_click(btn : UInt64, time : UInt64, x : Int32, y : Int32) : Int32
     near = (x - @last_px).abs <= DOUBLE_CLICK_PX && (y - @last_py).abs <= DOUBLE_CLICK_PX
     soon = time >= @last_press && time - @last_press <= DOUBLE_CLICK_MS

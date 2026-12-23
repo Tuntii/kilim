@@ -48,7 +48,7 @@ end
 # Text layouts kept, the least lately used dropped first.
 LAYOUT_CACHE_MAX = 4096
 
-# D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges, same look as SDL_Renderer;
+# D2D1_ANTIALIAS_MODE_ALIASED: crisp pixel edges;
 # PER_PRIMITIVE: smooth curves and slants. Square edges take the first, rounded
 # corners and slanted lines the second.
 ALIASED = 1_u32
@@ -478,7 +478,7 @@ pub class D2dCanvas < Canvas
         params.dirty = rects.to_unsafe.as(Void*)
       end
     end
-    # IDXGISwapChain1::Present1(sync interval 0: no vsync wait, like SDL_Renderer's default)
+    # IDXGISwapChain1::Present1(sync interval 0: no vsync wait)
     com(Proc(Void*, UInt32, UInt32, LibD2D::PresentParams*, Int32), slot(@swap, 22)).call(@swap, 0_u32, 0_u32, pointerof(params))
   end
 
@@ -573,7 +573,7 @@ pub class D2dCanvas < Canvas
     com(Proc(Void*, LibD2D::RectF*, Void*, Nil), slot(@target, 17)).call(@target, pointerof(rf), @brush)
   end
 
-  # One device pixel wide, inside r (as SDL_RenderRect draws it).
+  # One device pixel wide, inside r.
   pub def stroke_rect(r : Rect, c : Color) : Nil
     color(c)
     smooth(false)
@@ -836,7 +836,7 @@ pub class D2dCanvas < Canvas
     m = LibDWrite::TextMetrics.new
     # IDWriteTextLayout::GetMetrics
     com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60)).call(tl, pointerof(m))
-    # Trailing spaces count, as they do in SDL_ttf (the caret sits after them).
+    # Trailing spaces count (the caret sits after them).
     t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
     @layouts[key] = t
     t
@@ -922,7 +922,7 @@ pub class D2dCanvas < Canvas
 end
 
 # shortcut: iyi has no rescue; a failed COM call at this level means the platform is
-# unusable, so the program exits with the HRESULT (as sdl_fatal does for SDL).
+# unusable, so the program exits with the HRESULT.
 pub def hr_fatal(hr : Int32, why : String) : Nil
   return if hr >= 0
   Report.platform("d2d", why, "HRESULT 0x#{hr.unsafe_to_u32.to_s(16)}")

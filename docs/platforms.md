@@ -2,20 +2,18 @@
 
 ## Backends
 
-| Platform | Default backend | Fallback |
-|---|---|---|
-| Windows x86-64 | Win32 + Direct2D + DirectWrite, on a D3D11 flip-model swap chain | SDL3 with `-Dsdl` |
-| macOS arm64 and x86-64 | AppKit + CoreGraphics + CoreText | SDL3 with `-Dsdl` |
-| Linux x86-64 and arm64 | Xlib + Cairo + FreeType + HarfBuzz (X11; Wayland through XWayland) | SDL3 with `-Dsdl` |
+| Platform | Backend |
+|---|---|
+| Windows x86-64 | Win32 + Direct2D + DirectWrite, on a D3D11 flip-model swap chain |
+| macOS arm64 and x86-64 | AppKit + CoreGraphics + CoreText |
+| Linux x86-64 and arm64 | Xlib + Cairo + FreeType + HarfBuzz (X11; Wayland through XWayland) |
 
-The native backends need no libraries beyond what the system has (on Linux,
+They need no libraries beyond what the system has (on Linux,
 the X11, Cairo, FreeType and HarfBuzz packages your distribution ships). The
-same app code runs on every backend; `-Dsdl` picks SDL3 + SDL3_ttf everywhere,
-which then has to be installed: see [Installation](installation.md#sdl3-and-sdl3_ttf-optional).
+same app code runs on every backend.
 
 | Build flag | Does |
 |---|---|
-| `-Dsdl` | Use the SDL3 backend instead of the native one. |
 | `-Dkilim_warp` | Windows: draw with WARP, the software rasterizer, first (less memory, more CPU). |
 | `--release` | iyi's optimiser: kilim's own work runs three to five times faster. |
 
@@ -33,9 +31,8 @@ regular and bold (about 640 KB).
 - **Partial layout.** Only the widgets that changed (and the ones they move)
   are laid out again; widget sizes are cached.
 - **Partial redraw.** Each frame is recorded and compared with the one before;
-  on Windows, macOS and Linux (X11) only the area where they differ is drawn
-  again and handed to the compositor or the X server. SDL draws a changed frame
-  whole.
+  only the area where they differ is drawn again and handed to the compositor or
+  the X server.
 - **Skipping what is out of view.** Rows scrolled out of view are not drawn,
   and rendered text is reused.
 
@@ -79,15 +76,15 @@ supported.
 ## Tested in CI
 
 Every commit runs on five platforms: the unit tests, a smoke test that drives
-the native backend end to end with pixel checks, a self-driving to-do app that
+the backend end to end with pixel checks, a self-driving to-do app that
 writes a screenshot, and the benchmarks.
 
 | Platform | Runner | Backend |
 |---|---|---|
-| Windows x86-64 | `windows-latest` | Win32 + Direct2D, and SDL with `-Dsdl` |
-| Linux x86-64 | `ubuntu-24.04` + Xvfb | native X11; SDL with `-Dsdl` |
-| Linux arm64 | `ubuntu-24.04-arm` + Xvfb (cross-compiled) | native X11 |
-| macOS arm64 | `macos-15` | AppKit, and SDL with `-Dsdl` |
+| Windows x86-64 | `windows-latest` | Win32 + Direct2D |
+| Linux x86-64 | `ubuntu-24.04` + Xvfb | X11 |
+| Linux arm64 | `ubuntu-24.04-arm` + Xvfb (cross-compiled) | X11 |
+| macOS arm64 | `macos-15` | AppKit |
 | macOS x86-64 | `macos-15-intel` (cross-compiled) | AppKit |
 
 CI has no real screen, so some things are checked by hand before releases:
@@ -102,6 +99,10 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 - Styled spans inside one text.
 - Inline IME composition on Windows and Linux: until text is committed, the input
   method shows it in its own window.
-- Wayland as a native backend, mobile and web.
+- On Linux: Wayland as a native backend, the system's dark setting (`system_dark?`
+  is always `false`), smooth trackpad scrolling (it moves in wheel steps), pasting
+  very large text (X sends it in parts), and displays that are not 24 or 32-bit
+  TrueColor.
+- Mobile and web.
 
 See the [roadmap](../ROADMAP.md).

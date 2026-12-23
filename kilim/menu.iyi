@@ -16,11 +16,9 @@ import kilim/css::{HOVER}
 import kilim/style::{Style, Insets}
 import kilim/theme::*
 
-# How a shortcut's modifier is written. SDL's text has no other font to take ⌘ from.
-{% if flag?(:darwin) && !flag?(:sdl) %}
+# How a shortcut's modifier is written.
+{% if flag?(:darwin) %}
   pub PRIMARY = "⌘"
-{% elsif flag?(:darwin) %}
-  pub PRIMARY = "Cmd"
 {% else %}
   pub PRIMARY = "Ctrl"
 {% end %}

@@ -24,7 +24,7 @@ One line per error, after your window closes, to
 
 Your own words are taken out of messages before they are kept on your machine:
 quoted names become `'…'`, numbers `N`, file paths and URLs `<path>`, addresses
-with `@` `<id>`. Text the OS or a library wrote (SDL's errors, for example) is
+with `@` `<id>`. Text the OS or a library wrote (an X11 error, for example) is
 printed for you and never sent; only a hex error code is.
 
 The random id counts the same developer once. It is tied to nothing; delete it

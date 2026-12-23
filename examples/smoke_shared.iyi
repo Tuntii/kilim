@@ -1,0 +1,42 @@
+# What the smoke tests of every backend check in the same way: how often the run loop
+# turns, and the list they drag a row of.
+
+module examples/smoke_shared
+
+import kilim/label::{Label}
+import kilim/list_view::{ListView, ListRow}
+import kilim/widget::{DragData, Sizing}
+import kilim/window::{Window}
+
+# Counts the run loop's passes: it hands over inbox values once in each.
+pub class CountedWindow < Window
+  getter passes = 0
+
+  def deliver : Nil
+    @passes += 1
+    super
+  end
+end
+
+# The loop must sleep until a timer is due: about one pass for each, not hundreds. What
+# is wrong, or nil.
+pub def restless_loop : String?
+  fired = 0
+  w = CountedWindow.new("smoke timers", 200, 100, Label.new("timers"), show: false)
+  w.every(20) { fired += 1; w.close if fired == 20; nil }
+  w.run
+  puts "timer passes: #{w.passes} for #{fired} timers"
+  w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
+end
+
+# Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's
+# bottom goes to index 2, which adds "r0 2" to drops.
+pub def drag_list(drops : Array(String)) : ListView
+  list = ListView.new
+  list.rows = [ListRow.new("One", key: "r0"), ListRow.new("Two", key: "r1")]
+  list.drag_kind = "row"
+  list.drop_kind = "row"
+  list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
+  list.sizing = Sizing.fixed(60_f32)
+  list
+end

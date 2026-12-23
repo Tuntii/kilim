@@ -8,20 +8,19 @@ are a good place to start.
 ## Working on kilim
 
 ```sh
-iyi test                                            # core tests, no SDL or X11 needed
+iyi test                                            # core tests, no window needed
 iyi run examples/todo.iyi                           # the to-do example
 KILIM_SELFTEST=todo.bmp iyi run examples/todo.iyi   # hands-off acceptance test, writes todo.bmp
-iyi run examples/smoke_win32.iyi                    # Windows: native backend end to end
-iyi run examples/smoke_macos.iyi                    # macOS: native backend end to end
-xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: native X11 backend end to end
-iyi run -Dsdl examples/smoke.iyi                    # SDL backend end to end
+iyi run examples/smoke_win32.iyi                    # Windows: the backend end to end
+iyi run examples/smoke_macos.iyi                    # macOS: the backend end to end
+xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: the backend end to end
 ```
 
 Benchmarks print Markdown tables (median and 95th percentile per case, for
 100, 1,000 and 10,000 list rows); CI shows them in the job summary:
 
 ```sh
-iyi run bench/core.iyi     # layout, draw traversal, hit-testing, typing; no SDL
+iyi run bench/core.iyi     # layout, draw traversal, hit-testing, typing; no window
 iyi run bench/render.iyi   # one full frame in a real window, text included
 iyi run bench/idle.iyi     # how often an untouched window wakes up, per second
 ```
@@ -41,8 +40,7 @@ Tests under `test/` must not import the `kilim` facade: it pulls in the
 platform backend, which the test runner on Linux cannot link before the X11
 packages are installed.
 
-In CI (`SDL_RENDER_DRIVER=software`), a run that cannot open a window is retried with
-`SDL_VIDEO_DRIVER=offscreen`. Screenshots are uploaded as BMP artifacts.
+CI uploads the screenshots as BMP artifacts.
 
 Progress is tracked on the [project board](https://github.com/users/Tuntii/projects/4).
 
@@ -74,8 +72,7 @@ CI runs without a visible display, so check these by hand on a real screen:
   up (`bench/idle.iyi`), but not on a real desktop.
 - On Windows at 125-150 % display scaling, the UI should have the same
   physical size as other apps, also after moving the window to a monitor with
-  a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put
-  the scale in `SDL_GetWindowDisplayScale`.)
+  a different scale.
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
   candidate windows open next to the caret and do not cover the text. On
   macOS the composition is drawn at the caret, underlined, and the candidate
