@@ -179,6 +179,11 @@ end
 
 @[Link("d2d1")]
 lib ::LibD2D
+  struct PointF
+    x : Float32
+    y : Float32
+  end
+
   struct ColorF
     r : Float32
     g : Float32
@@ -446,13 +451,11 @@ pub def guid(d1 : UInt32, d2 : UInt16, d3 : UInt16, d4 : StaticArray(UInt8, 8)) 
   g
 end
 
-# A D2D1_POINT_2F passed by value: two floats in one 64-bit register. Packed by
-# hand because a Proc call does not lower structs the way a `fun` does.
-pub def point(x : Float32, y : Float32) : UInt64
-  pair = StaticArray(Float32, 2).new(0_f32)
-  pair[0] = x
-  pair[1] = y
-  pointerof(pair).as(UInt64*).value
+pub def point(x : Float32, y : Float32) : LibD2D::PointF
+  p = LibD2D::PointF.new
+  p.x = x
+  p.y = y
+  p
 end
 
 # NUL-terminated UTF-16 for the W functions.
