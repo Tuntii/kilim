@@ -99,13 +99,14 @@ def main : Int32
   expect_eq probe.wheels, [-1_f32], "one notch down"
   probe.turned
 
-  # With the keys held: ShiftMask 1, ControlMask 4; 0x100 is the keyboard in use.
+  # With the keys held: ShiftMask 1, ControlMask 4; 0x100 is the keyboard in use. Down, as
+  # before and after: at a turn the other way the first parts of a notch are held back.
   expect_eq probe.keys, {false, false}, "no key is held"
   [{1_u32, {true, false}}, {4_u32, {false, true}}].each do |(mask, held)|
     LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, mask)
-    mouse(w, WHEEL, 120)
+    mouse(w, WHEEL, -120)
     LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, 0_u32)
-    expect_eq({probe.turned, probe.keys}, {1_f32, held}, "a notch with the modifiers #{mask}")
+    expect_eq({probe.turned, probe.keys}, {-1_f32, held}, "a notch with the modifiers #{mask}")
   end
 
   # Parts of a notch arrive as they come, and add up.
