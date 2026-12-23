@@ -129,18 +129,16 @@ On Windows, a hook sees every window message before kilim does; returning
 `true` marks it handled:
 
 ```iyi
-WM_SETTINGCHANGE = 0x001A_u32
+WM_TIMECHANGE = 0x001E_u32
 
 win.hook = ->(msg : UInt32, wp : UInt64, lp : Int64) do
-  if msg == WM_SETTINGCHANGE
-    win.palette = win.system_dark? ? DARK : LIGHT   # follow the system's theme
-  end
+  show_time if msg == WM_TIMECHANGE   # the user has set the clock
   false   # kilim still sees it
 end
 ```
 
 Use it for what kilim has no API for: a tray icon's callback message,
-`TaskbarCreated`, `WM_SETTINGCHANGE`. The raw handles are there too
+`TaskbarCreated`. The raw handles are there too
 (`win.handle`), for calls kilim does not bind.
 
 ## See-through windows
@@ -166,5 +164,5 @@ win = Kilim.window("Now playing", 360, 96, pill, transparent: true)
 
 ## Light and dark
 
-`win.palette = DARK` and `win.system_dark?`: see
+`win.palette = DARK`, `win.system_dark?` and `win.on_system_dark`: see
 [Theming](theming.md).

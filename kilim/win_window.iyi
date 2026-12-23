@@ -18,6 +18,7 @@ import kilim/widget::{Widget}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
+import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/win_file_dialog::{WinFileDialog, FileReply}
@@ -192,10 +193,14 @@ pub class WinWindow
     LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
   end
 
-  # Whether the system is set to dark mode for apps. When it changes, Windows sends
-  # WM_SETTINGCHANGE (see `hook`), so an app that follows it asks again then.
+  # Whether the system is set to dark mode for apps.
   pub def system_dark? : Bool
     windows_dark?
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -363,6 +368,10 @@ pub class WinWindow
     when WM_SIZE
       redraw unless wp == SIZE_MINIMIZED
       return 0_i64
+    when WM_SETTINGCHANGE
+      if w = @dark_watch
+        w.now(system_dark?)
+      end
     when WM_SETCURSOR
       # The client area shows the hovered widget's cursor; the frame keeps its resize arrows.
       if lp & 0xFFFF == HTCLIENT
@@ -643,6 +652,7 @@ pub class WinWindow
   @clipboard : WinClipboard
   @msg : LibWin::Msg
   @on_close : (-> Bool)? = nil
+  @dark_watch : DarkWatch? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool

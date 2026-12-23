@@ -417,6 +417,24 @@ def main : Int32
 
   # The dark palette: the whole window again in its colours, light text on dark.
   puts "system dark: #{win.system_dark?}"
+  # The app's own defaults come before the system's.
+  told = [] of Bool
+  win.on_system_dark { |dark| told << dark; nil }
+  defaults = send(cls("NSUserDefaults"), "standardUserDefaults")
+  was = win.system_dark?
+  [!was, was].each do |dark|
+    msg(Proc(Void*, Void*, Void*, Void*, Nil)).call(defaults, sel("setObject:forKey:"), nsstring(dark ? "Dark" : "Light"), nsstring("AppleInterfaceStyle"))
+    n = told.size
+    # deliverImmediately
+    msg(Proc(Void*, Void*, Void*, Void*, Void*, Bool, Nil)).call(send(cls("NSDistributedNotificationCenter"), "defaultCenter"),
+      sel("postNotificationName:object:userInfo:deliverImmediately:"), nsstring("AppleInterfaceThemeChangedNotification"), null, null, true)
+    t0 = LibMac.clock_gettime_nsec_np(8)
+    while told.size == n && LibMac.clock_gettime_nsec_np(8) - t0 < 3_000_000_000_u64
+      win.step
+    end
+  end
+  send(defaults, "removeObjectForKey:", nsstring("AppleInterfaceStyle"))
+  fail("on_system_dark was told #{told}, expected #{[!was, was]}") unless told == [!was, was]
   win.palette = DARK
   fail("the window's palette is not dark") unless win.palette.dark
   dpx = win.screenshot("smoke_macos_dark.bmp")

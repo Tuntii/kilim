@@ -15,14 +15,18 @@ turns dark too.
 
 ## Following the system
 
-`win.system_dark?` says whether the system is set to dark mode (Windows and
-macOS; on Linux it answers `false`). kilim does not switch by
-itself; ask at start, and on Windows again when `win.hook` sees
-`WM_SETTINGCHANGE`:
+`win.system_dark?` says whether the system is set to dark mode, and
+`win.on_system_dark` when that changes. kilim does not switch by itself:
 
 ```iyi
 win.palette = win.system_dark? ? DARK : LIGHT
+win.on_system_dark { |dark| win.palette = dark ? DARK : LIGHT }
 ```
+
+On Linux the answer is the desktop's `color-scheme`, which GNOME, KDE and others
+give through xdg-desktop-portal. Without a portal it is `false`. The first
+question waits for the portal, half a second at most; an answer that comes later
+reaches `on_system_dark`.
 
 ## The palette
 

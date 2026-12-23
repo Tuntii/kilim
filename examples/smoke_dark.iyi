@@ -1,0 +1,137 @@
+# The dark setting part of smoke_x11.iyi, from a stand-in portal (examples/stand_in_bus).
+
+@[Unsafe("waits through libc")]
+module examples/smoke_dark
+
+import std/time::{Time}
+import kilim/x11::*
+import kilim/dbus::*
+import kilim/label::{Label}
+import kilim/testing::{expect, expect_eq}
+import examples/smoke_files::{wait_for}
+import examples/smoke_shared::{CountedWindow}
+import examples/stand_in_bus::{StandInBus, stand_in_socket}
+
+LOOK = "org.freedesktop.appearance"
+# color-scheme's values.
+NONE = 0_u32
+DARK = 1_u32
+LIGHT = 2_u32
+# The question's serial.
+READ = 3_u32
+
+# Logs a caller in and answers its question for the setting, or refuses to; 5 s at most.
+# Returns the caller's socket.
+def answer(server : Int32, scheme : UInt32?) : Int32
+  bus = StandInBus.new(server)
+  turn = 0
+  5000.times do
+    unless bus.hear.empty?
+      turn += 1
+      if turn == 1
+        bus.welcome
+      elsif scheme
+        # Read gives a variant in a variant.
+        body = DbusWriter.new
+        body.signature("v")
+        body.signature("u")
+        body.u32(scheme)
+        bus.reply(READ, "v", body)
+        break
+      else
+        bus.refuse(READ)
+        break
+      end
+    end
+    LibX11.usleep(1000_u32)
+  end
+  bus.client
+end
+
+# The portal says that a setting has changed.
+def change(bus : StandInBus, key : String, value : UInt32) : Nil
+  body = DbusWriter.new
+  body.string(LOOK)
+  body.string(key)
+  body.signature("u")
+  body.u32(value)
+  bus.signal("/org/freedesktop/portal/desktop", "SettingChanged", "ssv", body)
+end
+
+# What a new window's system_dark? says of a portal that answers scheme; the window, and
+# the bus from there on.
+def ask(scheme : UInt32?) : Tuple(Bool, CountedWindow, StandInBus)
+  w = CountedWindow.new("smoke x11 dark", 200, 100, Label.new("dark"))
+  server = stand_in_socket
+  dark = false
+  client = -1
+  # system_dark? waits for the answer, so it comes from another thread.
+  group do |g|
+    t = g.spawn(unit: :new) { answer(server, scheme) }
+    dark = w.system_dark?
+    client = t.value.as(Int32)
+  end
+  {dark, w, StandInBus.new(server, client)}
+end
+
+pub def check_dark : Nil
+  dark, w, bus = ask(DARK)
+  expect(dark, "the portal says dark, system_dark? does not")
+  told = [] of Bool
+  w.on_system_dark { |d| told << d; nil }
+  change(bus, "contrast", 1_u32)
+  change(bus, "color-scheme", LIGHT)
+  wait_for(w, "the change to light") { !told.empty? }
+  change(bus, "color-scheme", NONE)
+  change(bus, "color-scheme", DARK)
+  wait_for(w, "the change to dark") { told.size > 1 }
+  expect_eq told, [false, true], "what on_system_dark was told"
+  expect(w.system_dark?, "system_dark? is not dark after the change")
+  # The bus goes away: the last word stands, and the loop still sleeps.
+  bus.close
+  before = w.passes
+  w.after(100) { w.close; nil }
+  w.run
+  expect(w.passes - before < 10, "without the bus the loop turned #{w.passes - before} times in 100 ms")
+  expect(w.system_dark?, "system_dark? forgot the setting when the bus went")
+  expect_eq told, [false, true], "what on_system_dark was told in the end"
+
+  dark, w, bus = ask(LIGHT)
+  expect(!dark, "the portal says light, system_dark? dark")
+  w.close
+  bus.hear
+  expect(bus.left, "a closed window still listens for the setting")
+  bus.close
+
+  # A bus without a portal.
+  dark, w, bus = ask(nil)
+  expect(!dark, "system_dark? is true without a portal")
+  bus.hear
+  expect(bus.left, "a window still listens to a bus without a portal")
+  w.close
+  bus.close
+
+  # No bus.
+  w = CountedWindow.new("smoke x11 dark", 200, 100, Label.new("dark"))
+  expect(!w.system_dark?, "system_dark? is true without a bus")
+  w.close
+
+  # A portal that takes its time is not waited for; its answer comes as a change.
+  w = CountedWindow.new("smoke x11 dark", 200, 100, Label.new("dark"))
+  server = stand_in_socket
+  told.clear
+  t0 = Time.monotonic_nanoseconds
+  w.on_system_dark { |d| told << d; nil }
+  ms = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+  expect(ms < 2000, "on_system_dark waited #{ms} ms for a silent portal")
+  client = -1
+  group do |g|
+    t = g.spawn(unit: :new) { answer(server, DARK) }
+    wait_for(w, "the late answer") { !told.empty? }
+    client = t.value.as(Int32)
+  end
+  expect_eq told, [true], "what on_system_dark was told late"
+  w.close
+  StandInBus.new(server, client).close
+  puts "dark setting: ok"
+end

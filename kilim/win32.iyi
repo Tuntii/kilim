@@ -392,6 +392,7 @@ pub SWP_NOZORDER        = 0x0004_u32
 pub SWP_NOACTIVATE      = 0x0010_u32
 pub SIZE_MINIMIZED      = 1_u64
 pub IDC_ARROW           = 32512_u64
+pub WM_SETTINGCHANGE    = 0x001A_u32
 pub WM_SETCURSOR        = 0x0020_u32
 pub HTCLIENT            = 1_i64
 pub PM_REMOVE           = 1_u32
