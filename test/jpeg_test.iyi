@@ -1,8 +1,8 @@
 # JPEG reading: small files Pillow (libjpeg) wrote, read back with
 # Image.from_jpeg and checked against Pillow's pixels, within 3 of 255 per
 # channel (the inverse DCTs differ by rounding). 4:2:0, 4:2:2 and 4:4:4
-# colour, grey, restart markers; a progressive file, a damaged one and a
-# cut one answer nil without panicking.
+# colour, grey, restart markers, with fill bytes before them too; a progressive
+# file, a damaged one and a cut one answer nil without panicking.
 
 module test/jpeg_test
 
@@ -197,6 +197,18 @@ def main : Nil
   check("rst", 24, 16, RST, RST_RGB)
   check("prog", 8, 8, PROG, PROG_RGB)
 
+  # Any number of FF bytes may stand before a marker (B.1.1.2).
+  { {1, 0}, {3, 0}, {1, 1}, {2, 1} }.each do |n, cut|
+    same = Image.from_jpeg(filled(bytes(RST), 0, cut))
+    img = Image.from_jpeg(filled(bytes(RST), n, cut))
+    expect(!same.nil? && !img.nil? && same.width == img.width && all_same?(same, img),
+      "#{n} fill bytes before each restart marker, #{cut} bytes of the data before it missing")
+  end
+  # As libjpeg reads it, though the standard does not allow it here: one FF of data.
+  a = Image.from_jpeg(bytes(S444))
+  b = Image.from_jpeg(doubled(bytes(S444)))
+  expect(!a.nil? && !b.nil? && all_same?(a, b), "FF FF 00 in the data is FF")
+
   expect(Image.from_jpeg("not a jpeg").nil?, "not a jpeg")
   whole = bytes(S420)
   9.times do |n|
@@ -234,6 +246,52 @@ def main : Nil
   expect(got.is_a?(Image) && got.width == 17, "a jpeg read on another thread")
   {% end %}
   puts "jpeg_test ok"
+end
+
+# src with n FF bytes put before each restart marker of its scan, and the last cut bytes
+# of the data before the marker taken out.
+def filled(src : String, n : Int32, cut : Int32) : String
+  b = src.bytes
+  dst = [] of UInt8
+  i = scan_start(b)
+  dst.concat(b[0, i])
+  while i < b.size
+    if b[i] == 0xFF_u8 && b[i + 1] >= 0xD0_u8 && b[i + 1] <= 0xD7_u8
+      cut.times { dst.pop }
+      n.times { dst << 0xFF_u8 }
+      dst << b[i]
+      i += 1
+    end
+    dst << b[i]
+    i += 1
+  end
+  String.build { |io| dst.each { |x| io.write_byte(x) } }
+end
+
+# src with each FF 00 of its scan written FF FF 00.
+def doubled(src : String) : String
+  b = src.bytes
+  at = scan_start(b)
+  String.build do |io|
+    b.size.times do |i|
+      io.write_byte(0xFF_u8) if i >= at && b[i] == 0xFF_u8 && b[i + 1] == 0_u8
+      io.write_byte(b[i])
+    end
+  end
+end
+
+# Where the data after the SOS header starts.
+def scan_start(b : Array(UInt8)) : Int32
+  i = 2
+  while b[i + 1] != 0xDA_u8
+    i += 2 + b[i + 2].to_i32 * 256 + b[i + 3].to_i32
+  end
+  i + 2 + b[i + 2].to_i32 * 256 + b[i + 3].to_i32
+end
+
+def all_same?(a : Image, b : Image) : Bool
+  a.height.times { |y| a.width.times { |x| return false unless a.pixel(x, y) == b.pixel(x, y) } }
+  true
 end
 
 N_FUZZ = 25000
