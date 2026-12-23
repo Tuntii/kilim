@@ -138,6 +138,11 @@ class Bits
     b = @data.byte_at(@pos).to_i32
     @pos += 1
     return b unless b == 0xFF
+    # Any number of FF bytes may stand before a marker. Before a 00 they are one FF of data,
+    # as libjpeg reads them.
+    while @pos < @data.bytesize && @data.byte_at(@pos) == 0xFF_u8
+      @pos += 1
+    end
     b2 = @pos < @data.bytesize ? @data.byte_at(@pos).to_i32 : 0xD9
     if b2 == 0
       @pos += 1
@@ -154,7 +159,7 @@ class Bits
     @buf = 0
     if @marker == 0
       # Bits left in the last byte were padding; the marker comes next.
-      while @pos + 1 < @data.bytesize && !(@data.byte_at(@pos) == 0xFF_u8 && @data.byte_at(@pos + 1) != 0_u8)
+      while @pos + 1 < @data.bytesize && !(@data.byte_at(@pos) == 0xFF_u8 && @data.byte_at(@pos + 1) != 0_u8 && @data.byte_at(@pos + 1) != 0xFF_u8)
         @pos += 1
       end
       @marker = @pos + 1 < @data.bytesize ? @data.byte_at(@pos + 1).to_i32 : 0
