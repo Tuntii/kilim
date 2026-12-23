@@ -34,8 +34,9 @@ Noto Sans Regular (about 620 KB).
   are laid out again; widget sizes are cached.
 - **Partial redraw.** Each frame is recorded and compared with the one before;
   on Windows, macOS and Linux (X11) only the area where they differ is drawn
-  again and handed to the compositor or the X server. SDL draws a changed frame
-  whole.
+  again. macOS and the X server are handed only that area too, Windows the whole
+  frame: the one shown last may have been painted over by the graphics driver's
+  colour filter. SDL draws a changed frame whole.
 - **Skipping what is out of view.** Rows scrolled out of view are not drawn,
   and rendered text is reused.
 

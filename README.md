@@ -333,15 +333,15 @@ real app ([loser](https://github.com/Tuntii/loser)). Still young; not there yet:
 
 A change repaints only what looks different: each frame is recorded and
 compared with the one before, and on Windows, macOS and Linux (X11) only the
-area where they differ is drawn again and handed to the compositor or the X
-server (SDL draws a changed frame whole). A frame in which nothing
-visible changed is not drawn or presented at all. Only the widgets that changed
-(and the ones they move) are laid out again, rows scrolled out of view are
-skipped, widget sizes are cached and rendered text is reused. Ship with
-`iyi build --release`: the optimiser makes kilim's own work three to five
-times faster. Median milliseconds for a frame of the to-do list in which
-everything is laid out and drawn again (after a resize), on a Windows desktop,
-iyi 0.22.0 (`bench/core.iyi` is layout and drawing without a window;
+area where they differ is drawn again (SDL draws a changed frame whole). macOS
+and the X server are handed only that area too, Windows the whole frame. A
+frame in which nothing visible changed is not drawn or presented at all. Only
+the widgets that changed (and the ones they move) are laid out again, rows
+scrolled out of view are skipped, widget sizes are cached and rendered text is
+reused. Ship with `iyi build --release`: the optimiser makes kilim's own work
+three to five times faster. Median milliseconds for a frame of the to-do list
+in which everything is laid out and drawn again (after a resize), on a Windows
+desktop, iyi 0.22.0 (`bench/core.iyi` is layout and drawing without a window;
 `bench/render.iyi` adds Direct2D and presenting to a real window):
 
 | rows | core, debug | core, `--release` | native window, debug | native window, `--release` |

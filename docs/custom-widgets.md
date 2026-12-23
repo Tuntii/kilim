@@ -99,8 +99,8 @@ end
 Call `invalidate` when something changes what the widget measures or how it
 looks: it and its ancestors measure again and the window redraws the frame.
 kilim records each frame and compares it with the last one, so only the area
-that looks different is drawn and presented; a widget does not track dirty
-regions itself.
+that looks different is drawn again; a widget does not track dirty regions
+itself.
 
 ## Hooks
 
