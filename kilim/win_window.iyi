@@ -13,6 +13,7 @@ import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/browser::{browse}
+import kilim/win_announce::{announce, live_region}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -116,6 +117,8 @@ pub class WinWindow
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
     @box = Box.box(self)
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.announcer = ->(text : String) { announce(@label || (@label = live_region(@handle)), text) }
     inst = LibWin.GetModuleHandleW(Pointer(UInt16).new(0_u64))
     wc = LibWin::WndClassExW.new
     wc.cb_size = sizeof(LibWin::WndClassExW).to_u32
@@ -670,6 +673,8 @@ pub class WinWindow
   @file_dialog : WinFileDialog?
   @high_surrogate : UInt16
   @box : Void*
+  # Where a screen reader finds what it is told, from the first text on.
+  @label : Void*? = nil
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor

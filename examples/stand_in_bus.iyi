@@ -79,6 +79,15 @@ pub class StandInBus
     end
   end
 
+  # A question to the caller.
+  pub def call(member : String, sig : String, body : DbusWriter) : Nil
+    send(METHOD_CALL, sig, body) do |w|
+      w.field(1_u8, "o", "/org/a11y/atspi/accessible/root")
+      w.field(3_u8, "s", member)
+      w.field(7_u8, "s", ":1.0")
+    end
+  end
+
   # The block writes the header fields but the body's signature.
   def send(type : UInt8, sig : String, body : DbusWriter, & : DbusWriter -> Nil) : Nil
     w = DbusWriter.new

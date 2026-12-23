@@ -1,6 +1,6 @@
-# D-Bus messages as bytes, as far as asking xdg-desktop-portal needs
-# them: method calls written, replies and signals read. Little-endian, like every system
-# kilim runs on. No sockets here (kilim/x11_bus has them).
+# D-Bus messages as bytes, as far as asking xdg-desktop-portal and speaking to a screen
+# reader need them. Little-endian, like every system kilim runs on. No sockets here
+# (kilim/x11_bus has them).
 
 module kilim/dbus
 
@@ -84,25 +84,52 @@ pub class DbusWriter
   end
 end
 
-# A call of member; body holds its arguments, whose types are sig.
-pub def dbus_call(serial : UInt32, to : String, path : String, interface : String, member : String, sig : String, body : DbusWriter) : Array(UInt8)
+# A message whose body's types are sig; the block writes the other header fields.
+pub def dbus_message(type : UInt8, serial : UInt32, sig : String, body : DbusWriter, & : DbusWriter -> Nil) : Array(UInt8)
   w = DbusWriter.new
   w.byte(LITTLE_ENDIAN)
-  w.byte(METHOD_CALL)
+  w.byte(type)
   w.byte(0_u8)
   w.byte(PROTOCOL)
   w.u32(body.bytes.size.to_u32)
   w.u32(serial)
   w.array(8) do
-    w.field(1_u8, "o", path)
-    w.field(2_u8, "s", interface)
-    w.field(3_u8, "s", member)
-    w.field(6_u8, "s", to)
+    yield w
     w.field(8_u8, "g", sig) unless sig.empty?
   end
   w.align(8)
   w.bytes.concat(body.bytes)
   w.bytes
+end
+
+# A call of member; body holds its arguments, whose types are sig.
+pub def dbus_call(serial : UInt32, to : String, path : String, interface : String, member : String, sig : String, body : DbusWriter) : Array(UInt8)
+  dbus_message(METHOD_CALL, serial, sig, body) do |w|
+    w.field(1_u8, "o", path)
+    w.field(2_u8, "s", interface)
+    w.field(3_u8, "s", member)
+    w.field(6_u8, "s", to)
+  end
+end
+
+pub def dbus_signal(serial : UInt32, path : String, interface : String, member : String, sig : String, body : DbusWriter) : Array(UInt8)
+  dbus_message(SIGNAL, serial, sig, body) do |w|
+    w.field(1_u8, "o", path)
+    w.field(2_u8, "s", interface)
+    w.field(3_u8, "s", member)
+  end
+end
+
+# The answer to a call; with an error's name it says that there is none.
+pub def dbus_reply(serial : UInt32, call : DbusMessage, sig : String, body : DbusWriter, error : String? = nil) : Array(UInt8)
+  dbus_message(error ? ERROR : METHOD_RETURN, serial, sig, body) do |w|
+    w.field(4_u8, "s", error) if error
+    w.align(8)
+    w.byte(5_u8)
+    w.signature("u")
+    w.u32(call.serial)
+    w.field(6_u8, "s", call.sender)
+  end
 end
 
 # Reads values back. Past the end, or at a type it does not know, it sets bad and gives
@@ -234,8 +261,10 @@ end
 # A message from the bus; what it does not carry is "" or 0.
 pub class DbusMessage
   getter type : UInt8
+  getter serial : UInt32
   # The serial of the call this answers.
   getter reply_to : UInt32 = 0_u32
+  getter sender : String = ""
   getter path : String = ""
   getter member : String = ""
   getter error : String = ""
@@ -244,6 +273,7 @@ pub class DbusMessage
   # bytes hold one whole message (see message_size).
   def initialize(bytes : Array(UInt8))
     @type = bytes[1]
+    @serial = DbusReader.new(bytes, 8, 12).u32
     r = DbusReader.new(bytes, 12, bytes.size)
     r.each_in_array(8) do
       r.align(8)
@@ -254,6 +284,7 @@ pub class DbusMessage
       when 3_u8 then @member = r.string
       when 4_u8 then @error = r.string
       when 5_u8 then @reply_to = r.u32
+      when 7_u8 then @sender = r.string
       else           r.skip(sig)
       end
     end

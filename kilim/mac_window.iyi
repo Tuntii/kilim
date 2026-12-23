@@ -14,6 +14,7 @@ import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/bmp::{save_bmp}
 import kilim/browser::{browse}
+import kilim/mac_announce::{announce}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/geom::{Rect}
@@ -307,6 +308,8 @@ pub class MacWindow
     # the view's copy is invisible to the GC.
     @box = null
     @box = Box.box(self)
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.announcer = ->(text : String) { announce(@handle, text) }
 
     @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
       cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)

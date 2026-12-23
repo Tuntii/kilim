@@ -15,6 +15,7 @@ pub DEFAULT_CSS = <<-CSS
     --disabled: mix(var(--fg), var(--bg), 0.6);
     --disabled-bg: mix(var(--button-bg), var(--bg), 0.5);
     --disabled-border: mix(var(--border), var(--bg), 0.35);
+    --invalid: mix(var(--fg), #e5383b, 0.8);
   }
 
   button, dropdown {
@@ -109,18 +110,25 @@ pub DEFAULT_CSS = <<-CSS
   list-view::header { color: widget(muted-color); }
 
   *::scrollbar { width: 6; background: var(--scrollbar); }
-  textbox::selection, text-area::selection { background: var(--selection); }
-  textbox::caret, text-area::caret { background: widget(color); }
+  textbox::selection, number::selection, text-area::selection { background: var(--selection); }
+  textbox::caret, number::caret, text-area::caret { background: widget(color); }
+  number::arrow { width: 22; color: widget(muted-color); radius: var(--half-radius); }
+  number::arrow:hover { background: var(--button-hover); color: widget(color); }
+  number::arrow:active { background: var(--button-pressed); }
+  number::arrow:disabled { background: transparent; color: var(--disabled-border); }
+  number::mark { width: 14; height: 14; background: var(--invalid); color: widget(background); }
   dropdown::arrow { color: var(--muted); }
 
   label.muted { color: var(--muted); }
 
-  textbox, text-area {
+  textbox, number, text-area {
     background: var(--button-bg); border-color: var(--border); radius: var(--radius);
     padding: 8; min-width: 120; height: 30; cursor: text;
   }
+  number { min-width: 80; }
   text-area { height: 90; }
-  textbox:focus, text-area:focus { border-color: var(--focus-ring); }
+  textbox:focus, number:focus, text-area:focus { border-color: var(--focus-ring); }
+  number:invalid { border-color: var(--invalid); }
 
   list-view { padding: 4 8; }
 
@@ -151,7 +159,7 @@ pub DEFAULT_CSS = <<-CSS
      :active or :focus. */
   *:disabled { color: var(--disabled); muted-color: var(--disabled); accent-color: var(--disabled); cursor: default; }
   button:disabled, button.primary:disabled, dropdown:disabled, checkbox:disabled, radio-group:disabled,
-  progress-bar:disabled, textbox:disabled, text-area:disabled {
+  progress-bar:disabled, textbox:disabled, number:disabled, text-area:disabled {
     background: var(--disabled-bg); border-color: var(--disabled-border); color: var(--disabled);
   }
   toggle:disabled, slider:disabled { background: var(--disabled-border); border-color: var(--disabled-border); }

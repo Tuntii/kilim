@@ -1,5 +1,5 @@
-# A connection to the session bus, over which Linux apps reach xdg-desktop-portal: the
-# log-in, calls out, messages in. The window's loop polls fd; nothing here waits.
+# A connection to the session bus, over which Linux apps reach xdg-desktop-portal, or to
+# the accessibility bus: the log-in, calls out, messages in. The window's loop polls fd; nothing here waits.
 
 @[Unsafe("talks to a Unix socket through libc")]
 module kilim/x11_bus
@@ -28,9 +28,8 @@ pub class SessionBus
     @logged_in = false
   end
 
-  # Starts to log in; false when there is no bus.
-  pub def open : Bool
-    address = ENV["DBUS_SESSION_BUS_ADDRESS"]?
+  # Starts to log in, to the session bus unless given another; false when there is no bus.
+  pub def open(address : String? = ENV["DBUS_SESSION_BUS_ADDRESS"]?) : Bool
     if address.nil? || address.empty?
       dir = ENV["XDG_RUNTIME_DIR"]?
       address = dir ? "unix:path=#{dir}/bus" : ""

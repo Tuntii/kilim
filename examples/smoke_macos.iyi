@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, drag_list, text_left}
+import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, drag_list, text_left}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -637,7 +637,7 @@ def main : Int32
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
 
-  if why = restless_loop
+  if why = restless_loop || wrong_number
     fail(why)
   end
 

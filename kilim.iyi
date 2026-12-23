@@ -14,6 +14,7 @@ pub import kilim/label
 pub import kilim/button
 pub import kilim/checkbox
 pub import kilim/textbox
+pub import kilim/number_field
 pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
@@ -129,6 +130,17 @@ pub def textbox(placeholder : String = "", on_change : (String -> Nil)? = nil, o
   t.sizing = sizing
   styled(t, id, classes, style, disabled)
   t
+end
+
+# A number the user types, or steps with the arrow keys, the wheel or the two arrows. A comma
+# and a point are both read. It takes as many decimals as step, min and max have, or
+# `decimals`. on_change runs when the user changed the value: on Enter, on leaving the field
+# and at each step, not while typing.
+pub def number(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, on_change : (Float64 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::NumberField::NumberField
+  n = Kilim::NumberField::NumberField.new(value, min, max, step, decimals, on_change)
+  n.sizing = sizing
+  styled(n, id, classes, style, disabled)
+  n
 end
 
 pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::TextArea::TextArea

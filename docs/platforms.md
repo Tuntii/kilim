@@ -95,7 +95,9 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 ## Not supported yet
 
 - Multiple windows per process, a menu bar and context menus.
-- Accessibility (screen readers) and a high-contrast theme.
+- Accessibility: a screen reader hears only the notes kilim says (why a
+  [number field](widgets.md#number-field) did not take a text), not the widgets
+  themselves. A high-contrast theme.
 - Styled spans inside one text.
 - Inline IME composition on Windows and Linux: until text is committed, the input
   method shows it in its own window.

@@ -95,13 +95,19 @@ pub class Textbox < Widget
     adjust_scroll
   end
 
+  # What the text leaves free at the right, for a subclass that draws there.
+  def tail : Float32
+    0_f32
+  end
+
   pub def draw(c : Canvas) : Nil
     s = style
     draw_shadow(c, bounds, s.radius, s)
     s.paint_background(c, bounds, s.radius)
     draw_border(c, bounds, s.radius, s.border_color, s)
     ty = bounds.y + (bounds.h - c.line_height) / 2
-    c.push_clip(bounds.inset(style.padding.l / 2))
+    clip = bounds.inset(style.padding.l / 2)
+    c.push_clip(Rect.new(clip.x, clip.y, clip.w - tail, clip.h))
     if sel = @edit.selection
       x0 = bounds.x + style.padding.l - @scroll_x
       xa = x0 + c.measure(@edit.prefix(sel[0])).w
@@ -233,12 +239,12 @@ pub class Textbox < Widget
     end
   end
 
-  # The caret x stays within [bounds.x + style.padding.l, bounds.right - style.padding.l].
+  # The caret x stays within [bounds.x + style.padding.l, bounds.right - style.padding.r - tail].
   def adjust_scroll : Nil
     c = @canvas
     return unless c
     cx = style.padding.l + c.measure(@edit.before_cursor).w
-    right = bounds.w - style.padding.r
+    right = bounds.w - style.padding.r - tail
     @scroll_x = cx - right if cx - @scroll_x > right
     @scroll_x = cx - style.padding.l if cx - @scroll_x < style.padding.l
     # Text that got shorter leaves no blank strip on the right while it is scrolled.

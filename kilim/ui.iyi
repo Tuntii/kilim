@@ -15,6 +15,7 @@ import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/markdown::{web_address?}
 import kilim/menu::{MenuPopup}
+import kilim/wrap::{wrap}
 import kilim/theme::*
 import kilim/css::{Stylesheet}
 import kilim/styler::{Styler}
@@ -29,6 +30,9 @@ class Shortcut
   def initialize(@key : Key, @primary : Bool, @shift : Bool, @fn : -> Nil)
   end
 end
+
+# The mark in a note.
+NOTE_MARK = 14_f32
 
 # A frame every 16 ms (about 60 a second) while a transition runs.
 FRAME_MS = 16
@@ -90,6 +94,7 @@ pub class Ui < Context
     # The popup is anchored to a rect that a new size moves; repaints at the same size keep it.
     if w != @w || h != @h
       hide_overlay
+      hide_note
       cancel_drag
       @fresh = true
     end
@@ -520,6 +525,74 @@ pub class Ui < Context
     (f = @opener) ? f.call(url) : false
   end
 
+  # Runs a block once, that many ms from now: a held press goes on and a note ends by it.
+  # The window sets it to its own `after`, whose clock need not be this one's (macOS).
+  property later : Proc(Int32, Proc(Nil), Nil)? = nil
+
+  def after(ms : Int32, &fn : -> Nil) : Nil
+    if f = @later
+      f.call(ms, fn)
+    end
+  end
+
+  # Says a text to a screen reader; the window sets it.
+  property announcer : (String -> Nil)? = nil
+
+  # The note shown now, if any.
+  getter told : String? = nil
+
+  pub def tell(w : Widget, text : String) : Nil
+    hide_note
+    return if text.empty?
+    @told = text
+    @told_at = w
+    @told_no += 1
+    no = @told_no
+    after(NOTE_MS) { hide_note if no == @told_no }
+    if f = @announcer
+      f.call(text)
+    end
+  end
+
+  def hide_note : Nil
+    return unless @told
+    @told = nil
+    @told_at = nil
+    @paint_pending = true
+  end
+
+  # What the user does next takes the note away, but not a key in another widget: who
+  # tabs on and types still sees it.
+  def note_seen(e : Event) : Nil
+    return unless @told
+    case e
+    when MouseDown, Wheel then hide_note
+    when TextInput        then hide_note if @focused == @told_at
+    when KeyDown          then hide_note if @focused == @told_at && !e.repeat
+    end
+  end
+
+  # The note under its widget, above it where there is no room, inside the window.
+  def draw_note(c : Canvas) : Nil
+    return unless (s = @told) && (w = @told_at)
+    side = 2 * PADDING + NOTE_MARK + PADDING
+    lines = wrap(c, s, Math.max(@w - side, 1_f32)).map { |l| s[l.start...l.stop].rstrip }
+    tw = 0_f32
+    lines.each { |l| tw = Math.max(tw, c.measure(l).w) }
+    lh = c.line_height
+    b = Rect.new(0_f32, 0_f32, tw.ceil + side, lines.size * lh + PADDING)
+    at = w.bounds
+    y = at.y + at.h + 4
+    y = at.y - 4 - b.h if y + b.h > @h
+    b = Rect.new(Math.max(Math.min(at.x, @w - b.w), 0_f32), Math.max(y, 0_f32), b.w, b.h)
+    p = c.palette
+    c.fill_round_rect(b, p.radius, p.popup_bg)
+    c.stroke_round_rect(b, p.radius, p.border)
+    mark = Rect.new(b.x + PADDING, b.y + PADDING / 2 + (lh - NOTE_MARK) / 2, NOTE_MARK, NOTE_MARK)
+    draw_bang(c, mark, p.fg, p.popup_bg)
+    lines.each_with_index { |l, i| c.text(mark.x + NOTE_MARK + PADDING, b.y + PADDING / 2 + i * lh, l, p.fg) }
+  end
+
   def draw(c : Canvas) : Nil
     if @transparent
       c.clear_transparent(surface)
@@ -534,6 +607,7 @@ pub class Ui < Context
     if o = @overlay
       o.paint(c)
     end
+    draw_note(c)
     draw_preedit(c)
     draw_ghost(c)
   end
@@ -671,7 +745,8 @@ pub class Ui < Context
     @refocus = nil
     return if w == @focused
     self.preedit = ""
-    if o = @focused
+    old = @focused
+    if o = old
       o.focused = false
       o.focus_changed
     end
@@ -681,6 +756,8 @@ pub class Ui < Context
       n.focus_changed
     end
     @root.needs_frame = true
+    # Last: what it runs may move the focus itself, or open a modal.
+    old.settle(self) if old
   end
 
   # Is there a widget with text input focus (the window turns the input method on and off).
@@ -719,6 +796,10 @@ pub class Ui < Context
     return false if !e.mods.primary && wants_text_input?
     s = @shortcuts.find { |c| c.key == e.key && c.primary == e.mods.primary && c.shift == e.mods.shift }
     return false unless s
+    # What is typed counts for it: a Ctrl+S saves the number in the field.
+    if f = @focused
+      f.settle(self)
+    end
     s.fn.call
     true
   end
@@ -817,6 +898,7 @@ pub class Ui < Context
   pub def dispatch(e : Event) : Nil
     return if @blocked && !e.is_a?(MouseUp) && !e.is_a?(Resize)
     sanitize
+    note_seen(e)
     case e
     when MouseMove
       layout_pending
@@ -846,6 +928,11 @@ pub class Ui < Context
         @captured = nil
       end
       layout_pending
+      # Before the press does anything: a list's on_select may fill the form anew.
+      if (f = @focused) && hit_at(e.x, e.y) != f
+        f.settle(self)
+        layout_pending
+      end
       remember(e.x, e.y)
       set_hover(hit_at(e.x, e.y))
       # Outside an open menu a right press closes it and is then one like any other: it
@@ -862,7 +949,12 @@ pub class Ui < Context
         m = @modal
         handler = bubble(@hovered, e)
         # A handler that showed or closed a modal (on_select calling confirm) has placed focus already.
-        capture(handler, e) if @modal == m
+        if @modal == m
+          capture(handler, e)
+        elsif handler
+          # The release will not reach it.
+          handler.pressed = false
+        end
       end
     when MouseUp
       # Only the button that started the press (or the drag) ends it.
@@ -1001,6 +1093,16 @@ pub class Ui < Context
     @drag_asked = false
     # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb.
     focus(focus_target(@hovered)) unless in_overlay?(@hovered) || handler.is_a?(Scroll)
+    @press_no += 1
+    hold(handler, @press_no, 1) if handler
+  end
+
+  # Calls w's `held` for as long as the press no lasts.
+  def hold(w : Widget, no : Int32, n : Int32) : Nil
+    after(n == 1 ? HOLD_MS : HOLD_EVERY_MS) do
+      hold(w, no, n + 1) if no == @press_no && @captured == w && w.held(n)
+      nil
+    end
   end
 
   # w and the widgets around it, taken down before an event starts: a handler may change
@@ -1091,6 +1193,9 @@ pub class Ui < Context
         hide_overlay unless (w.attached_to?(@root) || in_modal?(w)) && w.enabled?
       end
     end
+    if w = @told_at
+      hide_note unless live?(w)
+    end
     # Added to a tree from outside: it is no longer a root of its own.
     if m = @modal
       close_modal if m.parent
@@ -1117,6 +1222,10 @@ pub class Ui < Context
   # The last key an open menu took. With the menu gone it is for no one while it is held
   # down, nor is the space it types.
   @spent : Key? = nil
+  # Where the note is, and which one it is: an older one's time does not end it.
+  @told_at : Widget? = nil
+  @told_no : Int32 = 0
+  @press_no : Int32 = 0
   @anchor : Rect = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
   @mx : Float32
   @my : Float32

@@ -613,6 +613,17 @@ pub abstract class Widget
   pub def blink : Nil
   end
 
+  # The user turns to something else: a press elsewhere, a shortcut, or the focus went to
+  # another widget. One that holds back what is typed until then takes it now.
+  pub def settle(ui : Context) : Nil
+  end
+
+  # The button that pressed this widget is still down: called after HOLD_MS and then every
+  # HOLD_EVERY_MS, n counting from 1, while it answers true.
+  pub def held(n : Int32) : Bool
+    false
+  end
+
   # The pointer moved to x, y over this widget, the hovered one, with no button
   # held. A widget that marks what is under the pointer (a list's row) keeps it
   # here and answers true when the mark moved: Ui then paints a frame. Ui also
@@ -751,6 +762,15 @@ pub abstract class Widget
   @layout_dirty : Bool = true
 end
 
+# An exclamation mark on a disc that fills r: "look here", also without the colour.
+pub def draw_bang(c : Canvas, r : Rect, disc : Color, ink : Color) : Nil
+  c.fill_round_rect(r, r.h / 2, disc)
+  u = r.h / 14
+  x = r.x + r.w / 2 - u
+  c.fill_rect(Rect.new(x, r.y + 3 * u, 2 * u, 5 * u), ink)
+  c.fill_rect(Rect.new(x, r.y + 9 * u, 2 * u, 2 * u), ink)
+end
+
 # The surface widgets need from Ui. Ui implements it (avoids a widget -> ui cycle).
 pub abstract class Context
   pub abstract def clipboard : Clipboard
@@ -759,6 +779,11 @@ pub abstract class Context
   # is no browser to ask.
   pub def open_url(url : String) : Bool
     false
+  end
+
+  # A short note at w ("100 is more than 72"): seen in a bubble beside it for a while, and
+  # said to a screen reader. "" takes it away.
+  pub def tell(w : Widget, text : String) : Nil
   end
 
   pub abstract def focused : Widget?

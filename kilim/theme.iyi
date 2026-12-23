@@ -28,6 +28,11 @@ pub TAB_LINE = 2_f32
 # A panel's padding and spacing when none is given.
 pub PANEL_PAD = 12_f32
 pub BLINK_MS = 530
+# How long a button is held before the press repeats, and how often it then does.
+pub HOLD_MS = 400
+pub HOLD_EVERY_MS = 50
+# How long a note at a widget (Context#tell) stays.
+pub NOTE_MS = 8000
 # How far the pointer moves with the button held before a press becomes a drag.
 pub DRAG_THRESHOLD = 4_f32
 # During a drag, a Scroll scrolls when the pointer is this close to its top or bottom edge,

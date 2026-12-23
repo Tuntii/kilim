@@ -17,6 +17,7 @@ returns the widget, so you can keep it and change it later.
 | `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
+| `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
 | `menu(&rows)` | The menu a right click on a widget opens. |
@@ -112,6 +113,45 @@ notes = Kilim.text_area("Notes")
 A textbox is one line; Enter calls `on_submit`. A text area wraps words,
 scrolls on its own and takes Enter as a new line. Both have selection, copy and
 paste, undo and redo, and a caret API for code: see [Text and fonts](text.md).
+
+## Number field
+
+```iyi
+size = Kilim.number(12, min: 6, max: 72, step: 0.5,
+  on_change: ->(v : Float64) { settings.font_size = v; nil })
+size.value = 13   # does not call on_change
+```
+
+The value changes, and `on_change` runs, when the user is done: on Enter, on
+leaving the field and at each step, not while typing. A press elsewhere and a
+window shortcut (Ctrl+S) count what is typed before they do anything else. In a
+dialog, Enter is also its OK.
+
+| | Does |
+|---|---|
+| Up, Down, the two arrows | One step; held, they repeat and get faster. |
+| Page Up, Page Down | Ten steps. |
+| The wheel | A step a notch, only while the field has the focus and the pointer was moved onto it: scrolling a page never changes a number that passes under the pointer. |
+| Escape | Takes back what was typed; the next one is the dialog's. |
+
+`0,5` and `0.5` are both read; the field writes a point. It takes as many
+decimals as `step`, `min` and `max` have (none for `step: 1`), or `decimals:`.
+Nothing is guessed: in a field for whole numbers `1.000`, a thousand to some
+readers, is refused rather than read as 1. `min` and `max` may be left out.
+
+A text the field does not take is marked while it is typed, with a red outline
+and an exclamation mark. On Enter or on leaving, the old value comes back and a
+note says why: "100 is more than 72. 12 stays." A screen reader says it too:
+Narrator, NVDA or JAWS on Windows, VoiceOver on macOS, Orca on Linux. For
+another language, give the field your words:
+
+```iyi
+size.explain = ->(why : Kilim::NumberField::Problem, typed : String) do
+  why.too_high? ? "#{typed} çok büyük, en çok 72" : "#{typed} olmadı"
+end
+```
+
+<!-- shot: number | A number field, one with a text it does not take, and the note that says why -->
 
 ## Dropdown
 

@@ -1,13 +1,16 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, the list they drag a row of, and that text which changes leaves nothing behind.
+# turns, the list they drag a row of, a number field held on its arrow, and that text which
+# changes leaves nothing behind.
 
 module examples/smoke_shared
 
 import std/time::{Time}
 import kilim/box::{Box, Axis}
 import kilim/canvas::{Canvas, Font}
+import kilim/event::*
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
+import kilim/number_field::{NumberField}
 import kilim/testing::{MemoryClipboard}
 import kilim/ui::{Ui}
 import kilim/widget::{DragData, Sizing, Widget}
@@ -34,6 +37,38 @@ pub def restless_loop : String?
   took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
   puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
+end
+
+# A number field in a window: what is typed, an arrow held for 900 ms of the window's own
+# timers, and a text it does not take, said to a screen reader. What is wrong, or nil.
+pub def wrong_number : String?
+  f = NumberField.new(12.0, 6.0, 72.0, 0.5)
+  w = Window.new("smoke number", 240, 120, Box.new(Axis::Column, [f, Label.new("number")] of Widget), show: false)
+  w.step
+  w.ui.focus(f)
+  type = ->(s : String) do
+    w.inject KeyDown.new(Key::A, Mods.new(false, true))
+    w.inject TextInput.new(s)
+    w.inject KeyDown.new(Key::Enter, Mods.new)
+    w.step
+  end
+  type.call("7,5")
+  wrong = "7,5 was read as #{f.value}" if f.value != 7.5
+  b = f.bounds
+  w.inject MouseDown.new(b.x + b.w - 8, b.y + 6, MouseButton::Left)
+  w.after(900) do
+    w.inject MouseUp.new(b.x + b.w - 8, b.y + 6, MouseButton::Left)
+    type.call("73")
+    wrong = "nothing told about 73" if w.ui.told.nil?
+    # The announcement goes out in the passes that follow.
+    w.after(200) { w.close; nil }
+    nil
+  end
+  w.run
+  puts "number field: #{f.value} after an arrow was held for 900 ms"
+  # One step at once and one every 50 ms from 400 ms on; a busy machine makes fewer.
+  wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 9.5 || f.value > 15
+  wrong
 end
 
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's

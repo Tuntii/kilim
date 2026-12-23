@@ -1,0 +1,77 @@
+# What a Linux screen reader is sent: Announcer against a stand-in for both buses.
+
+@[Unsafe("waits through libc")]
+module examples/smoke_say
+
+import std/text
+import kilim/x11::*
+import kilim/dbus::*
+import kilim/x11_announce::{Announcer}
+import kilim/testing::{expect, expect_eq}
+import examples/stand_in_bus::{StandInBus, stand_in_socket}
+
+# The texts in what the caller sent, up to one that holds `last`; 2 s at most.
+def heard(a : Announcer, bus : StandInBus, last : String) : String
+  s = ""
+  2000.times do
+    a.pump
+    s += String.build { |io| bus.hear.each { |b| io << (b >= 32 && b < 127 ? b.chr : ' ') } }
+    return s if s.includes?(last)
+    LibX11.usleep(1000_u32)
+  end
+  expect(false, "the announcer did not send #{last}, only: #{s}")
+  s
+end
+
+pub def check_say : Nil
+  server = stand_in_socket
+  a = Announcer.new("The app")
+  expect_eq a.fd, -1, "nothing connects before there is something to say"
+  a.say("first")
+
+  # The session bus knows where the accessibility bus is: here, at the same address.
+  session = StandInBus.new(server)
+  heard(a, session, "AUTH")
+  session.welcome
+  heard(a, session, "GetAddress")
+  body = DbusWriter.new
+  body.string(ENV["DBUS_SESSION_BUS_ADDRESS"])
+  session.reply(2_u32, "s", body)
+
+  bus = StandInBus.new(server)
+  a.pump
+  heard(a, bus, "AUTH")
+  bus.welcome
+  heard(a, bus, "Hello")
+  body = DbusWriter.new
+  body.string(":1.7")
+  bus.reply(1_u32, "s", body)
+  heard(a, bus, "Embed")
+  # An older text waits for nobody.
+  a.say("100 is more than 72")
+  body = DbusWriter.new
+  body.align(8)
+  body.string(":1.0")
+  body.string("/org/a11y/atspi/accessible/root")
+  bus.reply(2_u32, "(so)", body)
+  s = heard(a, bus, "100 is more than 72")
+  expect(s.includes?("Announcement"), "it is no announcement: #{s}")
+  expect(!s.includes?("first"), "the older text went out, too: #{s}")
+
+  # The reader asks who speaks.
+  body = DbusWriter.new
+  body.string("org.a11y.atspi.Accessible")
+  body.string("Name")
+  bus.call("Get", "ss", body)
+  heard(a, bus, "The app")
+  bus.call("NoSuchThing", "", DbusWriter.new)
+  heard(a, bus, "UnknownMethod")
+  a.say("second")
+  heard(a, bus, "second")
+
+  bus.close
+  a.pump
+  expect_eq a.fd, -1, "the bus went, and the loop still listens to it"
+  a.close
+  puts "screen reader: ok"
+end

@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, drag_list, text_left}
+import examples/smoke_shared::{restless_loop, wrong_number, drag_list, text_left}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -165,6 +165,19 @@ def window_pixels(win : Window) : Array(UInt32)
   LibWin.DeleteDC(mem)
   a
 end
+
+# What a screen reader listens for: "say this window's text".
+@[Link("user32")]
+lib LibSay
+  fun SetWinEventHook(first : UInt32, last : UInt32, mod : Void*, f : (Void*, UInt32, Void*, Int32, Int32, UInt32, UInt32) -> Void, process : UInt32, thread : UInt32, flags : UInt32) : Void*
+  fun UnhookWinEvent(hook : Void*) : Int32
+  fun GetWindowTextW(hwnd : Void*, to : UInt16*, size : Int32) : Int32
+end
+
+EVENT_OBJECT_LIVEREGIONCHANGED = 0x8019_u32
+
+# The windows it was asked for.
+SAID = [] of UInt64
 
 def fail(why : String) : NoReturn
   puts "smoke FAIL: #{why}"
@@ -375,6 +388,21 @@ def main : Int32
   win.step
   fail("after a double-click and x the text is #{input.text.inspect}, expected \"çift x\"") unless input.text == "çift x"
   puts "double-click: ok"
+
+  # A note reaches whoever listens as a screen reader does.
+  hook = LibSay.SetWinEventHook(EVENT_OBJECT_LIVEREGIONCHANGED, EVENT_OBJECT_LIVEREGIONCHANGED, null, ->(h : Void*, e : UInt32, who : Void*, o : Int32, c : Int32, t : UInt32, ms : UInt32) { SAID << who.address; nil }, 0_u32, 0_u32, 0_u32)
+  ["100 is more than 72. 12 stays.", "Şöyle değil"].each do |text|
+    SAID.clear
+    win.ui.tell(input, text)
+    wait_for(win, "announcement") { !SAID.empty? }
+    buf = Array(UInt16).new(100, 0_u16)
+    size = LibSay.GetWindowTextW(Pointer(Void).new(SAID[0]), buf.to_unsafe, 100)
+    fail("a screen reader is told #{buf.first(size)}, expected #{text.inspect}") unless buf.first(size + 1) == wide(text)
+    fail("#{text.inspect} is announced #{SAID.size} times") unless SAID.size == 1
+  end
+  LibSay.UnhookWinEvent(hook)
+  win.ui.tell(input, "")
+  puts "announcement: ok"
 
   # The IME's composition window follows the caret (client pixels).
   himc = LibImm.ImmGetContext(win.handle)
@@ -853,7 +881,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop
+  if why = restless_loop || wrong_number
     fail(why)
   end
 

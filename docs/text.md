@@ -22,6 +22,8 @@ In a textbox and a text area:
 | Ctrl+Y or Ctrl/Cmd+Shift+Z | Redo. |
 | Enter | A textbox calls `on_submit`; a text area starts a new line. |
 
+A [number field](widgets.md#number-field) is a textbox with a few more.
+
 What you see as one character is one step: the caret does not stop inside a
 flag, a family emoji or a letter with a combining accent, and Backspace and
 Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
