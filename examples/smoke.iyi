@@ -40,6 +40,16 @@ class Counter
   property n = 0
 end
 
+# Counts the run loop's passes: it hands over inbox values once in each.
+class CountedWindow < Window
+  getter passes = 0
+
+  def deliver : Nil
+    @passes += 1
+    super
+  end
+end
+
 def fail(why : String) : NoReturn
   puts "smoke FAIL: #{why}"
   exit 1
@@ -468,6 +478,14 @@ def main : Int32
   fail("hide did not hide the window") if hw.visible?
   hw.close
   puts "hidden window: ok"
+
+  # The loop sleeps until a timer is due: about one pass for each, not hundreds.
+  fired = 0
+  tw = CountedWindow.new("smoke timers", 200, 100, Label.new("timers"), show: false)
+  tw.every(20) { fired += 1; tw.close if fired == 20; nil }
+  tw.run
+  fail("the loop turned #{tw.passes} times for #{fired} timers") if tw.passes > 3 * fired
+  puts "timer passes: #{tw.passes} for #{fired} timers"
 
   # on_close can keep the window open; close from a handler ends run and does not ask.
   asked = 0

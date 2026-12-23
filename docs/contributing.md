@@ -23,6 +23,7 @@ Benchmarks print Markdown tables (median and 95th percentile per case, for
 ```sh
 iyi run bench/core.iyi     # layout, draw traversal, hit-testing, typing; no SDL
 iyi run bench/render.iyi   # one full frame in a real window, text included
+iyi run bench/idle.iyi     # how often an untouched window wakes up, per second
 ```
 
 The README's pictures come from a real window under X11 (`xvfb-run` works):
@@ -69,9 +70,8 @@ CI runs without a visible display, so check these by hand on a real screen:
 - Scrolling with the mouse wheel and by dragging the scrollbar, and the scroll
   direction on macOS with natural scrolling.
 - Resizing the window by dragging: the layout should follow without freezing.
-- CPU use while idle should be close to 0 %, also with an inbox on native Linux
-  (X11 waits on a wake pipe). With `-Dsdl` on Linux an inbox costs about 100
-  wakeups/s.
+- CPU use while idle should be close to 0 %. CI counts how often an idle window wakes
+  up (`bench/idle.iyi`), but not on a real desktop.
 - On Windows at 125-150 % display scaling, the UI should have the same
   physical size as other apps, also after moving the window to a monitor with
   a different scale. (With `-Dsdl`, SDL may report a pixel density of 1 and put

@@ -168,6 +168,11 @@ pub class SdlWindow
     @running = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      # On Windows SDL rounds what is left of the wait down to a whole millisecond and comes
+      # back early; the loop then turned without sleeping until the timer was due.
+      {% if flag?(:win32) %}
+        wait += 1 if wait > 0
+      {% end %}
       got = wait < 0 ? LibSDL3.SDL_WaitEvent(pointerof(@event)) : LibSDL3.SDL_WaitEventTimeout(pointerof(@event), wait)
       handle_event if got
       now = clock_ms
