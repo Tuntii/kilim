@@ -828,6 +828,9 @@ pub class D2dCanvas < Canvas
   end
 
   pub def text_ink(s : String, font : Font) : Rect
+    if r = known_ink(s, font, font.face || @face)
+      return r
+    end
     t = layout(s, font)
     m = LibDWrite::OverhangMetrics.new
     # IDWriteTextLayout::GetOverhangMetrics, against the box the layout was made with.

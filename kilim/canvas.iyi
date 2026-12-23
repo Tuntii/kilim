@@ -191,6 +191,21 @@ pub abstract class Canvas
     Rect.new(0_f32, 0_f32, m.w, m.h)
   end
 
+  # The same for a text whose reach is known without asking, which takes about as long as
+  # setting it: the letters of Kilim Sans up to U+017F stay between the top and the bottom
+  # of their line, and go past its ends by 0.053 of their size at most. drawn_in is the
+  # face it is drawn in; nil: ask.
+  def known_ink(s : String, font : Font, drawn_in : Face) : Rect?
+    return nil unless drawn_in == Kilim::Face::KILIM_SANS
+    s.each_char do |ch|
+      n = ch.ord
+      return nil if n < 0x20 || (n >= 0x7f && n < 0xa0) || n >= 0x180
+    end
+    m = measure(s, font)
+    past = 0.06_f32 * font.size
+    Rect.new(-past, 0_f32, m.w + 2 * past, m.h)
+  end
+
   # Text with letter spacing and/or leading, drawn on the core font (the backends'
   # `text` hands a non-plain font here). Without spacing it is one call, shifted
   # to centre the line in its leading.
