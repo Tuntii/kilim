@@ -163,6 +163,10 @@ pub class Box < Widget
     end
   end
 
+  pub def text_middle(c : Canvas) : Float32
+    (w = @kids[0]?) ? w.text_middle(c) : super
+  end
+
   # Children sit in order along the main axis without overlap, so the one under the point
   # is found by binary search: the last child starting at or before it. Zero-size children
   # share a start with their successor; the scan steps back over them.

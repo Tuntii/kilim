@@ -13,12 +13,15 @@ import kilim/cg_canvas::{CgCanvas, MacClipboard}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/bmp::{save_bmp}
+import kilim/browser::{browse}
+import kilim/mac_announce::{announce}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
+import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
@@ -153,6 +156,12 @@ def on_backing(v : Void*) : Nil
   end
 end
 
+def on_system_look(v : Void*) : Nil
+  if w = window_of(v)
+    w.system_look_changed
+  end
+end
+
 # The completion handler of a file panel: NSModalResponseOK is 1.
 def on_panel_end(block : Void*, response : Int64) : Nil
   v = block_object(block)
@@ -234,6 +243,7 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("systemLookChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_system_look(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
   mac_fatal("KilimView methods") unless ok
   LibMac.objc_registerClassPair(vc)
@@ -278,6 +288,7 @@ pub class MacWindow
     setup_app
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
+    @ui.opener = ->(url : String) { browse(url) }
     @quit = false
     @running = false
     @closed = false
@@ -297,6 +308,8 @@ pub class MacWindow
     # the view's copy is invisible to the GC.
     @box = null
     @box = Box.box(self)
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.announcer = ->(text : String) { announce(@handle, text) }
 
     @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
       cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)
@@ -359,6 +372,23 @@ pub class MacWindow
   pub def system_dark? : Bool
     defaults = send(cls("NSUserDefaults"), "standardUserDefaults")
     from_nsstring(send(defaults, "stringForKey:", nsstring("AppleInterfaceStyle"))) == "Dark"
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    unless @dark_watch
+      # 4: also while another app is in front.
+      msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*, UInt64, Nil)).call(send(cls("NSDistributedNotificationCenter"), "defaultCenter"),
+        sel("addObserver:selector:name:object:suspensionBehavior:"), @view, sel("systemLookChanged:"),
+        nsstring("AppleInterfaceThemeChangedNotification"), null, 4_u64)
+    end
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
+  end
+
+  def system_look_changed : Nil
+    if w = @dark_watch
+      w.now(system_dark?)
+    end
   end
 
   # Takes the window off the screen; it keeps running.
@@ -529,6 +559,7 @@ pub class MacWindow
     @gone.update { |_g| true }
     # Callbacks from here on find no window behind the view.
     (@view.as(UInt8*) + SHARED.box_offset).as(Void**).value = null
+    send(send(cls("NSDistributedNotificationCenter"), "defaultCenter"), "removeObserver:", @view) if @dark_watch
     if @panel.address != 0
       send(@panel, "cancel:", null)
       send(@panel, "release")
@@ -643,6 +674,9 @@ pub class MacWindow
       # AppKit resets the cursor behind sync_cursor's cache (the window becoming key,
       # the pointer back from the title bar): set the current one again on every move.
       send(send(cls("NSCursor"), CURSOR_NAMES[@cursor.value]), "set")
+      # With a button down it would be a mouseDragged:. A press still held is over: a menu
+      # of AppKit's own took the release.
+      @ui.mouse_lost if t == EV_MOVED
       @ui.dispatch MouseMove.new(x, y)
     when EV_EXITED
       @ui.dispatch MouseLeave.new
@@ -804,6 +838,7 @@ pub class MacWindow
   @view : Void*
   @number : Int64
   @on_close : (-> Bool)? = nil
+  @dark_watch : DarkWatch? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool

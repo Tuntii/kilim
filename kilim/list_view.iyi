@@ -152,11 +152,21 @@ pub class ListView < Widget
   end
 
   pub def pointer_move(x : Float32, y : Float32) : Bool
-    i = @dirty ? nil : row_at(y - @bounds.y)
+    i = row_under(y)
     i = nil if i && @rows[i].header
     return false if i == @hover_row
     @hover_row = i
     true
+  end
+
+  # The row at y of the window. nil: none, or the rows were replaced since the last layout.
+  pub def row_under(y : Float32) : Int32?
+    @dirty ? nil : row_at(y - @bounds.y)
+  end
+
+  # Where row i is, nil as for `row_under`.
+  pub def row_bounds(i : Int32) : Rect?
+    @dirty || i >= @rows.size ? nil : row_rect(i)
   end
 
   # The row containing content-y y (0 = top of the list), or nil outside.
@@ -366,7 +376,8 @@ pub class ListView < Widget
     choose(j) if dir > 0 ? j > cur : j < cur
   end
 
-  def choose(i : Int32) : Nil
+  # Selects row i, shows it and tells the app.
+  pub def choose(i : Int32) : Nil
     @selected = i
     invalidate
     reveal(row_rect(i))

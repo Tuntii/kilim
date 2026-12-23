@@ -12,12 +12,16 @@ import kilim/win32::*
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
+import kilim/browser::{browse}
+import kilim/win_announce::{announce, live_region}
+import kilim/win_access::{WinAccess}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
+import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/win_file_dialog::{WinFileDialog, FileReply}
@@ -91,6 +95,7 @@ pub class WinWindow
     @canvas = D2dCanvas.new
     @clipboard = WinClipboard.new
     @ui = Ui.new(root, @canvas, @clipboard)
+    @ui.opener = ->(url : String) { browse(url) }
     @ui.transparent = transparent
     @handle = null
     @msg = LibWin::Msg.new
@@ -113,6 +118,8 @@ pub class WinWindow
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
     @box = Box.box(self)
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.announcer = ->(text : String) { announce(@label || (@label = live_region(@handle)), text) }
     inst = LibWin.GetModuleHandleW(Pointer(UInt16).new(0_u64))
     wc = LibWin::WndClassExW.new
     wc.cb_size = sizeof(LibWin::WndClassExW).to_u32
@@ -192,10 +199,14 @@ pub class WinWindow
     LibWin.InvalidateRect(@handle, Pointer(LibWin::RectI).new(0_u64), 0)
   end
 
-  # Whether the system is set to dark mode for apps. When it changes, Windows sends
-  # WM_SETTINGCHANGE (see `hook`), so an app that follows it asks again then.
+  # Whether the system is set to dark mode for apps.
   pub def system_dark? : Bool
     windows_dark?
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -219,6 +230,7 @@ pub class WinWindow
       drain
       deliver
       present
+      tell_reader
     end
     @running = false
     LibWinmm.timeEndPeriod(1_u32)
@@ -233,6 +245,14 @@ pub class WinWindow
     drain
     deliver
     present
+    tell_reader
+  end
+
+  # A screen reader hears where the user is now, and what changed there.
+  def tell_reader : Nil
+    if a = @access
+      a.tell
+    end
   end
 
   # Runs the block every ms milliseconds on the event loop (no threads); returns an id for cancel_timer.
@@ -330,7 +350,18 @@ pub class WinWindow
     end
     @canvas.close
     @ui.close
+    if a = @access
+      a.close
+    end
     LibWin.DestroyWindow(@handle)
+  end
+
+  def press(hwnd : Void*, e : MouseDown) : Nil
+    # Captured so the release arrives even outside the window.
+    LibWin.SetCapture(hwnd)
+    @ui.dispatch e
+    # The handler itself may have given the mouse away (a native menu), before Ui held the press.
+    @ui.mouse_lost unless LibWin.GetCapture.address == hwnd.address
   end
 
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
@@ -345,6 +376,11 @@ pub class WinWindow
       return 0_i64
     when WM_ERASEBKGND
       return 1_i64
+    when WM_GETOBJECT
+      a = @access || (@access = WinAccess.new(@ui, hwnd))
+      if r = a.answer(wp, lp)
+        return r
+      end
     when WM_APP
       # An inbox's wake; the loop delivers after its drain.
       return 0_i64
@@ -355,6 +391,10 @@ pub class WinWindow
     when WM_SIZE
       redraw unless wp == SIZE_MINIMIZED
       return 0_i64
+    when WM_SETTINGCHANGE
+      if w = @dark_watch
+        w.now(system_dark?)
+      end
     when WM_SETCURSOR
       # The client area shows the hovered widget's cursor; the frame keeps its resize arrows.
       if lp & 0xFFFF == HTCLIENT
@@ -375,14 +415,11 @@ pub class WinWindow
       @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
-      # Captured so the release arrives even outside the window.
-      LibWin.SetCapture(hwnd)
-      @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg))
+      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg)))
       return 0_i64
     when WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK
       # CS_DBLCLKS: the second press of a double-click, in place of its BUTTONDOWN.
-      LibWin.SetCapture(hwnd)
-      @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg), 2)
+      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg), 2))
       return 0_i64
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
       # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
@@ -392,7 +429,7 @@ pub class WinWindow
       return 0_i64
     when WM_CAPTURECHANGED
       # Another window or the system took the mouse: no MouseUp will come.
-      @ui.cancel_drag unless lp.unsafe_to_u64 == hwnd.address
+      @ui.mouse_lost unless lp.unsafe_to_u64 == hwnd.address
       return 0_i64
     when WM_MOUSEWHEEL
       # Screen coordinates here; WHEEL_DELTA (120) is one notch, positive away from the user (up).
@@ -638,6 +675,7 @@ pub class WinWindow
   @clipboard : WinClipboard
   @msg : LibWin::Msg
   @on_close : (-> Bool)? = nil
+  @dark_watch : DarkWatch? = nil
   @quit : Bool
   @running : Bool
   @closed : Bool
@@ -653,6 +691,10 @@ pub class WinWindow
   @file_dialog : WinFileDialog?
   @high_surrogate : UInt16
   @box : Void*
+  # Where a screen reader finds what it is told, from the first text on.
+  @label : Void*? = nil
+  # Made when a screen reader, or another program, asks what is in the window.
+  @access : WinAccess? = nil
   @cursors : Array(Void*)
   # The cursor last shown.
   @cursor : Cursor

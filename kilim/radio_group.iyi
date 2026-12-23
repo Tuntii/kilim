@@ -61,6 +61,10 @@ pub class RadioGroup < Widget
     part == "option" ? OPTION_STATES : super
   end
 
+  pub def text_middle(c : Canvas) : Float32
+    bounds.y + style.height / 2
+  end
+
   def option_w : Float32
     part_size(part_style("option").width, RADIO)
   end

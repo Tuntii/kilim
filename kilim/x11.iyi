@@ -12,6 +12,7 @@ module kilim/x11
 @[Link("cairo")]
 @[Link("freetype")]
 @[Link("harfbuzz")]
+@[Link("dl")]
 lib ::LibX11
   # Xlib
   fun XOpenDisplay(name : UInt8*) : Void*
@@ -36,6 +37,7 @@ lib ::LibX11
   fun XGetSelectionOwner(dpy : Void*, selection : UInt64) : UInt64
   fun XConvertSelection(dpy : Void*, selection : UInt64, target : UInt64, property : UInt64, requestor : UInt64, time : UInt64) : Int32
   fun XSendEvent(dpy : Void*, win : UInt64, propagate : Int32, mask : Int64, ev : XEvent*) : Int32
+  fun XCheckTypedWindowEvent(dpy : Void*, win : UInt64, type : Int32, ev : XEvent*) : Int32
   fun XCheckTypedEvent(dpy : Void*, type : Int32, ev : XEvent*) : Int32
   fun XChangeProperty(dpy : Void*, win : UInt64, property : UInt64, type : UInt64, format : Int32, mode : Int32, data : UInt8*, n : Int32) : Int32
   fun XGetWindowProperty(dpy : Void*, win : UInt64, property : UInt64, offset : Int64, length : Int64, delete : Int32, req_type : UInt64, actual_type : UInt64*, actual_format : Int32*, nitems : UInt64*, bytes_after : UInt64*, data : UInt8**) : Int32
@@ -59,6 +61,14 @@ lib ::LibX11
   fun XSelectInput(dpy : Void*, win : UInt64, mask : Int64) : Int32
   fun XStoreName(dpy : Void*, win : UInt64, name : UInt8*) : Int32
   fun XSetWMProtocols(dpy : Void*, win : UInt64, protocols : UInt64*, count : Int32) : Int32
+  # GenericEvent (35), XInput's: (extension:int, evtype:int) w4, cookie w5, data w6, which
+  # is there from XGetEventData to XFreeEventData.
+  fun XQueryExtension(dpy : Void*, name : UInt8*, opcode : Int32*, event : Int32*, error : Int32*) : Int32
+  fun XGetEventData(dpy : Void*, ev : XEvent*) : Int32
+  fun XFreeEventData(dpy : Void*, ev : XEvent*) : Void
+  # Optional libraries: libXi (kilim/x11_scroll).
+  fun dlopen(file : UInt8*, mode : Int32) : Void*
+  fun dlsym(handle : Void*, name : UInt8*) : Void*
   fun XNextEvent(dpy : Void*, ev : XEvent*) : Int32
   fun XPending(dpy : Void*) : Int32
   fun XFlush(dpy : Void*) : Int32
@@ -185,7 +195,11 @@ lib ::LibX11
   fun cairo_set_font_options(cr : Void*, opts : Void*) : Void
   fun cairo_set_font_face(cr : Void*, face : Void*) : Void
   fun cairo_set_font_size(cr : Void*, size : Float64) : Void
+  # cairo_matrix_t: xx, yx, xy, yy, x0, y0.
+  fun cairo_set_font_matrix(cr : Void*, m : Float64*) : Void
   fun cairo_font_extents(cr : Void*, extents : Float64*) : Void
+  # Extents: x_bearing, y_bearing (from the first glyph), width, height, x_ and y_advance.
+  fun cairo_glyph_extents(cr : Void*, glyphs : Float64*, n : Int32, extents : Float64*) : Void
   fun cairo_show_glyphs(cr : Void*, glyphs : Float64*, n : Int32) : Void
   fun cairo_ft_font_face_create_for_ft_face(face : Void*, load_flags : Int32) : Void*
   # CAIRO_FT_SYNTHESIZE_BOLD (1): Cairo emboldens the outlines (FT_GlyphSlot_Embolden).

@@ -22,6 +22,9 @@ In a textbox and a text area:
 | Ctrl+Y or Ctrl/Cmd+Shift+Z | Redo. |
 | Enter | A textbox calls `on_submit`; a text area starts a new line. |
 
+A [number field](widgets.md#number-field) and a [colour field](widgets.md#colour-field)
+are textboxes with a few more.
+
 What you see as one character is one step: the caret does not stop inside a
 flag, a family emoji or a letter with a combining accent, and Backspace and
 Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
@@ -108,5 +111,10 @@ system's fonts. On Linux kilim draws from that typeface alone, not even
 from Kilim Sans, and shows an empty box: there, choose a typeface that has every
 character your app shows.
 
-An italic, styled text spans and a Markdown view are on the
-[roadmap](../ROADMAP.md).
+### Italic
+
+A [Markdown text](widgets.md#markdown) sets its emphasis in italic: the letters of
+the typeface, slanted by about 12 degrees as they are drawn. It measures as wide as
+the upright. In a widget of your own, `style.font.slanted` is the same font in italic.
+
+A drawn italic and styled text spans are on the [roadmap](../ROADMAP.md).

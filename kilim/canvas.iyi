@@ -17,6 +17,8 @@ pub alias Face = Kilim::Face::Face
 
 # The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
 pub DEFAULT_FONT_SIZE = 15_f32
+# How far italic leans: this much to the right for each unit up, about 12 degrees.
+pub SLANT = 0.21_f32
 
 # How text is set: a size in logical units, regular or bold, and a typeface
 # (nil: Face.default). Bold is the face's own bold; of a face without one, the
@@ -29,12 +31,14 @@ pub struct Font
   getter spacing : Float32
   getter leading : Float32
   getter face : Face?
+  # Slanted by the canvas as it draws (SLANT): it measures as upright.
+  getter italic : Bool
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil)
+  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
   end
 
   pub def default? : Bool
-    @size == DEFAULT_FONT_SIZE && !@bold && @face.nil? && plain?
+    @size == DEFAULT_FONT_SIZE && !@bold && !@italic && @face.nil? && plain?
   end
 
   # No spacing and no leading: a backend draws it whole.
@@ -42,14 +46,19 @@ pub struct Font
     @spacing == 0 && @leading == 0
   end
 
-  # The same size, weight and face without spacing or leading.
+  # The same size, weight, slant and face without spacing or leading.
   pub def core : Font
-    Font.new(@size, @bold, face: @face)
+    Font.new(@size, @bold, face: @face, italic: @italic)
   end
 
   # The same font, bold.
   pub def bolder : Font
-    Font.new(@size, true, @spacing, @leading, @face)
+    Font.new(@size, true, @spacing, @leading, @face, @italic)
+  end
+
+  # The same font, italic.
+  pub def slanted : Font
+    Font.new(@size, @bold, @spacing, @leading, @face, true)
   end
 
   # How much larger than the default size.
@@ -173,6 +182,28 @@ pub abstract class Canvas
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
     font.default? ? line_height : line_height * font.scale
+  end
+
+  # Where s drawn at 0, 0 leaves pixels, in a font without spacing or leading. A backend
+  # whose glyphs can reach out of the line (piled marks, a fallback font's) says how far.
+  pub def text_ink(s : String, font : Font) : Rect
+    m = measure(s, font)
+    Rect.new(0_f32, 0_f32, m.w, m.h)
+  end
+
+  # The same for a text whose reach is known without asking, which takes about as long as
+  # setting it: the letters of Kilim Sans up to U+017F stay between the top and the bottom
+  # of their line, and go past its ends by 0.053 of their size at most. drawn_in is the
+  # face it is drawn in; nil: ask.
+  def known_ink(s : String, font : Font, drawn_in : Face) : Rect?
+    return nil unless drawn_in == Kilim::Face::KILIM_SANS
+    s.each_char do |ch|
+      n = ch.ord
+      return nil if n < 0x20 || (n >= 0x7f && n < 0xa0) || n >= 0x180
+    end
+    m = measure(s, font)
+    past = 0.06_f32 * font.size
+    Rect.new(-past, 0_f32, m.w + 2 * past, m.h)
   end
 
   # Text with letter spacing and/or leading, drawn on the core font (the backends'

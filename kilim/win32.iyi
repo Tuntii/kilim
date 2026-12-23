@@ -11,6 +11,10 @@ import std/static_array
 
 # shortcut: iyi 0.22.0 still does not accept `pub` on a `lib`; `::` puts it at the top level
 # for files that `import kilim/win32` (same as kilim/x11).
+# The compiler's runtime (vcruntime140.dll) does not come with Windows. These functions of
+# it are linked in, before iyi asks for the DLL; the C library (ucrt) is part of Windows.
+# /OPT:REF: with debug information the linker keeps what nothing calls, about 120 KB of it.
+@[Link(ldflags: "/INCLUDE:__C_specific_handler /INCLUDE:__current_exception /INCLUDE:__current_exception_context /INCLUDE:__std_type_info_destroy_list libvcruntime.lib /OPT:REF")]
 @[Link("user32")]
 @[Link("gdi32")]
 @[Link("kernel32")]
@@ -106,6 +110,7 @@ lib ::LibWin
   fun InvalidateRect(hwnd : Void*, r : RectI*, erase : Int32) : Int32
   fun ScreenToClient(hwnd : Void*, p : Point*) : Int32
   fun SetCapture(hwnd : Void*) : Void*
+  fun GetCapture : Void*
   fun ReleaseCapture : Int32
   fun TrackMouseEvent(t : TrackMouse*) : Int32
   fun GetKeyState(vk : Int32) : Int16
@@ -175,6 +180,11 @@ end
 
 @[Link("d2d1")]
 lib ::LibD2D
+  struct PointF
+    x : Float32
+    y : Float32
+  end
+
   struct ColorF
     r : Float32
     g : Float32
@@ -317,6 +327,14 @@ lib ::LibDWrite
     line_count : UInt32
   end
 
+  # How far the ink reaches past each edge of the layout box; negative inside it.
+  struct OverhangMetrics
+    left : Float32
+    top : Float32
+    right : Float32
+    bottom : Float32
+  end
+
   fun DWriteCreateFactory(type : UInt32, riid : LibD2D::Guid*, out : Void**) : Int32
 end
 
@@ -326,6 +344,7 @@ pub WM_PAINT         = 0x000F_u32
 pub WM_CLOSE         = 0x0010_u32
 pub WM_QUIT          = 0x0012_u32
 pub WM_ERASEBKGND    = 0x0014_u32
+pub WM_GETOBJECT     = 0x003D_u32
 pub WM_KEYDOWN       = 0x0100_u32
 pub WM_CHAR          = 0x0102_u32
 pub WM_SYSKEYDOWN    = 0x0104_u32
@@ -383,6 +402,7 @@ pub SWP_NOZORDER        = 0x0004_u32
 pub SWP_NOACTIVATE      = 0x0010_u32
 pub SIZE_MINIMIZED      = 1_u64
 pub IDC_ARROW           = 32512_u64
+pub WM_SETTINGCHANGE    = 0x001A_u32
 pub WM_SETCURSOR        = 0x0020_u32
 pub HTCLIENT            = 1_i64
 pub PM_REMOVE           = 1_u32
@@ -433,13 +453,11 @@ pub def guid(d1 : UInt32, d2 : UInt16, d3 : UInt16, d4 : StaticArray(UInt8, 8)) 
   g
 end
 
-# A D2D1_POINT_2F passed by value: two floats in one 64-bit register. Packed by
-# hand because a Proc call does not lower structs the way a `fun` does.
-pub def point(x : Float32, y : Float32) : UInt64
-  pair = StaticArray(Float32, 2).new(0_f32)
-  pair[0] = x
-  pair[1] = y
-  pointerof(pair).as(UInt64*).value
+pub def point(x : Float32, y : Float32) : LibD2D::PointF
+  p = LibD2D::PointF.new
+  p.x = x
+  p.y = y
+  p
 end
 
 # NUL-terminated UTF-16 for the W functions.

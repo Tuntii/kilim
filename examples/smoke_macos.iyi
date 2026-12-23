@@ -12,9 +12,10 @@ module examples/smoke_macos
 
 import std/float
 import std/int
+import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
-import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, drag_list}
+import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
+import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -37,6 +38,7 @@ PAD = 12_f32
 # NSEventType and the virtual key codes the smoke test types.
 LEFT_DOWN = 1_u64
 LEFT_UP   = 2_u64
+MOUSE_MOVED = 5_u64
 LEFT_DRAGGED = 6_u64
 MOUSE_EXITED = 9_u64
 KEY_DOWN  = 10_u64
@@ -415,6 +417,24 @@ def main : Int32
 
   # The dark palette: the whole window again in its colours, light text on dark.
   puts "system dark: #{win.system_dark?}"
+  # The app's own defaults come before the system's.
+  told = [] of Bool
+  win.on_system_dark { |dark| told << dark; nil }
+  defaults = send(cls("NSUserDefaults"), "standardUserDefaults")
+  was = win.system_dark?
+  [!was, was].each do |dark|
+    msg(Proc(Void*, Void*, Void*, Void*, Nil)).call(defaults, sel("setObject:forKey:"), nsstring(dark ? "Dark" : "Light"), nsstring("AppleInterfaceStyle"))
+    n = told.size
+    # deliverImmediately
+    msg(Proc(Void*, Void*, Void*, Void*, Void*, Bool, Nil)).call(send(cls("NSDistributedNotificationCenter"), "defaultCenter"),
+      sel("postNotificationName:object:userInfo:deliverImmediately:"), nsstring("AppleInterfaceThemeChangedNotification"), null, null, true)
+    t0 = LibMac.clock_gettime_nsec_np(8)
+    while told.size == n && LibMac.clock_gettime_nsec_np(8) - t0 < 3_000_000_000_u64
+      win.step
+    end
+  end
+  send(defaults, "removeObjectForKey:", nsstring("AppleInterfaceStyle"))
+  fail("on_system_dark was told #{told}, expected #{[!was, was]}") unless told == [!was, was]
   win.palette = DARK
   fail("the window's palette is not dark") unless win.palette.dark
   dpx = win.screenshot("smoke_macos_dark.bmp")
@@ -468,6 +488,12 @@ def main : Int32
   px = win.canvas.pixels
   bad = wrong_fade { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
   fail("a layer: #{bad}") if bad
+  win.canvas.begin_frame
+  draw_slants(win.canvas)
+  win.canvas.end_frame
+  px = win.canvas.pixels
+  bad = wrong_slant { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("italic: #{bad}") if bad
   win.ui.repaint_all
   plain = win.screenshot("smoke_macos_fade.bmp")
   win.stylesheet = almost_whole
@@ -611,9 +637,22 @@ def main : Int32
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
 
-  if why = restless_loop
+  if why = restless_loop || wrong_number || sizes_off
     fail(why)
   end
+
+  # Text whose glyphs reach out of its line leaves nothing behind when it changes.
+  ink = CgCanvas.new
+  ink.resize(240, 120)
+  wrong = ink_off(ink) do |paint|
+    ink.begin_frame
+    paint.call
+    ink.end_frame
+    ink.pixels
+  end
+  ink.close
+  fail(wrong) if wrong
+  puts "text ink, picker: ok"
 
   # Drag and drop with real NSEvents: the first row of a list dragged below the second.
   drops = [] of String
@@ -631,6 +670,28 @@ def main : Int32
   fail("the drag did not end") unless dw.ui.dragging.nil?
   dw.close
   puts "drag and drop: ok"
+
+  # A menu of AppKit's own opened while a button is held takes the release.
+  # The next move has no button down: else it would be a mouseDragged:.
+  held = Button.new("Hold", -> { nil })
+  pw = Window.new("smoke press", 240, 120, Box.new(Axis::Column, [held] of Widget))
+  pw.step
+  post_mouse(pw, LEFT_DOWN, held.bounds.x + 5, held.bounds.y + 5)
+  pw.step
+  fail("a posted press does not hold the button") unless held.pressed
+  menu = send(send(cls("NSMenu"), "alloc"), "init")
+  item = send(send(cls("NSMenuItem"), "alloc"), "init")
+  send(menu, "addItem:", item)
+  post_mouse(pw, LEFT_UP, held.bounds.x + 5, held.bounds.y + 5)
+  modes = send(cls("NSArray"), "arrayWithObject:", nsstring("NSEventTrackingRunLoopMode"))
+  msg(Proc(Void*, Void*, Void*, Void*, Float64, Void*, Nil)).call(menu, sel("performSelector:withObject:afterDelay:inModes:"), sel("cancelTracking"), null, 0.5, modes)
+  msg(Proc(Void*, Void*, Void*, Float64, Float64, Void*, Bool)).call(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), null, 20.0, 20.0, send(pw.handle, "contentView"))
+  pw.step
+  post_mouse(pw, MOUSE_MOVED, held.bounds.x + 6, held.bounds.y + 5)
+  pw.step
+  fail("the button stays pressed although none is down") if held.pressed || pw.ui.captured
+  pw.close
+  puts "lost press: ok"
   puts "smoke ok"
   0
 end

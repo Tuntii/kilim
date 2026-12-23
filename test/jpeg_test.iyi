@@ -1,11 +1,12 @@
 # JPEG reading: small files Pillow (libjpeg) wrote, read back with
 # Image.from_jpeg and checked against Pillow's pixels, within 3 of 255 per
 # channel (the inverse DCTs differ by rounding). 4:2:0, 4:2:2 and 4:4:4
-# colour, grey, restart markers; a progressive file, a damaged one and a
-# cut one answer nil without panicking.
+# colour, grey, restart markers, with fill bytes before them too; a progressive
+# file, a damaged one and a cut one answer nil without panicking.
 
 module test/jpeg_test
 
+import std/text
 import std/math::{Math}
 import kilim/image::{Image}
 import kilim/testing::*
@@ -96,6 +97,66 @@ S444_RGB =
   "a46effc370fee26bffff6d280090ff1f92fc4293fe628cf87b952a9a8f25be8f27de9224ff90fe05b7ff1db5ff3db6ff" +
   "63b7ff80b42ba5b62ac4b828dfb62afeb6ff00d9ff1ddaff3ddbff60ddfd7fd72ba0da26c1da27e0db27fedaff00fff8" +
   "20ffff40fefc5efdff7fff259dff29beff22deff2cffffff"
+
+# Colours kept in other ways: as RGB (Adobe's marker says so; without it the ids R, G, B
+# do), the same under a JFIF header, which always means YCbCr, and inks: CMYK, and the same
+# picture as YCCK.
+# rgb: 9x8, 211 bytes of JPEG, then Pillow's RGB.
+RGB =
+  "ffd8ffee000e41646f626500640000000000ffdb00430003020202020203020202030303030406040404040408060605" +
+  "0609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c12131210130f101010ffc000110800080009" +
+  "03521100471100421100ffc4001800000203000000000000000000000000000008010405ffc400221000010203090000" +
+  "0000000000000000000007180865a31724344244516482a2ffda000c03520047004200003f00d88a4d5f6218dc9e9951" +
+  "1244b0f74db2893831b93d3190b12e2793ffd9"
+RGB_RGB =
+  "c82828b62834a4284193284c7f28586e28645c28704a287c382888c84134b64140a4414d9341587f41646e416f5c417c" +
+  "4a4188384194c85b40b65b4ca45b59935b647f5b706e5b7b5c5b884a5b94385ba0c8724bb67257a4726493726f7f727b" +
+  "6e72875c72944a729f3872abc88d58b68d64a48d71938d7c7f8d886e8d945c8da14a8dac388db8c8a564b6a570a4a57c" +
+  "93a5887fa5946ea59f5ca5ac4aa5b838a5c4c8be70b6be7ca4be8893be947fbea06ebeab5cbeb84abec438bed0c8d77c" +
+  "b6d788a4d79493d7a07fd7ac6ed7b75cd7c44ad7d038d7dc"
+
+# jfif_rgb: 9x8, 229 bytes of JPEG, then Pillow's RGB.
+JFIF_RGB =
+  "ffd8ffe000104a46494600010100000100010000ffee000e41646f626500640000000000ffdb00430003020202020203" +
+  "0202020303030304060404040404080606050609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c" +
+  "12131210130f101010ffc00011080008000903521100471100421100ffc4001800000203000000000000000000000000" +
+  "000008010405ffc4002210000102030900000000000000000000000007180865a31724344244516482a2ffda000c0352" +
+  "0047004200003f00d88a4d5f6218dc9e99511244b0f74db2893831b93d3190b12e2793ffd9"
+JFIF_RGB_RGB =
+  "4dff2c4bff1a4cef084ad60047ba0047a000468600446b004351005dff585cf9465cde345bc52358a90f569000567500" +
+  "555a00543f006eff866de8746dcd626cb45169973d677e2c67631a664808652e007ef3af7dd89d7dbd8b7ba47a788766" +
+  "786e55785343753931741e1f90e0df8fc6cd8faabb8d91aa8a75968a5b858a4073882661870c4fa1cfffa0b5f89e9ae6" +
+  "9e81d59b64c1994bb09a309e99158c97007ab2beffb0a4ffaf89ffaf6fffac53edaa3adcab1fcaa904b8a800a6c2adff" +
+  "c192ffc078ffc05effbd42ffbb29ffbb0df6ba00e4b900d2"
+
+# cmyk: 9x8, 234 bytes of JPEG, then Pillow's RGB.
+CMYK =
+  "ffd8ffee000e41646f626500640000000000ffdb00430003020202020203020202030303030406040404040408060605" +
+  "0609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c12131210130f101010ffc000140800080009" +
+  "044311004d11005911004b1100ffc4001800000301010000000000000000000000000007080609ffc400241000010008" +
+  "0701000000000000000000000007111317186465a1081624424582a3a2ffda000e0443004d0059004b00003f0066e3ff" +
+  "0092ee69e06e8fe654af6e6ae5e2981306416faa66cd7b9472bc206e8fe60f6e6ae20636eaff0067ffd9"
+CMYK_RGB =
+  "ff37e1e237e0c637e1ac37e18e37e17437e15737e13b37e01f37e1ff50d7e04fd4c14ed2a74dd0874ccc6d4bca514ac8" +
+  "3649c41c49c4ff6accde68c7bd65c2a163be8160b9665eb44b5baf3159aa1956a6ff81c3db7cbcb878b59a74af7b6fa8" +
+  "606ba145669a2d6294165d8cff9cb9d995b1b38da894869f737e9559778d3e6f8427687b136173ffb4afd7aaa5af9f9a" +
+  "8e94906d8a8652807c387471236a6711605dffcda5d4bf9aa9af8d88a2826694774c856b32765f1e69540d5847fee59a" +
+  "d1d48fa5c08182ad755f9a6844875b2b734d1962420b4e35"
+
+# ycck: 9x8, 247 bytes of JPEG, then Pillow's RGB.
+YCCK =
+  "ffd8ffee000e41646f626500640000000002ffdb00430003020202020203020202030303030406040404040408060605" +
+  "0609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c12131210130f101010ffc000140800080009" +
+  "044311004d11005911004b1100ffc40017000003010000000000000000000000000006070804ffc40027100000030507" +
+  "05000000000000000000000007a21113172442010608161851643233345465ffda000e0443004d0059004b00003f005d" +
+  "1667df6a776a802deb21bae49232e1fca7f1a5b6a45e2701c1905fcd3b76da981cb1ef9aa00d01acf4d22a884fc64840" +
+  "eb6febac7fffd9"
+YCCK_RGB =
+  "ff37e3e337e0c738e2ad37e39037e17537e25838e53d37e22137e3ff50d9e14fd5c24fd4a84ed3884bcc6d4bcb514bca" +
+  "384ac51d48c5ff6acee167c8bf64c3a164c1825fb9675db54c5bb33359ad1a55a8ff81c4de7cbcba78b79a74b27c6fa9" +
+  "626aa347669d2e6295175d8dff9cbbdb95b1b58ea99487a1737e9559778e3e6f8527697c136174ffb4b1d8aaa6b09f9b" +
+  "8d94926d8986537f7d397473236a6811605effcda6d7bf9aabae8f88a2836893784c856b3277611f69550e5848fee59b" +
+  "d2d48fa6c18282ae76609a6744885c2b734f1a63420b4e36"
 
 # gray: 10x7, 362 bytes of JPEG, then Pillow's RGB.
 GRAY =
@@ -193,9 +254,27 @@ def main : Nil
   check("s420", 17, 11, S420, S420_RGB)
   check("s422", 16, 9, S422, S422_RGB)
   check("s444", 9, 8, S444, S444_RGB)
+  check("rgb", 9, 8, RGB, RGB_RGB)
+  check("rgb by its ids", 9, 8, "ffd8" + RGB[36, RGB.size - 36], RGB_RGB)
+  check("rgb under jfif", 9, 8, JFIF_RGB, JFIF_RGB_RGB)
+  check("cmyk", 9, 8, CMYK, CMYK_RGB)
+  check("cmyk without a marker", 9, 8, "ffd8" + CMYK[36, CMYK.size - 36], CMYK_RGB)
+  check("ycck", 9, 8, YCCK, YCCK_RGB)
   check("gray", 10, 7, GRAY, GRAY_RGB)
   check("rst", 24, 16, RST, RST_RGB)
   check("prog", 8, 8, PROG, PROG_RGB)
+
+  # Any number of FF bytes may stand before a marker (B.1.1.2).
+  { {1, 0}, {3, 0}, {1, 1}, {2, 1} }.each do |n, cut|
+    same = Image.from_jpeg(filled(bytes(RST), 0, cut))
+    img = Image.from_jpeg(filled(bytes(RST), n, cut))
+    expect(!same.nil? && !img.nil? && same.width == img.width && all_same?(same, img),
+      "#{n} fill bytes before each restart marker, #{cut} bytes of the data before it missing")
+  end
+  # As libjpeg reads it, though the standard does not allow it here: one FF of data.
+  a = Image.from_jpeg(bytes(S444))
+  b = Image.from_jpeg(doubled(bytes(S444)))
+  expect(!a.nil? && !b.nil? && all_same?(a, b), "FF FF 00 in the data is FF")
 
   expect(Image.from_jpeg("not a jpeg").nil?, "not a jpeg")
   whole = bytes(S420)
@@ -234,6 +313,52 @@ def main : Nil
   expect(got.is_a?(Image) && got.width == 17, "a jpeg read on another thread")
   {% end %}
   puts "jpeg_test ok"
+end
+
+# src with n FF bytes put before each restart marker of its scan, and the last cut bytes
+# of the data before the marker taken out.
+def filled(src : String, n : Int32, cut : Int32) : String
+  b = src.bytes
+  dst = [] of UInt8
+  i = scan_start(b)
+  dst.concat(b[0, i])
+  while i < b.size
+    if b[i] == 0xFF_u8 && b[i + 1] >= 0xD0_u8 && b[i + 1] <= 0xD7_u8
+      cut.times { dst.pop }
+      n.times { dst << 0xFF_u8 }
+      dst << b[i]
+      i += 1
+    end
+    dst << b[i]
+    i += 1
+  end
+  String.build { |io| dst.each { |x| io.write_byte(x) } }
+end
+
+# src with each FF 00 of its scan written FF FF 00.
+def doubled(src : String) : String
+  b = src.bytes
+  at = scan_start(b)
+  String.build do |io|
+    b.size.times do |i|
+      io.write_byte(0xFF_u8) if i >= at && b[i] == 0xFF_u8 && b[i + 1] == 0_u8
+      io.write_byte(b[i])
+    end
+  end
+end
+
+# Where the data after the SOS header starts.
+def scan_start(b : Array(UInt8)) : Int32
+  i = 2
+  while b[i + 1] != 0xDA_u8
+    i += 2 + b[i + 2].to_i32 * 256 + b[i + 3].to_i32
+  end
+  i + 2 + b[i + 2].to_i32 * 256 + b[i + 3].to_i32
+end
+
+def all_same?(a : Image, b : Image) : Bool
+  a.height.times { |y| a.width.times { |x| return false unless a.pixel(x, y) == b.pixel(x, y) } }
+  true
 end
 
 N_FUZZ = 25000

@@ -14,15 +14,20 @@ pub import kilim/label
 pub import kilim/button
 pub import kilim/checkbox
 pub import kilim/textbox
+pub import kilim/number_field
+pub import kilim/color_field
 pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
+pub import kilim/markdown_view
 pub import kilim/dropdown
 pub import kilim/slider
 pub import kilim/progress_bar
 pub import kilim/toggle
 pub import kilim/radio_group
 pub import kilim/tabs
+pub import kilim/split_pane
+pub import kilim/form
 pub import kilim/panel
 pub import kilim/dialog
 pub import kilim/menu
@@ -130,11 +135,41 @@ pub def textbox(placeholder : String = "", on_change : (String -> Nil)? = nil, o
   t
 end
 
+# A number the user types, or steps with the arrow keys, the wheel or the two arrows. A comma
+# and a point are both read. It takes as many decimals as step, min and max have, or
+# `decimals`. on_change runs when the user changed the value: on Enter, on leaving the field
+# and at each step, not while typing.
+pub def number(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, on_change : (Float64 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::NumberField::NumberField
+  n = Kilim::NumberField::NumberField.new(value, min, max, step, decimals, on_change)
+  n.sizing = sizing
+  styled(n, id, classes, style, disabled)
+  n
+end
+
+# A colour the user types (#e5484d) or picks: a press on its swatch, or Down, opens a picker.
+# With `alpha` it may be less than solid (#e5484d80). on_change runs when the user changed the
+# colour: on Enter, on leaving the field and at each move in the picker, not while typing.
+pub def color(value : String | Kilim::Canvas::Color = "#000000", alpha : Bool = false, on_change : (Kilim::Canvas::Color -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::ColorField::ColorField
+  c = Kilim::ColorField::ColorField.new(value.is_a?(String) ? Kilim::Canvas::Color.hex(value) : value, alpha, on_change)
+  c.sizing = sizing
+  styled(c, id, classes, style, disabled)
+  c
+end
+
 pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::TextArea::TextArea
   t = Kilim::TextArea::TextArea.new(placeholder, "", on_change)
   t.sizing = sizing
   styled(t, id, classes, style, disabled)
   t
+end
+
+# A Markdown text to read; put a long one in a `scroll`. on_link gets the address of a link
+# the user opens (http and https only); without it the system's browser opens it.
+pub def markdown(text : String = "", on_link : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::MarkdownView::MarkdownView
+  m = Kilim::MarkdownView::MarkdownView.new(text, on_link)
+  m.sizing = sizing
+  styled(m, id, classes, style, disabled)
+  m
 end
 
 pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Scroll::Scroll
@@ -189,6 +224,25 @@ pub def radio_group(options : Array(String), selected : Int32 = 0, on_change : (
   r.sizing = sizing
   styled(r, id, classes, style, disabled)
   r
+end
+
+# The labels in one column, as wide as the widest, and beside each its field, on the same
+# text line. A field's sizing is its width: `Kilim.fill` takes what the labels leave.
+pub def form(labels : Array(String), fields : Array(Kilim::Widget::Widget), padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Form::Form
+  f = Kilim::Form::Form.new(labels, fields, padding, spacing)
+  f.sizing = sizing
+  styled(f, id, classes, style, disabled)
+  f
+end
+
+# Two panes side by side with a line between them that the user moves. The first is `at`
+# wide, none gets narrower than its minimum, and on_change gets the new `at` when the user
+# has moved the line: save it and give it back at the next start.
+pub def split(first : Kilim::Widget::Widget, second : Kilim::Widget::Widget, at : Float32 = 240_f32, min_first : Float32 = 80_f32, min_second : Float32 = 80_f32, on_change : (Float32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::SplitPane::SplitPane
+  s = Kilim::SplitPane::SplitPane.new(first, second, at, min_first, min_second, on_change)
+  s.sizing = sizing
+  styled(s, id, classes, style, disabled)
+  s
 end
 
 # A page per title, one shown at a time under a row of tabs. on_change runs when the user switches.

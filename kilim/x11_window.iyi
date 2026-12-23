@@ -8,9 +8,11 @@ import std/float
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/x11_scroll::{X11Scroll}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
+import kilim/browser::{browse}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/geom::{Rect}
@@ -20,6 +22,9 @@ import kilim/timers::{Pacer}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/x11_file_dialog::{X11FileDialog, PORTAL_WAIT_MS}
+import kilim/x11_dark::{DarkSetting}
+import kilim/dark_watch::{DarkWatch}
+import kilim/x11_announce::{Announcer}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -40,6 +45,7 @@ CONFIGURE_NOTIFY  = 22
 PROPERTY_NOTIFY   = 28
 SELECTION_REQUEST = 30
 CLIENT_MESSAGE    = 33
+GENERIC_EVENT     = 35
 
 # Event mask bits for XSelectInput.
 KEY_PRESS_MASK        =       1_i64
@@ -72,6 +78,8 @@ DOUBLE_CLICK_PX = 4
 SHIFT_MASK   = 1_u64
 CONTROL_MASK = 4_u64
 MOD1_MASK    = 8_u64
+# Buttons 1 to 3 down.
+BUTTONS_MASK = 0x700_u64
 
 # primary: Ctrl on Linux. Ctrl+Alt together is AltGr (produces composed text via the input
 # method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
@@ -179,6 +187,7 @@ pub class X11Window
     end
 
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
+    @scroll = X11Scroll.start(@dpy, @window)
     # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
     LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
     del = @wm_delete
@@ -191,6 +200,10 @@ pub class X11Window
     @surface = LibX11.cairo_image_surface_create(0, @pw, @ph)
     @canvas = X11Canvas.new(@surface, density)
     @ui = Ui.new(root, @canvas, X11Clipboard.new(@dpy, @window))
+    @ui.opener = ->(url : String) { browse(url) }
+    announcer = Announcer.new(title)
+    @announcer = announcer
+    @ui.announcer = ->(text : String) { announcer.say(text) }
     @visual = LibX11.XDefaultVisual(@dpy, @screen)
     @depth = LibX11.XDefaultDepth(@dpy, @screen)
     @gc = LibX11.XDefaultGC(@dpy, @screen)
@@ -221,6 +234,7 @@ pub class X11Window
     @clicks = 0
     @cursors = CURSOR_SHAPES.map { |s| s == 0 ? 0_u64 : LibX11.XCreateFontCursor(@dpy, s) }
     @cursor = Cursor::Default
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
     relayout
   end
 
@@ -250,9 +264,21 @@ pub class X11Window
     LibX11.XSetWindowBackground(@dpy, @window, pixel_of(p.bg))
   end
 
-  # X11 has no one dark mode setting; desktops keep their own. Always false.
+  # Whether the desktop is set to dark, as xdg-desktop-portal has it; false without one.
+  # The first call asks it, and waits half a second at most: a later answer is a change.
   pub def system_dark? : Bool
-    false
+    s = @dark_setting
+    unless s
+      return false if @closed
+      s = DarkSetting.new
+      @dark_setting = s
+    end
+    s.dark
+  end
+
+  # Runs the block when the system goes dark (true) or light (false) from here on.
+  pub def on_system_dark(&fn : Bool -> Nil) : Nil
+    @dark_watch = DarkWatch.new(system_dark?, &fn)
   end
 
   # 0xRRGGBB, a pixel on the TrueColor visual check_visual requires.
@@ -348,6 +374,13 @@ pub class X11Window
     if d = @file_dialog
       d.pump
     end
+    if s = @dark_setting
+      s.pump
+      if w = @dark_watch
+        w.now(s.dark)
+      end
+    end
+    @announcer.pump
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -430,6 +463,10 @@ pub class X11Window
     if d = @file_dialog
       d.close
     end
+    if s = @dark_setting
+      s.close
+    end
+    @announcer.close
     @canvas.close
     @ui.close
     LibX11.XFree(@image) if @image.address != 0
@@ -453,14 +490,14 @@ pub class X11Window
     {@pw, @ph}
   end
 
-  # Blocks until the X connection, the wake pipe or an open file dialog is readable, or
-  # wait_ms elapses (< 0 blocks with no timeout, so idle costs ~0). Returns true if
+  # Blocks until the X connection, the wake pipe, an open file dialog, the dark setting's
+  # portal or the screen reader's bus is readable, or wait_ms elapses (< 0 blocks with no timeout, so idle costs ~0). Returns true if
   # something woke it.
   # Events already buffered inside Xlib do NOT make the fd readable, so XPending is checked
   # first; skipping that would hang the UI with events waiting.
   def block(wait_ms : Int32) : Bool
     return true if LibX11.XPending(@dpy) > 0
-    fds = uninitialized StaticArray(LibX11::Pollfd, 3)
+    fds = uninitialized StaticArray(LibX11::Pollfd, 5)
     px = LibX11::Pollfd.new
     px.fd = @xfd
     px.events = POLLIN
@@ -474,11 +511,22 @@ pub class X11Window
     pd.fd = d ? d.fd : -1 # poll skips it
     pd.events = POLLIN
     pd.revents = 0_i16
+    pp = LibX11::Pollfd.new
+    s = @dark_setting
+    pp.fd = s ? s.fd : -1
+    pp.events = POLLIN
+    pp.revents = 0_i16
     fds[0] = px
     fds[1] = pw
     fds[2] = pd
+    fds[3] = pp
+    pa = LibX11::Pollfd.new
+    pa.fd = @announcer.fd
+    pa.events = POLLIN
+    pa.revents = 0_i16
+    fds[4] = pa
     # The wake pipe is emptied by deliver, which run calls after this.
-    LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 3_u64, wait_ms) > 0
+    LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 5_u64, wait_ms) > 0
   end
 
   # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
@@ -561,7 +609,8 @@ pub class X11Window
       btn = (w[10] >> 32) & 0xFFFF_FFFF_u64
       if btn == 4_u64 || btn == 5_u64
         # Wheel: button 4 up, 5 down. Only the press carries a notch; the release is ignored.
-        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS
+        s = @scroll
+        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
           @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
@@ -570,9 +619,17 @@ pub class X11Window
         end
       end
     when MOTION_NOTIFY, ENTER_NOTIFY
-      # The move that enters the window comes as the EnterNotify alone.
+      # The move that enters the window comes as the EnterNotify alone. With no button down
+      # a press still held is over: the window was hidden, and the release went elsewhere.
+      @ui.mouse_lost if w[t == MOTION_NOTIFY ? 10 : 12] & BUTTONS_MASK == 0_u64
+      if t == ENTER_NOTIFY && (s = @scroll)
+        s.read_wheels
+      end
       d = @canvas.density
       @ui.dispatch MouseMove.new(lo32(w[8]).to_f32 / d, hi32(w[8]).to_f32 / d)
+    when GENERIC_EVENT
+      s = @scroll
+      pointer(s, ev) if s && lo32(w[4]) == s.opcode && LibX11.XGetEventData(@dpy, ev) != 0
     when LEAVE_NOTIFY
       @ui.dispatch MouseLeave.new
     when KEY_PRESS
@@ -606,12 +663,33 @@ pub class X11Window
           @ui.drop_caches
           relayout
         end
+      else
+        c = @ui.clipboard
+        c.send_next(ev) if c.is_a?(X11Clipboard)
       end
     when SELECTION_REQUEST
       # While kilim owns the clipboard, other apps ask it for the text.
       c = @ui.clipboard
       c.serve(ev) if c.is_a?(X11Clipboard)
     end
+  end
+
+  # XInput's motion, the only event asked of it: MotionNotify and the wheel in one.
+  def pointer(s : X11Scroll, ev : LibX11::XEvent*) : Nil
+    d = @canvas.density
+    e = Pointer(UInt64).new(ev.as(UInt64*)[6])
+    # Whole pixels, as in the core protocol's events.
+    x = (e + 13).as(Float64*).value.floor.to_f32 / d
+    y = (e + 14).as(Float64*).value.floor.to_f32 / d
+    dy = s.turned(e)
+    moved = dy == 0 || s.moved?(e)
+    held = s.held?(e)
+    # Before a handler can close the display.
+    LibX11.XFreeEventData(@dpy, ev)
+    # As for MotionNotify: the release of a press still held went elsewhere.
+    @ui.mouse_lost unless held
+    @ui.dispatch MouseMove.new(x, y) if moved
+    @ui.dispatch Wheel.new(x, y, dy) if dy != 0 && !@quit
   end
 
   # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image
@@ -809,6 +887,7 @@ pub class X11Window
   @gc : Void*
   @image : Void*
   @event : LibX11::XEvent
+  @scroll : X11Scroll?
   @xfd : Int32
   @on_close : (-> Bool)? = nil
   @quit : Bool
@@ -821,6 +900,10 @@ pub class X11Window
   @inboxes : Array(-> Nil)
   # The one open, if any.
   @file_dialog : X11FileDialog?
+  # From the first system_dark? on.
+  @announcer : Announcer
+  @dark_setting : DarkSetting? = nil
+  @dark_watch : DarkWatch? = nil
   @wake_r : Int32
   @wake_w : Int32
   @xim : Void*

@@ -4,11 +4,11 @@ module kilim/widget
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
-import kilim/theme::{SCROLLBAR_W, SCROLL_THUMB_MIN}
+import kilim/theme::{PADDING, SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
-import kilim/style::{Style, Insets}
+import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors, draw_sides}
 import kilim/report::{Report}
 
@@ -93,6 +93,9 @@ pub abstract class Widget
   # A widget's name for `#id` selectors, its `.class` names and its own declarations
   # (the `style:` of a builder), above every rule.
   getter id : String? = nil
+  # What a screen reader calls it, where its own text, its label in a form or its
+  # placeholder does not say it: a list's name, a button that is only a sign.
+  property spoken_name : String? = nil
   getter classes : Array(String) = [] of String
   getter inline_decls : Array(Decl) = [] of Decl
 
@@ -588,6 +591,13 @@ pub abstract class Widget
     layout(r, c)
   end
 
+  # Where the middle of its first line of text is, once it is laid out: a form puts the
+  # label there. For a widget much higher than a line, about where a text would start.
+  pub def text_middle(c : Canvas) : Float32
+    lh = c.line_height(style.font)
+    @bounds.y + (@bounds.h > 3 * lh ? PADDING + lh / 2 : @bounds.h / 2)
+  end
+
   pub def focusable? : Bool
     false
   end
@@ -613,12 +623,33 @@ pub abstract class Widget
   pub def blink : Nil
   end
 
+  # The user turns to something else: a press elsewhere, a shortcut, or the focus went to
+  # another widget. One that holds back what is typed until then takes it now.
+  pub def settle(ui : Context) : Nil
+  end
+
+  # Esc is about to close this popup: it takes back what was done in it.
+  pub def escaped : Nil
+  end
+
+  # The button that pressed this widget is still down: called after HOLD_MS and then every
+  # HOLD_EVERY_MS, n counting from 1, while it answers true.
+  pub def held(n : Int32) : Bool
+    false
+  end
+
   # The pointer moved to x, y over this widget, the hovered one, with no button
   # held. A widget that marks what is under the pointer (a list's row) keeps it
   # here and answers true when the mark moved: Ui then paints a frame. Ui also
   # calls it before each frame, as content may have moved under the pointer.
   pub def pointer_move(x : Float32, y : Float32) : Bool
     false
+  end
+
+  # The pointer's shape over this widget: its style's. One that marks what is under the
+  # pointer can have another there.
+  pub def pointer_shape : Cursor
+    style.cursor
   end
 
   # A right click at x, y is about to open this widget's menu: choose what the menu is
@@ -745,9 +776,30 @@ pub abstract class Widget
   @layout_dirty : Bool = true
 end
 
+# An exclamation mark on a disc that fills r: "look here", also without the colour.
+pub def draw_bang(c : Canvas, r : Rect, disc : Color, ink : Color) : Nil
+  c.fill_round_rect(r, r.h / 2, disc)
+  u = r.h / 14
+  x = r.x + r.w / 2 - u
+  c.fill_rect(Rect.new(x, r.y + 3 * u, 2 * u, 5 * u), ink)
+  c.fill_rect(Rect.new(x, r.y + 9 * u, 2 * u, 2 * u), ink)
+end
+
 # The surface widgets need from Ui. Ui implements it (avoids a widget -> ui cycle).
 pub abstract class Context
   pub abstract def clipboard : Clipboard
+
+  # Opens an http or https address in the system's browser; false if it is neither or there
+  # is no browser to ask.
+  pub def open_url(url : String) : Bool
+    false
+  end
+
+  # A short note at w ("100 is more than 72"): seen in a bubble beside it for a while, and
+  # said to a screen reader. "" takes it away.
+  pub def tell(w : Widget, text : String) : Nil
+  end
+
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).

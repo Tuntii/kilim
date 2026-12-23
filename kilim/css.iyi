@@ -91,7 +91,8 @@ end
 pub PALETTE_VARS = ["bg", "fg", "muted", "border", "accent", "on-accent", "button-bg", "button-hover",
                     "button-pressed", "focus-ring", "scrollbar", "popup-bg", "row-selected", "row-hover",
                     "selection", "scrim", "radius"]
-pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed", "disabled", "disabled-bg", "disabled-border"]
+pub DEFAULT_VARS = ["pill", "half-radius", "accent-hover", "accent-pressed", "disabled", "disabled-bg", "disabled-border",
+                    "invalid"]
 # CSS colour names kilim does not have: a bare one gets a hint in its error.
 CSS_COLOUR_NAMES = ["red", "green", "blue", "yellow", "orange", "purple", "pink", "brown", "gray", "grey",
                     "cyan", "magenta", "aqua", "fuchsia", "lime", "maroon", "navy", "olive", "silver", "teal"]
@@ -1084,8 +1085,11 @@ pub PARTS = {
   "radio-group" => ["option", "dot"], "progress-bar" => ["track", "fill"],
   "tabs" => ["tab", "indicator", "divider"], "scroll" => ["scrollbar"],
   "text-area" => ["scrollbar", "selection", "caret"], "textbox" => ["selection", "caret"],
+  "number" => ["selection", "caret", "arrow", "mark"], "color-field" => ["selection", "caret", "mark", "swatch"],
+  "color-picker" => ["plane", "bar", "thumb"],
   "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
-  "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"],
+  "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"], "split-divider" => ["line", "grip"],
+  "markdown" => ["h1", "h2", "h3", "code", "link", "quote", "marker", "box", "rule", "selection"],
 }
 
 # A part some widget type has.
@@ -1098,9 +1102,10 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 
 # The types a selector may name; an app adds its own widgets' through `types`.
 @[SafeReach("set before the first parallel task starts, then only read")]
-pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "text-area", "dropdown",
+pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "number", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
-                   "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator"]
+                   "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
+                   "split", "split-divider", "form", "color-field", "color-picker"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8
@@ -1109,6 +1114,7 @@ pub FOCUS = 4_u8
 pub CHECKED = 8_u8
 pub SELECTED = 16_u8
 pub DISABLED = 32_u8
+pub INVALID = 64_u8
 
 # One declaration. Padding always holds four values (top right bottom left), and so do
 # border-width, border-color and radius (top-left top-right bottom-right bottom-left) unless they give
@@ -2078,6 +2084,7 @@ class SheetParser < Scanner
               when "checked"  then CHECKED
               when "selected" then SELECTED
               when "disabled" then DISABLED
+              when "invalid"  then INVALID
               else                 0_u8
               end
         if bit != 0_u8

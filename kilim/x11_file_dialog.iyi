@@ -2,34 +2,27 @@
 # dialog, attached to the window, and the only way out of a Flatpak or Snap), else zenity
 # or kdialog. The window's loop polls fd and calls pump; nothing here waits for the user.
 
-@[Unsafe("talks to a Unix socket and starts programs through libc")]
+@[Unsafe("starts programs through libc")]
 module kilim/x11_file_dialog
 
 import std/static_array
 import kilim/x11::*
 import kilim/dbus::*
 import kilim/linux_dialogs::*
+import kilim/x11_bus::{SessionBus, BUS, match_call, read_ready}
 import kilim/file_dialog::{FileRequest, with_ext}
 
 # How long the portal has to say it is there: it may have to be started first.
 pub PORTAL_WAIT_MS = 5000
 
-BUS = "org.freedesktop.DBus"
 VERSION_CALL = 4_u32
 DIALOG_CALL = 5_u32
 
-POLLIN = 1_i16
 O_CLOEXEC = 0x80000
 O_WRONLY = 1
-AF_UNIX = 1
-SOCK_STREAM = 1
-SOCK_CLOEXEC = 0x80000
-MSG_NOSIGNAL = 0x4000
 SIGKILL = 9
 
 enum Stage
-  # Logging in to the bus.
-  Login
   # Asking the portal its version, which also starts it.
   Version
   # The portal has the dialog.
@@ -39,14 +32,13 @@ enum Stage
 end
 
 pub class X11FileDialog
-  # What the loop polls: the bus, or the program's output.
-  getter fd : Int32 = -1
-
   # done gets the paths, none when the dialog was cancelled, or why there was none.
   def initialize(@window : UInt64, r : FileRequest, &@done : (Array(String), String) -> Nil)
     folder = r.folder.starts_with?("/") && exists?(r.folder) ? r.folder : ""
     @r = FileRequest.new(r.ask, r.title, r.types, folder, r.name)
-    @stage = Stage::Login
+    @stage = Stage::Version
+    @bus = nil
+    @out = -1
     @in = [] of UInt8
     @handle = ""
     @pid = 0
@@ -54,20 +46,33 @@ pub class X11FileDialog
     @programs = kde ? ["kdialog", "zenity"] : ["zenity", "kdialog"]
   end
 
+  # What the loop polls: the bus, or the program's output.
+  pub def fd : Int32
+    b = @bus
+    b ? b.fd : @out
+  end
+
   # Starts the dialog; why, when there is no way to.
   pub def open : String?
-    log_in ? nil : open_program
+    b = SessionBus.new(version_calls)
+    return open_program unless b.open
+    @bus = b
+    nil
   end
 
   # The portal has not answered in time: on to the programs.
   pub def late : Nil
-    fall_back if @fd >= 0 && (@stage.login? || @stage.version?)
+    fall_back if @bus && @stage.version?
   end
 
   # Ends the dialog without an answer. The portal closes it when its caller goes.
   pub def close : Nil
-    LibX11.close(@fd) if @fd >= 0
-    @fd = -1
+    if b = @bus
+      b.close
+      @bus = nil
+    end
+    LibX11.close(@out) if @out >= 0
+    @out = -1
     return if @pid == 0
     LibX11.kill(@pid, SIGKILL)
     reap
@@ -75,108 +80,37 @@ pub class X11FileDialog
 
   # Takes what has arrived.
   pub def pump : Nil
-    over = false
-    buf = uninitialized StaticArray(UInt8, 4096)
-    while !over && readable?
-      n = LibX11.read(@fd, pointerof(buf).as(UInt8*), 4096_u64)
-      n.to_i.times { |i| @in << buf[i] }
-      over = n == 0
+    if b = @bus
+      hear(b)
+    elsif @out >= 0 && read_ready(@out, @in)
+      program_ended
     end
-    return if @fd < 0
-    if @stage.program?
-      program_ended if over
-    else
-      hear(over)
-    end
-  end
-
-  def readable? : Bool
-    p = LibX11::Pollfd.new
-    p.fd = @fd
-    p.events = POLLIN
-    p.revents = 0_i16
-    LibX11.poll(pointerof(p), 1_u64, 0) > 0
   end
 
   # ---- the portal
 
-  def log_in : Bool
-    address = ENV["DBUS_SESSION_BUS_ADDRESS"]?
-    if address.nil? || address.empty?
-      dir = ENV["XDG_RUNTIME_DIR"]?
-      address = dir ? "unix:path=#{dir}/bus" : ""
-    end
-    bus_sockets(address).each do |name|
-      @fd = connect(name)
-      next if @fd < 0
-      # The user id's digits, as hex.
-      hex = String.build { |s| LibX11.getuid.to_s.each_char { |c| s << '3' << c } }
-      return true if say("\0AUTH EXTERNAL #{hex}\r\n")
-      close
-    end
-    false
-  end
-
-  def connect(name : String) : Int32
-    return -1 if name.bytesize > 107
-    # sockaddr_un: the family, then the path with its NUL, or an abstract name without one.
-    addr = StaticArray(UInt8, 110).new(0_u8)
-    addr[0] = AF_UNIX.to_u8
-    name.bytesize.times { |i| addr[2 + i] = name.byte_at(i) }
-    len = 2 + name.bytesize + (name.starts_with?("\0") ? 0 : 1)
-    fd = LibX11.socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0)
-    return fd if fd < 0 || LibX11.connect(fd, pointerof(addr).as(Void*), len.to_u32) == 0
-    LibX11.close(fd)
-    -1
-  end
-
-  def say(s : String) : Bool
-    LibX11.send(@fd, s.to_unsafe.as(Void*), s.bytesize.to_u64, MSG_NOSIGNAL) == s.bytesize
-  end
-
-  def say(b : Array(UInt8)) : Bool
-    LibX11.send(@fd, b.to_unsafe.as(Void*), b.size.to_u64, MSG_NOSIGNAL) == b.size
-  end
-
-  def hear(over : Bool) : Nil
-    if @stage.login?
-      line = String.new(@in)
-      if line.ends_with?("\r\n")
-        @in.clear
-        return fall_back unless line.starts_with?("OK ") && ask_version
-      end
-    end
-    n = 0
-    until @stage.login? || (n = message_size(@in)) <= 0
-      m = DbusMessage.new(@in[0, n])
-      @in = @in[n, @in.size]
-      handle(m)
+  def hear(b : SessionBus) : Nil
+    b.read
+    while m = b.next_message
+      handle(b, m)
       # Answered, or a program took over.
-      return if @fd < 0 || @stage.program?
+      return unless @bus
     end
-    return unless over || n < 0
+    return unless b.lost
     @stage.portal? ? finish([] of String, "lost the connection to xdg-desktop-portal") : fall_back
   end
 
-  def ask_version : Bool
-    @stage = Stage::Version
-    from_portal = DbusWriter.new
-    from_portal.string("type='signal',sender='#{PORTAL}',interface='org.freedesktop.portal.Request',member='Response'")
-    # A portal that dies while its dialog is open never answers.
-    gone = DbusWriter.new
-    gone.string("type='signal',sender='#{BUS}',member='NameOwnerChanged',arg0='#{PORTAL}'")
+  def version_calls : Array(UInt8)
     version = DbusWriter.new
     version.string(FILE_CHOOSER)
     version.string("version")
-    b = "BEGIN\r\n".bytes
-    b.concat(dbus_call(1_u32, BUS, "/org/freedesktop/DBus", BUS, "Hello", "", DbusWriter.new))
-    b.concat(dbus_call(2_u32, BUS, "/org/freedesktop/DBus", BUS, "AddMatch", "s", from_portal))
-    b.concat(dbus_call(3_u32, BUS, "/org/freedesktop/DBus", BUS, "AddMatch", "s", gone))
+    b = match_call(2_u32, "type='signal',sender='#{PORTAL}',interface='org.freedesktop.portal.Request',member='Response'")
+    # A portal that dies while its dialog is open never answers.
+    b.concat(match_call(3_u32, "type='signal',sender='#{BUS}',member='NameOwnerChanged',arg0='#{PORTAL}'"))
     b.concat(dbus_call(VERSION_CALL, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", version))
-    say(b)
   end
 
-  def handle(m : DbusMessage) : Nil
+  def handle(b : SessionBus, m : DbusMessage) : Nil
     if @stage.version?
       return unless m.reply_to == VERSION_CALL
       m.body.signature # of the variant
@@ -184,7 +118,7 @@ pub class X11FileDialog
       # Folders came with version 3.
       return fall_back if version < (@r.ask.folder? ? 3_u32 : 1_u32)
       @stage = Stage::Portal
-      fall_back unless say(portal_call(DIALOG_CALL, @window, @r))
+      fall_back unless b.say(portal_call(DIALOG_CALL, @window, @r))
     elsif m.reply_to == DIALOG_CALL
       return fall_back if m.type == ERROR
       # Portals before 0.9 name the request themselves.
@@ -236,7 +170,7 @@ pub class X11FileDialog
     LibX11.close(pipe[1])
     if ok
       @pid = pid
-      @fd = pipe[0]
+      @out = pipe[0]
     else
       LibX11.close(pipe[0])
     end
@@ -279,7 +213,10 @@ pub class X11FileDialog
   @r : FileRequest
   @done : (Array(String), String) -> Nil
   @stage : Stage
-  # Read and not handled yet.
+  # The bus, while the portal is asked.
+  @bus : SessionBus?
+  # The program's output, or -1, and what it has printed.
+  @out : Int32
   @in : Array(UInt8)
   @handle : String
   # The program running, or 0.

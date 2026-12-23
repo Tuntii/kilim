@@ -1,0 +1,112 @@
+# The session bus of the Linux smoke tests: a socket that takes one caller, whose words the
+# test reads and answers.
+
+@[Unsafe("serves a Unix socket through libc")]
+module examples/stand_in_bus
+
+import std/static_array
+import kilim/x11::*
+import kilim/dbus::*
+import kilim/testing::{expect}
+
+SOCK_NONBLOCK = 0x800
+
+# Listens where DBUS_SESSION_BUS_ADDRESS points from here on.
+pub def stand_in_socket : Int32
+  server = LibX11.socket(1, 1 | SOCK_NONBLOCK, 0)
+  # sockaddr_un: AF_UNIX, then an abstract name.
+  name = "\0kilim-smoke"
+  addr = StaticArray(UInt8, 110).new(0_u8)
+  addr[0] = 1_u8
+  name.bytesize.times { |i| addr[2 + i] = name.byte_at(i) }
+  ok = LibX11.bind(server, pointerof(addr).as(Void*), (2 + name.bytesize).to_u32) == 0
+  expect(ok && LibX11.listen(server, 1) == 0, "the stand-in bus could not listen")
+  ENV["DBUS_SESSION_BUS_ADDRESS"] = "unix:abstract=kilim-smoke"
+  server
+end
+
+pub class StandInBus
+  # The caller, -1 until it is there.
+  getter client : Int32
+  # The caller has gone.
+  getter left : Bool = false
+
+  def initialize(@server : Int32, @client : Int32 = -1)
+  end
+
+  # What the caller has sent since the last time, empty for nothing.
+  pub def hear : Array(UInt8)
+    @client = LibX11.accept4(@server, Pointer(Void).new(0_u64), Pointer(UInt32).new(0_u64), SOCK_NONBLOCK) if @client < 0
+    buf = uninitialized StaticArray(UInt8, 4096)
+    n = LibX11.read(@client, pointerof(buf).as(UInt8*), 4096_u64).to_i
+    @left = true if n == 0
+    n <= 0 ? [] of UInt8 : Array(UInt8).new(n) { |i| buf[i] }
+  end
+
+  pub def say(b : Array(UInt8)) : Nil
+    LibX11.write(@client, b.to_unsafe, b.size.to_u64)
+  end
+
+  # The answer to the caller's log-in.
+  pub def welcome : Nil
+    say("OK 0\r\n".bytes)
+  end
+
+  pub def reply(to : UInt32, sig : String, body : DbusWriter) : Nil
+    send(METHOD_RETURN, sig, body) do |w|
+      w.align(8)
+      w.byte(5_u8)
+      w.signature("u")
+      w.u32(to)
+    end
+  end
+
+  # An error in answer to a call.
+  pub def refuse(to : UInt32) : Nil
+    send(ERROR, "", DbusWriter.new) do |w|
+      w.field(4_u8, "s", "org.freedesktop.DBus.Error.ServiceUnknown")
+      w.align(8)
+      w.byte(5_u8)
+      w.signature("u")
+      w.u32(to)
+    end
+  end
+
+  pub def signal(path : String, member : String, sig : String, body : DbusWriter) : Nil
+    send(SIGNAL, sig, body) do |w|
+      w.field(1_u8, "o", path)
+      w.field(3_u8, "s", member)
+    end
+  end
+
+  # A question to the caller.
+  pub def call(member : String, sig : String, body : DbusWriter) : Nil
+    send(METHOD_CALL, sig, body) do |w|
+      w.field(1_u8, "o", "/org/a11y/atspi/accessible/root")
+      w.field(3_u8, "s", member)
+      w.field(7_u8, "s", ":1.0")
+    end
+  end
+
+  # The block writes the header fields but the body's signature.
+  def send(type : UInt8, sig : String, body : DbusWriter, & : DbusWriter -> Nil) : Nil
+    w = DbusWriter.new
+    [108_u8, type, 0_u8, 1_u8].each { |b| w.byte(b) }
+    w.u32(body.bytes.size.to_u32)
+    w.u32(1_u32)
+    w.array(8) do
+      yield w
+      w.field(8_u8, "g", sig) unless sig.empty?
+    end
+    w.align(8)
+    w.bytes.concat(body.bytes)
+    say(w.bytes)
+  end
+
+  pub def close : Nil
+    LibX11.close(@client) if @client >= 0
+    LibX11.close(@server)
+  end
+
+  @server : Int32
+end

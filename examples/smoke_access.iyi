@@ -1,0 +1,31 @@
+# A window for scripts/access_client.ps1, which reads it as a screen reader does. It says
+# what the app hears of, and closes by itself after a minute.
+
+module examples/smoke_access
+
+import kilim
+import kilim/widget::{Widget}
+import kilim/list_view::{ListRow}
+import kilim/win_access::{held}
+
+def main : Nil
+  say = ->(s : String) { STDOUT.puts s; STDOUT.flush; nil }
+  tasks = Kilim.list_view(on_select: ->(i : Int32) { say.call("row #{i}"); nil })
+  tasks.rows = [ListRow.new("Today", header: true), ListRow.new("Write the docs", "kilim"), ListRow.new("Ship it"), ListRow.new("Rest")]
+  tasks.spoken_name = "Tasks"
+  name = Kilim.textbox("Your name", on_change: ->(s : String) { say.call("name #{s}"); nil })
+  size = Kilim.number(12, min: 6, max: 72, on_change: ->(v : Float64) { say.call("size #{v}"); nil })
+  win = Kilim.window("Access", 420, 380, Kilim.column([
+    Kilim.button("Save", on_click: -> { say.call("saved"); nil }),
+    Kilim.button("Undo", disabled: true),
+    Kilim.checkbox("Start with Windows", on_change: ->(on : Bool) { say.call("start #{on}"); nil }),
+    Kilim.form(["Name", "Font size"], [name, size] of Widget),
+    tasks,
+  ] of Widget, padding: 12, spacing: 8))
+  name.text = "loser"
+  win.after(60_000) { win.close; nil }
+  win.run
+  say.call("Windows still holds #{held}")
+end
+
+main

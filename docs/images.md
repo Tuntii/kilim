@@ -19,8 +19,11 @@ kept and centred. It asks for `size` if given, else for the image's own size.
 
 All three answer `nil` for data they cannot use. The JPEG decoder reads
 baseline and extended sequential files (8-bit, one to four components, any
-sampling, restart markers); progressive, lossless and arithmetic-coded files
-answer `nil`. A damaged or cut file answers `nil` or a picture, never a crash.
+sampling, restart markers) in grey, YCbCr, RGB, CMYK or YCCK. Inks are turned
+into RGB by a simple rule, without the file's colour profile, so a photo made
+for print may look a little stronger than in a photo editor. Progressive,
+lossless and arithmetic-coded files answer `nil`. A damaged or cut file
+answers `nil` or a picture, never a crash.
 
 ## Copies for painting
 

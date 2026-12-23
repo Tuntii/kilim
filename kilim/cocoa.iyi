@@ -128,6 +128,12 @@ lib ::LibMac
   fun CTFontGetLeading(font : Void*) : Float64
   fun CTLineCreateWithAttributedString(s : Void*) : Void*
   fun CTLineGetTypographicBounds(line : Void*, ascent : Float64*, descent : Float64*, leading : Float64*) : Float64
+  # Returns a CGRect, which x86-64 writes where a hidden first argument says.
+  {% if flag?(:x86_64) %}
+    fun CTLineGetBoundsWithOptions(out : CGRect*, line : Void*, options : UInt64) : Void*
+  {% else %}
+    fun CTLineGetBoundsWithOptions(line : Void*, options : UInt64) : CGRect
+  {% end %}
   fun CTLineDraw(line : Void*, ctx : Void*) : Void
 
   $ct_font_attribute_name = kCTFontAttributeName : Void*
@@ -302,6 +308,18 @@ pub def get_rect(obj : Void*, name : String, location : UInt64, length : UInt64,
     out
   {% else %}
     msg(Proc(Void*, Void*, UInt64, UInt64, Void*, LibMac::CGRect)).call(obj, sel(name), location, length, p)
+  {% end %}
+end
+
+# The box around the outlines of a line's glyphs, from the start of its baseline, y up.
+pub def glyph_bounds(line : Void*) : LibMac::CGRect
+  # kCTLineBoundsUseGlyphPathBounds
+  {% if flag?(:x86_64) %}
+    out = LibMac::CGRect.new
+    LibMac.CTLineGetBoundsWithOptions(pointerof(out), line, 8_u64)
+    out
+  {% else %}
+    LibMac.CTLineGetBoundsWithOptions(line, 8_u64)
   {% end %}
 end
 

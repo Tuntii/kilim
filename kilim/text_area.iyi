@@ -99,6 +99,10 @@ pub class TextArea < Widget
     Size.new(style.min_width, style.height)
   end
 
+  pub def text_middle(c : Canvas) : Float32
+    bounds.y + style.padding.t + c.line_height / 2
+  end
+
   # Rewraps only when the width changed; edits rewrap on their own.
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r

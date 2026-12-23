@@ -76,6 +76,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+          sudo apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput
       # The last line, without a CR: what the program printed, not the build's output.
       - name: Backend name
         shell: bash
@@ -111,6 +112,20 @@ jobs:
         env:
           KILIM_SELFTEST: todo_win32.bmp
         run: iyi run examples/todo.iyi
+      - name: Read by a screen reader's client (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          iyi build examples/smoke_access.iyi -o smoke_access
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/access_client.ps1 ./smoke_access.exe
+      # Everything it asks for has to come with Windows, or it does not start.
+      - name: DLLs of a sample (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          iyi build --release examples/todo.iyi -o todo_dlls
+          objdump -p todo_dlls.exe | sed -n 's/.*DLL Name: //p' | sort -f | tee dlls.txt
+          grep -qi "^user32.dll" dlls.txt
+          ! grep -i "vcruntime\|msvcp" dlls.txt
       - name: Benchmarks (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -129,6 +144,12 @@ jobs:
         run: |
           iyi build examples/smoke_x11.iyi -o smoke_x11
           timeout 120 ${{ matrix.wrap }} ./smoke_x11
+      # Xvfb's mouse has no wheel axis, so this one runs on Xorg, with a mouse made for it.
+      - name: Scroll smoke (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          iyi build examples/smoke_scroll.iyi -o smoke_scroll
+          sh scripts/real-x.sh ./smoke_scroll
       - name: Todo self-test (Linux)
         if: runner.os == 'Linux'
         env:
@@ -170,6 +191,41 @@ jobs:
             smoke_x11.bmp
             todo_x11.bmp
           if-no-files-found: warn
+
+  # A pull request against the master it would be merged into, both built and measured on
+  # one runner: from one runner to the next the same code differs up to four times. Red
+  # when a case got slower than scripts/bench_compare.py allows.
+  slowdown:
+    name: slowdown check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The merge commit GitHub tests, and its first parent: master.
+          fetch-depth: 2
+      - name: Install iyi
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The pull request's benchmarks on both sides, unless master's kilim cannot build them.
+      - name: Build both
+        run: |
+          python3 scripts/bench_compare.py --self-test
+          iyi build bench/core.iyi -o ../after
+          git worktree add ../master HEAD^1
+          cp bench/*.iyi ../master/bench/
+          cd ../master
+          iyi build bench/core.iyi -o ../before || { git checkout bench; iyi build bench/core.iyi -o ../before; }
+      - name: Compare
+        shell: bash
+        run: python3 scripts/bench_compare.py ../before ../after | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Linux arm64 and Intel macOS: iyi ships no compiler for them, so a runner that has one
   # cross-compiles every test and example (scripts/cross-build.sh) and the target runner

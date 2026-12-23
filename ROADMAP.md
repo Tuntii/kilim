@@ -66,8 +66,8 @@ what was planned up to July 2027. What shipped, release by release, is under
   test on each platform, and nothing to install or ship beside the app.
 - **Five platforms:** Windows x86-64, Linux x86-64, Linux arm64, macOS arm64
   and macOS x86-64.
-- **Everything runs in CI**, on every platform, including benchmarks with a
-  regression gate from January 2027.
+- **Everything runs in CI**, on every platform, including the benchmarks; a pull
+  request that makes kilim slower turns red.
 - **Performance comes before new features**, so the first two months are
   fixes and speed.
 
@@ -123,11 +123,10 @@ month whose items run out early starts the next one.
 
 ### January 2027: performance gaps and CI
 
-1. ci: benchmark regression gate (median of several runs, agreed threshold).
-2. ci: benchmarks from all five platforms in one summary.
-3. test: invalidation and dirty-rectangle tests for every widget.
-4. docs: a performance guide for app authors.
-5. docs: a platform support table.
+1. ci: benchmarks from all five platforms in one summary.
+2. test: invalidation and dirty-rectangle tests for every widget.
+3. docs: a performance guide for app authors.
+4. docs: a platform support table.
 
 ### February 2027: text input complete
 
@@ -147,13 +146,11 @@ month whose items run out early starts the next one.
 1. feat: styled text spans (bold, italic, colour, monospace).
 2. feat: a rich label that wraps styled spans.
 3. feat: links in rich text (click, hover cursor, keyboard).
-4. feat: a Markdown view (headings, lists, emphasis, code, links), for loser's
-   notes.
-5. feat: selection and copy in rich text and the Markdown view.
-6. feat: an italic Kilim Sans next to the regular and the bold.
-7. perf: cache laid-out rich text.
-8. test: rich text on every backend.
-9. example: a Markdown viewer.
+4. feat: selection and copy in rich text.
+5. feat: an italic Kilim Sans next to the regular and the bold.
+6. perf: cache laid-out rich text.
+7. test: rich text on every backend.
+8. example: a Markdown viewer.
 
 ### April 2027: layout and theming
 
@@ -162,15 +159,14 @@ month whose items run out early starts the next one.
 3. feat: a grid container.
 4. feat: a stack container (children on top of each other).
 5. feat: follow the system's light or dark setting by itself (today an app
-   asks `system_dark?`).
+   asks `system_dark?` and sets `on_system_dark`).
 6. docs: a theming guide.
 
 ### May 2027: widgets
 
-1. feat: number field.
-2. feat: spinner.
-3. feat: tooltip and toast notifications.
-4. example: a widget gallery.
+1. feat: spinner.
+2. feat: tooltip and toast notifications.
+3. example: a widget gallery.
 
 ### June 2027: lists and data
 
@@ -180,14 +176,12 @@ month whose items run out early starts the next one.
 3. feat: a table with columns.
 4. feat: resizable and sortable columns.
 5. feat: tree view.
-6. feat: split pane.
-7. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
-8. example: a file-browser style app.
+6. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
+7. example: a file-browser style app.
 
 ### July 2027: pickers
 
 1. feat: date picker.
-2. feat: colour picker.
 
 ### August 2027: app features
 

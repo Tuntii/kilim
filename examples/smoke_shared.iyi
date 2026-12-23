@@ -1,12 +1,28 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, and the list they drag a row of.
+# turns, the list they drag a row of, a number field held on its arrow, that text which
+# changes leaves nothing behind, and the colours of a colour picker.
 
 module examples/smoke_shared
 
 import std/time::{Time}
+import kilim/box::{Box, Axis}
+import kilim/button::{Button}
+import kilim/canvas::{Canvas, Color, Font}
+import kilim/checkbox::{Checkbox}
+import kilim/color_field::{ColorField, Picker}
+import kilim/css::{Stylesheet}
+import kilim/dropdown::{Dropdown}
+import kilim/event::*
+import kilim/geom::{Rect}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
-import kilim/widget::{DragData, Sizing}
+import kilim/number_field::{NumberField}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
+import kilim/testing::{MemoryClipboard}
+import kilim/toggle::{Toggle}
+import kilim/ui::{Ui}
+import kilim/widget::{DragData, Sizing, Widget}
 import kilim/window::{Window}
 
 # Counts the run loop's passes: it hands over inbox values once in each.
@@ -32,6 +48,77 @@ pub def restless_loop : String?
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
 end
 
+# A number field in a window: what is typed, an arrow held for 900 ms of the window's own
+# timers, and a text it does not take, said to a screen reader. What is wrong, or nil.
+pub def wrong_number : String?
+  f = NumberField.new(12.0, 6.0, 72.0, 0.5)
+  w = Window.new("smoke number", 240, 120, Box.new(Axis::Column, [f, Label.new("number")] of Widget), show: false)
+  w.step
+  w.ui.focus(f)
+  type = ->(s : String) do
+    w.inject KeyDown.new(Key::A, Mods.new(false, true))
+    w.inject TextInput.new(s)
+    w.inject KeyDown.new(Key::Enter, Mods.new)
+    w.step
+  end
+  type.call("7,5")
+  wrong = "7,5 was read as #{f.value}" if f.value != 7.5
+  b = f.bounds
+  w.inject MouseDown.new(b.x + b.w - 8, b.y + 6, MouseButton::Left)
+  w.after(900) do
+    w.inject MouseUp.new(b.x + b.w - 8, b.y + 6, MouseButton::Left)
+    type.call("73")
+    wrong = "nothing told about 73" if w.ui.told.nil?
+    # The announcement goes out in the passes that follow.
+    w.after(200) { w.close; nil }
+    nil
+  end
+  w.run
+  puts "number field: #{f.value} after an arrow was held for 900 ms"
+  # One step at once and one every 50 ms from 400 ms on; a busy machine makes fewer.
+  wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 9.5 || f.value > 15
+  wrong
+end
+
+# One of each widget that is as wide as its text.
+def worded : Array(Widget)
+  [Dropdown.new(["Doing", "In progress"], 0), Button.new("In progress"), Checkbox.new("In progress"), Toggle.new("In progress"),
+   RadioGroup.new(["Doing", "In progress"], 0), Tabs.new(["In progress"], [Label.new("Doing")] of Widget), Label.new("In progress"),
+   Label.new("In progress", font: Font.new(28_f32, true))] of Widget
+end
+
+# Each in a row of its own, which leaves it its width.
+def in_rows(ws : Array(Widget)) : Array(Widget)
+  ws.map { |x| Box.new(Axis::Row, [x]).as(Widget) }
+end
+
+# The widgets that come into a window which has drawn their texts are as wide as those a
+# window starts with. What is wrong, or nil.
+pub def sizes_off : String?
+  first = worded
+  w = Window.new("smoke sizes", 400, 400, Box.new(Axis::Column, in_rows(first)))
+  w.step
+  want = first.map { |x| x.bounds.w }
+  w.close
+  # "In progress" in a font of 14 px, and what a widget has around it.
+  want.each_with_index { |n, i| return "#{first[i].style_type} is #{n} wide" if n < 45 || n > (i == 7 ? 300 : 180) }
+
+  # A list measures its texts as it draws them, one after the other's ink; a label before.
+  list = ListView.new
+  list.rows = ["Search", "Doing", "In progress"].map { |s| ListRow.new(s) }
+  list.sizing = Sizing.fixed(90_f32)
+  page = Box.new(Axis::Column, [Label.new("Search"), list] of Widget)
+  w = Window.new("smoke sizes", 400, 500, page)
+  w.step
+  late = worded
+  in_rows(late).each { |x| page.add(x) }
+  w.step
+  got = late.map { |x| x.bounds.w }
+  w.close
+  puts "widths: #{got}"
+  got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
+end
+
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's
 # bottom goes to index 2, which adds "r0 2" to drops.
 pub def drag_list(drops : Array(String)) : ListView
@@ -42,4 +129,88 @@ pub def drag_list(drops : Array(String)) : ListView
   list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
   list.sizing = Sizing.fixed(60_f32)
   list
+end
+
+# Marks piled under and over a letter, and Burmese: glyphs that reach out of their line.
+TALL_TEXTS = ["Z\u0349\u035a\u032f\u031e\u0320\u034d\u0332", "Z\u0306\u0302\u030c\u0303\u0308\u0304", "မြန်မာဘာသာ က္ကြွ"]
+# And one that goes past both its ends by itself: far enough to see in a large font.
+WIDE_TEXTS = ["ĩ"]
+
+# A label of such a text becomes "." by a partial repaint. What stays of the text, which a
+# repaint of the whole surface takes away, or nil. The block paints on c, 240x120, and
+# gives its pixels: a window would repaint all of itself to be read.
+pub def text_left(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  wrong = nil
+  fonts = [Font.new, Font.new(15_f32, true), Font.new(15_f32, spacing: 4_f32), Font.new(15_f32, leading: 9_f32), Font.new(15_f32, italic: true)]
+  large = [Font.new(200_f32), Font.new(200_f32, true), Font.new(200_f32, italic: true)]
+  (fonts + large).each_with_index do |font, k|
+    (k < fonts.size ? TALL_TEXTS : WIDE_TEXTS).each_with_index do |s, i|
+      label = Label.new(s)
+      label.font = font
+      ui = Ui.new(Box.new(Axis::Column, [Label.new(" "), label] of Widget, padding: 12_f32), c, MemoryClipboard.new)
+      ui.resize(240_f32, 120_f32)
+      partial = yield -> do
+        ui.prepare
+        ui.paint_damage
+        label.text = "."
+        ui.prepare
+        ui.paint_damage
+        nil
+      end
+      whole = yield -> do
+        ui.repaint_all
+        ui.frame
+        nil
+      end
+      n = 0
+      whole.each_with_index { |p, at| n += 1 unless partial[at] == p }
+      puts "text #{i} in font #{k}: #{n} pixels left" if n > 0
+      wrong = "#{n} pixels of text #{i} in font #{k} stay after it changed" if n > 0
+    end
+  end
+  wrong
+end
+
+# What is wrong with the colours an open picker shows, or nil: gradients with a clear end one
+# over the other, and the board under what is not solid. The block is as text_left's.
+pub def picker_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  f = ColorField.new(Color.hex("#40804080"), true)
+  ui = Ui.new(Box.new(Axis::Column, [f] of Widget), c, MemoryClipboard.new)
+  sheet = Stylesheet.parse("color-field::swatch { radius: 0; border-width: 0; } color-picker { padding: 4; gap: 4; } " \
+                           "color-picker::plane { width: 120; height: 36; radius: 0; } color-picker::bar { radius: 0; }")
+  return sheet.to_s unless sheet.is_a?(Stylesheet)
+  ui.stylesheet = sheet
+  ui.resize(240_f32, 120_f32)
+  px = yield -> do
+    ui.frame
+    ui.focus(f)
+    ui.dispatch KeyDown.new(Key::Down, Mods.new)
+    ui.repaint_all
+    ui.frame
+    nil
+  end
+  p = ui.overlay
+  return "Down opened no picker" unless p.is_a?(Picker)
+  r = p.plane
+  hue = p.bar(0)
+  solid = p.bar(1)
+  wrong = nil
+  [{"white", r.x, r.y, "#ffffff"}, {"half the colour", r.x + 60, r.y, "#80ff80"}, {"the hue", r.x + 119, r.y, "#00ff00"},
+   {"half as bright", r.x + 119, r.y + 18, "#008000"}, {"black", r.x, r.y + 35, "#000000"}, {"black, too", r.x + 119, r.y + 35, "#000000"},
+   {"yellow", hue.x + 20, hue.y + 6, "#ffff00"}, {"blue", hue.x + 80, hue.y + 6, "#0000ff"},
+   {"the board", solid.x, solid.y + 2, "#ffffff"}, {"its grey", solid.x + 8, solid.y + 2, "#c3c7c3"}, {"the solid end", solid.x + 119, solid.y + 2, "#408040"},
+   {"the swatch", f.bounds.x + f.bounds.w - 21, f.bounds.y + 9, "#9fbf9f"}].each do |what, x, y, want|
+    at = px[y.to_i * 240 + x.to_i]
+    w = Color.hex(want)
+    # A pixel is up to half a step of the gradient off: 7 of 255.
+    off = {16 => w.r, 8 => w.g, 0 => w.b}.any? { |shift, v| (((at >> shift) & 0xFF_u32).to_i - v.to_i).abs > 12 }
+    wrong = "#{what} is #{(at & 0xFFFFFF_u32).to_s(16)} in the picker, not #{want}" if off
+    puts wrong if off
+  end
+  wrong
+end
+
+# text_left, then picker_off.
+pub def ink_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint }
 end

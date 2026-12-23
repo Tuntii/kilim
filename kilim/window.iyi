@@ -1,30 +1,25 @@
 # The platform window. On Windows it is the native backend (Win32 + Direct2D +
 # DirectWrite), on macOS the native AppKit + CoreGraphics + CoreText one, and on Linux
 # the native X11 one (Xlib + Cairo + FreeType + HarfBuzz).
-# shortcut: iyi cannot re-export a class under a short name, so Window subclasses
-# the chosen backend; once `pub alias` works across modules, alias it instead.
 
 module kilim/window
 
 {% if flag?(:win32) %}
-  import kilim/win_window::{WinWindow}
+  pub import kilim/win_window
 
   pub BACKEND = "win32"
 
-  pub class Window < WinWindow
-  end
+  pub alias Window = Kilim::WinWindow::WinWindow
 {% elsif flag?(:darwin) %}
-  import kilim/mac_window::{MacWindow}
+  pub import kilim/mac_window
 
   pub BACKEND = "cocoa"
 
-  pub class Window < MacWindow
-  end
+  pub alias Window = Kilim::MacWindow::MacWindow
 {% else %}
-  import kilim/x11_window::{X11Window}
+  pub import kilim/x11_window
 
   pub BACKEND = "x11"
 
-  pub class Window < X11Window
-  end
+  pub alias Window = Kilim::X11Window::X11Window
 {% end %}

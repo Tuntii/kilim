@@ -10,7 +10,7 @@ import kilim/x11::*
 import kilim/theme::*
 import kilim/geom::{Rect, Size}
 import kilim/face::{Face, KILIM_SANS}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/clipboard::{Clipboard}
@@ -29,8 +29,9 @@ def x11_fatal(why : String) : NoReturn
   exit 1
 end
 
-# One font: a FreeType face over a Face's data at one pixel size, Cairo's face
-# over it (drawing) and HarfBuzz's (shaping). Bold is synthesized if the Face has none:
+# One font: a Face's data at one pixel size, for Cairo (drawing) and for HarfBuzz
+# (shaping). Each has a FreeType face of its own: Cairo sizes its one as it needs, and
+# leaves it at another size after cairo_glyph_extents. Bold is synthesized if the Face has none:
 # Cairo emboldens the outlines, which FreeType widens by `extra` (26.6) per glyph, so
 # the advances HarfBuzz gives grow by that much too.
 class FtFont
@@ -40,6 +41,7 @@ class FtFont
   getter size : Float32
   getter synthetic : Bool
   getter source : Face
+  # HarfBuzz's.
   getter face : Void*
   getter cairo_face : Void*
   getter hb_font : Void*
@@ -55,17 +57,18 @@ class FtFont
       @source = KILIM_SANS
       face = FtFont.open(@source.cut(bold))
     end
-    x11_fatal("FT_New_Memory_Face") if face.address == 0
+    drawn = FtFont.open(@source.cut(bold))
+    x11_fatal("FT_New_Memory_Face") if face.address == 0 || drawn.address == 0
     @synthetic = bold && @source.bold.nil?
     @face = face
     @px = (@size * density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
-    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(@face, 0)
+    @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(drawn, 0)
     LibX11.cairo_ft_font_face_set_synthesize(@cairo_face, 1_u32) if @synthetic
     # Cairo keeps faces it may need again and knows them by the FT_Face's address. Freed
     # by us, that address could come back as another font, drawn with this one's glyphs.
     # The key is any address of ours.
-    LibX11.cairo_font_face_set_user_data(@cairo_face, @@ft, @face, ->(f : Void*) do
+    LibX11.cairo_font_face_set_user_data(@cairo_face, @@ft, drawn, ->(f : Void*) do
       LibX11.FT_Done_Face(f)
       nil
     end)
@@ -98,6 +101,7 @@ class FtFont
   # Once no context uses the Cairo face.
   def free : Nil
     LibX11.hb_font_destroy(@hb_font)
+    LibX11.FT_Done_Face(@face)
     LibX11.cairo_font_face_destroy(@cairo_face)
   end
 end
@@ -205,15 +209,41 @@ pub class X11Canvas < Canvas
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ft(font)
+    return unless cnt = place(s, f, (x * @density).round.to_f64, (y * @density).round.to_f64)
+    color(c)
+    px = f.px.to_f64
+    if font.italic
+      lean = [px, 0.0, -px * SLANT, px, 0.0, 0.0]
+      LibX11.cairo_set_font_matrix(@cr, lean.to_unsafe)
+    end
+    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+    LibX11.cairo_set_font_size(@cr, px) if font.italic
+  end
+
+  pub def text_ink(s : String, font : Font) : Rect
+    if r = known_ink(s, font, font.face || @font.source)
+      return r
+    end
+    none = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
+    return none unless cnt = place(s, ft(font), 0.0, 0.0)
+    ext = Pointer(Float64).malloc(6_u64)
+    LibX11.cairo_glyph_extents(@cr, @glyphs, cnt, ext)
+    return none unless ext[2] > 0 && ext[3] > 0
+    d = @density.to_f64
+    Rect.new(((@glyphs[1] + ext[0]) / d).to_f32, ((@glyphs[2] + ext[1]) / d).to_f32, (ext[2] / d).to_f32, (ext[3] / d).to_f32)
+  end
+
+  # Fills @glyphs with s in f, its line's top left at (pen, top) in pixels, and sets f.
+  # How many there are; nil: none.
+  def place(s : String, f : FtFont, pen : Float64, top : Float64) : Int32?
     run = shaped(s, f)
     cnt = run.size // 3
-    return if cnt == 0
+    return nil if cnt == 0
     if cnt > @glyph_cap
       @glyph_cap = cnt * 2
       @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64)
     end
-    pen = (x * @density).round.to_f64
-    base = (y * @density).round.to_f64 + f.ascent
+    base = top + f.ascent
     i = 0
     while i < run.size
       @glyphs[i] = run.unsafe_fetch(i)
@@ -221,9 +251,8 @@ pub class X11Canvas < Canvas
       @glyphs[i + 2] = base + run.unsafe_fetch(i + 2)
       i += 3
     end
-    color(c)
     use(f)
-    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+    cnt
   end
 
   # s shaped in f: for each glyph its index (a UInt64's bits, as cairo_glyph_t has it)
@@ -516,18 +545,40 @@ end
 # The CLIPBOARD selection through X11, owner-served: `set` keeps the UTF-8 bytes and
 # owns the selection; requesters get them from `serve`. `win` is any window of `dpy`
 # (the app window in the backend; selections need a window to own them).
-# shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), one transfer
-# (no INCR), UTF8_STRING only; a get gives up after GET_TIMEOUT_MS.
+# Text over PART_BYTES goes in parts, one property after another (ICCCM's INCR).
+# shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), UTF8_STRING only;
+# a get gives up when the owner says nothing for GET_TIMEOUT_MS.
 # XEvent layout (LP64, UInt64 words): w[0] = type (low 32 bits). SelectionRequest:
 # w[3] display, w[4] owner, w[5] requestor, w[6] selection, w[7] target, w[8] property,
 # w[9] time. SelectionNotify: w[3] display, w[4] requestor, w[5] selection, w[6] target,
-# w[7] property, w[8] time.
+# w[7] property, w[8] time. PropertyNotify: w[4] window, w[5] atom, w[7] state (low 32 bits).
 GET_TIMEOUT_MS = 700_u64
-# One transfer, either way: a longer text is refused (not cut mid-character), and a
-# property this big still fits a request (bigger would be BadLength, a fatal X error).
-CLIP_MAX_BYTES = 1_048_576
+# A property this big still fits a request (bigger would be BadLength, a fatal X error).
+PART_BYTES = 1_048_576
+# A longer text is not pasted at all, so that no owner can fill the memory.
+PASTE_MAX_BYTES = 67_108_864
+# A program that has not taken its next part for this long is taken for gone.
+SEND_TIMEOUT_MS = 10_000_u64
+PROPERTY_NOTIFY = 28
 SELECTION_REQUEST = 30
 SELECTION_NOTIFY = 31
+PROPERTY_CHANGE_MASK = 4194304_i64
+PROPERTY_DELETED = 1_u64
+POLLIN = 1_i16
+
+# A text on its way to another program's window, in parts.
+class Sending
+  getter win : UInt64
+  getter prop : UInt64
+  getter text : String
+  # How much of it is out; over the text's size once the empty last part is.
+  property at : Int32 = 0
+  property since : UInt64
+
+  def initialize(@win : UInt64, @prop : UInt64, @text : String)
+    @since = Time.monotonic_nanoseconds
+  end
+end
 
 pub class X11Clipboard < Clipboard
   def initialize(@dpy : Void*, @win : UInt64)
@@ -535,7 +586,9 @@ pub class X11Clipboard < Clipboard
     @utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
     @targets = LibX11.XInternAtom(@dpy, "TARGETS", 0)
     @prop = LibX11.XInternAtom(@dpy, "KILIM_SELECTION", 0)
+    @incr = LibX11.XInternAtom(@dpy, "INCR", 0)
     @text = ""
+    @sending = [] of Sending
     # shortcut: process-global handler. Xlib's default exits on any protocol error, and
     # serving a selection races with the requestor destroying its window (BadWindow) or
     # its property (BadValue). Those two are ignored; every other error exits like the
@@ -557,28 +610,61 @@ pub class X11Clipboard < Clipboard
   end
 
   pub def get : String
-    return "" if LibX11.XGetSelectionOwner(@dpy, @clipboard) == 0_u64
-    LibX11.XDeleteProperty(@dpy, @win, @prop)
-    # A late reply to an earlier, timed-out get must not answer this one.
-    stale = uninitialized LibX11::XEvent
-    while LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(stale)) != 0
-    end
-    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, @win, 0_u64)
-    LibX11.XSync(@dpy, 0)
-    deadline = Time.monotonic_nanoseconds + GET_TIMEOUT_MS * 1_000_000_u64
+    owner = LibX11.XGetSelectionOwner(@dpy, @clipboard)
+    return "" if owner == 0_u64
+    return @text if owner == @win
+    # A window for this one paste: what a late owner still sends to an earlier one is not
+    # taken for its answer.
+    win = LibX11.XCreateSimpleWindow(@dpy, @win, 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
+    LibX11.XSelectInput(@dpy, win, PROPERTY_CHANGE_MASK)
+    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, win, 0_u64)
+    text = receive(win)
+    LibX11.XDestroyWindow(@dpy, win)
+    text
+  end
+
+  # The text the owner puts on win, "" when it refuses, stops in the middle or sends too much.
+  def receive(win : UInt64) : String
     ev = uninitialized LibX11::XEvent
     w = pointerof(ev).as(UInt64*)
-    while Time.monotonic_nanoseconds < deadline
-      # Only these two types are taken off the queue; other events stay for the window loop.
-      if LibX11.XCheckTypedEvent(@dpy, SELECTION_REQUEST, pointerof(ev)) != 0
-        serve(pointerof(ev))
-      elsif LibX11.XCheckTypedEvent(@dpy, SELECTION_NOTIFY, pointerof(ev)) != 0
-        return w[7] == 0_u64 ? "" : read_property
-      else
-        LibX11.usleep(2000_u32)
-      end
+    return "" unless await(win, SELECTION_NOTIFY, pointerof(ev)) && w[7] != 0_u64
+    type, text = take(win)
+    return text || "" if type == @utf8
+    return "" if type != @incr
+    # Each part is there with a PropertyNotify, and asks for the next one by being deleted.
+    parts = [] of String
+    size = 0
+    while await(win, PROPERTY_NOTIFY, pointerof(ev))
+      type, text = take(win)
+      # The notice of a deletion, or of a part already taken.
+      next if type == 0_u64
+      return "" if type != @utf8 || text.nil?
+      return String.build { |b| parts.each { |s| b << s } } if text.empty?
+      size += text.bytesize
+      return "" if size > PASTE_MAX_BYTES
+      parts << text
     end
     ""
+  end
+
+  # Waits for win's next event of this type, GET_TIMEOUT_MS at most. Of the others only
+  # requests for our own text are taken off the queue; the rest stays for the window loop.
+  def await(win : UInt64, type : Int32, ev : LibX11::XEvent*) : Bool
+    deadline = Time.monotonic_nanoseconds + GET_TIMEOUT_MS * 1_000_000_u64
+    fd = LibX11::Pollfd.new
+    fd.fd = LibX11.XConnectionNumber(@dpy)
+    fd.events = POLLIN
+    while Time.monotonic_nanoseconds < deadline
+      return true if LibX11.XCheckTypedWindowEvent(@dpy, win, type, ev) != 0
+      if LibX11.XCheckTypedEvent(@dpy, SELECTION_REQUEST, ev) != 0
+        serve(ev)
+      else
+        # The checks have read all there was.
+        fd.revents = 0_i16
+        LibX11.poll(pointerof(fd), 1_u64, 50)
+      end
+    end
+    false
   end
 
   # Answers a SelectionRequest (the window loop calls this for event type 30 too).
@@ -594,9 +680,13 @@ pub class X11Clipboard < Clipboard
       atoms[0] = @targets
       atoms[1] = @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
-    elsif target == @utf8 && @text.bytesize > CLIP_MAX_BYTES
-      # Refused like an unknown target: the requestor gets property None.
-      prop = 0_u64
+    elsif target == @utf8 && @text.bytesize > PART_BYTES
+      now = Time.monotonic_nanoseconds
+      @sending = @sending.reject { |s| s.win == requestor && s.prop == prop || now - s.since > SEND_TIMEOUT_MS * 1_000_000_u64 }
+      @sending << Sending.new(requestor, prop, @text)
+      LibX11.XSelectInput(@dpy, requestor, PROPERTY_CHANGE_MASK)
+      size = @text.bytesize.to_u64
+      LibX11.XChangeProperty(@dpy, requestor, prop, @incr, 32, 0, pointerof(size).as(UInt8*), 1)
     elsif target == @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
     else
@@ -616,26 +706,40 @@ pub class X11Clipboard < Clipboard
     LibX11.XSync(@dpy, 0)
   end
 
-  # Reads (and deletes) our property once the owner has answered. One transfer of at most
-  # CLIP_MAX_BYTES; an INCR reply (type != UTF8_STRING) or a longer text (bytes left) yields "".
-  def read_property : String
+  # A PropertyNotify: a window that has deleted its part of a long text gets the next one,
+  # and an empty one at the end.
+  pub def send_next(ev : LibX11::XEvent*) : Nil
+    w = ev.as(UInt64*)
+    return if w[7] & 0xFFFF_FFFF_u64 != PROPERTY_DELETED
+    s = @sending.find { |x| x.win == w[4] && x.prop == w[5] }
+    return unless s
+    if s.at > s.text.bytesize
+      @sending.delete(s)
+      LibX11.XSelectInput(@dpy, s.win, 0_i64) unless @sending.any? { |x| x.win == s.win }
+      return
+    end
+    n = s.text.bytesize - s.at
+    n = PART_BYTES if n > PART_BYTES
+    LibX11.XChangeProperty(@dpy, s.win, s.prop, @utf8, 8, 0, s.text.to_unsafe + s.at, n)
+    LibX11.XFlush(@dpy)
+    s.at += n == 0 ? 1 : n
+    s.since = Time.monotonic_nanoseconds
+  end
+
+  # Takes our property off win: its type, 0 when it is not there, and its text, nil when it
+  # is none or too long.
+  def take(win : UInt64) : Tuple(UInt64, String?)
     type = 0_u64
     fmt = 0
     n = 0_u64
     left = 0_u64
     data = Pointer(UInt8).new(0_u64)
     # The length is in 32-bit units.
-    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, (CLIP_MAX_BYTES // 4).to_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
-    return "" if data.address == 0
-    s = ""
-    if type == @utf8 && fmt == 8 && left == 0_u64
-      len = n.to_i
-      s = String.new(len) { |t| t.copy_from(data, len) }
-    end
+    LibX11.XGetWindowProperty(@dpy, win, @prop, 0_i64, (PASTE_MAX_BYTES // 4).to_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return {type, nil} if data.address == 0
+    text = fmt == 8 && left == 0_u64 ? String.new(n.to_i) { |t| t.copy_from(data, n.to_i) } : nil
     LibX11.XFree(data.as(Void*))
-    # A partly read property is not deleted by delete=1: oversized or not, leave nothing behind.
-    LibX11.XDeleteProperty(@dpy, @win, @prop)
-    s
+    {type, text}
   end
 
   @dpy : Void*
@@ -644,5 +748,8 @@ pub class X11Clipboard < Clipboard
   @utf8 : UInt64
   @targets : UInt64
   @prop : UInt64
+  @incr : UInt64
   @text : String
+  # Texts other programs are taking in parts.
+  @sending : Array(Sending)
 end

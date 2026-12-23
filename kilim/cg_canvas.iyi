@@ -12,7 +12,7 @@ import std/float
 import std/math::{Math}
 import kilim/cocoa::*
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
@@ -129,10 +129,7 @@ pub class CgCanvas < Canvas
     LibMac.CGContextScaleCTM(@ctx, @density.to_f64, -@density.to_f64)
     # The CTM is flipped; glyphs are flipped back. The text matrix is not part of the
     # graphics state, so it is set every frame.
-    t = LibMac::CGAffineTransform.new
-    t.a = 1.0
-    t.d = -1.0
-    LibMac.CGContextSetTextMatrix(@ctx, t)
+    text_matrix(0.0)
     @clips.clear
   end
 
@@ -235,8 +232,20 @@ pub class CgCanvas < Canvas
     end
     # The baseline on a whole device pixel keeps the glyphs sharp.
     d = @density.to_f64
+    # Before the position, which is part of the matrix.
+    text_matrix(SLANT.to_f64) if font.italic
     LibMac.CGContextSetTextPosition(@ctx, (x.to_f64 * d).round / d, ((y.to_f64 + f.ascent) * d).round / d)
     LibMac.CTLineDraw(line, @ctx)
+    text_matrix(0.0) if font.italic
+  end
+
+  # Glyphs flipped back upright, leaning to the right by lean for each unit up.
+  def text_matrix(lean : Float64) : Nil
+    t = LibMac::CGAffineTransform.new
+    t.a = 1.0
+    t.c = lean
+    t.d = -1.0
+    LibMac.CGContextSetTextMatrix(@ctx, t)
   end
 
   pub def measure(s : String) : Size
@@ -259,6 +268,19 @@ pub class CgCanvas < Canvas
     @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
     @sizes[key] = m
     m
+  end
+
+  pub def text_ink(s : String, font : Font) : Rect
+    if r = known_ink(s, font, font.face || @face)
+      return r
+    end
+    f = ct(font)
+    line = make_line(s, null, f.font, false)
+    b = glyph_bounds(line)
+    LibMac.CFRelease(line)
+    # No outline at all (spaces) answers an endless or empty box.
+    return Rect.new(0_f32, 0_f32, 0_f32, 0_f32) unless b.size.w > 0 && b.size.h > 0 && b.size.w < 1.0e6 && b.size.h < 1.0e6
+    Rect.new(b.origin.x.to_f32, (f.ascent - b.origin.y - b.size.h).to_f32, b.size.w.to_f32, b.size.h.to_f32)
   end
 
   pub def line_height : Float32

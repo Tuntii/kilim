@@ -7,9 +7,12 @@
 module examples/smoke_x11
 
 import kilim/x11::*
-import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
-import examples/smoke_files::{check_file_dialogs}
-import examples/smoke_shared::{restless_loop, drag_list}
+import examples/smoke_clipboard::{check_long_clipboard}
+import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
+import examples/smoke_dark::{check_dark}
+import examples/smoke_say::{check_say}
+import examples/smoke_files::{check_file_dialogs, check_links}
+import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -195,8 +198,9 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
 end
 
-# A synthetic MotionNotify (XMotionEvent: window w4, (x, y) w8), the left button down.
-def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Nil
+# A synthetic MotionNotify (XMotionEvent: window w4, (x, y) w8, state w10), the left button
+# down or none.
+def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32, held : Bool = true) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
@@ -205,7 +209,7 @@ def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Nil
   w[4] = win
   w[5] = win
   w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
-  w[10] = 256_u64 # Button1Mask
+  w[10] = held ? 256_u64 : 0_u64 # Button1Mask
   LibX11.XSendEvent(dpy, win, 0, 64_i64, pointerof(ev)) # PointerMotionMask
 end
 
@@ -284,6 +288,24 @@ def ink_after_clip(s : String) : Int32
   n
 end
 
+# Asking where one text leaves pixels does not change how wide another is.
+def check_measure_after_ink : Nil
+  [1_f32, 1.5_f32].each do |density|
+    [Font.new, Font.new(20_f32, true)].each do |font|
+      surf = LibX11.cairo_image_surface_create(0, 8, 8)
+      fresh = X11Canvas.new(surf, density)
+      want = fresh.measure("Doing", font).w
+      fresh.close
+      c = X11Canvas.new(surf, density)
+      c.text_ink("Search", font)
+      got = c.measure("Doing", font).w
+      expect(got == want, "after another text's ink, a text is #{got} wide instead of #{want}")
+      c.close
+      LibX11.cairo_surface_destroy(surf)
+    end
+  end
+end
+
 # Where a unit is one and a half pixels, a clip takes the whole of the pixels at its edge.
 def check_fractional_clip : Nil
   surf = LibX11.cairo_image_surface_create(0, 12, 12)
@@ -309,6 +331,7 @@ def main : Int32
   LibX11.XSync(dpy, 0)
 
   check_fractional_clip
+  check_measure_after_ink
   # CAIRO_FORMAT_ARGB32 = 0; little-endian memory order is BGRA, which save_bmp takes.
   surf = LibX11.cairo_image_surface_create(0, 64, 64)
   cr = LibX11.cairo_create(surf)
@@ -361,6 +384,10 @@ def main : Int32
   LibX11.cairo_surface_flush(surf)
   bad = wrong_fade { |x, y| p = px[y.to_i * 64 + x.to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
   expect(bad.nil?, "a layer: #{bad}")
+  draw_slants(canvas)
+  LibX11.cairo_surface_flush(surf)
+  bad = wrong_slant { |x, y| p = px[y.to_i * 64 + x.to_i]; {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  expect(bad.nil?, "italic: #{bad}")
   canvas.fill_rect(Rect.new(0_f32, 0_f32, 64_f32, 64_f32), Color.new(0_u8, 0_u8, 0_u8))
 
   # Text: shaped through HarfBuzz, drawn through FreeType/Cairo.
@@ -449,13 +476,8 @@ def main : Int32
   end
   expect(clip.set("kopyala çğ"), "set takes ownership")
   expect(clip.get == "kopyala çğ", "get round-trips what set")
-  # Over the one-transfer cap (1 MiB): refused, not cut mid-character.
-  expect(clip.set("a" * 1_100_000), "set big")
-  expect(clip.get == "", "oversized get is refused")
-  expect(clip.set("sonra") && clip.get == "sonra", "get after a refused one")
-  # Over the X server's largest request (16 MiB with BIG-REQUESTS): serve refuses it rather
-  # than send it, which would be BadLength, a fatal X error.
-  expect(clip.set("a" * 17_000_000) && clip.get == "", "text over the max request size")
+  # Over the X server's largest request (16 MiB with BIG-REQUESTS).
+  expect(clip.set("a" * 17_000_000) && clip.get.bytesize == 17_000_000, "text over the max request size")
   expect(clip.set("sonra") && clip.get == "sonra", "get after a huge one")
 
   LibX11.cairo_destroy(cr)
@@ -649,6 +671,20 @@ def main : Int32
   w.step
   expect(btn.hovered, "an EnterNotify over the button did not hover it")
 
+  # The window was hidden while a button was held: the release went elsewhere, and the
+  # first move after it, over the window or into it, has no button down.
+  [false, true].each do |enters|
+    send_button(wdpy, wwin, true, hx, hy)
+    send_motion(wdpy, wwin, hx + 1, hy)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(btn.pressed, "a move with the button down ended the press")
+    enters ? send_crossing(wdpy, wwin, true, hx, hy) : send_motion(wdpy, wwin, hx, hy, held: false)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(!btn.pressed && w.ui.captured.nil?, "the button stays pressed although none is down (enters: #{enters})")
+  end
+
   # The window's background is the theme's, so the server shows it (not black) where kilim
   # has not drawn yet: on map, and in newly exposed areas on a resize.
   LibX11.XClearArea(wdpy, wwin, ww - 4, wh - 4, 4_u32, 4_u32, 0)
@@ -784,7 +820,7 @@ def main : Int32
   expect(asked == 2, "close asked on_close")
   puts "on_close, close from a handler: ok"
 
-  why = restless_loop
+  why = restless_loop || wrong_number || sizes_off
   expect(why.nil?, why.to_s)
 
   # Drag and drop with X events: the first row of a list dragged below the second.
@@ -811,6 +847,8 @@ def main : Int32
   wd.close
   puts "drag and drop: ok"
 
+  check_long_clipboard
+
   # A window can start unmapped; show maps it and hide withdraws it.
   w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
   expect(!w6.visible? && map_state(w6) == 0, "a window opened with show: false has map state #{map_state(w6)}")
@@ -825,6 +863,9 @@ def main : Int32
   puts "hidden window: ok"
 
   check_file_dialogs
+  check_dark
+  check_say
+  check_links
 
   # XMODIFIERS names an input method that is not running (ibus or fcitx set up but dead):
   # XOpenIM fails, and the window must fall back to Xlib's own (@im=none), not to
@@ -849,6 +890,20 @@ def main : Int32
   expect(kp5.texts == ["ğ"], "with a dead XMODIFIERS input method ğ typed #{kp5.texts}")
   w5.close
   puts "input method fallback: ok"
+
+  # Text whose glyphs reach out of its line leaves nothing behind when it changes.
+  surf = LibX11.cairo_image_surface_create(0, 240, 120)
+  ink = X11Canvas.new(surf, 1_f32)
+  wrong = ink_off(ink) do |paint|
+    paint.call
+    LibX11.cairo_surface_flush(surf)
+    px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+    Array(UInt32).new(240 * 120) { |i| px[i] }
+  end
+  ink.close
+  LibX11.cairo_surface_destroy(surf)
+  expect(wrong.nil?, "#{wrong}")
+  puts "text ink, picker: ok"
 
   LibX11.XCloseDisplay(dpy)
   puts "smoke ok"

@@ -95,14 +95,15 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 ## Not supported yet
 
 - Multiple windows per process, a menu bar and context menus.
-- Accessibility (screen readers) and a high-contrast theme.
+- Accessibility: [screen readers](widgets.md#screen-readers) are told of buttons,
+  checkboxes, textboxes, number fields and lists, on Windows only. The other widgets,
+  reading a text letter by letter, macOS and Linux are missing, as is a high-contrast
+  theme.
 - Styled spans inside one text.
 - Inline IME composition on Windows and Linux: until text is committed, the input
   method shows it in its own window.
-- On Linux: Wayland as a native backend, the system's dark setting (`system_dark?`
-  is always `false`), smooth trackpad scrolling (it moves in wheel steps), pasting
-  very large text (X sends it in parts), and displays that are not 24 or 32-bit
-  TrueColor.
+- On Linux: Wayland as a native backend, pasting text over 64 MB, and displays that
+  are not 24 or 32-bit TrueColor.
 - Mobile and web.
 
 See the [roadmap](../ROADMAP.md).

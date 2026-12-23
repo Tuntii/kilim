@@ -17,6 +17,8 @@ returns the widget, so you can keep it and change it later.
 | `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
+| `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
+| `color(value, alpha:, on_change:, sizing:)` | A colour, typed or picked. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
 | `menu(&rows)` | The menu a right click on a widget opens. |
@@ -24,7 +26,10 @@ returns the widget, so you can keep it and change it later.
 | `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
+| `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
+| `form(labels, fields, padding:, spacing:, sizing:)` | Labels in one column, their fields in the next. See [Forms](layout.md#forms). |
+| `split(first, second, at:, min_first:, min_second:, on_change:, sizing:)` | Two panes and a line between them that the user moves. |
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |
 | `image(img, size:)` | An image, scaled to fit. See [Images](images.md). |
 | `confirm(ui, title, message, ok_text, cancel_text, &on_ok)` | A modal confirmation dialog. |
@@ -112,6 +117,83 @@ A textbox is one line; Enter calls `on_submit`. A text area wraps words,
 scrolls on its own and takes Enter as a new line. Both have selection, copy and
 paste, undo and redo, and a caret API for code: see [Text and fonts](text.md).
 
+## Number field
+
+```iyi
+size = Kilim.number(12, min: 6, max: 72, step: 0.5,
+  on_change: ->(v : Float64) { settings.font_size = v; nil })
+size.value = 13   # does not call on_change
+```
+
+The value changes, and `on_change` runs, when the user is done: on Enter, on
+leaving the field and at each step, not while typing. A press elsewhere and a
+window shortcut (Ctrl+S) count what is typed before they do anything else. In a
+dialog, Enter is also its OK.
+
+| | Does |
+|---|---|
+| Up, Down, the two arrows | One step; held, they repeat and get faster. |
+| Page Up, Page Down | Ten steps. |
+| The wheel | A step a notch, only while the field has the focus and the pointer was moved onto it: scrolling a page never changes a number that passes under the pointer. |
+| Escape | Takes back what was typed; the next one is the dialog's. |
+
+`0,5` and `0.5` are both read; the field writes a point. It takes as many
+decimals as `step`, `min` and `max` have (none for `step: 1`), or `decimals:`.
+Nothing is guessed: in a field for whole numbers `1.000`, a thousand to some
+readers, is refused rather than read as 1. `min` and `max` may be left out.
+
+A text the field does not take is marked while it is typed, with a red outline
+and an exclamation mark. On Enter or on leaving, the old value comes back and a
+note says why: "100 is more than 72. 12 stays." A screen reader says it too:
+Narrator, NVDA or JAWS on Windows, VoiceOver on macOS, Orca on Linux. For
+another language, give the field your words:
+
+```iyi
+size.explain = ->(why : Kilim::NumberField::Problem, typed : String) do
+  why.too_high? ? "#{typed} çok büyük, en çok 72" : "#{typed} olmadı"
+end
+```
+
+<!-- shot: number | A number field, one with a text it does not take, and the note that says why -->
+
+## Colour field
+
+```iyi
+heart = Kilim.color("#e5484d", on_change: ->(c : Kilim::Canvas::Color) { settings.heart = c; nil })
+heart.value = Kilim.hex("#30a46c")   # does not call on_change
+shade = Kilim.color("#00000080", alpha: true)
+```
+
+The user types a colour or picks one: a press on the swatch at the field's end, or
+Down, opens the picker. The focus stays in the field, so typing goes on while it is
+open. The value changes, and `on_change` runs, at each move in the picker, on Enter
+and on leaving the field, not while typing.
+
+| Keys while the picker is open | |
+|---|---|
+| Left, Right | Less and more colour. |
+| Up, Down | Brighter and darker. |
+| Page Up, Page Down | The hue. |
+| Shift with Page Up, Page Down | More and less solid, with `alpha: true`. |
+| Shift with an arrow | Ten steps. Held keys repeat and get faster. |
+| Enter | Closes it. |
+| Escape | Closes it and brings back the colour from before. |
+
+`#e5484d`, `E5484D` and `#e54` are read; the field writes `#e5484d`. With
+`alpha: true` two more digits say how solid the colour is (`#e5484d80`, or `#e548`
+for short). A field without it refuses them rather than drop them, and holds solid
+colours only.
+
+A text that is no colour is marked while it is typed and refused as in a
+[number field](#number-field): the old colour comes back and a note says why.
+`explain` puts that in your words:
+
+```iyi
+heart.explain = ->(typed : String) { "#{typed} bir renk değil" }
+```
+
+<!-- shot: color | A colour field with its picker open -->
+
 ## Dropdown
 
 ```iyi
@@ -174,6 +256,60 @@ so read `selected` after it. `selected = i` selects from code without calling
 
 <!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
 
+## Markdown
+
+```iyi
+notes = Kilim.markdown("## Today\n\n- [x] water the *plants*\n- [ ] read [the docs](https://kilim.tuntii.com)")
+page = Kilim.scroll(notes)
+notes.text = "Something else"
+```
+
+Shows a text written in Markdown. It wraps to its width and is as high as that
+takes, so put a long one in a `scroll`. It understands:
+
+| | |
+|---|---|
+| Headings | `# One` to `###### Six`, or a line of `===` or `---` under the text |
+| Emphasis | `*italic*`, `**bold**`, `***both***`, or with `_` |
+| Code | `` `in a line` ``, and blocks between lines of ` ``` ` or `~~~`, or indented by four spaces |
+| Lists | `- one`, `* one`, `+ one`, `1. one`, and lists in lists |
+| Task boxes | `- [ ] to do`, `- [x] done`; they show the text's state and cannot be clicked |
+| Quotes | `> quoted`, and quotes in quotes |
+| Links | `[text](https://...)`, `<https://...>`, or the bare address |
+| Lines | `---`, `***` or `___` |
+
+Everything else stays as it was typed: HTML is never run or hidden, and tables,
+images and strikethrough are plain text. A line break in the text is a line break
+on the screen. Code is in the typeface of the rest, on a tint: kilim has no
+monospace typeface yet.
+
+**Links.** Only `http` and `https` addresses become links; any other, such as
+`file:` or `javascript:`, stays text. A click opens the system's browser. On Linux
+that is `xdg-open`; without it nothing happens. Give `on_link:` to do something
+else with the address:
+
+```iyi
+Kilim.markdown(text, on_link: ->(url : String) { open_in_app(url); nil })
+```
+
+With the focus on the text, the arrow keys go from link to link and Enter opens
+the one they are on. Your own code can open an address with `win.ui.open_url(url)`,
+which also refuses anything but `http` and `https`.
+
+**Selection.** Drag to select, double-click for a word, Ctrl+A (⌘A) for all and
+Ctrl+C (⌘C) to copy. What is copied is the text as shown, without the Markdown
+signs; `selected_text` and `select_all` do the same from code.
+
+**Long texts.** A text is read once, when it is set, and only the lines in view are
+drawn. Measuring a very long one is spread over frames, a few milliseconds in each:
+the window stays responsive, while the height, and with it the scrollbar, is an
+estimate until the end is reached.
+
+Its colours, sizes and spaces come from the stylesheet: see its
+[parts](styling.md#parts).
+
+<!-- shot: markdown | A note with a heading, a task list, a quote, code and a link -->
+
 ## Scroll
 
 `Kilim.scroll(child)` shows `child` in a vertically scrolling viewport with a
@@ -193,6 +329,29 @@ widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
 
 <!-- shot: tabs | Settings in three tabs, the first one shown -->
+
+## Split pane
+
+```iyi
+split = Kilim.split(sidebar, content, at: settings.sidebar, min_first: 160, min_second: 320,
+  on_change: ->(at : Float32) { settings.sidebar = at; settings.save; nil })
+split.position = 220   # does not call on_change
+```
+
+Two panes side by side; the user moves the line between them. `at` is the
+first one's width, and the second takes the rest. No pane gets narrower than its
+minimum (80 each unless you say otherwise).
+
+The line is a stop for Tab: Left and Right move it by 10, Home and End as far as
+it goes. `on_change` gets the new width when the user is done, at the end of a
+drag and at each key, so it is the place to save it; give it back as `at` at the
+next start.
+
+In a smaller window the first pane gives way while it has to, and gets its width
+back in a larger one; `position` and what you saved stay as the user chose. For
+three columns, put one split into another.
+
+<!-- shot: split | A list and a note with the line between them, under the pointer -->
 
 ## Panel
 
@@ -288,6 +447,31 @@ If the widget with the focus is disabled, say by the Enter that sends the form,
 it gets the focus back when it is enabled, unless the user has moved on.
 
 <!-- shot: disabled | A form, and next to it the same form disabled -->
+
+## Screen readers
+
+On Windows a screen reader says what the focus is on, and what changes there:
+
+| Widget | It says |
+|---|---|
+| Button | its text, "button" |
+| Checkbox | its text, "check box", checked or not |
+| Textbox | its name, "edit", its text |
+| Number field | its name, "spin button", its number, whether that is refused |
+| List view | its name, "list"; the chosen row, and which of how many it is |
+
+A disabled one is said to be unavailable. The name of a field is its label in a
+[form](layout.md#forms), else its placeholder. Where neither says it, or a button is
+only a sign, give it a name:
+
+```iyi
+tasks.spoken_name = "Tasks"
+close = Kilim.button("×")
+close.spoken_name = "Close"
+```
+
+The other widgets are passed over so far, and macOS and Linux readers hear only the
+notes kilim says, such as why a number field did not take a text.
 
 ## Your own widgets
 
