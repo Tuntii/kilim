@@ -1,6 +1,6 @@
 # What a developer-experience report may say (docs/telemetry.md): the codes kilim makes
-# and the words its own messages use. The receiver refuses anything else, so a report
-# typed by hand (curl, Postman) can say nothing kilim would not.
+# and the words its own messages use. The receiver keeps no other code or word, so a
+# report typed by hand (curl, Postman) can say nothing kilim would not.
 #
 # A new fatal reason or misuse in kilim goes here too; test/report_catalogue_test.iyi
 # finds the ones that do not.
@@ -20,8 +20,6 @@ pub PLATFORM_REASONS = {
   "win32" => ["CreateDIBSection", "CreateWindowExW", "RegisterClassExW"],
   "mac" => ["CGBitmapContextCreate NxN", "KilimView initWithFrame", "KilimView methods",
             "NSWindow initWithContentRect", "no font", "objc_allocateClassPair"],
-  "sdl" => ["SDL_AddEventWatch", "SDL_CreateRenderer", "SDL_CreateWindow", "SDL_IOFromConstMem", "SDL_Init",
-            "SDL_RegisterEvents", "SDL_RenderReadPixels", "SDL_SaveBMP", "TTF_Init", "TTF_OpenFontIO"],
   "x11" => ["FT_Init_FreeType", "FT_New_Memory_Face", "XOpenDisplay (no X server?)", "pipe2", "X error",
             "unsupported X visual"],
 }
@@ -76,7 +74,7 @@ def vocabulary : Set(String)
   v
 end
 
-# Runs of letters, digits, _ and - (font-weight, SDL_Init and ID2D1Factory1 are one word).
+# Runs of letters, digits, _ and - (font-weight, FT_Init_FreeType and ID2D1Factory1 are one word).
 def words(text : String) : Array(String)
   found = [] of String
   cur = String::Builder.new

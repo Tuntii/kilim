@@ -15,8 +15,8 @@ turns dark too.
 
 ## Following the system
 
-`win.system_dark?` says whether the system is set to dark mode (Windows, macOS
-and SDL; X11 has no such setting and answers `false`). kilim does not switch by
+`win.system_dark?` says whether the system is set to dark mode (Windows and
+macOS; on Linux it answers `false`). kilim does not switch by
 itself; ask at start, and on Windows again when `win.hook` sees
 `WM_SETTINGCHANGE`:
 

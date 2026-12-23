@@ -93,23 +93,21 @@ def selftest(win : Window, app : TodoApp, bmp : String) : Nil
 
   win.step
   px = win.screenshot(bmp)
-  # Only the native backend returns pixels: the selection colour must show inside the box.
-  {% if !flag?(:sdl) %}
-    d = win.density
-    w = (480 * d).round.to_i # the window is 480 logical units wide
-    hits = 0
-    yy = ib.y + 4
-    while yy < ib.y + ib.h - 4
-      xx = ib.x + PADDING
-      while xx < ib.x + PADDING + 60
-        p = px[(yy * d).to_i * w + (xx * d).to_i]
-        hits += 1 if near?(p, SELECTION)
-        xx += 1
-      end
-      yy += 1
+  # The selection colour must show inside the box.
+  d = win.density
+  w = (480 * d).round.to_i # the window is 480 logical units wide
+  hits = 0
+  yy = ib.y + 4
+  while yy < ib.y + ib.h - 4
+    xx = ib.x + PADDING
+    while xx < ib.x + PADDING + 60
+      p = px[(yy * d).to_i * w + (xx * d).to_i]
+      hits += 1 if near?(p, SELECTION)
+      xx += 1
     end
-    fail("selection colour not found in the textbox (#{hits} pixels)") if hits < 100
-  {% end %}
+    yy += 1
+  end
+  fail("selection colour not found in the textbox (#{hits} pixels)") if hits < 100
   win.close
   puts "todo selftest ok"
 end

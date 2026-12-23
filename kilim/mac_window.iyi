@@ -475,7 +475,7 @@ pub class MacWindow
   end
 
   def clock_ms : Int64
-    # CLOCK_UPTIME_RAW: monotonic, does not run while asleep (like GetTickCount64 does not matter here).
+    # CLOCK_UPTIME_RAW: monotonic, does not run while asleep (which does not matter here).
     (LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64).to_i64
   end
 
@@ -668,8 +668,8 @@ pub class MacWindow
     end
   end
 
-  # scrollingDeltaY follows the user's scrolling direction ("natural" or not), as SDL
-  # reports it; trackpad deltas are in points and scaled like SDL scales them.
+  # scrollingDeltaY follows the user's scrolling direction ("natural" or
+  # not); trackpad deltas are in points and scaled to notches.
   def wheel(e : Void*) : Nil
     x, y = position(e)
     dy = send_f64(e, "scrollingDeltaY")
@@ -772,7 +772,7 @@ pub class MacWindow
     end
   end
 
-  # Virtual key codes (kVK_*); letters by the layout's character, as SDL's keycodes are.
+  # Virtual key codes (kVK_*); letters by the layout's character.
   def key(code : UInt16, plain : String) : Key
     case code
     when 48       then Key::Tab

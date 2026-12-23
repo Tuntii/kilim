@@ -1,6 +1,5 @@
-# End-to-end check of the native Windows backend (the SDL one is smoke.iyi, built
-# with -Dsdl): opens a window, posts real Win32 messages (click, Enter, typed text
-# with a surrogate pair, two lines into a text area), checks the embedded font, the
+# End-to-end check of the Windows backend (Win32 + Direct2D + DirectWrite): opens a
+# window, posts real Win32 messages (click, Enter, typed text with a surrogate pair, two lines into a text area), checks the embedded font, the
 # IME switch and its window at the caret, round-trips the clipboard (and puts back
 # the text it held), recovers from a (simulated) lost GPU device, exercises the live
 # resize path (WM_SIZE redraws from the window procedure) and a move to a 150 %
@@ -19,6 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_shared::{restless_loop, drag_list}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -29,8 +29,7 @@ import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
 import kilim/menu::{Menu, MenuItem}
-import kilim/list_view::*
-import kilim/widget::{DragData, Sizing}
+import kilim/widget::{Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
@@ -658,13 +657,7 @@ def main : Int32
   # second. The button-up is dispatched before ReleaseCapture, whose WM_CAPTURECHANGED
   # would otherwise cancel the drag before the drop.
   drops = [] of String
-  list = ListView.new
-  list.rows = [ListRow.new("One", key: "r0"), ListRow.new("Two", key: "r1")]
-  list.drag_kind = "row"
-  list.drop_kind = "row"
-  list.on_drop = ->(dd : DragData, at : Int32) { drops << "#{dd.items[0]} #{at}"; nil }
-  # Two rows are about 56 high; grabbed at its top, row 0 dropped at the list's bottom goes to index 2.
-  list.sizing = Sizing.fixed(60_f32)
+  list = drag_list(drops)
   root.add(list)
   win.step
   lx = list.bounds.x + 10
@@ -794,6 +787,10 @@ def main : Int32
   hw.run
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
+
+  if why = restless_loop
+    fail(why)
+  end
 
   # on_close can keep the window open; close from a handler ends run and does not ask.
   asked = 0

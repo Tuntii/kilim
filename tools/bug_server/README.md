@@ -8,6 +8,8 @@ JSON line each in a file per UTC day for 90 days, and shows them grouped at `/`
 It takes only what kilim itself can say: a code from `kilim/report_catalogue.iyi`,
 a message whose every word kilim's own messages use, and fixed values for the OS,
 processor and backend. A report typed by hand (curl, Postman) can carry nothing else.
+A code or backend this build does not know (a report from an older or newer kilim) is
+stored as `unknown` or `other`, without its message.
 
 ## Run
 

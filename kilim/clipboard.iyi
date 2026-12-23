@@ -1,4 +1,4 @@
-# Clipboard abstraction. The SDL implementation is in kilim/sdl_*; tests use MemoryClipboard.
+# Clipboard abstraction. Each backend has its own; tests use MemoryClipboard.
 
 module kilim/clipboard
 

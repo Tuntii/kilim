@@ -35,8 +35,7 @@ what was planned up to July 2027. What shipped, release by release, is under
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
-  Linux (Xlib + Cairo + FreeType + HarfBuzz). SDL3 + SDL3_ttf is the fallback
-  on every platform with `-Dsdl`.
+  Linux (Xlib + Cairo + FreeType + HarfBuzz).
 - Partial layout and redraw: only changed subtrees are laid out, and only the
   area that looks different is drawn and presented.
 - CI on all five platforms: Windows x86-64, Linux x86-64 and arm64, macOS
@@ -62,13 +61,9 @@ what was planned up to July 2027. What shipped, release by release, is under
 
 ## Decisions
 
-- **Native backends where they pay off.** Windows, macOS (since v0.4.0) and
-  Linux (X11, since v0.5.0) are native by default; SDL is the fallback
-  everywhere with `-Dsdl`.
-- **No SDL GPU backend.** It was planned as the fast path, but the native
-  backends already draw on the GPU and the benchmarks show kilim's own layout
-  and draw traversal, not the backend, is the cost that grows. The effort goes
-  into partial layout and redraw instead.
+- **Native backends only.** Windows (Win32), macOS (AppKit) and Linux (X11) each
+  have one backend, written against the system's own libraries: one code path to
+  test on each platform, and nothing to install or ship beside the app.
 - **Five platforms:** Windows x86-64, Linux x86-64, Linux arm64, macOS arm64
   and macOS x86-64.
 - **Everything runs in CI**, on every platform, including benchmarks with a
@@ -112,13 +107,13 @@ details.
 | v0.7.0 | Dec 2026 | Images: `Canvas#draw_image` on every backend, `ImageView`, `ImageCache`; light and dark palettes (`win.palette =`), `system_dark?`. |
 | v0.6.1 | Dec 2026 | macOS x86-64 passes `CGRect` the x86-64 way. Since this release, every green merge to `master` releases on its own. |
 | v0.6.0 | Dec 2026 | Windows that open hidden (`show: false`, `show`/`hide`), a Win32 message hook, `-Dkilim_warp`; Linux arm64 and macOS x86-64 run the whole suite in CI. |
-| v0.5.0 | Dec 2026 | **Native X11 backend** on Linux (Xlib + Cairo + FreeType + HarfBuzz), Xft.dpi and live DPI changes; SDL only with `-Dsdl`. |
+| v0.5.0 | Dec 2026 | **Native X11 backend** on Linux (Xlib + Cairo + FreeType + HarfBuzz), Xft.dpi and live DPI changes. |
 | v0.4.1 | Dec 2026 | Partial layout (clean subtrees are skipped), dirty rectangles: each frame is recorded, diffed and only the damage is drawn; Win32 on a D3D11 + flip-model DXGI swap chain; lazy text-area wrapping. |
 | v0.4.0 | Dec 2026 | **Native macOS backend** (AppKit + CoreGraphics + CoreText, `NSTextInputClient` inline IME); drag and drop (a `Ui` drag session, list sources and targets, reordering, auto-scroll). |
 | v0.3.0 | Nov 2026 | Undo/redo in text fields, label wrapping, double-click and word-wise caret moves, caret API (`caret`, `select_all`, `selected_text`), text area rewraps only what changed, layout before hit-testing, CI upkeep, `--release` docs. |
 | v0.2.1 | Nov 2026 | iyi 0.21.0. |
 | v0.2.0 | Nov 2026 | What a real app needs: timers, the typed inbox, window shortcuts, `ListView`, text selection, `TextArea`, dropdown and the overlay layer, modal confirmation dialog. |
-| v0.1.x | Nov 2026 | First release on SDL3; semantic-release; layout and draw caching; **native Windows backend** (Win32 + Direct2D + DirectWrite, embedded Noto Sans, IME window at the caret). |
+| v0.1.x | Nov 2026 | First release; semantic-release; layout and draw caching; **native Windows backend** (Win32 + Direct2D + DirectWrite, embedded Noto Sans, IME window at the caret). |
 
 ## Still to do
 
@@ -130,22 +125,15 @@ month whose items run out early starts the next one.
 
 1. ci: benchmark regression gate (median of several runs, agreed threshold).
 2. ci: benchmarks from all five platforms in one summary.
-3. perf(sdl): redraw only the dirty rectangles (SDL still paints a changed
-   frame whole).
-4. perf(sdl): glyph atlas through SDL3_ttf's text engine, so a changed string
-   needs no new texture.
-5. fix(sdl): a failing `SDL_WaitEvent` no longer busy-loops; a `Window` dropped
-   without `close` no longer leaves a dangling event-watch pointer.
-6. test: invalidation and dirty-rectangle tests for every widget.
-7. test: pixel checks on the SDL screenshots, like the native smoke tests.
-8. docs: a performance guide for app authors.
-9. docs: a platform support table.
+3. test: invalidation and dirty-rectangle tests for every widget.
+4. docs: a performance guide for app authors.
+5. docs: a platform support table.
 
 ### February 2027: text input complete
 
 1. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
-2. feat(x11, sdl): inline IME composition (macOS has it).
+2. feat(x11): inline IME composition (macOS has it).
 3. feat: a password field.
 4. feat: maximum length and read-only text fields.
 5. feat: find in a text area (next and previous match).
@@ -264,10 +252,10 @@ month whose items run out early starts the next one.
 
 | Platform | Runner | iyi | Backend |
 |---|---|---|---|
-| Windows x86-64 | `windows-latest` | native | Win32 + Direct2D, and SDL with `-Dsdl` |
-| Linux x86-64 | `ubuntu-24.04` + Xvfb | native | native X11; SDL with `-Dsdl` |
-| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled on `ubuntu-24.04`, linked on the runner | native X11 |
-| macOS arm64 | `macos-15` | native | AppKit, and SDL with `-Dsdl` |
+| Windows x86-64 | `windows-latest` | native | Win32 + Direct2D |
+| Linux x86-64 | `ubuntu-24.04` + Xvfb | native | X11 |
+| Linux arm64 | `ubuntu-24.04-arm` + Xvfb | cross-compiled on `ubuntu-24.04`, linked on the runner | X11 |
+| macOS arm64 | `macos-15` | native | AppKit |
 | macOS x86-64 | `macos-15-intel` | cross-compiled on `macos-15`, linked on the runner | AppKit |
 
 Each native row runs `iyi test`, the smoke test, the to-do selftest with a

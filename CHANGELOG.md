@@ -4,7 +4,7 @@
 
 ### Bug Fixes
 
-* **sdl:** sleep until a timer is due on Windows ([3dd7026](https://github.com/Tuntii/kilim/commit/3dd7026582edf27ceab235b8a16274a94dc3906c))
+* with the optional second backend, sleep until a timer is due on Windows ([3dd7026](https://github.com/Tuntii/kilim/commit/3dd7026582edf27ceab235b8a16274a94dc3906c))
 
 ## [0.18.0](https://github.com/Tuntii/kilim/compare/v0.17.0...v0.18.0) (2026-12-22)
 

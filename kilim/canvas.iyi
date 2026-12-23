@@ -1,4 +1,4 @@
-# Drawing abstraction. Core modules only know this; they never touch SDL.
+# Drawing abstraction. Core modules only know this; they never touch a window system.
 
 module kilim/canvas
 
@@ -20,7 +20,7 @@ pub DEFAULT_FONT_SIZE = 15_f32
 
 # How text is set: a size in logical units, regular or bold, and a typeface
 # (nil: Face.default). Bold is the face's own bold; of a face without one, the
-# platform's (DirectWrite's, SDL_ttf's, Cairo's and HarfBuzz's synthetic bold, a
+# platform's (DirectWrite's, Cairo's and HarfBuzz's synthetic bold, a
 # CoreText stroke).
 pub struct Font
   getter size : Float32
@@ -211,7 +211,7 @@ pub abstract class Canvas
 
   # r with its corners rounded by radius. Backends with curves override it; this
   # one fills r in whole-unit rows.
-  # shortcut: no anti-aliasing on the corners; only SdlCanvas and test canvases use it.
+  # shortcut: no anti-aliasing on the corners; only test canvases use it.
   pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     rad = Canvas.corner(r, radius)
     return fill_rect(r, c) if rad < 1

@@ -13,7 +13,7 @@ import kilim/list_view::{ListView, ListRow}
 
 # Root column with a scrolled list of `n` rows: [checkbox(text, fill), "Delete"].
 # Built from the widget classes, not the `Kilim` builders, so that the core
-# benchmark does not link SDL.
+# benchmark does not link a window backend.
 pub def todo_tree(n : Int32) : Box
   list = Box.new(Axis::Column, spacing: 4_f32)
   n.times do |i|

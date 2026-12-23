@@ -71,7 +71,7 @@ pub class ReportImpl
     return unless enabled?
     msg = normalise(message)
     c = code.empty? ? code_for(kind, msg) : code
-    # The receiver refuses a batch with a code kilim's catalogue does not have
+    # The receiver counts a code kilim's catalogue does not have as unknown
     # (test/report_codes_test.iyi keeps the words of kilim's messages in it too).
     return if check && !known_code?(kind, c)
     return unless d = usable(dir)
@@ -279,6 +279,6 @@ pub class ReportImpl
 
   # The backend this build draws with.
   def self.backend_name : String
-    {% if flag?(:sdl) %} "sdl" {% elsif flag?(:win32) %} "win32" {% elsif flag?(:darwin) %} "macos" {% elsif flag?(:linux) %} "x11" {% else %} "other" {% end %}
+    {% if flag?(:win32) %} "win32" {% elsif flag?(:darwin) %} "macos" {% elsif flag?(:linux) %} "x11" {% else %} "other" {% end %}
   end
 end

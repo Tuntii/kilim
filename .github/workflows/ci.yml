@@ -11,37 +11,27 @@ permissions:
 
 env:
   IYI_VERSION: 0.22.0
-  SDL_RENDER_DRIVER: software
 
 jobs:
   smoke:
-    name: smoke (${{ matrix.label }})
+    name: smoke (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          # sdl: the SDL backend must always be asked for (-Dsdl); empty means the native backend.
-          # Linux has both rows: native X11 by default, and the SDL fallback.
           # -noreset: by default Xvfb resets when its last client disconnects, and a program
           # that closes its window and opens the next one (bench/render.iyi) can connect
           # during that reset: "XOpenDisplay (no X server?) failed" (15 Dec). -s replaces
           # xvfb-run's server arguments, so the screen is spelled out again.
           - os: windows-latest
-            label: windows-latest
             wrap: ""
-            sdl: -Dsdl
+            backend: win32
           - os: ubuntu-24.04
-            label: ubuntu-24.04
             wrap: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
-            sdl: ""
-          - os: ubuntu-24.04
-            label: ubuntu-24.04-sdl
-            wrap: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"
-            sdl: -Dsdl
+            backend: x11
           - os: macos-15
-            label: macos-15
             wrap: ""
-            sdl: -Dsdl
+            backend: cocoa
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -77,174 +67,91 @@ jobs:
           done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # Core modules are SDL-free; tests run without SDL installed.
+      # The tests need no window library, so they run before Linux's are installed.
       - name: Test
         run: iyi test
 
-      # --- native macOS backend (AppKit + CoreGraphics + CoreText): needs no SDL ---
-      - name: Native smoke (macOS)
-        if: runner.os == 'macOS'
-        run: iyi run examples/smoke_macos.iyi
-      - name: Native todo self-test (macOS)
-        if: runner.os == 'macOS'
-        env:
-          KILIM_SELFTEST: todo_macos.bmp
-        run: iyi run examples/todo.iyi
-      - name: Native benchmarks (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          echo "## Benchmarks: ${{ matrix.os }} (native)" > bench_macos.md
-          iyi run bench/render.iyi | tee -a bench_macos.md
-          iyi run bench/idle.iyi | tee -a bench_macos.md
-          cat bench_macos.md >> "$GITHUB_STEP_SUMMARY"
-
-      # --- native Windows backend (Win32 + Direct2D + DirectWrite): needs no SDL ---
-      # iyi finds MSVC and the Windows SDK through the registry: no developer shell step.
-      - name: Native smoke (Windows)
-        if: runner.os == 'Windows'
-        run: iyi run examples/smoke_win32.iyi
-      - name: Native todo self-test (Windows)
-        if: runner.os == 'Windows'
-        env:
-          KILIM_SELFTEST: todo_win32.bmp
-        run: iyi run examples/todo.iyi
-      - name: Native benchmarks (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          echo "## Benchmarks: ${{ matrix.os }} (native)" > bench_win32.md
-          iyi run bench/render.iyi | tee -a bench_win32.md
-          iyi run bench/idle.iyi | tee -a bench_win32.md
-          cat bench_win32.md >> "$GITHUB_STEP_SUMMARY"
-
-      # --- native Linux backend (Xlib + Cairo + FreeType + HarfBuzz): needs no SDL ---
-      - name: Build deps (Linux native)
-        if: runner.os == 'Linux' && matrix.sdl == ''
+      - name: Build deps (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
       # The last line, without a CR: what the program printed, not the build's output.
-      - name: Native backend name (Linux)
-        if: runner.os == 'Linux' && matrix.sdl == ''
-        run: test "$(iyi run examples/backend_name.iyi | tr -d '\r' | tail -n1)" = x11
+      - name: Backend name
+        shell: bash
+        run: test "$(iyi run examples/backend_name.iyi | tr -d '\r' | tail -n1)" = ${{ matrix.backend }}
+
+      # --- macOS (AppKit + CoreGraphics + CoreText) ---
+      - name: Smoke (macOS)
+        if: runner.os == 'macOS'
+        run: iyi run examples/smoke_macos.iyi
+      - name: Todo self-test (macOS)
+        if: runner.os == 'macOS'
+        env:
+          KILIM_SELFTEST: todo_macos.bmp
+        run: iyi run examples/todo.iyi
+      # Report only (hosted runners are noisy), shown in the job summary.
+      - name: Benchmarks (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          echo "## Benchmarks: ${{ matrix.os }}" > bench_macos.md
+          iyi run bench/core.iyi | tee -a bench_macos.md
+          iyi run bench/render.iyi | tee -a bench_macos.md
+          iyi run bench/idle.iyi | tee -a bench_macos.md
+          cat bench_macos.md >> "$GITHUB_STEP_SUMMARY"
+
+      # --- Windows (Win32 + Direct2D + DirectWrite) ---
+      # iyi finds MSVC and the Windows SDK through the registry: no developer shell step.
+      - name: Smoke (Windows)
+        if: runner.os == 'Windows'
+        run: iyi run examples/smoke_win32.iyi
+      - name: Todo self-test (Windows)
+        if: runner.os == 'Windows'
+        env:
+          KILIM_SELFTEST: todo_win32.bmp
+        run: iyi run examples/todo.iyi
+      - name: Benchmarks (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "## Benchmarks: ${{ matrix.os }}" > bench_win32.md
+          iyi run bench/core.iyi | tee -a bench_win32.md
+          iyi run bench/render.iyi | tee -a bench_win32.md
+          iyi run bench/idle.iyi | tee -a bench_win32.md
+          cat bench_win32.md >> "$GITHUB_STEP_SUMMARY"
+
+      # --- Linux (Xlib + Cairo + FreeType + HarfBuzz) ---
       # Built first, so the timeout (which catches a hung event loop) does not count a
       # cold compile.
-      - name: Native smoke (Linux)
-        if: runner.os == 'Linux' && matrix.sdl == ''
+      - name: Smoke (Linux)
+        if: runner.os == 'Linux'
         run: |
           iyi build examples/smoke_x11.iyi -o smoke_x11
           timeout 120 ${{ matrix.wrap }} ./smoke_x11
-      - name: Native todo self-test (Linux)
-        if: runner.os == 'Linux' && matrix.sdl == ''
+      - name: Todo self-test (Linux)
+        if: runner.os == 'Linux'
         env:
           KILIM_SELFTEST: todo_x11.bmp
         run: |
           iyi build examples/todo.iyi -o todo_x11
           timeout 120 ${{ matrix.wrap }} ./todo_x11
-      - name: Native benchmarks (Linux)
-        if: runner.os == 'Linux' && matrix.sdl == ''
+      - name: Benchmarks (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          echo "## Benchmarks: ${{ matrix.label }} (native)" > bench_x11.md
+          echo "## Benchmarks: ${{ matrix.os }}" > bench_x11.md
           iyi run bench/core.iyi | tee -a bench_x11.md
           ${{ matrix.wrap }} iyi run bench/render.iyi | tee -a bench_x11.md
           ${{ matrix.wrap }} iyi run bench/idle.iyi | tee -a bench_x11.md
           cat bench_x11.md >> "$GITHUB_STEP_SUMMARY"
 
-      # --- SDL3 + SDL3_ttf (every row with -Dsdl) ---
-      - name: SDL (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        # Same 5xx risk as the iyi install; a half-written zip fails its SHA256 and is deleted.
-        run: |
-          foreach ($i in 1..5) {
-            try { ./scripts/fetch-sdl.ps1; break }
-            catch { if ($i -eq 5) { throw }; Write-Host "SDL download failed ($_), retrying in 20 s"; Start-Sleep 20 }
-          }
-
-      - name: Build deps (Linux)
-        if: runner.os == 'Linux' && matrix.sdl != ''
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build xvfb libx11-dev libxext-dev libxrandr-dev \
-            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
-            libgl-dev libegl-dev
-      - name: Cache SDL (Linux)
-        if: runner.os == 'Linux' && matrix.sdl != ''
-        uses: actions/cache@v5
-        with:
-          path: vendor/linux
-          key: sdl-linux-${{ hashFiles('scripts/sdl-versions.txt', 'scripts/build-sdl-linux.sh') }}
-      - name: SDL (Linux)
-        if: runner.os == 'Linux' && matrix.sdl != ''
-        run: bash scripts/build-sdl-linux.sh
-
-      - name: SDL (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install sdl3 sdl3_ttf
-          # Homebrew's lib directory is not on cc's default search path.
-          echo "IYI_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
-
-      - name: SDL backend name
-        if: matrix.sdl != ''
-        shell: bash
-        # Git Bash on Windows keeps the CR of a CRLF line in $(...).
-        run: test "$(iyi run ${{ matrix.sdl }} examples/backend_name.iyi | tr -d '\r' | tail -n1)" = sdl
-
-      # --- smoke (Window + SdlCanvas, writes smoke.bmp): default video
-      # driver first; offscreen if the window cannot be opened ---
-      - name: Smoke
-        if: matrix.sdl != ''
-        shell: bash
-        run: |
-          iyi version
-          if ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} examples/smoke.iyi 2>&1 | tee smoke.log; then
-            echo "video driver: default${{ matrix.wrap && ' (xvfb)' || '' }}"
-          elif grep -qE 'kilim: SDL_(Init|CreateWindow|CreateRenderer)' smoke.log; then
-            echo "window could not be opened, retrying with SDL_VIDEO_DRIVER=offscreen"
-            SDL_VIDEO_DRIVER=offscreen iyi run ${{ matrix.sdl }} examples/smoke.iyi
-            echo "video driver: offscreen"
-          else
-            exit 1
-          fi
-
-      # --- todo acceptance example: events are injected, todo.bmp is written ---
-      - name: Todo self-test
-        if: matrix.sdl != ''
-        shell: bash
-        env:
-          KILIM_SELFTEST: todo.bmp
-        run: |
-          if ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} examples/todo.iyi 2>&1 | tee todo.log; then
-            echo "video driver: default${{ matrix.wrap && ' (xvfb)' || '' }}"
-          elif grep -qE 'kilim: SDL_(Init|CreateWindow|CreateRenderer)' todo.log; then
-            echo "window could not be opened, retrying with SDL_VIDEO_DRIVER=offscreen"
-            SDL_VIDEO_DRIVER=offscreen iyi run ${{ matrix.sdl }} examples/todo.iyi
-            echo "video driver: offscreen"
-          else
-            exit 1
-          fi
-
-      # --- benchmarks: report only (hosted runners are noisy), shown in the job summary ---
-      - name: Benchmarks
-        if: matrix.sdl != ''
-        shell: bash
-        run: |
-          echo "## Benchmarks: ${{ matrix.label }}" > bench.md
-          iyi run bench/core.iyi | tee -a bench.md
-          ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} bench/render.iyi | tee -a bench.md
-          ${{ matrix.wrap }} iyi run ${{ matrix.sdl }} bench/idle.iyi | tee -a bench.md
-          cat bench.md >> "$GITHUB_STEP_SUMMARY"
-
       - name: Upload benchmark results
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: bench-${{ matrix.label }}
+          name: bench-${{ matrix.os }}
           path: |
-            bench.md
             bench_win32.md
             bench_macos.md
             bench_x11.md
@@ -254,10 +161,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: screenshots-${{ matrix.label }}
+          name: screenshots-${{ matrix.os }}
           path: |
-            smoke.bmp
-            todo.bmp
             smoke_win32.bmp
             todo_win32.bmp
             smoke_macos.bmp
@@ -268,7 +173,7 @@ jobs:
 
   # Linux arm64 and Intel macOS: iyi ships no compiler for them, so a runner that has one
   # cross-compiles every test and example (scripts/cross-build.sh) and the target runner
-  # links and runs them, the same checks as the smoke job's native rows.
+  # links and runs them, the same checks as the smoke job's.
   cross-build:
     name: cross-build (${{ matrix.label }})
     strategy:

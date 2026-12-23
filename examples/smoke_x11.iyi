@@ -9,6 +9,7 @@ module examples/smoke_x11
 import kilim/x11::*
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import examples/smoke_files::{check_file_dialogs}
+import examples/smoke_shared::{restless_loop, drag_list}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -22,6 +23,7 @@ import kilim/x11_window::{X11Window, xft_density}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
+import kilim/label::{Label}
 import kilim/menu::{Menu, MenuItem}
 import kilim/box::*
 import kilim/theme::{BG, DARK, LIGHT, FONT_SIZE}
@@ -191,6 +193,20 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   w[10] = button << 32 # 1 Left, 3 Right; state = 0
   w[11] = 1_u64        # same_screen = True
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
+end
+
+# A synthetic MotionNotify (XMotionEvent: window w4, (x, y) w8), the left button down.
+def send_motion(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = 6_u64
+  w[3] = dpy.address
+  w[4] = win
+  w[5] = win
+  w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
+  w[10] = 256_u64 # Button1Mask
+  LibX11.XSendEvent(dpy, win, 0, 64_i64, pointerof(ev)) # PointerMotionMask
 end
 
 # A synthetic EnterNotify (7) / LeaveNotify (8) (XCrossingEvent: window w4, (x, y) w8).
@@ -673,6 +689,8 @@ def main : Int32
   w.step
   rw, rh = w.size
   expect(rw == 300 && rh == 1, "resize clamped to 300x1 (got #{rw}x#{rh})")
+  want = 300_f32 / d - 16 # the root's padding on both sides
+  expect((btn.bounds.w - want).abs < 0.01_f32, "button width after resize is #{btn.bounds.w}, expected #{want}")
 
   # Timers on the loop: a repeating timer ticks across steps, then stops once cancelled.
   ticks = 0
@@ -765,6 +783,33 @@ def main : Int32
   cw.run
   expect(asked == 2, "close asked on_close")
   puts "on_close, close from a handler: ok"
+
+  why = restless_loop
+  expect(why.nil?, why.to_s)
+
+  # Drag and drop with X events: the first row of a list dragged below the second.
+  drops = [] of String
+  list = drag_list(drops)
+  one = Label.new("Merhaba şöğüt")
+  hint = Label.new("Bu uzun açıklama dar pencerede satırlara bölünür; şöğüt.", nil, true)
+  wd = X11Window.new("smoke x11 drag", 240, 200, Box.new(Axis::Column, [one, hint, list] of Widget))
+  wd.step
+  # A wrapping label: two or more lines in the first frame, and the list below it.
+  expect(hint.bounds.h >= 2 * one.bounds.h, "the hint is #{hint.bounds.h} high, expected two lines (#{2 * one.bounds.h})")
+  expect(list.bounds.y >= hint.bounds.y + hint.bounds.h, "the list overlaps the hint")
+  dot = ->(v : Float32) { (v * d).round.to_i32 }
+  lx = dot.call(list.bounds.x + 10)
+  ly = list.bounds.y
+  send_button(wd.handle, wd.window, true, lx, dot.call(ly + 5))
+  send_motion(wd.handle, wd.window, lx, dot.call(ly + 13))
+  send_motion(wd.handle, wd.window, lx, dot.call(ly + 57))
+  send_button(wd.handle, wd.window, false, lx, dot.call(ly + 57))
+  LibX11.XSync(wd.handle, 0)
+  wd.step
+  expect(drops == ["r0 2"], "drops after a real drag are #{drops}, expected [r0 2]")
+  expect(wd.ui.dragging.nil?, "the drag did not end")
+  wd.close
+  puts "drag and drop: ok"
 
   # A window can start unmapped; show maps it and hide withdraws it.
   w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)

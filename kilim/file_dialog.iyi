@@ -27,11 +27,6 @@ pub struct FileType
     @exts.to_a.map { |e| e == "*" ? "*.*" : "*.#{e}" }.join(";")
   end
 
-  # As SDL takes it: "png;jpg".
-  pub def sdl_pattern : String
-    @exts.to_a.join(";")
-  end
-
   # As kdialog takes it; KDE matches without case.
   pub def globs : String
     @exts.to_a.map { |e| e == "*" ? "*" : "*.#{e}" }.join(" ")

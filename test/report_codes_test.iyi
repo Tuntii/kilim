@@ -9,7 +9,7 @@ import kilim/report_text::{normalise, slug}
 import kilim/report_catalogue::{known_code?, known_words?}
 import kilim/testing::*
 
-FATALS = {"mac_fatal(" => "mac", "hr_fatal(" => "d2d", "alive?(" => "d2d", "win_fatal(" => "win32", "sdl_fatal(" => "sdl", "x11_fatal(" => "x11"}
+FATALS = {"mac_fatal(" => "mac", "hr_fatal(" => "d2d", "alive?(" => "d2d", "win_fatal(" => "win32", "x11_fatal(" => "x11"}
 
 # The string literals on a line, with #{...} as a number (what it is at every call).
 def literals(line : String) : Array(String)
@@ -74,7 +74,7 @@ def main : Int32
       end
     end
   end
-  expect seen >= 45, "the scan found kilim's calls (#{seen})"
+  expect seen >= 40, "the scan found kilim's calls (#{seen})"
 
   puts "report_codes_test OK"
   0

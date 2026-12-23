@@ -45,5 +45,3 @@ of errors inside it ([what and how to turn it off](telemetry.md)).
 - [Examples](examples.md) lists the programs in `examples/`.
 - [Layout](layout.md) explains rows, columns and sizing, and
   [Widgets](widgets.md) shows every builder.
-- To build against the SDL backend on any platform, add `-Dsdl`:
-  `iyi run -Dsdl main.iyi` (see [SDL3 and SDL3_ttf](installation.md#sdl3-and-sdl3_ttf-optional)).

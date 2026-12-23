@@ -277,8 +277,10 @@ pub class WinWindow
     file_dialog_done(a.paths.to_a, a.why)
   end
 
+  # Not GetTickCount64: it moves in steps of about 16 ms, so a timer came late and the
+  # loop turned without sleeping long enough until it did.
   def clock_ms : Int64
-    LibWin.GetTickCount64.unsafe_to_i64
+    (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With
@@ -373,7 +375,7 @@ pub class WinWindow
       @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
-      # Captured so the release arrives even outside the window (SDL does the same).
+      # Captured so the release arrives even outside the window.
       LibWin.SetCapture(hwnd)
       @ui.dispatch MouseDown.new(lx(lp), ly(lp), button(msg))
       return 0_i64
@@ -440,7 +442,7 @@ pub class WinWindow
     end
     @high_surrogate = 0_u16
     # Control characters (Backspace, Tab, Enter, Esc, Ctrl+letter) are keys, not text;
-    # without a text field focused nothing is typed (SDL text input is off then).
+    # without a text field focused nothing is typed.
     return if u < 0x20_u16 || u == 0x7F_u16
     return unless @ui.wants_text_input?
     return if primary_down?
@@ -534,7 +536,7 @@ pub class WinWindow
   end
 
   # The IME has a context only while a text field is focused, so keys typed elsewhere
-  # (shortcuts, Space on a button) are not composed (SDL_StartTextInput's job there).
+  # (shortcuts, Space on a button) are not composed.
   def sync_text_input : Nil
     want = @ui.wants_text_input?
     return if want == @text_input

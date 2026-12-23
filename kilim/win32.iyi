@@ -10,7 +10,7 @@ import std/int
 import std/static_array
 
 # shortcut: iyi 0.22.0 still does not accept `pub` on a `lib`; `::` puts it at the top level
-# for files that `import kilim/win32` (same as kilim/sdl).
+# for files that `import kilim/win32` (same as kilim/x11).
 @[Link("user32")]
 @[Link("gdi32")]
 @[Link("kernel32")]

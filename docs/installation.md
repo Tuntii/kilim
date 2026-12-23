@@ -32,15 +32,16 @@ to your project's `iyi.mod`.
 
 ## Linux: X11, Cairo, FreeType and HarfBuzz
 
-On Linux the default build is a native X11 backend (Xlib + Cairo + FreeType +
-HarfBuzz). It needs the development packages, for example on Debian and
+On Linux kilim draws through X11 (Xlib + Cairo + FreeType + HarfBuzz). It needs the development packages, for example on Debian and
 Ubuntu:
 
 ```sh
 sudo apt-get install libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
 ```
 
-Wayland desktops run kilim through XWayland.
+Wayland desktops run kilim through XWayland, which nearly all of them ship and start by
+themselves. Without it, or on a machine with no screen, a program needs an X server
+such as `xvfb-run`.
 
 ## Linux arm64 and Intel Macs
 
@@ -55,21 +56,6 @@ It writes `main.o` and prints the `cc` line that links it, which you run on the
 target. kilim's CI builds and runs this way on both (`scripts/cross-build.sh`).
 On Intel Macs iyi 0.22.0 has no `group` or `spawn`, so an app there cannot send
 to an inbox from another thread.
-
-## SDL3 and SDL3_ttf (optional)
-
-SDL is only needed for the SDL backend, which a program selects with `-Dsdl`
-(`iyi run -Dsdl main.iyi`) on any platform. The versions are pinned in
-`scripts/sdl-versions.txt` in the kilim repository.
-
-| Platform | Setup |
-|---|---|
-| Windows | `. .\scripts\fetch-sdl.ps1` (the leading dot matters). It downloads the VC development packages into `vendor/windows/`, checks their SHA256, and sets `IYI_LIBRARY_PATH` and `PATH` for the current session. Ship `SDL3.dll` and `SDL3_ttf.dll` next to your exe. |
-| Linux | `bash scripts/build-sdl-linux.sh` builds from source and installs to `/usr/local` (needs cmake, ninja and the X11 development packages). |
-| macOS | `brew install sdl3 sdl3_ttf` and `export IYI_LIBRARY_PATH=$(brew --prefix)/lib`. |
-
-iyi looks for `SDL3.lib` (`libSDL3` on Unix) in the directories listed in
-`IYI_LIBRARY_PATH`. On Windows the DLLs must also be on `PATH` at run time.
 
 ## Windows: software rendering
 
