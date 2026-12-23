@@ -68,9 +68,18 @@ def window_pixels(win : Window) : Array(UInt32)
   dib = LibWin.CreateDIBSection(mem, pointerof(bmi), 0_u32, pointerof(bits), Pointer(Void).new(0_u64), 0_u32)
   fail("CreateDIBSection") if dib.address == 0
   old = LibWin.SelectObject(mem, dib)
-  # A flip-model present shows at the compositor's next frame.
+  # A flip-model present shows a few of the compositor's frames later at most.
+  sleep 50
   LibDwm.DwmFlush
+  # PrintWindow sends WM_PAINT, at which the whole window is drawn anew: held back, so
+  # what is read is what the last frame left.
+  win.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) do
+    return false unless m == WM_PAINT
+    LibWin.ValidateRect(win.handle, Pointer(LibWin::RectI).new(0_u64))
+    true
+  end
   fail("PrintWindow") if LibPrint.PrintWindow(win.handle, mem, 3_u32) == 0
+  win.hook = nil
   px = bits.as(UInt32*)
   a = Array(UInt32).new(r.right * r.bottom) { |i| px[i] & 0xFFFFFF_u32 }
   LibWin.SelectObject(mem, old)
@@ -388,9 +397,10 @@ def main : Int32
   # chain carries the rest over from the frame before, so after changes the window
   # looks as it does once everything is repainted. Two frames change two places in
   # a row (each buffer must get the other's change); the title gets shorter, so its
-  # old ink must go. No caret blinks meanwhile.
+  # old ink must go. No caret blinks and no colour eases meanwhile.
   had = win.ui.focused
   win.ui.focus(nil)
+  win.ui.animations = false
   win.step
   before = window_pixels(win)
   title.text = "Merhaba"
@@ -402,6 +412,7 @@ def main : Int32
   win.step
   fail("the new title did not reach the window") if partial == before
   fail("a partial repaint left the window unlike a full one") unless partial == window_pixels(win)
+  win.ui.animations = true
   win.ui.focus(had)
   puts "partial repaint: ok"
 
