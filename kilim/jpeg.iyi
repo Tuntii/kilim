@@ -2,7 +2,8 @@
 # what baseline and extended sequential Huffman files hold: 8-bit samples,
 # one to four components, any sampling factors, interleaved or one-component
 # scans, restart markers. Progressive, lossless and arithmetic-coded files answer
-# nil, as does anything damaged.
+# nil, as does anything damaged. Colours are YCbCr, RGB, CMYK or YCCK, told apart as
+# libjpeg does.
 #
 # It follows libjpeg where that shows: the chroma is doubled with libjpeg's
 # "fancy" (triangle) filter and colours are converted with its fixed-point
@@ -213,6 +214,9 @@ class Decoder
     @mcux = 0
     @mcuy = 0
     @restart = 0
+    # A JFIF header, and the colour transform an Adobe marker names; -1: no marker.
+    @jfif = false
+    @adobe = -1
     @block = Array(Int32).new(64, 0)
     @tmp = Array(Float32).new(64, 0_f32)
   end
@@ -224,6 +228,12 @@ class Decoder
 
   def word(at : Int32) : Int32
     (byte(at) << 8) | byte(at + 1)
+  end
+
+  # Whether the segment at *at* starts with *name*.
+  def named?(at : Int32, name : String) : Bool
+    name.bytesize.times { |i| return false unless byte(at + i) == name.byte_at(i) }
+    true
   end
 
   def run : Picture?
@@ -255,6 +265,10 @@ class Decoder
         return nil unless quant(body, stop)
       when 0xDD
         @restart = word(body)
+      when 0xE0
+        @jfif = true if named?(body, "JFIF")
+      when 0xEE
+        @adobe = byte(body + 11) if len >= 14 && named?(body, "Adobe")
       when 0xDA
         after = scan(body)
         return nil if after < 0
@@ -457,6 +471,16 @@ class Decoder
     end
   end
 
+  # Whether the first three components are Y, Cb and Cr.
+  # shortcut: inks are taken as Adobe stores them, inverted, whatever the file says (as
+  # browsers and Pillow do), and no colour profile is read; add ICC if a print needs it.
+  def ycc? : Bool
+    return @adobe > 0 if @comps.size == 4
+    return true if @jfif
+    return @adobe != 0 if @adobe >= 0
+    @comps.map(&.id) != [0x52, 0x47, 0x42] # R, G, B
+  end
+
   # Every component at full size, then RGB.
   def picture : Picture
     w = @width
@@ -469,13 +493,32 @@ class Decoder
         y = full[0]
         cb = full[1]
         cr = full[2]
+        ycc = ycc?
+        black = full[3]?
         while i < n
-          yy = y[i].to_i32
-          bx = cb[i].to_i32 - 128
-          rx = cr[i].to_i32 - 128
-          io.write_byte(clamp(yy + ((91881 * rx + 32768) >> 16)))
-          io.write_byte(clamp(yy + ((-22554 * bx - 46802 * rx + 32768) >> 16)))
-          io.write_byte(clamp(yy + ((116130 * bx + 32768) >> 16)))
+          if ycc
+            yy = y[i].to_i32
+            bx = cb[i].to_i32 - 128
+            rx = cr[i].to_i32 - 128
+            r = clamp(yy + ((91881 * rx + 32768) >> 16))
+            g = clamp(yy + ((-22554 * bx - 46802 * rx + 32768) >> 16))
+            b = clamp(yy + ((116130 * bx + 32768) >> 16))
+          else
+            r = y[i]
+            g = cb[i]
+            b = cr[i]
+          end
+          if black
+            # What each ink leaves of the light, times what black leaves. YCCK holds the inks
+            # themselves, CMYK what they leave.
+            k = black[i].to_i32
+            r = ((ycc ? 255 - r.to_i32 : r.to_i32) * k // 255).to_u8
+            g = ((ycc ? 255 - g.to_i32 : g.to_i32) * k // 255).to_u8
+            b = ((ycc ? 255 - b.to_i32 : b.to_i32) * k // 255).to_u8
+          end
+          io.write_byte(r)
+          io.write_byte(g)
+          io.write_byte(b)
           io.write_byte(255_u8)
           i += 1
         end
