@@ -62,11 +62,22 @@ def mouse(w : X11Window, event : String, value : Int32) : Nil
   end
 end
 
+# RTLD_LAZY | RTLD_NOLOAD: only a library that is in already.
+def xinput? : Bool
+  LibX11.dlopen("libXi.so.6".to_unsafe, 5).address != 0_u64
+end
+
 def near?(a : Float32, b : Float32) : Bool
   (a - b).abs < 0.01_f32
 end
 
 def main : Int32
+  # In the screen's corner, and the pointer is in its middle.
+  away = X11Window.new("smoke scroll", 100, 100, Box.new(Axis::Column, [] of Widget))
+  5.times { away.step }
+  expect !xinput?, "a window nobody points at opens without libXi"
+  away.close
+
   probe = Probe.new
   probe.sizing = Sizing.fill
   # No window manager: at the screen's corner, with the pointer (its middle) inside.
