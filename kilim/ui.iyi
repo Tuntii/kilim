@@ -10,6 +10,7 @@ import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Palette}
 import kilim/display_list::{DisplayList}
 import kilim/clipboard::{Clipboard}
+import kilim/speaker::{Speaker}
 import kilim/event::*
 import kilim/widget::*
 import kilim/scroll::{Scroll}
@@ -536,8 +537,9 @@ pub class Ui < Context
     end
   end
 
-  # Says a text to a screen reader; the window sets it.
+  # Says a text to a screen reader; the window sets one of the two.
   property announcer : (String -> Nil)? = nil
+  property speaker : Speaker? = nil
 
   # The note shown now, if any.
   getter told : String? = nil
@@ -548,10 +550,15 @@ pub class Ui < Context
     @told = text
     @told_at = w
     @told_no += 1
+    # Made here, so that only programs that tell something carry the drawing.
+    @note_drawer ||= ->(c : Canvas) { draw_note(c) }
     no = @told_no
     after(NOTE_MS) { hide_note if no == @told_no }
     if f = @announcer
       f.call(text)
+    end
+    if s = @speaker
+      s.say(text)
     end
   end
 
@@ -561,6 +568,8 @@ pub class Ui < Context
     @told_at = nil
     @paint_pending = true
   end
+
+  @note_drawer : (Canvas -> Nil)? = nil
 
   # What the user does next takes the note away, but not a key in another widget: who
   # tabs on and types still sees it.
@@ -608,7 +617,9 @@ pub class Ui < Context
     if o = @overlay
       o.paint(c)
     end
-    draw_note(c)
+    if f = @note_drawer
+      f.call(c)
+    end
     draw_preedit(c)
     draw_ghost(c)
   end

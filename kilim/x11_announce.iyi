@@ -6,6 +6,7 @@ module kilim/x11_announce
 
 import kilim/dbus::*
 import kilim/x11_bus::{SessionBus, BUS}
+import kilim/speaker::{Speaker}
 
 ROOT = "/org/a11y/atspi/accessible/root"
 REGISTRY = "org.a11y.atspi.Registry"
@@ -19,7 +20,7 @@ ROLE_APPLICATION = 75_u32
 # ATSPI_LIVE_ASSERTIVE: now, not when the reader is done.
 ASSERTIVE = 2_u32
 
-pub class Announcer
+pub class Announcer < Speaker
   def initialize(@name : String)
   end
 
@@ -30,6 +31,7 @@ pub class Announcer
 
   # An older text the bus has not taken yet is dropped for this one.
   pub def say(text : String) : Nil
+    @hear ||= -> { pump }
     @waiting = text
     return speak if @ready
     return if @bus
@@ -50,6 +52,13 @@ pub class Announcer
     @me = ""
     @found = false
     @ready = false
+  end
+
+  # pump for the window's loop, which so does not bring it into programs that say nothing.
+  pub def hear : Nil
+    if f = @hear
+      f.call
+    end
   end
 
   # Takes what has arrived.
@@ -183,6 +192,7 @@ pub class Announcer
 
   @bus : SessionBus? = nil
   @waiting : String? = nil
+  @hear : (-> Nil)? = nil
   # The name the accessibility bus gave the app, and the object it is a child of there.
   @me : String = ""
   @desktop : Tuple(String, String) = {"", NULL_OBJECT}

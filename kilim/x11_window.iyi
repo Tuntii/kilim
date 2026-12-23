@@ -203,7 +203,7 @@ pub class X11Window
     @ui.opener = ->(url : String) { browse(url) }
     announcer = Announcer.new(title)
     @announcer = announcer
-    @ui.announcer = ->(text : String) { announcer.say(text) }
+    @ui.speaker = announcer
     @visual = LibX11.XDefaultVisual(@dpy, @screen)
     @depth = LibX11.XDefaultDepth(@dpy, @screen)
     @gc = LibX11.XDefaultGC(@dpy, @screen)
@@ -380,7 +380,7 @@ pub class X11Window
         w.now(s.dark)
       end
     end
-    @announcer.pump
+    @announcer.hear
   end
 
   def show_file_dialog(r : FileRequest) : String?

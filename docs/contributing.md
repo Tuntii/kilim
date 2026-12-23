@@ -54,6 +54,25 @@ CI uploads the screenshots as BMP artifacts.
 
 Progress is tracked on the [project board](https://github.com/users/Tuntii/projects/4).
 
+## A new widget
+
+iyi compiles every plain subclass of `Widget` into each program that imports
+kilim, used or not. A generic class only comes along where it is made, so a new
+widget that not every app needs is two classes, as `SplitPane` is:
+
+- `pub abstract class SplitPane < Widget`: what apps name. It has `self.new`,
+  abstract methods, and none that overrides one of `Widget`'s.
+- `class SplitPaneBody(T) < SplitPane`: all the rest. The `T` is never used.
+
+`self.new` and the constructor function in `kilim.iyi` end in `forall T`, or iyi
+makes the class to check them. A default of a field in `Widget`, or in another
+class it is built on, names every type in full (`Kilim::Geom::Rect`): iyi 0.22.0
+looks these names up again in the new widget's file. A body that makes another
+one, as `SplitPaneBody` its divider, does so in `initialize`.
+
+`scripts/program_size.sh` compares the smallest program with the last release's
+in CI, and stops a change that makes it more than 2 % bigger.
+
 ## Commits and releases
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)

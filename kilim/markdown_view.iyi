@@ -84,11 +84,26 @@ struct Run
   end
 end
 
-pub class MarkdownView < Widget
-  getter text : String
+# What apps name. The rest is in MarkdownViewBody, which only comes along where one is made.
+pub abstract class MarkdownView < Widget
   # Gets the address of a link the user opens; nil: the system's browser does. Only http
   # and https addresses are links.
-  property on_link : (String -> Nil)?
+  property on_link : (String -> Nil)? = nil
+
+  pub def self.new(text : String = "", on_link : (String -> Nil)? = nil) : MarkdownView forall T
+    MarkdownViewBody(Nil).new(text, on_link)
+  end
+
+  pub abstract def text : String
+  pub abstract def text=(s : String) : Nil
+  # The selected text, as it is shown; "" when nothing is selected.
+  pub abstract def selected_text : String
+  # Selects the whole text, as Ctrl/Cmd+A does.
+  pub abstract def select_all : Nil
+end
+
+class MarkdownViewBody(T) < MarkdownView
+  getter text : String
 
   def initialize(@text : String = "", @on_link : (String -> Nil)? = nil)
     @doc = parse_markdown(@text)
@@ -109,13 +124,11 @@ pub class MarkdownView < Widget
     invalidate
   end
 
-  # The selected text, as it is shown; "" when nothing is selected.
   pub def selected_text : String
     a, b = selection
     chars_between(@doc.chars, a, b)
   end
 
-  # Selects the whole text, as Ctrl/Cmd+A does.
   pub def select_all : Nil
     select_range(0, @doc.chars.size)
   end

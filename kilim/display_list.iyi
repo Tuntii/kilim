@@ -219,28 +219,35 @@ pub class DisplayList < Canvas
     @real.density
   end
 
+  # NoInline here and below for the program's size, as in Style#paint_shadow.
+  @[NoInline]
   pub def fill_rect(r : Rect, c : Color) : Nil
     add(FILL, r.x, r.y, r.w, r.h, c, "", r)
   end
 
   # Strokes and lines are one device pixel wide, at most one unit.
+  @[NoInline]
   pub def stroke_rect(r : Rect, c : Color) : Nil
     add(STROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32))
   end
 
+  @[NoInline]
   pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     add(RFILL, r.x, r.y, r.w, r.h, c, "", r, Font.new, radius)
   end
 
+  @[NoInline]
   pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
     add(RSTROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32), Font.new, radius)
   end
 
+  @[NoInline]
   pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
     return unless width > 0
     add(RSTROKE, r.x, r.y, r.w, r.h, c, "", r.inset(-1_f32), Font.new, radius, width)
   end
 
+  @[NoInline]
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
     x = x1 < x2 ? x1 : x2
     y = y1 < y2 ? y1 : y2
@@ -251,6 +258,7 @@ pub class DisplayList < Canvas
     text(x, y, s, c, Font.new)
   end
 
+  @[NoInline]
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return if s.empty?
     r = ink_of(s, font)
@@ -326,6 +334,7 @@ pub class DisplayList < Canvas
     @real.line_height(font)
   end
 
+  @[NoInline]
   pub def push_clip(r : Rect) : Nil
     @clips << @clips.last.intersect(r)
     @cmds << Cmd.new(CLIP, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
@@ -336,6 +345,7 @@ pub class DisplayList < Canvas
     @cmds << Cmd.new(UNCLIP, 0_f32, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
   end
 
+  @[NoInline]
   pub def push_opacity(a : Float32) : Nil
     @fades << @cmds.size
     @cmds << Cmd.new(FADE, a, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
@@ -365,6 +375,7 @@ pub class DisplayList < Canvas
   end
 
   # Commands that cannot show (clipped away, or empty) are not kept.
+  @[NoInline]
   def add(kind : UInt8, a : Float32, b : Float32, c : Float32, d : Float32, color : Color, s : String, extent : Rect, font : Font = Font.new, radius : Float32 = 0_f32, width : Float32 = 1_f32) : Nil
     ink = extent.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0

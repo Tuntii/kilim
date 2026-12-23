@@ -9,7 +9,7 @@ import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
 import kilim/style::{Style, Insets, Cursor}
-import kilim/corners::{Corners, SideColors, draw_sides}
+import kilim/corners::{Corners}
 import kilim/report::{Report}
 
 pub enum SizeMode
@@ -71,9 +71,11 @@ class PartSlot
 end
 
 pub abstract class Widget
-  property bounds : Rect = Rect.new(0, 0, 0, 0)
+  # In full, as in the other defaults here: iyi 0.22.0 looks these names up once more, in the
+  # file of each generic widget (docs/contributing.md, "A new widget").
+  property bounds : Rect = Kilim::Geom::Rect.new(0, 0, 0, 0)
   getter parent : Widget? = nil
-  getter sizing : Sizing = Sizing.fit
+  getter sizing : Sizing = Kilim::Widget::Sizing.fit
   # Only Ui writes these.
   getter hovered : Bool = false
   getter pressed : Bool = false
@@ -97,7 +99,7 @@ pub abstract class Widget
   # placeholder does not say it: a list's name, a button that is only a sign.
   property spoken_name : String? = nil
   getter classes : Array(String) = [] of String
-  getter inline_decls : Array(Decl) = [] of Decl
+  getter inline_decls : Array(Decl) = [] of Kilim::Css::Decl
 
   # The resolved style: what the window's stylesheets say this widget looks like.
   # Ui resolves it before layout; until then it is Style.base.
@@ -519,32 +521,13 @@ pub abstract class Widget
 
   # The style's shadow under r, a box with corners k, or ks where they differ.
   def draw_shadow(c : Canvas, r : Rect, k : Float32, s : Style, ks : Corners? = s.corners) : Nil
-    return unless s.shadow_color.a > 0
-    if ks
-      # Split in the middle of the shadow, not of the box it falls from.
-      m = Rect.new(r.x + s.shadow_x, r.y + s.shadow_y, r.w, r.h)
-      ks.each(c, m, s.shadow_blur + s.shadow_spread.abs) { |q| draw_shadow(c, r, q, s, nil) }
-    else
-      c.shadow(r, k, s.shadow_x, s.shadow_y, s.shadow_blur, s.shadow_spread, s.shadow_color)
-    end
+    s.paint_shadow(c, r, k, ks)
   end
 
   # r's outline in col, as wide as the style says (1: the one-pixel outline, 0: none). The
   # style's own border colour stands for all four where its sides differ.
   def draw_border(c : Canvas, r : Rect, k : Float32, col : Color, s : Style, ks : Corners? = s.corners) : Nil
-    w = s.border_width
-    sides = s.border_sides
-    cs = col == s.border_color ? s.border_colors : nil
-    if sides || cs
-      n = sides || Insets.new(w, w, w, w)
-      draw_sides(c, r, ks || Corners.new(k, k, k, k), n.t, n.r, n.b, n.l, cs || SideColors.new(col, col, col, col)) if col.a > 0
-    elsif ks
-      ks.each(c, r, 0_f32) { |q| c.stroke_round_rect(r, q, col, w) } if w > 0
-    elsif w == 1
-      c.stroke_round_rect(r, k, col)
-    elsif w > 0
-      c.stroke_round_rect(r, k, col, w)
-    end
+    s.paint_border(c, r, k, col, ks)
   end
 
   pub abstract def preferred(c : Canvas) : Size
@@ -753,7 +736,7 @@ pub abstract class Widget
     root == r
   end
 
-  @style : Style = Style.base
+  @style : Style = Kilim::Style::Style.base
   @shown : Style? = nil
   # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
   @parts : PartSlot? = nil
@@ -763,7 +746,7 @@ pub abstract class Widget
   @style_below : Bool = true
   @style_names_changed : Bool = false
   @style_state_changed : Bool = false
-  @style_from : Style = Style.base
+  @style_from : Style = Kilim::Style::Style.base
   @style_new : Bool = true
   @style_disabled : Bool = false
   # In its style parent's list of children to walk. (Kept next to the other Bools: alone

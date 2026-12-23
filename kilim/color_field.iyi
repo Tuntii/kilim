@@ -71,13 +71,31 @@ def board(old : Image?, r : Rect) : Image
   end)
 end
 
-pub class ColorField < ReadField
+# What apps name. The rest is in ColorFieldBody, which only comes along where one is made.
+pub abstract class ColorField < ReadField
   # Says in the app's words why a typed text (the argument) was not taken.
   property explain : (String -> String)? = nil
-  getter value : Color
+
+  pub def self.new(value : Color, alpha : Bool = false, on_value : (Color -> Nil)? = nil) : ColorField forall T
+    ColorFieldBody(Nil).new(value, alpha, on_value)
+  end
+
+  pub abstract def value : Color
+  # Sets the value from code; on_change is not called.
+  pub abstract def value=(c : Color) : Nil
   # The value as the picker moves it.
-  getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
+  pub abstract def hsb : Hsb
   # May it be less than solid?
+  pub abstract def alpha : Bool
+  # The picker moved.
+  pub abstract def pick(h : Hsb, a : UInt8) : Nil
+  # Takes back what the picker did.
+  pub abstract def back : Nil
+end
+
+class ColorFieldBody(T) < ColorField
+  getter value : Color
+  getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
   getter alpha : Bool
 
   def initialize(value : Color, @alpha : Bool = false, @on_value : (Color -> Nil)? = nil)
@@ -88,7 +106,6 @@ pub class ColorField < ReadField
     put(value)
   end
 
-  # Sets the value from code; on_change is not called.
   pub def value=(c : Color) : Nil
     put(c) unless c == @value
   end
@@ -111,13 +128,11 @@ pub class ColorField < ReadField
     end
   end
 
-  # The picker moved.
   pub def pick(h : Hsb, a : UInt8) : Nil
     @hsb = h
     take(h.color(a))
   end
 
-  # Takes back what the picker did.
   pub def back : Nil
     take(@before)
   end
@@ -195,9 +210,22 @@ pub class ColorField < ReadField
     Rect.new(b.x + b.w - m - s.w, b.y + m, s.w, s.h)
   end
 
+  pub def settle(ui : Context) : Nil
+    settle_text(ui)
+  end
+
+  def changed : Nil
+    super
+    reread
+  end
+
+  pub def state_bits : UInt8
+    marked(super)
+  end
+
   def tail : Float32
     s = swatch_size
-    super + s.w + (style.height - s.h) / 2
+    mark_room + s.w + (style.height - s.h) / 2
   end
 
   # As wide as its longest colour.
@@ -277,7 +305,8 @@ pub class ColorField < ReadField
         open(ui)
         return true
       end
-      super
+      r = read_key(e, ui)
+      r.nil? ? super : r
     else
       super
     end
@@ -320,7 +349,18 @@ end
 
 # The popup: a plane, saturation to the right and brightness up, the hue's bar below it, and
 # one for how solid the colour is. The keys go to the field, which keeps the focus.
-pub class Picker < Widget
+pub abstract class Picker < Widget
+  pub def self.new(field : ColorField) : Picker forall T
+    PickerBody(Nil).new(field)
+  end
+
+  # Where saturation and brightness are picked.
+  pub abstract def plane : Rect
+  # The hue's bar, then the one for how solid the colour is.
+  pub abstract def bar(i : Int32) : Rect
+end
+
+class PickerBody(T) < Picker
   def initialize(@field : ColorField)
     white = Color.new(255_u8, 255_u8, 255_u8)
     @white = Gradient.new(90_f32, [Stop.new(white, 0_f32), Stop.new(Color.new(255_u8, 255_u8, 255_u8, 0_u8), 1_f32)])

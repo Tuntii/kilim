@@ -14,7 +14,10 @@ import kilim/widget::*
 KEY_STEP = 10_f32
 
 # The line. A widget of its own: Tab stops at it, and a press in a pane is not one on it.
-class Divider < Widget
+abstract class Divider < Widget
+end
+
+class DividerBody(T) < Divider
   def split : SplitPane
     parent.as(SplitPane)
   end
@@ -86,18 +89,37 @@ class Divider < Widget
   @grab : Float32 = 0_f32
 end
 
-pub class SplitPane < Widget
-  # How wide the user, or the app, wants the first pane. A smaller window may show it
-  # narrower for as long as it is small.
-  getter position : Float32
-  getter divider : Divider = Divider.new
-
+# What apps name. The rest is in SplitPaneBody, which only comes along where one is made.
+pub abstract class SplitPane < Widget
   # No pane gets narrower than its minimum; in a window too small for both, the second does.
   # on_change gets the position when the user has moved the line: after a drag and at each
   # key, not on `position =`.
+  pub def self.new(first : Widget, second : Widget, position : Float32, min_first : Float32 = 80_f32, min_second : Float32 = 80_f32,
+                   on_change : (Float32 -> Nil)? = nil) : SplitPane forall T
+    SplitPaneBody(Nil).new(first, second, position, min_first, min_second, on_change)
+  end
+
+  # How wide the user, or the app, wants the first pane. A smaller window may show it
+  # narrower for as long as it is small.
+  pub abstract def position : Float32
+  pub abstract def position=(at : Float32) : Nil
+  pub abstract def divider : Divider
+  # The user moved the line to at.
+  pub abstract def move(at : Float32) : Nil
+  # The user is done with a move: on_change, if there was one.
+  pub abstract def told : Nil
+end
+
+class SplitPaneBody(T) < SplitPane
+  getter position : Float32
+  getter divider : Divider
+
   def initialize(@first : Widget, @second : Widget, @position : Float32, @min_first : Float32 = 80_f32, @min_second : Float32 = 80_f32,
                  @on_change : (Float32 -> Nil)? = nil)
     @told = @position
+    # Not a default of the field: iyi 0.22.0 makes those before it knows this class as a
+    # SplitPane, which the divider asks for.
+    @divider = DividerBody(T).new
     @sizing = Sizing.fill
     [@first, @divider, @second].each { |w| w.parent = self }
   end
@@ -122,8 +144,7 @@ pub class SplitPane < Widget
     Math.max(Math.min(at, w - line - @min_second), Math.min(@min_first, Math.max(w - line, 0_f32)))
   end
 
-  # The user moved the line to at.
-  def move(at : Float32) : Nil
+  pub def move(at : Float32) : Nil
     line = @divider.bounds.w
     at = fit(at.round, bounds.w, line)
     # Where it is seen: in a small window not at @position, which stays.
@@ -132,8 +153,7 @@ pub class SplitPane < Widget
     invalidate
   end
 
-  # The user is done with a move: on_change, if there was one.
-  def told : Nil
+  pub def told : Nil
     return if @position == @told
     @told = @position
     if f = @on_change
