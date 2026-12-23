@@ -11,6 +11,7 @@ import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
 import kilim/bmp::{save_bmp}
+import kilim/browser::{browse}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/geom::{Rect}
@@ -191,6 +192,7 @@ pub class X11Window
     @surface = LibX11.cairo_image_surface_create(0, @pw, @ph)
     @canvas = X11Canvas.new(@surface, density)
     @ui = Ui.new(root, @canvas, X11Clipboard.new(@dpy, @window))
+    @ui.opener = ->(url : String) { browse(url) }
     @visual = LibX11.XDefaultVisual(@dpy, @screen)
     @depth = LibX11.XDefaultDepth(@dpy, @screen)
     @gc = LibX11.XDefaultGC(@dpy, @screen)

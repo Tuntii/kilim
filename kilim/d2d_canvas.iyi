@@ -15,7 +15,7 @@ import std/static_array
 import kilim/win32::*
 import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Font}
+import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
@@ -660,8 +660,19 @@ pub class D2dCanvas < Canvas
     # Snapped to whole pixels so glyphs are not shifted by a fraction.
     ox = (x * @density).round / @density
     oy = (y * @density).round / @density
+    # Around about where the baseline is, so that the text stays in its place.
+    lean(SLANT, oy + t.size.h * 0.8_f32) if font.italic
     # ID2D1RenderTarget::DrawTextLayout
     com(Proc(Void*, UInt64, Void*, Void*, UInt32, Nil), slot(@target, 28)).call(@target, point(ox, oy), t.layout, @brush, 0_u32)
+    lean(0_f32, 0_f32) if font.italic
+  end
+
+  # What is drawn from now on leans to the right by k for each unit above y.
+  def lean(k : Float32, y : Float32) : Nil
+    # D2D1_MATRIX_3X2_F: _11, _12, _21, _22, _31, _32.
+    m = [1_f32, 0_f32, -k, 1_f32, k * y, 0_f32]
+    # ID2D1RenderTarget::SetTransform
+    com(Proc(Void*, Float32*, Nil), slot(@target, 30)).call(@target, m.to_unsafe)
   end
 
   pub def forget_image(img : Image) : Nil

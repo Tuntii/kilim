@@ -1,10 +1,10 @@
-# What the smoke tests draw to check a canvas's layers (push_opacity): the same shapes
-# on every backend, and the colours they must leave.
+# What the smoke tests draw to check a canvas's layers (push_opacity) and italic text: the
+# same shapes on every backend, and what they must leave.
 
 module examples/smoke_fade
 
 import kilim/geom::{Rect}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/css::{Stylesheet}
 import kilim/image::{Image}
 
@@ -53,6 +53,32 @@ pub def wrong_fade(& : (Float32, Float32) -> {Int32, Int32, Int32}) : String?
     off = [(got[0] - want[0]).abs, (got[1] - want[1]).abs, (got[2] - want[2]).abs].max
     return "#{q[3]} is #{got}, expected #{want}" if off > 2
   end
+  nil
+end
+
+# An I upright, one in italic and one upright again, on the top left 60 x 60 units.
+pub def draw_slants(c : Canvas) : Nil
+  box(c, 0, 0, 60, 60, 255, 255, 255)
+  f = Font.new(40_f32)
+  {4, 24, 46}.each { |x| c.text(x.to_f32, 2_f32, "I", Color.new(0_u8, 0_u8, 0_u8), x == 24 ? f.slanted : f) }
+end
+
+# What is wrong with them, in words; nil: nothing. The block is wrong_fade's.
+pub def wrong_slant(& : (Float32, Float32) -> {Int32, Int32, Int32}) : String?
+  dark = (0...60).map { |y| (0...60).select { |x| (yield x + 0.5_f32, y + 0.5_f32)[1] < 128 } }
+  leans = [] of Int32
+  { {0, 20}, {20, 43}, {43, 60} }.each do |part|
+    # The left end of the letter in each row it has.
+    left = [] of Int32
+    dark.each do |xs|
+      x = xs.find { |v| v >= part[0] && v < part[1] }
+      left << x if x
+    end
+    return "the I from #{part[0]} is #{left.size} rows high" if left.size < 20
+    leans << left[1] - left[left.size - 2]
+  end
+  want = (28 * SLANT).round.to_i
+  return "the I's lean by #{leans}, expected 0, #{want}, 0" unless leans[0] == 0 && leans[2] == 0 && (leans[1] - want).abs <= 2
   nil
 end
 

@@ -213,6 +213,32 @@ def main : Int32
   ] of Widget, padding: 16, spacing: 12)
   shoot(dir, "layout", 520, 130, sizing) { |_| nil }
 
+  # A note in Markdown.
+  note = Kilim.markdown(<<-MD)
+    # January release
+
+    Ship it **before Friday**; the *slow* part is the packaging.
+
+    - [x] Write the notes
+    - [ ] Tag `v1.0` and check [the build](https://github.com/Tuntii/kilim/actions)
+      1. Windows, Linux
+      2. macOS
+    - Çeviri, ekran görüntüleri
+
+    > Nobody reads the changelog. Write it anyway.
+
+    ```
+    iyi build --release main.iyi -o app
+    ```
+
+    ---
+
+    ### Later
+
+    A date for the next one.
+    MD
+  shoot(dir, "markdown", 460, 470, Kilim.column([note] of Widget, padding: 12)) { |_| nil }
+
   # List view: headers, a selected row and the row under the pointer.
   list = Kilim.list_view
   list.rows = rows

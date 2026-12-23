@@ -58,13 +58,13 @@ pub class RecordCanvas < Canvas
     record("text #{x},#{y},#{s}", c)
   end
 
-  # Text in another font is recorded with its size, and "bold".
+  # Text in another font is recorded with its size, "bold" and "italic".
   pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
     return spaced_text(x, y, s, c, font) unless font.plain?
     if font.default?
       text(x, y, s, c)
     else
-      record("text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}", c)
+      record("text #{x},#{y},#{s} #{font.size}#{font.bold ? " bold" : ""}#{font.italic ? " italic" : ""}", c)
     end
   end
 

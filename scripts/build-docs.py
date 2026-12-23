@@ -69,7 +69,7 @@ SHOT_MARK = re.compile(r"^<!-- shot: ([\w-]+) \| (.+?) -->$", re.M)
 API_GROUPS = [
     ("Facade", ["kilim"]),
     ("Widgets", ["kilim/label", "kilim/button", "kilim/checkbox", "kilim/textbox", "kilim/text_area",
-                 "kilim/dropdown", "kilim/list_view", "kilim/scroll", "kilim/box", "kilim/image_view",
+                 "kilim/dropdown", "kilim/list_view", "kilim/markdown_view", "kilim/scroll", "kilim/box", "kilim/image_view",
                  "kilim/dialog"]),
     ("Core", ["kilim/widget", "kilim/ui", "kilim/canvas", "kilim/event", "kilim/geom", "kilim/theme",
               "kilim/image", "kilim/inbox", "kilim/timers", "kilim/clipboard", "kilim/testing"]),

@@ -185,6 +185,8 @@ lib ::LibX11
   fun cairo_set_font_options(cr : Void*, opts : Void*) : Void
   fun cairo_set_font_face(cr : Void*, face : Void*) : Void
   fun cairo_set_font_size(cr : Void*, size : Float64) : Void
+  # cairo_matrix_t: xx, yx, xy, yy, x0, y0.
+  fun cairo_set_font_matrix(cr : Void*, m : Float64*) : Void
   fun cairo_font_extents(cr : Void*, extents : Float64*) : Void
   fun cairo_show_glyphs(cr : Void*, glyphs : Float64*, n : Int32) : Void
   fun cairo_ft_font_face_create_for_ft_face(face : Void*, load_flags : Int32) : Void*

@@ -108,5 +108,10 @@ system's fonts. On Linux kilim draws from that typeface alone, not even
 from Kilim Sans, and shows an empty box: there, choose a typeface that has every
 character your app shows.
 
-An italic, styled text spans and a Markdown view are on the
-[roadmap](../ROADMAP.md).
+### Italic
+
+A [Markdown text](widgets.md#markdown) sets its emphasis in italic: the letters of
+the typeface, slanted by about 12 degrees as they are drawn. It measures as wide as
+the upright. In a widget of your own, `style.font.slanted` is the same font in italic.
+
+A drawn italic and styled text spans are on the [roadmap](../ROADMAP.md).

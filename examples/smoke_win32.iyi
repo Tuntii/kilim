@@ -17,7 +17,7 @@ import std/dir::{Dir}
 import std/float
 import std/int
 import kilim/win32::*
-import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
 import examples/smoke_shared::{restless_loop, drag_list}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -558,6 +558,9 @@ def main : Int32
   px = canvas.capture("smoke_win32_fade.bmp", r.right, r.bottom) { draw_fades(canvas); nil }
   bad = wrong_fade { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
   fail("a layer: #{bad}") if bad
+  px = canvas.capture("smoke_win32_fade.bmp", r.right, r.bottom) { draw_slants(canvas); nil }
+  bad = wrong_slant { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("italic: #{bad}") if bad
   plain = window_pixels(win)
   win.stylesheet = almost_whole
   win.step

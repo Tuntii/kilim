@@ -13,7 +13,7 @@ module examples/smoke_macos
 import std/float
 import std/int
 import kilim/cocoa::*
-import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
+import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
 import examples/smoke_shared::{CountedWindow, restless_loop, drag_list}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -468,6 +468,12 @@ def main : Int32
   px = win.canvas.pixels
   bad = wrong_fade { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
   fail("a layer: #{bad}") if bad
+  win.canvas.begin_frame
+  draw_slants(win.canvas)
+  win.canvas.end_frame
+  px = win.canvas.pixels
+  bad = wrong_slant { |x, y| p = pixel(px, w, d, x, y); {((p >> 16) & 0xFF_u32).to_i, ((p >> 8) & 0xFF_u32).to_i, (p & 0xFF_u32).to_i} }
+  fail("italic: #{bad}") if bad
   win.ui.repaint_all
   plain = win.screenshot("smoke_macos_fade.bmp")
   win.stylesheet = almost_whole

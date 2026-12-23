@@ -147,13 +147,11 @@ month whose items run out early starts the next one.
 1. feat: styled text spans (bold, italic, colour, monospace).
 2. feat: a rich label that wraps styled spans.
 3. feat: links in rich text (click, hover cursor, keyboard).
-4. feat: a Markdown view (headings, lists, emphasis, code, links), for loser's
-   notes.
-5. feat: selection and copy in rich text and the Markdown view.
-6. feat: an italic Kilim Sans next to the regular and the bold.
-7. perf: cache laid-out rich text.
-8. test: rich text on every backend.
-9. example: a Markdown viewer.
+4. feat: selection and copy in rich text.
+5. feat: an italic Kilim Sans next to the regular and the bold.
+6. perf: cache laid-out rich text.
+7. test: rich text on every backend.
+8. example: a Markdown viewer.
 
 ### April 2027: layout and theming
 

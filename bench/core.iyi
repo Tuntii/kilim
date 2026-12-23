@@ -14,6 +14,8 @@ import kilim/widget::{Widget, Sizing}
 import kilim/box::{Box, Axis}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
+import kilim/markdown_view::{MarkdownView}
+import kilim/scroll::{Scroll}
 import kilim/event::*
 import kilim/testing::{MemoryClipboard}
 import kilim/css::{Stylesheet, StyleError}
@@ -212,6 +214,32 @@ def main : Int32
     })
     narrow = false
     measure("TextArea relayout after resize", n, 1500.0, -> {
+      narrow = !narrow
+      ui.resize(narrow ? 470_f32 : 480_f32, 420_f32)
+      frame(ui)
+      nil
+    })
+  end
+
+  # MarkdownView: a note of n paragraphs, about 100 characters each: 1 MB at 10 000.
+  [1000, 10000].each do |n|
+    note = String.build do |b|
+      n.times { |i| b << "Paragraph #{i} with **bold**, *italic* and `code` in it, and [a link](https://example.com/#{i}) at the end.\n\n" }
+    end
+    view = MarkdownView.new
+    ui = Ui.new(Scroll.new(view), NullCanvas.new, MemoryClipboard.new)
+    ui.resize(480_f32, 420_f32)
+    frame(ui)
+    # What the user waits for: the rest is measured in the frames after it.
+    measure("Markdown text set + first frame", n, 1500.0, -> { view.text = ""; view.text = note; frame(ui); nil })
+    frame(ui) while ui.needs_frame?
+    measure("Markdown wheel + frame", n, 1500.0, -> {
+      ui.dispatch Wheel.new(50_f32, 50_f32, -3_f32)
+      frame(ui)
+      nil
+    })
+    narrow = false
+    measure("Markdown relayout after resize", n, 1500.0, -> {
       narrow = !narrow
       ui.resize(narrow ? 470_f32 : 480_f32, 420_f32)
       frame(ui)

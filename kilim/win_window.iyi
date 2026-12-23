@@ -12,6 +12,7 @@ import kilim/win32::*
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
+import kilim/browser::{browse}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
 import kilim/widget::{Widget}
@@ -91,6 +92,7 @@ pub class WinWindow
     @canvas = D2dCanvas.new
     @clipboard = WinClipboard.new
     @ui = Ui.new(root, @canvas, @clipboard)
+    @ui.opener = ->(url : String) { browse(url) }
     @ui.transparent = transparent
     @handle = null
     @msg = LibWin::Msg.new

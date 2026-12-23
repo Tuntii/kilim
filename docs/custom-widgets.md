@@ -113,6 +113,7 @@ Override what your widget needs; the defaults do nothing.
 | `focusable? : Bool` | Whether Tab stops here and a click focuses it. |
 | `focus_changed` | Focus came or went (also on the caret blink timer). |
 | `pointer_move(x, y) : Bool` | The pointer moved over the widget with no button held. Return `true` when what you mark under the pointer changed: Ui then paints a frame. |
+| `pointer_shape : Cursor` | The pointer's shape over the widget; its style's `cursor` unless you say otherwise. Override it when that depends on what `pointer_move` found under the pointer. |
 | `layout(r, c)` | Layout gave the widget its rect. Containers place their children here. They draw them with `child.paint(c)`, which is `draw` with the child's `opacity`. |
 | `wants_text_input? : Bool`, `caret_rect` | For text entry: turn on text input and the IME, and say where the caret is. |
 | `menu_press(x, y) : Bool`, `menu_anchor` | A right click at x, y is about to open the widget's [`menu`](widgets.md#context-menu): choose what it is for, or return `false` for none there. `menu_anchor` is where it opens from the keyboard; `nil` for none now. A list selects a row in one and gives its rect in the other. |
