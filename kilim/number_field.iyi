@@ -12,6 +12,7 @@ import kilim/theme::*
 import kilim/style::{Cursor}
 import kilim/css::{HOVER, ACTIVE, DISABLED}
 import kilim/read_field::{ReadField, pace}
+import kilim/default_sheet::{more_rules}
 
 # Why a text is not taken.
 pub enum Problem
@@ -57,9 +58,17 @@ pub abstract class NumberField < ReadField
   pub abstract def value=(v : Float64) : Nil
 end
 
+NUMBER_RULES = <<-CSS
+  number::arrow { width: 22; color: widget(muted-color); radius: var(--half-radius); }
+  number::arrow:hover { background: var(--button-hover); color: widget(color); }
+  number::arrow:active { background: var(--button-pressed); }
+  number::arrow:disabled { background: transparent; color: var(--disabled-border); }
+  CSS
+
 class NumberFieldBody(T) < NumberField
   def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
     super("", "")
+    more_rules(NUMBER_RULES)
     d = 0
     [step, min || 0.0, max || 0.0].each { |x| d = Math.max(d, decimals_of(x)) }
     @decimals = (decimals || d).clamp(0, MAX_DECIMALS)

@@ -70,6 +70,9 @@ class it is built on, names every type in full (`Kilim::Geom::Rect`): iyi 0.22.0
 looks these names up again in the new widget's file. A body that makes another
 one, as `SplitPaneBody` its divider, does so in `initialize`.
 
+Its default rules stay beside it too, and its constructor hands them to
+`more_rules`: a program without the widget does not read them at start-up.
+
 `scripts/program_size.sh` compares the smallest program with the last release's
 in CI, and stops a change that makes it more than 2 % bigger.
 

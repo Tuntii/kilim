@@ -7,6 +7,7 @@ import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
+import kilim/default_sheet::{more_rules}
 import kilim/event::*
 import kilim/widget::*
 
@@ -110,12 +111,22 @@ pub abstract class SplitPane < Widget
   pub abstract def told : Nil
 end
 
+SPLIT_RULES = <<-CSS
+  split-divider { min-width: 9; cursor: ew-resize; }
+  split-divider::line { width: 1; background: var(--border); }
+  split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
+  split-divider:hover::grip { background: var(--muted); }
+  split-divider:active::line, split-divider:active::grip,
+  split-divider:focus::line, split-divider:focus::grip { background: var(--focus-ring); }
+  CSS
+
 class SplitPaneBody(T) < SplitPane
   getter position : Float32
   getter divider : Divider
 
   def initialize(@first : Widget, @second : Widget, @position : Float32, @min_first : Float32 = 80_f32, @min_second : Float32 = 80_f32,
                  @on_change : (Float32 -> Nil)? = nil)
+    more_rules(SPLIT_RULES)
     @told = @position
     # Not a default of the field: iyi 0.22.0 makes those before it knows this class as a
     # SplitPane, which the divider asks for.

@@ -14,6 +14,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/style::{Cursor}
 import kilim/read_field::{ReadField, pace}
+import kilim/default_sheet::{more_rules}
 
 # Around a thumb's white ring, so that it is seen on white, too.
 RING = Color.new(0_u8, 0_u8, 0_u8, 90_u8)
@@ -93,6 +94,15 @@ pub abstract class ColorField < ReadField
   pub abstract def back : Nil
 end
 
+COLOR_RULES = <<-CSS
+  color-field::swatch { width: 18; height: 18; radius: var(--half-radius); border-color: var(--border); }
+  color-picker { padding: 12; gap: 12; background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
+  color-picker::plane { width: 216; height: 140; radius: var(--half-radius); }
+  color-picker::bar { height: 12; radius: var(--pill); }
+  color-picker::thumb { width: 14; border-color: #ffffff; border-width: 2; }
+  color-field:disabled::swatch { opacity: 0.4; }
+  CSS
+
 class ColorFieldBody(T) < ColorField
   getter value : Color
   getter hsb : Hsb = Hsb.new(0_f32, 0_f32, 0_f32)
@@ -100,6 +110,7 @@ class ColorFieldBody(T) < ColorField
 
   def initialize(value : Color, @alpha : Bool = false, @on_value : (Color -> Nil)? = nil)
     super("", "")
+    more_rules(COLOR_RULES)
     @value = value
     @before = value
     @sizing = Sizing.fit
