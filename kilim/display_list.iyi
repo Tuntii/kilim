@@ -70,17 +70,11 @@ pub class DisplayList < Canvas
     @clips = [] of Rect
     @images = {} of UInt64 => Tuple(Image, Int64)
     @inks = {} of Tuple(String, Float32, Bool, Float32, Float32, Face?) => Rect
-    @inks_density = @real.density
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
   pub def begin(surface : Rect) : Nil
     trim_images
-    # Text is set in whole pixels on X11: it measures otherwise at another density.
-    if @inks_density != density
-      @inks_density = density
-      @inks.clear
-    end
     @frame += 1
     @was, @cmds = @cmds, @was
     @cmds.clear
@@ -295,6 +289,11 @@ pub class DisplayList < Canvas
     r
   end
 
+  # Text measures otherwise from now on.
+  pub def drop_inks : Nil
+    @inks.clear
+  end
+
   def ink_at(x : Float32, y : Float32, s : String, core : Font) : Rect
     k = @real.text_ink(s, core)
     Rect.new(x + k.x, y + k.y, k.w, k.h)
@@ -437,6 +436,5 @@ pub class DisplayList < Canvas
   @images : Hash(UInt64, Tuple(Image, Int64))
   @image_bytes : Int64 = 0_i64
   @inks : Hash(Tuple(String, Float32, Bool, Float32, Float32, Face?), Rect)
-  @inks_density : Float32
   @frame : Int64 = 0_i64
 end
