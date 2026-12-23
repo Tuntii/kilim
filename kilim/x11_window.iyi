@@ -610,6 +610,9 @@ pub class X11Window
           @ui.drop_caches
           relayout
         end
+      else
+        c = @ui.clipboard
+        c.send_next(ev) if c.is_a?(X11Clipboard)
       end
     when SELECTION_REQUEST
       # While kilim owns the clipboard, other apps ask it for the text.

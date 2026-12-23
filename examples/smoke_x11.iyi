@@ -7,6 +7,7 @@
 module examples/smoke_x11
 
 import kilim/x11::*
+import examples/smoke_clipboard::{check_long_clipboard}
 import examples/smoke_fade::{draw_fades, wrong_fade, almost_whole, unlike}
 import examples/smoke_files::{check_file_dialogs}
 import examples/smoke_shared::{restless_loop, drag_list, text_left}
@@ -450,13 +451,8 @@ def main : Int32
   end
   expect(clip.set("kopyala çğ"), "set takes ownership")
   expect(clip.get == "kopyala çğ", "get round-trips what set")
-  # Over the one-transfer cap (1 MiB): refused, not cut mid-character.
-  expect(clip.set("a" * 1_100_000), "set big")
-  expect(clip.get == "", "oversized get is refused")
-  expect(clip.set("sonra") && clip.get == "sonra", "get after a refused one")
-  # Over the X server's largest request (16 MiB with BIG-REQUESTS): serve refuses it rather
-  # than send it, which would be BadLength, a fatal X error.
-  expect(clip.set("a" * 17_000_000) && clip.get == "", "text over the max request size")
+  # Over the X server's largest request (16 MiB with BIG-REQUESTS).
+  expect(clip.set("a" * 17_000_000) && clip.get.bytesize == 17_000_000, "text over the max request size")
   expect(clip.set("sonra") && clip.get == "sonra", "get after a huge one")
 
   LibX11.cairo_destroy(cr)
@@ -825,6 +821,8 @@ def main : Int32
   expect(wd.ui.dragging.nil?, "the drag did not end")
   wd.close
   puts "drag and drop: ok"
+
+  check_long_clipboard
 
   # A window can start unmapped; show maps it and hide withdraws it.
   w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
