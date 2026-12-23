@@ -167,6 +167,11 @@ jobs:
           ${{ matrix.wrap }} iyi run bench/idle.iyi | tee -a bench_x11.md
           cat bench_x11.md >> "$GITHUB_STEP_SUMMARY"
 
+      # --- Every system ---
+      - name: Size of the smallest program
+        shell: bash
+        run: bash scripts/program_size.sh
+
       - name: Upload benchmark results
         if: always()
         uses: actions/upload-artifact@v6
