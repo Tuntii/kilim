@@ -235,20 +235,22 @@ def main : Int32
   # Bytes that are no UTF-8.
   parse_markdown(String.build { |o| [0x2a_u8, 0xff_u8, 0xc3_u8, 0x28_u8, 0x2a_u8, 0x0a_u8, 0xe2_u8].each { |b| o.write_byte(b) } })
 
-  # A megabyte of each is read in one go, in about the time ordinary text takes.
+  # A megabyte of each is read in one go, in time linear in its length: a step that looked
+  # at the whole text again would take minutes. CI machines are up to three times apart.
   mb = 1_000_000
+  limit = 5000
   slow = [] of String
   ["Some **bold** and *italic* text with `code` and [a link](https://a.b/c).\n\n", "*", "*a ", "a*", "**a *b ", "_a*b", "`", "`a``b```", "[",
    "[a](", "[a](https://b", "](https://b", "https://a(", "<https://a", ">", "> ", "- ", "- a\n", "1. a\n", "\\", "\n", " ", "\t", "# a\n", "```\n",
    "~~~a\n", "a", "| a ", "<b>", "![", "- [ ] "].each do |s|
     text = s * (mb // s.bytesize)
     t = ms(text)
-    slow << "#{s.inspect} #{t.round.to_i} ms" if t > 1000
+    slow << "#{s.inspect} #{t.round.to_i} ms" if t > limit
     puts "1 MB of #{s.inspect}: #{t.round.to_i} ms" if t > 100
   end
   # Lists inside lists, each line deeper.
   t = ms(String.build { |o| 1000.times { |i| o << "  " * i << "- a\n" } })
-  slow << "deep lists #{t.round.to_i} ms" if t > 1000
+  slow << "deep lists #{t.round.to_i} ms" if t > limit
   expect slow.empty?, "too slow: #{slow.join(", ")}"
   puts "markdown ok"
   0

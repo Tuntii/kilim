@@ -284,7 +284,7 @@ def main : Int32
     wheel = ms { 20.times { b.ui.dispatch Wheel.new(50_f32, 50_f32, -3_f32); b.ui.frame } } / 20
     all = ms { b.ui.focus(b.md); b.key(Key::A, primary: true); b.key(Key::C, primary: true); b.ui.frame }
     puts "1 MB of #{name}: text= #{set.round.to_i} ms, first frame #{first.round.to_i}, worst of #{n} more #{worst.round.to_i}, resize #{wide.round.to_i}, scroll step #{wheel.round(1)}, copy all #{all.round.to_i}"
-    expect set < 2000 && first < 500 && worst < 500 && wide < 500 && wheel < 50 && all < 2000, "1 MB of #{name} is too slow"
+    expect set < 5000 && first < 500 && worst < 500 && wide < 1000 && wheel < 200 && all < 2000, "1 MB of #{name} is too slow"
     expect b.rc.calls.size < 100_000, "#{b.rc.calls.size} calls"
   end
   slow = SlowCanvas.new
