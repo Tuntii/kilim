@@ -1,0 +1,214 @@
+# The part of smoke_x11.iyi about text too long for one X property, which goes in parts
+# (ICCCM's INCR). The other side is a second X client, written here from the protocol.
+
+@[Unsafe("calls Xlib through raw pointers")]
+module examples/smoke_clipboard
+
+import std/time::{Time}
+import kilim/x11::*
+import kilim/x11_window::{X11Window}
+import kilim/label::{Label}
+import kilim/testing::{expect, expect_eq}
+
+PROPERTY_NOTIFY = 28
+SELECTION_REQUEST = 30
+SELECTION_NOTIFY = 31
+PROPERTY_CHANGE_MASK = 4194304_i64
+# PropertyNotify's state.
+DELETED = 1_u64
+
+# How the other client hands its text over.
+WHOLE = 0
+PARTS = 1
+# It goes away after its third part.
+BROKEN = 2
+# Not a multiple of any letter's size, so letters are cut in two.
+PART = 65_537
+
+# An X client with one window.
+class Peer
+  getter dpy : Void*
+  getter win : UInt64
+  getter clipboard : UInt64
+  getter utf8 : UInt64
+  getter incr : UInt64
+  getter prop : UInt64
+
+  def initialize
+    @dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+    @win = LibX11.XCreateSimpleWindow(@dpy, LibX11.XRootWindow(@dpy, LibX11.XDefaultScreen(@dpy)), 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
+    LibX11.XSelectInput(@dpy, @win, PROPERTY_CHANGE_MASK)
+    @clipboard = LibX11.XInternAtom(@dpy, "CLIPBOARD", 0)
+    @utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
+    @incr = LibX11.XInternAtom(@dpy, "INCR", 0)
+    @prop = LibX11.XInternAtom(@dpy, "PEER", 0)
+  end
+
+  # Our property: its type, 0 when it is not there, and its bytes as text. Deletes it.
+  def take : Tuple(UInt64, String)
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    LibX11.XGetWindowProperty(@dpy, @win, @prop, 0_i64, 0x1000000_i64, 1, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return {type, ""} if data.address == 0
+    s = fmt == 8 ? String.new(n.to_i) { |t| t.copy_from(data, n.to_i) } : ""
+    LibX11.XFree(data.as(Void*))
+    {type, s}
+  end
+
+  def close : Nil
+    LibX11.XCloseDisplay(@dpy)
+  end
+end
+
+# What a paste in another program gets from w, and in how many parts (0: whole).
+def paste_from(w : X11Window) : Tuple(String, Int32)
+  p = Peer.new
+  LibX11.XConvertSelection(p.dpy, p.clipboard, p.utf8, p.prop, p.win, 0_u64)
+  LibX11.XFlush(p.dpy)
+  text = [] of String
+  parts = 0
+  in_parts = false
+  over = false
+  ev = uninitialized LibX11::XEvent
+  e = pointerof(ev).as(UInt64*)
+  t0 = Time.monotonic_nanoseconds
+  until over
+    expect(Time.monotonic_nanoseconds - t0 < 10_000_000_000_u64, "another program waits for the text for 10 s, after #{parts} parts")
+    w.step
+    while !over && LibX11.XPending(p.dpy) > 0
+      LibX11.XNextEvent(p.dpy, pointerof(ev))
+      type = (e[0] & 0xFFFF_FFFF_u64).to_i32
+      if type == SELECTION_NOTIFY
+        expect(e[7] != 0, "another program is refused the text")
+        got, s = p.take
+        in_parts = got == p.incr
+        text << s
+        over = !in_parts
+      elsif type == PROPERTY_NOTIFY && in_parts && e[7] & 0xFFFF_FFFF_u64 != DELETED
+        got, s = p.take
+        next if got == 0
+        expect(got == p.utf8, "part #{parts} is not UTF8_STRING")
+        text << s
+        over = s.empty?
+        parts += 1 unless over
+      end
+    end
+  end
+  p.close
+  {String.build { |b| text.each { |s| b << s } }, parts}
+end
+
+# Owns CLIPBOARD with text until one program has it, in the way asked for; 10 s at most.
+def own(text : String, way : Int32) : Nil
+  p = Peer.new
+  LibX11.XSetSelectionOwner(p.dpy, p.clipboard, p.win, 0_u64)
+  LibX11.XFlush(p.dpy)
+  ev = uninitialized LibX11::XEvent
+  e = pointerof(ev).as(UInt64*)
+  asker = 0_u64
+  prop = 0_u64
+  at = 0
+  parts = 0
+  over = false
+  t0 = Time.monotonic_nanoseconds
+  until over || Time.monotonic_nanoseconds - t0 > 10_000_000_000_u64
+    if LibX11.XPending(p.dpy) == 0
+      LibX11.usleep(500_u32)
+      next
+    end
+    LibX11.XNextEvent(p.dpy, pointerof(ev))
+    type = (e[0] & 0xFFFF_FFFF_u64).to_i32
+    if type == SELECTION_REQUEST
+      asker = e[5]
+      prop = e[8]
+      if way == WHOLE
+        LibX11.XChangeProperty(p.dpy, asker, prop, p.utf8, 8, 0, text.to_unsafe, text.bytesize)
+        over = true
+      else
+        LibX11.XSelectInput(p.dpy, asker, PROPERTY_CHANGE_MASK)
+        size = text.bytesize.to_u64
+        LibX11.XChangeProperty(p.dpy, asker, prop, p.incr, 32, 0, pointerof(size).as(UInt8*), 1)
+      end
+      out = uninitialized LibX11::XEvent
+      o = pointerof(out).as(UInt64*)
+      24.times { |i| o[i] = 0_u64 }
+      o[0] = SELECTION_NOTIFY.to_u64
+      o[4] = asker
+      o[5] = p.clipboard
+      o[6] = p.utf8
+      o[7] = prop
+      LibX11.XSendEvent(p.dpy, asker, 0, 0_i64, pointerof(out))
+      LibX11.XFlush(p.dpy)
+    elsif type == PROPERTY_NOTIFY && e[4] == asker && e[5] == prop && e[7] & 0xFFFF_FFFF_u64 == DELETED
+      n = text.bytesize - at
+      n = PART if n > PART
+      # The part of no bytes ends the text.
+      LibX11.XChangeProperty(p.dpy, asker, prop, p.utf8, 8, 0, text.to_unsafe + at, n)
+      LibX11.XFlush(p.dpy)
+      at += n
+      parts += 1
+      over = n == 0 || way == BROKEN && parts == 3
+    end
+  end
+  LibX11.XSync(p.dpy, 0)
+  p.close
+end
+
+# What w pastes of text that another program owns, and in how many ms.
+def paste_into(w : X11Window, text : String, way : Int32) : Tuple(String, UInt64)
+  clipboard = LibX11.XInternAtom(w.handle, "CLIPBOARD", 0)
+  w.ui.clipboard.set("")
+  got = ""
+  ms = 0_u64
+  group do |g|
+    g.spawn(unit: :new) { own(text, way); nil }
+    while LibX11.XGetSelectionOwner(w.handle, clipboard) == w.window
+      LibX11.usleep(1000_u32)
+    end
+    t0 = Time.monotonic_nanoseconds
+    got = w.ui.clipboard.get
+    ms = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+  end
+  {got, ms}
+end
+
+pub def check_long_clipboard : Nil
+  w = X11Window.new("smoke x11 clipboard", 200, 100, Label.new("clipboard"))
+  long = "şöğüt " * 400_000 # 4,000,000 bytes
+  w.ui.clipboard.set("kısa")
+  expect_eq paste_from(w), {"kısa", 0}, "a short text in another program"
+  w.ui.clipboard.set(long)
+  text, parts = paste_from(w)
+  expect(text == long && parts > 1, "another program gets #{text.bytesize} of #{long.bytesize} bytes, in #{parts} parts")
+  # And again: nothing is left of the first time.
+  text, parts = paste_from(w)
+  expect(text == long, "another program gets #{text.bytesize} of #{long.bytesize} bytes the second time")
+
+  # A program that goes away in the middle takes nobody down.
+  p = Peer.new
+  LibX11.XConvertSelection(p.dpy, p.clipboard, p.utf8, p.prop, p.win, 0_u64)
+  LibX11.XSync(p.dpy, 0)
+  w.step
+  p.take
+  p.close
+  10.times { w.step }
+  text, parts = paste_from(w)
+  expect(text == long, "after a program went away another gets #{text.bytesize} of #{long.bytesize} bytes")
+
+  text, ms = paste_into(w, "kısa", WHOLE)
+  expect_eq text, "kısa", "a short text from another program"
+  text, ms = paste_into(w, long, WHOLE)
+  expect(text == long, "#{text.bytesize} of #{long.bytesize} bytes are pasted from one property")
+  text, ms = paste_into(w, long, PARTS)
+  expect(text == long, "#{text.bytesize} of #{long.bytesize} bytes are pasted from parts")
+  puts "long paste: #{long.bytesize} bytes in parts of #{PART} in #{ms} ms"
+  text, ms = paste_into(w, long, BROKEN)
+  expect(text.empty? && ms < 3000, "a text whose owner went away pastes #{text.bytesize} bytes after #{ms} ms")
+  text, ms = paste_into(w, "sonra", PARTS)
+  expect_eq text, "sonra", "the paste after a broken one"
+  w.close
+  puts "long clipboard: ok"
+end
