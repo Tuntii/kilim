@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.25.1](https://github.com/Tuntii/kilim/compare/v0.25.0...v0.25.1) (2026-12-24)
+
+### Bug Fixes
+
+* **canvas:** a chart that needs more than 64 MB is not rendered again in every frame ([d4fbde7](https://github.com/Tuntii/kilim/commit/d4fbde76119af34b436161fe49fcf5e6051e5c53)), closes [#275](https://github.com/Tuntii/kilim/issues/275)
+* **dropdown:** an option added to the app's array while the list is open does not end the app ([5d99eb0](https://github.com/Tuntii/kilim/commit/5d99eb0c771cbadec333ddc3f6c2841dd7c21714)), closes [#274](https://github.com/Tuntii/kilim/issues/274)
+* **scroll:** what gets the focus in a Scroll inside a Scroll comes into view ([3377e77](https://github.com/Tuntii/kilim/commit/3377e77bad28425f8b914c6525a068c91916c6de)), closes [#276](https://github.com/Tuntii/kilim/issues/276)
+* **text:** a selection dragged past the end of a text box goes on while the mouse rests ([7423c68](https://github.com/Tuntii/kilim/commit/7423c680157e280b5c17ee23ca312916220afd4c)), closes [#278](https://github.com/Tuntii/kilim/issues/278)
+* **widgets:** a line break in a text of one line is drawn as a space ([b09cb0d](https://github.com/Tuntii/kilim/commit/b09cb0df1be2baba2f5acc3c9beaad4308113d52)), closes [#277](https://github.com/Tuntii/kilim/issues/277)
+
 ## [0.25.0](https://github.com/Tuntii/kilim/compare/v0.24.0...v0.25.0) (2026-12-24)
 
 ### Features
