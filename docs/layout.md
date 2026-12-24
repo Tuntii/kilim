@@ -65,7 +65,10 @@ puts it at row `i`, and `remove(field)` takes a row out.
 
 `Kilim.scroll(child)` is a vertically scrolling viewport with a scrollbar. The
 wheel scrolls it, and when it reaches its end the wheel goes on to the parent.
-The scrollbar drags too, without taking the focus from what you are typing in.
+The scrollbar drags too, without taking the focus from what you are typing in, and a
+click above or below its thumb moves by a page. The arrows, Page Up, Page Down, Home,
+End and Space scroll it when the widget with the focus has no use for them: the scroll
+around the focus, or else the one under the pointer.
 Tab moves focus into view, and so does a list's keyboard selection.
 
 ```iyi
