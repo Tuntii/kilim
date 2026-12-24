@@ -310,6 +310,8 @@ pub class X11Window
 
   # Waits for and handles events until closed, then closes.
   pub def run : Nil
+    # Closed before: no event would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     @running = true

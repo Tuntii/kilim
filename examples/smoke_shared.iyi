@@ -20,7 +20,7 @@ import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
 import kilim/radio_group::{RadioGroup}
 import kilim/tabs::{Tabs}
-import kilim/testing::{MemoryClipboard}
+import kilim/testing::{MemoryClipboard, expect}
 import kilim/toggle::{Toggle}
 import kilim/ui::{Ui}
 import kilim/widget::{DragData, Sizing, Widget}
@@ -69,6 +69,15 @@ pub def held_up_loop : String?
   puts "inbox flood: a timer of 10 ms ran after #{early} of #{sent.size} values"
   return "a timer waited until #{early} values were handed over" if early == sent.size
   got == sent ? nil : "of #{sent.size} values #{got.size} were handed over, the last #{got.last?}"
+end
+
+# A window that is closed before `run`, because a file cannot be read say: `run` returns.
+pub def run_closed : Nil
+  w = Window.new("smoke closed", 200, 100, Label.new("closed"), show: false)
+  w.after(2000) { expect(false, "run did not return, though the window was closed before it") }
+  w.close
+  w.run
+  puts "run after close: ok"
 end
 
 # A number field in a window: what is typed, an arrow held for 900 ms of the window's own

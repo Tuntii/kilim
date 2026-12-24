@@ -225,6 +225,8 @@ pub class WinWindow
 
   # Waits for and handles messages until closed, then closes.
   pub def run : Nil
+    # Closed before: no message would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     LibWinmm.timeBeginPeriod(1_u32)

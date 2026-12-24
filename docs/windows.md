@@ -19,7 +19,8 @@ when something changed, so an idle window uses no CPU.
 ## Closing
 
 `win.close` closes the window from code; called in a handler, say a Quit
-button's, it ends `run`. When the user closes the window, `on_close` can stop it:
+button's, it ends `run`, and after a `close` before it `run` returns at once.
+When the user closes the window, `on_close` can stop it:
 
 ```iyi
 win.on_close do
