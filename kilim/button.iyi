@@ -13,6 +13,7 @@ pub class Button < Widget
   getter text : String
   # Drawn in the accent colour: the one action a screen leads to.
   getter primary : Bool
+  property on_click : (-> Nil)?
 
   def initialize(@text : String, @on_click : (-> Nil)? = nil, @primary : Bool = false)
     add_class("primary") if @primary
@@ -20,6 +21,11 @@ pub class Button < Widget
 
   pub def style_type : String
     "button"
+  end
+
+  pub def text=(s : String) : Nil
+    @text = s
+    invalidate
   end
 
   # The `primary` class: the default stylesheet fills it with the accent colour.

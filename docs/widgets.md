@@ -77,7 +77,7 @@ send = Kilim.button("Send", -> { send_mail; nil }, primary: true)
 
 A primary button is filled with the palette's accent and written in
 `on_accent`: give it to the one action a screen leads to. `primary =` changes
-it later.
+it later, and `text =` and `on_click =` make of Play a Pause.
 
 ## Toggle and radio group
 
@@ -142,6 +142,8 @@ dialog, Enter is also its OK.
 decimals as `step`, `min` and `max` have (none for `step: 1`), or `decimals:`.
 Nothing is guessed: in a field for whole numbers `1.000`, a thousand to some
 readers, is refused rather than read as 1. `min` and `max` may be left out.
+`min =`, `max =` and `step =` change them later: the value moves into the new range
+without a call of `on_change`. A slider has them too.
 
 A text the field does not take is marked while it is typed, with a red outline
 and an exclamation mark. On Enter or on leaving, the old value comes back and a
@@ -207,6 +209,9 @@ It shows the chosen option; a click, Space or Enter opens the list as an
 overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
 click outside closes (that click does not reach the widget under it). A
 dropdown inside a modal opens above it.
+
+`options =` gives it, or a radio group, other ones. What is chosen stays chosen if its
+text is still there; else nothing is and `selected` is -1. `on_change` is not called.
 
 <!-- shot: dropdown | An open dropdown with three options -->
 
@@ -484,6 +489,21 @@ If the widget with the focus is disabled, say by the Enter that sends the form,
 it gets the focus back when it is enabled, unless the user has moved on.
 
 <!-- shot: disabled | A form, and next to it the same form disabled -->
+
+## Hidden widgets
+
+```iyi
+extra = Kilim.textbox("Company")
+extra.visible = false
+as_company = Kilim.checkbox("I buy for a company", on_change: ->(on : Bool) { extra.visible = on; nil })
+```
+
+A hidden widget keeps its place among the others, but takes no room and no gap there.
+It is not drawn, and Tab, clicks and screen readers pass over it. On a container it
+holds for all that is inside. What is typed or chosen in it stays; the focus does not.
+
+In a form the label goes with its field, and of a split the other pane gets all the
+room, while `position` stays for when it is back.
 
 ## Screen readers
 

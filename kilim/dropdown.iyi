@@ -3,6 +3,7 @@
 module kilim/dropdown
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
@@ -19,8 +20,18 @@ pub class Popup < Scroll
 
   getter dropdown : Dropdown
 
-  def initialize(@dropdown : Dropdown, rows : Array(Widget))
-    super(Box.new(Axis::Column, rows))
+  def initialize(@dropdown : Dropdown)
+    super(Box.new(Axis::Column))
+    refill
+  end
+
+  # Its rows from the dropdown's options; without any it closes.
+  pub def refill : Nil
+    box = @child.as(Box)
+    box.clear
+    @dropdown.options.each_with_index { |o, i| box.add(OptionRow.new(@dropdown, i, o)) }
+    @show_row = @dropdown.options.empty? ? -1 : @dropdown.highlight
+    self.visible = !@dropdown.options.empty?
   end
 
   # Where option i is.
@@ -110,6 +121,18 @@ pub class Dropdown < Widget
   getter highlight : Int32 = 0
 
   def initialize(@options : Array(String), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
+  end
+
+  # The same text stays chosen where it is still there, else none is; on_change is not
+  # called. An open list shows the new ones.
+  pub def options=(o : Array(String)) : Nil
+    @selected = moved_option(@options, @selected, o)
+    @options = o
+    @highlight = @highlight.clamp(0, Math.max(o.size - 1, 0))
+    if p = @popup
+      p.refill
+    end
+    invalidate
   end
 
   # Does not call on_change (the app is the one setting it).
@@ -214,11 +237,8 @@ pub class Dropdown < Widget
   pub def open(ui : Context) : Nil
     return if @options.empty? || open?(ui)
     @highlight = @selected < 0 ? 0 : (@selected >= @options.size ? @options.size - 1 : @selected)
-    rows = [] of Widget
-    @options.each_with_index { |o, i| rows << OptionRow.new(self, i, o) }
-    popup = Popup.new(self, rows)
+    popup = Popup.new(self)
     popup.owner = self
-    popup.show_row = @highlight
     @popup = popup
     ui.show_overlay(popup, bounds)
   end

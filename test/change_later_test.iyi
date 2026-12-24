@@ -1,0 +1,160 @@
+# What a widget was made with can be changed while the window is open.
+
+module test/change_later_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/radio_group::{RadioGroup}
+import kilim/dropdown::{Dropdown}
+import kilim/slider::{Slider}
+import kilim/number_field::{NumberField}
+import kilim/testing::*
+
+def shown(w : Widget, rc : RecordCanvas = RecordCanvas.new) : Ui
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), rc, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.frame
+  ui
+end
+
+def texts(rc : RecordCanvas, ui : Ui) : Array(String)
+  rc.calls.clear
+  ui.repaint_all
+  ui.frame
+  rc.calls.select { |s| s.starts_with?("text ") }.map { |s| s.split(',', 3)[2] }
+end
+
+def key(ui : Ui, k : Key) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new)
+end
+
+def main : Int32
+  did = [] of String
+
+  # test_button
+  b = Button.new("Play", -> { did << "play"; nil })
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Row, [b] of Widget), rc, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.frame
+  w = b.bounds.w
+  ui.focus(b)
+  b.text = "Pause it"
+  b.on_click = -> { did << "pause"; nil }
+  expect_eq texts(rc, ui), ["Pause it"], "the button's text"
+  expect b.bounds.w > w && ui.focused == b, "it makes room and keeps the focus"
+  key ui, Key::Enter
+  expect_eq did, ["pause"], "the new block runs"
+
+  # test_checkbox
+  did.clear
+  cb = Checkbox.new("One")
+  rc = RecordCanvas.new
+  ui = shown(cb, rc)
+  cb.text = "Two"
+  cb.on_change = ->(on : Bool) { did << "on #{on}"; nil }
+  expect_eq texts(rc, ui), ["Two"], "the checkbox's text"
+  ui.focus(cb)
+  key ui, Key::Space
+  expect_eq did, ["on true"], "and its block"
+
+  # test_placeholders
+  tb = Textbox.new("Name")
+  rc = RecordCanvas.new
+  ui = shown(tb, rc)
+  tb.placeholder = "Ad"
+  expect_eq texts(rc, ui), ["Ad"], "the textbox's placeholder"
+  ta = TextArea.new("Notes")
+  rc = RecordCanvas.new
+  ui = shown(ta, rc)
+  ta.placeholder = "Notlar"
+  expect_eq texts(rc, ui), ["Notlar"], "the text area's"
+
+  # test_radio_options
+  told = [] of Int32
+  rg = RadioGroup.new(["a", "b", "c"], 1, ->(i : Int32) { told << i; nil })
+  ui = shown(rg)
+  h = rg.preferred(RecordCanvas.new).h
+  rg.options = ["x", "a", "y", "b"]
+  expect_eq rg.selected, 3, "the choice goes with its text"
+  expect rg.preferred(RecordCanvas.new).h > h, "a row more"
+  rg.options = ["x", "y"]
+  expect_eq rg.selected, -1, "gone: none is chosen"
+  rg.selected = 1
+  rg.options = ["y", "y"]
+  expect_eq rg.selected, 1, "of two that are alike the one at the same place"
+  expect told.empty?, "on_change is for the user"
+
+  # test_dropdown_options
+  dd = Dropdown.new(["Ankara", "Izmir"], 1, ->(i : Int32) { told << i; nil })
+  ui = shown(dd)
+  dd.options = ["Adana", "Ankara", "Izmir"]
+  expect_eq dd.selected, 2, "the choice goes with its text"
+  dd.options = ["Berlin", "Bonn"]
+  expect_eq dd.selected, -1, "gone: none is chosen"
+  ui.focus(dd)
+  key ui, Key::Down
+  expect_eq({dd.selected, told}, {0, [0]}, "the keys choose from the new ones")
+
+  # test_dropdown_options_while_open
+  told.clear
+  key ui, Key::Space
+  ui.frame
+  key ui, Key::Down
+  expect dd.open?(ui) && dd.highlight == 1, "open, at the last"
+  dd.options = ["Rome"]
+  ui.frame
+  expect_eq dd.highlight, 0, "a shorter list has no such row"
+  key ui, Key::Enter
+  expect_eq({dd.selected, told, dd.open?(ui)}, {0, [0], false}, "the row seen is the row chosen")
+  key ui, Key::Space
+  ui.frame
+  dd.options = [] of String
+  ui.frame
+  expect !dd.open?(ui), "nothing to choose from: the list closes"
+
+  # test_slider_range
+  moved = [] of Float32
+  s = Slider.new(0_f32, 10_f32, 8_f32, 0_f32, ->(v : Float32) { moved << v; nil })
+  s.max = 5_f32
+  expect_eq({s.value, s.max}, {5_f32, 5_f32}, "the value stays in the range")
+  s.min = 20_f32
+  s.max = 30_f32
+  expect_eq({s.min, s.max, s.value}, {20_f32, 30_f32, 20_f32}, "up, one after the other")
+  s.max = 4_f32
+  s.min = 0_f32
+  expect_eq({s.min, s.max, s.value}, {0_f32, 4_f32, 4_f32}, "and down")
+  s.value = 3.2_f32
+  s.step = 1_f32
+  expect_eq s.value, 3_f32, "on a step"
+  expect moved.empty?, "on_change is for the user"
+
+  # test_number_range
+  n = NumberField.new(8.0, 0.0, 10.0, 1.0)
+  ui = shown(n)
+  n.max = 5.0
+  expect_eq({n.value, n.text}, {5.0, "5"}, "the value stays in the range")
+  n.min = 20.0
+  n.max = 30.0
+  expect_eq({n.value, n.min, n.max}, {20.0, 20.0, 30.0}, "up, one after the other")
+  n.max = nil
+  n.value = 1000.0
+  expect_eq n.value, 1000.0, "no longest any more"
+  n.step = 0.25
+  ui.focus(n)
+  key ui, Key::Up
+  expect_eq({n.value, n.text}, {1000.25, "1000.25"}, "a finer step brings its decimals")
+  ui.dispatch TextInput.new("9")
+  n.min = 10.0
+  expect_eq n.text, "1000.259", "what is being typed stays when the value does"
+  puts "change_later_test OK"
+  0
+end
+
+exit main
