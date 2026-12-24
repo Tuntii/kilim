@@ -20,9 +20,16 @@ MOVE_X = "2 0"
 WHEEL = "2 11" # REL_WHEEL_HI_RES: 120 is one notch up
 LEFT = "1 272"
 
+# Holds keys down for every device, as a caps lock holds itself.
+lib LibXkb
+  fun XkbLockModifiers(dpy : Void*, device : UInt32, which : UInt32, on : UInt32) : Int32
+end
+
 # Records what the pointer does over it.
 class Probe < Widget
   getter wheels = [] of Float32
+  # Shift and primary at the last of them.
+  getter keys : Tuple(Bool, Bool) = {false, false}
   getter moves = [] of Tuple(Float32, Float32)
   getter presses = [] of Tuple(Float32, Float32)
 
@@ -39,7 +46,10 @@ class Probe < Widget
   end
 
   pub def handle(e : Event, ui : Context) : Bool
-    @wheels << e.dy if e.is_a?(Wheel)
+    if e.is_a?(Wheel)
+      @wheels << e.dy
+      @keys = {e.mods.shift, e.mods.primary}
+    end
     @presses << {e.x, e.y} if e.is_a?(MouseDown)
     true
   end
@@ -88,6 +98,18 @@ def main : Int32
   mouse(w, WHEEL, -120)
   expect_eq probe.wheels, [-1_f32], "one notch down"
   probe.turned
+
+  # With the keys held: ShiftMask 1, ControlMask 4; 0x100 is the keyboard in use. Down, as
+  # before and after: at a turn the other way the first parts of a notch are held back.
+  expect_eq probe.keys, {false, false}, "no key is held"
+  [{1_u32, {true, false}}, {4_u32, {false, true}}].each do |(mask, held)|
+    LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, mask)
+    # Down before the wheel turns: the mouse does not wait for what Xlib still holds.
+    LibX11.XSync(w.handle, 0)
+    mouse(w, WHEEL, -120)
+    LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, 0_u32)
+    expect_eq({probe.turned, probe.keys}, {-1_f32, held}, "a notch with the modifiers #{mask}")
+  end
 
   # Parts of a notch arrive as they come, and add up.
   mouse(w, WHEEL, -30)

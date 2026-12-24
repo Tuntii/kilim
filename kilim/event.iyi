@@ -111,8 +111,10 @@ pub class Wheel < Event
   getter x : Float32
   getter y : Float32
   getter dy : Float32
+  # The keys held while it turned, as for zooming (primary) or scrolling sideways (shift).
+  getter mods : Mods
 
-  def initialize(@x : Float32, @y : Float32, @dy : Float32)
+  def initialize(@x : Float32, @y : Float32, @dy : Float32, @mods : Mods = Mods.new)
   end
 end
 

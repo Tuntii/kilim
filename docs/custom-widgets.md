@@ -133,7 +133,8 @@ the wheel, ask `enabled?` first.
 ## Events
 
 The events are in `kilim/event`: `MouseDown` (with `button` and `clicks`, 2 on
-a double-click), `MouseUp`, `MouseMove`, `Wheel` (`dy`), `KeyDown` (`key`,
+a double-click), `MouseUp`, `MouseMove`, `Wheel` (`dy`, up is positive, and `mods`, the keys
+held while it turned: Shift to go sideways, `primary` to zoom), `KeyDown` (`key`,
 `mods` with `shift`, `primary` and `word`, and `repeat` for a held key),
 `TextInput` (`text`) and `Resize`. `mods.primary` is Ctrl on Windows and Linux
 and Cmd on macOS.

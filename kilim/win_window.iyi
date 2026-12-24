@@ -437,7 +437,10 @@ pub class WinWindow
       p.x = lo16(lp)
       p.y = hi16(lp)
       LibWin.ScreenToClient(hwnd, pointerof(p))
-      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32)
+      # MK_SHIFT 4 and MK_CONTROL 8: the keys when it turned.
+      prim = wp & 8_u64 != 0
+      mods = Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
+      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mods)
       return 0_i64
     when WM_KEYDOWN, WM_SYSKEYDOWN
       shift = LibWin.GetKeyState(VK_SHIFT) < 0
