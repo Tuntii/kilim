@@ -335,8 +335,9 @@ button
   widget that moves to another parent, a dialog or popup shown again, or a
   widget outside the window. While a
   transition runs the window draws about 60 frames a second, and none once it
-  ends. `win.ui.animations = false` makes every change instant (for tests, or
-  for people who ask for less motion).
+  ends. `win.ui.animations = false` makes every change instant, as for tests. By itself it
+  follows the system, where Windows' animation effects are off or macOS is set to reduce
+  motion; what the app sets goes before that.
 - Text inside a widget that inherits its colour takes the new colour at once;
   give the inner widget its own `transition` and colour rule to ease it too.
 

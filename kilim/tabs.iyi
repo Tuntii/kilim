@@ -252,7 +252,7 @@ pub class Tabs < Widget
     when Wheel
       # Over the page it is an outer scroll's.
       return false if e.y >= bounds.y + tab_h
-      scroll_to(@offset - e.dy * WHEEL_STEP)
+      scroll_to(@offset - ui.wheel_by(e.dy, view.w * 0.8_f32))
     when MouseDown
       return false unless e.button.left?
       a = arrow_at(e.x, e.y)

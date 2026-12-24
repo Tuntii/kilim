@@ -104,7 +104,16 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
+  # Runs with the new width and height when the size has changed.
+  property on_resize : (Int32, Int32 -> Nil)? = nil
+
+  # The size in whole logical units.
+  pub def size : Tuple(Int32, Int32)
+    {@w.round.to_i, @h.round.to_i}
+  end
+
   pub def resize(w : Float32, h : Float32) : Nil
+    was = size
     # The popup is anchored to a rect that a new size moves; repaints at the same size keep it.
     if w != @w || h != @h
       hide_overlay
@@ -115,6 +124,9 @@ pub class Ui < Context
     @w = w
     @h = h
     @root.needs_frame = true
+    if (f = @on_resize) && size != was
+      f.call(size[0], size[1])
+    end
   end
 
   # Lets go of the last frame's images. A window calls it as it closes.
@@ -138,6 +150,14 @@ pub class Ui < Context
   getter animations : Bool = true
 
   pub def animations=(on : Bool) : Nil
+    @animations = on
+    @animations_own = true
+    stop_transitions unless on
+  end
+
+  # What the system is set to; what the app has set goes before it.
+  pub def system_animations=(on : Bool) : Nil
+    return if @animations_own
     @animations = on
     stop_transitions unless on
   end
@@ -1364,6 +1384,7 @@ pub class Ui < Context
   @spent : Key? = nil
   # The last key was a shortcut's.
   @ran : Bool = false
+  @animations_own : Bool = false
   # The user pressed a key last, not a mouse button.
   @by_keys : Bool = true
   # The last key with Alt ran a shortcut.

@@ -121,6 +121,22 @@ pub def xft_density(s : String) : Float32
   d < 0.5_f32 ? 0.5_f32 : (d > 4.0_f32 ? 4.0_f32 : d)
 end
 
+# What SIGTERM leaves for the loop: that it came, and the pipe that wakes it.
+class Ending
+  property fd : Int32 = -1
+  property came : Bool = false
+end
+
+ENDING = Ending.new
+
+def end_signal : Nil
+  # No window to tell: as without a handler.
+  LibX11._exit(143) if ENDING.fd < 0
+  ENDING.came = true
+  b = 0_u8
+  LibX11.write(ENDING.fd, pointerof(b), 1_u64)
+end
+
 pub class X11Window
   getter ui : Ui
   # Raw Display*; for Xlib calls kilim does not bind.
@@ -320,6 +336,7 @@ pub class X11Window
       @pacer.timers.fire(now)
       drain
       deliver
+      ended
       present
     end
     @running = false
@@ -338,7 +355,17 @@ pub class X11Window
     return if @quit
     deliver
     return if @quit
+    ended
+    return if @quit
     present
+  end
+
+  # SIGTERM came: the app saves, and the program ends as the signal asks.
+  def ended : Nil
+    return if !ENDING.came || @on_end.nil?
+    ENDING.came = false
+    ending
+    close
   end
 
   # Runs the block every ms milliseconds on the event loop (no threads); returns an id for cancel_timer.
@@ -445,6 +472,21 @@ pub class X11Window
     @on_close = fn
   end
 
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+    ENDING.fd = @wake_w
+    # 15: SIGTERM. The handler may do no more than wake the loop.
+    LibX11.signal(15, ->(n : Int32) { end_signal })
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
   def may_close? : Bool
     ask = @on_close
     ask ? ask.call : true
@@ -475,6 +517,7 @@ pub class X11Window
     LibX11.XDestroyWindow(@dpy, @window)
     @cursors.each { |c| LibX11.XFreeCursor(@dpy, c) if c != 0 }
     LibX11.XCloseDisplay(@dpy)
+    ENDING.fd = -1 if ENDING.fd == @wake_w
     LibX11.close(@wake_r)
     LibX11.close(@wake_w)
   end
@@ -484,9 +527,122 @@ pub class X11Window
     @canvas.density
   end
 
-  # The window's size in pixels.
-  pub def size : Tuple(Int32, Int32)
+  # Test hook: the window's size in pixels.
+  pub def pixels : Tuple(Int32, Int32)
     {@pw, @ph}
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, its frame included, in the
+  # system's own units: pixels here.
+  pub def position : Tuple(Int32, Int32)
+    x = 0
+    y = 0
+    child = 0_u64
+    LibX11.XTranslateCoordinates(@dpy, @window, @root_win, 0, 0, pointerof(x), pointerof(y), pointerof(child))
+    # Left, right, top, bottom.
+    f = numbers("_NET_FRAME_EXTENTS")
+    f.size == 4 ? {x - f[0].to_i32, y - f[2].to_i32} : {x, y}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return if maximized? || fullscreen?
+    LibX11.XResizeWindow(@dpy, @window, clamp1((width * density).round.to_i32).to_u32, clamp1((height * density).round.to_i32).to_u32)
+    LibX11.XFlush(@dpy)
+  end
+
+  # To x, y, as `position` has them; not while it is maximized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return if maximized? || fullscreen?
+    # WM_NORMAL_HINTS (40, of type WM_SIZE_HINTS 41): USPosition, or a window manager puts a
+    # new window where it likes.
+    hints = StaticArray(Int64, 18).new(0_i64)
+    hints[0] = 1_i64
+    hints[1] = x.to_i64
+    hints[2] = y.to_i64
+    LibX11.XChangeProperty(@dpy, @window, 40_u64, 41_u64, 32, 0, pointerof(hints).as(UInt8*), 18)
+    LibX11.XMoveWindow(@dpy, @window, x, y)
+    LibX11.XFlush(@dpy)
+  end
+
+  # As large as the screen has room for, as the button in the title bar does it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    want_state(true, ["_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"])
+    show unless @shown
+  end
+
+  pub def maximized? : Bool
+    state?("_NET_WM_STATE_MAXIMIZED_VERT") && state?("_NET_WM_STATE_MAXIMIZED_HORZ")
+  end
+
+  pub def fullscreen? : Bool
+    state?("_NET_WM_STATE_FULLSCREEN")
+  end
+
+  # The whole screen, without a frame; false brings the window back as it was.
+  pub def fullscreen=(on : Bool) : Nil
+    want_state(on, ["_NET_WM_STATE_FULLSCREEN"])
+  end
+
+  def atom(name : String) : UInt64
+    LibX11.XInternAtom(@dpy, name, 0)
+  end
+
+  def state?(name : String) : Bool
+    numbers("_NET_WM_STATE").includes?(atom(name))
+  end
+
+  # A window's list of numbers or atoms; empty without one.
+  def numbers(property : String) : Array(UInt64)
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    LibX11.XGetWindowProperty(@dpy, @window, atom(property), 0_i64, 64_i64, 0, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return [] of UInt64 if data.address == 0
+    # Format 32 comes as longs, 64 bits each.
+    got = fmt == 32 ? Array(UInt64).new(n.to_i) { |i| data.as(UInt64*)[i] } : [] of UInt64
+    LibX11.XFree(data.as(Void*))
+    got
+  end
+
+  # The window manager owns the state of a window it shows, and is asked for a change; one
+  # not shown yet carries it as a property.
+  def want_state(on : Bool, names : Array(String)) : Nil
+    atoms = names.map { |s| atom(s) }
+    if @shown
+      ev = uninitialized LibX11::XEvent
+      o = pointerof(ev).as(UInt64*)
+      24.times { |i| o[i] = 0_u64 }
+      o[0] = CLIENT_MESSAGE.to_u64
+      o[4] = @window
+      o[5] = atom("_NET_WM_STATE")
+      o[6] = 32_u64
+      o[7] = on ? 1_u64 : 0_u64
+      atoms.each_with_index { |a, i| o[8 + i] = a }
+      # From an application.
+      o[10] = 1_u64
+      # SubstructureNotifyMask | SubstructureRedirectMask.
+      LibX11.XSendEvent(@dpy, @root_win, 0, 0x180000_i64, pointerof(ev))
+    else
+      all = numbers("_NET_WM_STATE").reject { |a| atoms.includes?(a) }
+      all.concat(atoms) if on
+      # 4: ATOM.
+      LibX11.XChangeProperty(@dpy, @window, atom("_NET_WM_STATE"), 4_u64, 32, 0, all.to_unsafe.as(UInt8*), all.size)
+    end
+    LibX11.XFlush(@dpy)
   end
 
   # Blocks until the X connection, the wake pipe, an open file dialog, the dark setting's

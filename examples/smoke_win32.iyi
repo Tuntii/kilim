@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -1048,6 +1048,50 @@ def main : Int32
   fail("a window whose new devices are lost drew #{probe.frames} frames at once, expected 1") unless probe.frames == 1
   lw.close
   puts "device lost in its first frame: ok"
+  # Size and place, maximized, full screen, sign-out and what the system is set to.
+  wrong = wrong_place { LibWin.Sleep(5_u32) }
+  fail(wrong) if wrong
+  pw = Window.new("smoke states", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  pw.move(150, 100)
+  pw.step
+  was = {pw.position, pw.size}
+  pw.move(150_000, 100)
+  fail("it went where no screen is: #{pw.position}") unless {pw.position, pw.size} == was
+  pw.maximize
+  pw.step
+  fail("maximized it is #{pw.size}") unless pw.maximized? && pw.size[0] > 600
+  large = pw.size
+  pw.resize(200, 200)
+  pw.hide
+  pw.show
+  fail("hidden and shown a maximized window is #{pw.size}, was #{large}") unless pw.maximized? && pw.size == large
+  pw.fullscreen = true
+  pw.step
+  LibWin.GetClientRect(pw.handle, pointerof(r))
+  full = {r.right, r.bottom}
+  fail("full screen it is #{full} at #{pw.position}") unless pw.fullscreen? && pw.position == {0, 0} && pw.size[1] > large[1]
+  pw.fullscreen = false
+  pw.step
+  fail("after full screen it is #{pw.size}, was #{large} and maximized") unless pw.maximized? && pw.size == large
+  LibWin.ShowWindow(pw.handle, SW_SHOWNORMAL)
+  pw.step
+  fail("after all that it is at #{ {pw.position, pw.size} }, was #{was}") unless {pw.position, pw.size} == was
+  pw.fullscreen = true
+  pw.fullscreen = false
+  fail("full screen and back moved it to #{ {pw.position, pw.size} }, was #{was}") unless {pw.position, pw.size} == was
+  ends = 0
+  pw.on_end { ends += 1; nil }
+  LibWin.SendMessageW(pw.handle, WM_ENDSESSION, 0_u64, 0_i64)
+  fail("on_end ran although the session goes on") unless ends == 0
+  LibWin.SendMessageW(pw.handle, WM_ENDSESSION, 1_u64, 0_i64)
+  fail("on_end ran #{ends} times at sign-out") unless ends == 1
+  # Something the window reads anew when the settings change.
+  pw.ui.wheel_lines = 99_f32
+  LibWin.SendMessageW(pw.handle, WM_SETTINGCHANGE, 0_u64, 0_i64)
+  fail("the wheel's lines are not read again") if pw.ui.wheel_lines == 99
+  pw.close
+  puts "size, place, sign-out, settings: ok"
+
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
   wrong = ink_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }

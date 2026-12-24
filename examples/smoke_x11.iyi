@@ -12,7 +12,7 @@ import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, a
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
 import examples/smoke_files::{check_file_dialogs, check_links}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -79,6 +79,10 @@ class KeyProbe < Widget
     @texts << e.text if e.is_a?(TextInput)
     e.is_a?(KeyDown) || e.is_a?(TextInput)
   end
+end
+
+lib LibSmoke
+  fun raise(signal : Int32) : Int32
 end
 
 # A synthetic KeyPress (2) / KeyRelease (3) (XKeyEvent: window w4, (state, keycode) w10,
@@ -658,7 +662,7 @@ def main : Int32
   # Partial present: hovering the button repaints only around it. A black mark drawn into
   # the window far from it survives (a whole-window blit would cover it), and around the
   # button the window shows the surface's new pixels.
-  ww, wh = w.size
+  ww, wh = w.pixels
   w.inject MouseMove.new(1_f32, (wh - 2).to_f32 / d)
   w.step
   LibX11.XSync(wdpy, 0)
@@ -729,7 +733,7 @@ def main : Int32
 
   # screenshot returns w*h pixels and writes the bmp.
   shot = w.screenshot("x11_win.bmp")
-  sw, sh = w.size
+  sw, sh = w.pixels
   expect(shot.size == sw * sh, "screenshot size #{shot.size}, expected #{sw * sh}")
   expect(shot.size > 0, "screenshot not empty")
   # The whole window through a layer: text, images and all are where they were.
@@ -742,7 +746,7 @@ def main : Int32
   send_configure(wdpy, wwin, 300, 0)
   LibX11.XSync(wdpy, 0)
   w.step
-  rw, rh = w.size
+  rw, rh = w.pixels
   expect(rw == 300 && rh == 1, "resize clamped to 300x1 (got #{rw}x#{rh})")
   want = 300_f32 / d - 16 # the root's padding on both sides
   expect((btn.bounds.w - want).abs < 0.01_f32, "button width after resize is #{btn.bounds.w}, expected #{want}")
@@ -909,6 +913,38 @@ def main : Int32
   expect(kp5.texts == ["ğ"], "with a dead XMODIFIERS input method ğ typed #{kp5.texts}")
   w5.close
   puts "input method fallback: ok"
+
+  # Size and place, and what a window manager is asked for. Xvfb has none: nothing answers.
+  why = wrong_place { LibX11.usleep(5000_u32) }
+  expect(why.nil?, "#{why}")
+  pw = X11Window.new("smoke states", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget), show: false)
+  pw.fullscreen = true
+  expect(pw.fullscreen? && !pw.maximized?, "a window not shown yet does not carry full screen")
+  pw.fullscreen = false
+  expect(!pw.fullscreen?, "nor lose it")
+  pw.maximize
+  expect(pw.visible? && pw.maximized?, "maximize does not show the window with its state")
+  rootw = LibX11.XRootWindow(dpy, LibX11.XDefaultScreen(dpy))
+  # SubstructureNotifyMask: what is sent to the window manager.
+  LibX11.XSelectInput(dpy, rootw, 0x80000_i64)
+  LibX11.XSync(dpy, 0)
+  pw.fullscreen = true
+  LibX11.XSync(pw.handle, 0)
+  LibX11.XSync(dpy, 0)
+  request = LibX11::XEvent.new
+  aw = pointerof(request).as(UInt64*)
+  expect(LibX11.XCheckTypedEvent(dpy, 33, pointerof(request)) != 0, "nothing asked for full screen")
+  atom = ->(s : String) { LibX11.XInternAtom(dpy, s, 0) }
+  expect({aw[4], aw[5], aw[7], aw[8]} == {pw.window, atom.call("_NET_WM_STATE"), 1_u64, atom.call("_NET_WM_STATE_FULLSCREEN")}, "asked for #{ {aw[4], aw[5], aw[7], aw[8]} }")
+  # SIGTERM, as a session sends it: the app saves, and the loop ends.
+  ends = 0
+  pw.on_end { ends += 1; nil }
+  pw.after(20) { LibSmoke.raise(15); nil }
+  pw.after(5000) { pw.close; nil }
+  t0 = Time.monotonic_nanoseconds
+  pw.run
+  expect(ends == 1 && Time.monotonic_nanoseconds - t0 < 4_000_000_000_u64, "on_end ran #{ends} times for SIGTERM")
+  puts "size, place, state, SIGTERM: ok"
 
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   surf = LibX11.cairo_image_surface_create(0, 240, 120)

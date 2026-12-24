@@ -822,6 +822,15 @@ pub abstract class Context
 
   # The clock, in ms.
   pub abstract def now_ms : Int64
+  # How many lines a notch of the wheel scrolls, as the system is set: 3 unless it says
+  # otherwise; negative for a page.
+  property wheel_lines : Float32 = 3_f32
+
+  # How far a wheel's dy scrolls something whose page is so long.
+  pub def wheel_by(dy : Float32, page : Float32) : Float32
+    @wheel_lines < 0 ? dy * page : dy * Kilim::Theme::WHEEL_STEP * @wheel_lines / 3
+  end
+
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).

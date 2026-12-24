@@ -116,7 +116,7 @@ pub class Scroll < Widget
     case e
     when Wheel
       # At a limit the step is not ours: bubble lets an outer Scroll take it.
-      scroll_by(-e.dy * WHEEL_STEP)
+      scroll_by(-ui.wheel_by(e.dy, page))
     when MouseDown
       t = scroll_thumb(@offset, @bounds.h, @content_h)
       return false unless e.button.left? && t && e.x >= t.x && e.x < t.x + t.w

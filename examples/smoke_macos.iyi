@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -692,6 +692,22 @@ def main : Int32
   fail("the button stays pressed although none is down") if held.pressed || pw.ui.captured
   pw.close
   puts "lost press: ok"
+
+  # Size and place, zoomed, and Quit.
+  wrong = wrong_place { nil }
+  fail(wrong) if wrong
+  zw = Window.new("smoke states", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  zw.step
+  zw.maximize
+  zw.step
+  fail("maximized it is #{zw.size}") unless zw.maximized? && zw.size[0] > 600
+  ends = 0
+  zw.on_end { ends += 1; nil }
+  msg(Proc(Void*, Void*, Void*, Void*, Nil)).call(send(cls("NSNotificationCenter"), "defaultCenter"), sel("postNotificationName:object:"),
+    nsstring("NSApplicationWillTerminateNotification"), null)
+  fail("on_end ran #{ends} times for Quit") unless ends == 1
+  zw.close
+  puts "size, place, quit: ok"
   puts "smoke ok"
   0
 end

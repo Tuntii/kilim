@@ -162,6 +162,18 @@ def on_system_look(v : Void*) : Nil
   end
 end
 
+def on_motion(v : Void*) : Nil
+  if w = window_of(v)
+    w.read_settings
+  end
+end
+
+def on_terminate(v : Void*) : Nil
+  if w = window_of(v)
+    w.ending
+  end
+end
+
 # The completion handler of a file panel: NSModalResponseOK is 1.
 def on_panel_end(block : Void*, response : Int64) : Nil
   v = block_object(block)
@@ -244,6 +256,8 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("systemLookChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_system_look(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("motionChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_motion(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("appWillTerminate:"), imp(->(v : Void*, s : Void*, n : Void*) { on_terminate(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
   mac_fatal("KilimView methods") unless ok
   LibMac.objc_registerClassPair(vc)
@@ -337,6 +351,9 @@ pub class MacWindow
     end
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
+    read_settings
+    observe(workspace_center, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", "motionChanged:")
+    observe(send(cls("NSNotificationCenter"), "defaultCenter"), "NSApplicationWillTerminateNotification", "appWillTerminate:")
     relayout
     LibMac.objc_autoreleasePoolPop(pool)
   end
@@ -345,6 +362,81 @@ pub class MacWindow
   pub def show : Nil
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, in the system's own units: points
+  # from the top left of the first screen.
+  pub def position : Tuple(Int32, Int32)
+    f = get_rect(@handle, "frame")
+    {f.origin.x.round.to_i, (screen_top - f.origin.y - f.size.h).round.to_i}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return if maximized? || fullscreen?
+    x, y = position
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentSize:"), width.to_f64, height.to_f64)
+    # AppKit counts from the bottom: the top left corner stays.
+    move(x, y)
+  end
+
+  # To x, y, as `position` has them; not while it is maximized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return if maximized? || fullscreen?
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setFrameTopLeftPoint:"), x.to_f64, screen_top - y)
+  end
+
+  # The height of the first screen, whose bottom left is AppKit's 0, 0.
+  def screen_top : Float64
+    screens = send(cls("NSScreen"), "screens")
+    return 0.0 if send_i64(screens, "count") == 0
+    get_rect(send(screens, "firstObject"), "frame").size.h
+  end
+
+  # As large as the screen has room for, as Option and the green button do it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    send(@handle, "zoom:", null) unless maximized? || fullscreen?
+    show unless visible?
+  end
+
+  pub def maximized? : Bool
+    msg(Proc(Void*, Void*, Bool)).call(@handle, sel("isZoomed"))
+  end
+
+  # NSWindowStyleMaskFullScreen.
+  pub def fullscreen? : Bool
+    send_i64(@handle, "styleMask") & (1_i64 << 14) != 0
+  end
+
+  # The whole screen, in a space of its own; false brings the window back as it was. macOS
+  # takes a moment for it.
+  pub def fullscreen=(on : Bool) : Nil
+    send(@handle, "toggleFullScreen:", null) if on != fullscreen?
+  end
+
+  # What the user has set for motion.
+  def read_settings : Nil
+    less = msg(Proc(Void*, Void*, Bool)).call(send(cls("NSWorkspace"), "sharedWorkspace"), sel("accessibilityDisplayShouldReduceMotion"))
+    @ui.system_animations = !less
+  end
+
+  def observe(center : Void*, name : String, selector : String) : Nil
+    msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*, Nil)).call(center, sel("addObserver:selector:name:object:"), @view, sel(selector), nsstring(name), null)
+  end
+
+  def workspace_center : Void*
+    send(send(cls("NSWorkspace"), "sharedWorkspace"), "notificationCenter")
   end
 
   # The colours the window draws in; the title bar and system controls follow
@@ -542,6 +634,18 @@ pub class MacWindow
     @on_close = fn
   end
 
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
   def may_close? : Bool
     ask = @on_close
     ask ? ask.call : true
@@ -565,6 +669,8 @@ pub class MacWindow
       send(@panel, "release")
       @panel = null
     end
+    send(workspace_center, "removeObserver:", @view)
+    send(send(cls("NSNotificationCenter"), "defaultCenter"), "removeObserver:", @view)
     send(@handle, "setDelegate:", null)
     send(@handle, "close")
     send(@handle, "release")
@@ -593,6 +699,8 @@ pub class MacWindow
   def redraw : Nil
     return if @closed
     relayout
+    # What on_resize ran may have closed it.
+    return if @closed
     @ui.repaint_all
     present
     send(@view, "displayIfNeeded")

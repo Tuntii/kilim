@@ -78,6 +78,22 @@ lib ::LibWin
     bottom : Int32
   end
 
+  struct WindowPlacement
+    length : UInt32
+    flags : UInt32
+    show_cmd : UInt32
+    min : Point
+    max : Point
+    normal : RectI
+  end
+
+  struct MonitorInfo
+    cb_size : UInt32
+    monitor : RectI
+    work : RectI
+    flags : UInt32
+  end
+
   struct BitmapInfoHeader
     size : UInt32
     width : Int32
@@ -105,6 +121,17 @@ lib ::LibWin
   fun UpdateWindow(hwnd : Void*) : Int32
   fun SetWindowPos(hwnd : Void*, after : Void*, x : Int32, y : Int32, w : Int32, h : Int32, flags : UInt32) : Int32
   fun GetClientRect(hwnd : Void*, r : RectI*) : Int32
+  fun GetWindowRect(hwnd : Void*, r : RectI*) : Int32
+  fun IsZoomed(hwnd : Void*) : Int32
+  fun IsIconic(hwnd : Void*) : Int32
+  fun GetWindowPlacement(hwnd : Void*, p : WindowPlacement*) : Int32
+  fun SetWindowPlacement(hwnd : Void*, p : WindowPlacement*) : Int32
+  fun MonitorFromWindow(hwnd : Void*, flags : UInt32) : Void*
+  fun MonitorFromRect(r : RectI*, flags : UInt32) : Void*
+  fun GetMonitorInfoW(monitor : Void*, info : MonitorInfo*) : Int32
+  fun SystemParametersInfoW(action : UInt32, param : UInt32, value : Void*, flags : UInt32) : Int32
+  fun GetCaretBlinkTime : UInt32
+  fun Sleep(ms : UInt32) : Void
   fun AdjustWindowRectExForDpi(r : RectI*, style : UInt32, menu : Int32, ex : UInt32, dpi : UInt32) : Int32
   fun ValidateRect(hwnd : Void*, r : RectI*) : Int32
   fun InvalidateRect(hwnd : Void*, r : RectI*, erase : Int32) : Int32
@@ -403,19 +430,29 @@ pub VK_A       = 0x41_u64
 pub VK_Z       = 0x5A_u64
 
 pub GWLP_USERDATA       = -21
+pub GWL_STYLE           = -16
 pub WS_OVERLAPPEDWINDOW = 0x00CF0000_u32
 pub WS_POPUP = 0x80000000_u32
+pub WS_VISIBLE = 0x10000000_i64
 pub WS_EX_LAYERED = 0x00080000_u32
 pub ULW_ALPHA = 2_u32
 pub CW_USEDEFAULT       = -2147483648
 pub SW_HIDE             = 0
 pub SW_SHOWNORMAL       = 1
+pub SW_MAXIMIZE         = 3
+pub SW_SHOW             = 5
+pub SW_RESTORE          = 9
+pub SWP_NOSIZE          = 0x0001_u32
+pub SWP_FRAMECHANGED    = 0x0020_u32
 pub SWP_NOMOVE          = 0x0002_u32
 pub SWP_NOZORDER        = 0x0004_u32
 pub SWP_NOACTIVATE      = 0x0010_u32
 pub SIZE_MINIMIZED      = 1_u64
 pub IDC_ARROW           = 32512_u64
 pub WM_SETTINGCHANGE    = 0x001A_u32
+pub WM_ENDSESSION       = 0x0016_u32
+pub SPI_GETWHEELSCROLLLINES    = 0x0068_u32
+pub SPI_GETCLIENTAREAANIMATION = 0x1042_u32
 pub WM_SETCURSOR        = 0x0020_u32
 pub HTCLIENT            = 1_i64
 pub PM_REMOVE           = 1_u32
