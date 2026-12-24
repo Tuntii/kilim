@@ -13,6 +13,7 @@ import kilim/face::{Face, KILIM_SANS}
 import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/letters::{Letter, pieces}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
@@ -509,13 +510,35 @@ pub class X11Canvas < Canvas
     @font.free
   end
 
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    f = ft(font.core)
+    n = shape(s, f)
+    rtl = LibX11.hb_buffer_get_direction(@hb_buf) == 5_u32
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+    glyphs = [] of Letter
+    pen = 0.0
+    n.to_i32.times do |i|
+      w = (pos[i * 5] + f.extra) / 64.0
+      k = infos[i * 5 + 2].to_i32
+      glyphs << Letter.new(k, k, (pen / @density).to_f32, (w / @density).to_f32, rtl)
+      pen += w
+    end
+    pieces(glyphs, s.size)
+  end
+
   # Shapes s into @hb_buf and returns the glyph count.
   def shape(s : String, f : FtFont) : UInt32
     LibX11.hb_buffer_clear_contents(@hb_buf)
     LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, 0_u32, s.bytesize.to_i32)
+    # A glyph then says which character it is of by its number, not by its byte.
+    n = 0_u32
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    n.to_i32.times { |i| infos[i * 5 + 2] = i.to_u32 }
     LibX11.hb_buffer_guess_segment_properties(@hb_buf)
     LibX11.hb_shape(f.hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
-    n = 0_u32
     LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
     n
   end

@@ -8,6 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font, Face, SLANT}
 import kilim/image::{Image}
+import kilim/letters::{Letter}
 
 FILL   = 0_u8
 STROKE = 1_u8
@@ -324,6 +325,10 @@ pub class DisplayList < Canvas
 
   pub def measure(s : String, font : Font) : Size
     @real.measure(s, font)
+  end
+
+  pub def placed(s : String, font : Font) : Array(Letter)
+    @real.placed(s, font)
   end
 
   pub def line_height : Float32

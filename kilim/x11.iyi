@@ -224,6 +224,8 @@ lib ::LibX11
   fun hb_buffer_clear_contents(buf : Void*) : Void
   fun hb_buffer_add_utf8(buf : Void*, text : UInt8*, len : Int32, offset : UInt32, item_len : Int32) : Void
   fun hb_buffer_guess_segment_properties(buf : Void*) : Void
+  # 5: from right to left (HB_DIRECTION_RTL).
+  fun hb_buffer_get_direction(buf : Void*) : UInt32
   fun hb_shape(font : Void*, buf : Void*, features : Void*, n : UInt32) : Void
   fun hb_buffer_get_glyph_infos(buf : Void*, n : UInt32*) : UInt32*
   fun hb_buffer_get_glyph_positions(buf : Void*, n : UInt32*) : Int32*

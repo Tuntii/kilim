@@ -1,0 +1,185 @@
+# A line with right-to-left letters (Hebrew, Arabic) as it is drawn. The width of the text
+# before a character does not say where it is there: the canvas has to be asked.
+
+module kilim/letters
+
+import std/indexable
+import std/math::{Math}
+import kilim/graphemes::{grapheme_after}
+
+# Characters [start, stop) of a line, drawn from x to x + w. rtl: read from right to left,
+# so its start is at the right.
+pub struct Letter
+  getter start : Int32
+  getter stop : Int32
+  getter x : Float32
+  getter w : Float32
+  getter rtl : Bool
+
+  def initialize(@start : Int32, @stop : Int32, @x : Float32, @w : Float32, @rtl : Bool)
+  end
+
+  # x of the place before character i of it; at stop, after its last one.
+  pub def edge(i : Int32) : Float32
+    part = @w * (i - @start) / (@stop - @start).to_f32
+    @rtl ? @x + @w - part : @x + part
+  end
+
+  # The same, up to stop.
+  pub def upto(stop : Int32) : Letter
+    Letter.new(@start, stop, @x, @w, @rtl)
+  end
+
+  # From its start to l's stop, what both cover. A mark has no width of its own and adds
+  # nothing.
+  def joined(l : Letter) : Letter
+    return upto(l.stop) if l.w <= 0
+    return Letter.new(@start, l.stop, l.x, l.w, l.rtl) if @w <= 0
+    x = Math.min(@x, l.x)
+    Letter.new(@start, l.stop, x, Math.max(@x + @w, l.x + l.w) - x, @rtl)
+  end
+end
+
+pub class Letters
+  # Places nearer to each other than this are the same one.
+  SAME = 0.1_f32
+
+  # pieces are what the canvas drew, in reading order and without gaps. One may hold
+  # several graphemes (a ligature) or a part of one; here each grapheme is one letter.
+  def initialize(chars : Array(Char), pieces : Array(Letter))
+    @all = [] of Letter
+    l = Letter.new(0, 0, 0_f32, 0_f32, false)
+    i = k = 0
+    while i < chars.size && !pieces.empty?
+      stop = grapheme_after(chars, i)
+      while l.stop < stop && k < pieces.size
+        l = l.stop > i ? l.joined(pieces[k]) : pieces[k]
+        k += 1
+      end
+      a = l.edge(i)
+      b = l.edge(stop)
+      @all << Letter.new(i, stop, Math.min(a, b), (b - a).abs, l.rtl)
+      i = stop
+    end
+  end
+
+  # Whether the line as a whole goes from right to left.
+  pub def rtl? : Bool
+    side(@all.size) < side(0)
+  end
+
+  # x of the place before character i, or after the last one.
+  pub def x(i : Int32) : Float32
+    k = 0
+    while k < @all.size && @all[k].stop <= i
+      k += 1
+    end
+    side(k)
+  end
+
+  # x of the place before letter k; past the last one, after it.
+  def side(k : Int32) : Float32
+    return 0_f32 if @all.empty?
+    l = @all[Math.min(k, @all.size - 1)]
+    l.edge(k < @all.size ? l.start : l.stop)
+  end
+
+  # The place between two letters nearest to x.
+  pub def near(x : Float32) : Int32
+    return 0 unless l = under(x)
+    (x - l.x < l.x + l.w - x) == l.rtl ? l.stop : l.start
+  end
+
+  # The letter at x; past either end of the line, the one there.
+  pub def under(x : Float32) : Letter?
+    best = nil
+    off = 0_f32
+    @all.each do |l|
+      d = Math.max(Math.max(l.x - x, x - l.x - l.w), 0_f32)
+      next if best && d >= off
+      best = l
+      off = d
+    end
+    best
+  end
+
+  # What characters [from, upto) cover: {x, width} of each stretch, from left to right; of
+  # none, the place there.
+  pub def spans(from : Int32, upto : Int32) : Array(Tuple(Float32, Float32))
+    found = [] of Tuple(Float32, Float32)
+    found << {x(from), 0_f32} if from == upto
+    @all.each do |l|
+      next if l.start < from || l.stop > upto || l.w <= 0
+      x = l.x
+      w = l.w
+      # Its place among the stretches found so far, in one with those it touches.
+      k = found.size
+      while k > 0 && x - found[k - 1][0] - found[k - 1][1] < SAME
+        k -= 1
+        s = found[k]
+        next if s[0] - x - w >= SAME
+        found.delete_at(k)
+        right = Math.max(x + w, s[0] + s[1])
+        x = Math.min(x, s[0])
+        w = right - x
+      end
+      found.insert(k, {x, w})
+    end
+    found
+  end
+
+  # The next place to the right of i, or to the left; i when there is none.
+  pub def beside(i : Int32, right : Bool) : Int32
+    from = x(i)
+    best = i
+    way = 0_f32
+    (0..@all.size).each do |k|
+      d = right ? side(k) - from : from - side(k)
+      next if d < SAME
+      at = k < @all.size ? @all[k].start : @all.last.stop
+      # Of two in the same place, the one nearer in the text.
+      next if best != i && (d > way + SAME || (d > way - SAME && (at - i).abs >= (best - i).abs))
+      best = at
+      way = d
+    end
+    best
+  end
+
+  @all : Array(Letter)
+end
+
+# Glyphs as pieces: each stands for the text from its start to the next one's, the last to
+# size. Several with the same start are one; their stops do not matter. They come in reading
+# order or, from right to left, the other way round.
+pub def pieces(glyphs : Array(Letter), size : Int32) : Array(Letter)
+  found = [] of Letter
+  n = glyphs.size
+  back = n > 0 && glyphs[0].start > glyphs[n - 1].start
+  n.times do |i|
+    g = glyphs[back ? n - 1 - i : i]
+    k = found.size - 1
+    if k < 0 || found[k].start < g.start
+      found[k] = found[k].upto(g.start) if k >= 0
+      found << Letter.new(k < 0 ? 0 : g.start, size, g.x, g.w, g.rtl)
+    else
+      found[k] = found[k].joined(g).upto(size)
+    end
+  end
+  found
+end
+
+# Whether some of characters [from, upto) are read from right to left, or make others so.
+pub def rtl?(chars : Array(Char), from : Int32, upto : Int32) : Bool
+  while from < upto
+    o = chars[from].ord
+    return true if o >= 0x590 && rtl_code?(o)
+    from += 1
+  end
+  false
+end
+
+# Hebrew to the Arabic extensions, their presentation forms, the scripts of the ancient
+# Near East, Adlam and its neighbours, and the marks that turn the direction.
+def rtl_code?(o : Int32) : Bool
+  o < 0x900 || (o >= 0xfb1d && o < 0xfe00) || (o >= 0xfe70 && o < 0xff00) || (o >= 0x10800 && o < 0x11000) || (o >= 0x1e800 && o < 0x1f000) || o == 0x200f || o == 0x202b || o == 0x202e || o == 0x2067
+end

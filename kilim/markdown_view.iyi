@@ -13,6 +13,7 @@ import kilim/css::{HOVER, FOCUS}
 import kilim/default_sheet::{more_rules}
 import kilim/event::*
 import kilim/graphemes::*
+import kilim/letters::{rtl?}
 import kilim/markdown::*
 import kilim/style::{Cursor, Insets, Style}
 import kilim/text_edit::{TextEdit}
@@ -619,12 +620,14 @@ class MarkdownViewBody(T) < MarkdownView
     end
     a, z = selection
     if a < row.stop && z > row.start || (a <= row.start && z > row.stop)
-      xa = x_of(c, found, x, Math.max(a, row.start))
-      xz = x_of(c, found, x, Math.min(z, row.stop))
       # What goes on past the line shows a little past it, so that empty lines show too.
-      xz += MARKER_GAP if z > row.stop
+      past = z > row.stop ? MARKER_GAP : 0_f32
       sel = part_style("selection")
-      sel.faded(c) { c.fill_rect(Rect.new(xa, y, xz - xa, lh), sel.background) }
+      sel.faded(c) do
+        covered(c, found, x, Math.max(a, row.start), Math.min(z, row.stop), past).each do |s|
+          c.fill_rect(Rect.new(s[0], y, s[1], lh), sel.background)
+        end
+      end
     end
     found.each do |r|
       s = chars_between(@doc.chars, r.start, r.stop)
@@ -646,6 +649,24 @@ class MarkdownViewBody(T) < MarkdownView
         look.faded(c) { c.text(r.x, y, s, look.color, r.font) }
       end
     end
+  end
+
+  # What characters [from, upto) of a line with these runs that starts at x cover, and past
+  # more after its end: {x, width} of each stretch.
+  def covered(c : Canvas, found : Array(Run), x : Float32, from : Int32, upto : Int32, past : Float32) : Array(Tuple(Float32, Float32))
+    unless rtl?(@doc.chars, from, upto)
+      xa = x_of(c, found, x, from)
+      return [{xa, x_of(c, found, x, upto) + past - xa}]
+    end
+    spans = [] of Tuple(Float32, Float32)
+    found.each do |r|
+      a = Math.max(from, r.start)
+      z = Math.min(upto, r.stop)
+      next if a >= z
+      c.letters(chars_between(@doc.chars, r.start, r.stop), r.font).spans(a - r.start, z - r.start).each { |s| spans << {r.x + s[0], s[1]} }
+    end
+    spans << {found.last.x + found.last.w, past} if past > 0
+    spans
   end
 
   # x of character i in a line with these runs that starts at x.
@@ -679,6 +700,11 @@ class MarkdownViewBody(T) < MarkdownView
     found = runs_of(c, row)
     return row.start if found.empty?
     r = found.find { |q| x < q.x + q.w } || found.last
+    if rtl?(@doc.chars, r.start, r.stop)
+      l = c.letters(chars_between(@doc.chars, r.start, r.stop), r.font)
+      u = under ? l.under(x - r.x) : nil
+      return r.start + (u ? u.start : l.near(x - r.x))
+    end
     cs = @doc.chars[r.start, r.stop - r.start]
     i = last_fit(cs, 0, cs.size) { |n| r.x + c.measure(chars_between(cs, 0, n), r.font).w <= x }
     return r.start + Math.min(i, cs.size - 1) if under

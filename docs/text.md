@@ -30,6 +30,10 @@ flag, a family emoji or a letter with a combining accent, and Backspace and
 Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
 Arabic, Backspace takes only the last sign.
 
+Among right-to-left letters (Hebrew, Arabic) the caret, the selection and a click
+are where the letters are drawn, and Left and Right go to that side. The text still
+starts at the field's left edge.
+
 A textbox holds one line: a line break in its text becomes a space, pasted or set from
 code. Pasting also turns tabs into spaces and drops other control characters. A text
 area keeps line breaks, all of them as `"\n"`, also Word's Shift+Enter (U+000B) and
@@ -79,7 +83,9 @@ title.font = Kilim::Canvas::Font.new(18_f32)
 
 A widget of your own draws and measures in a font with
 `c.text(x, y, s, colour, font)`, `c.measure(s, font)` and `c.line_height(font)`;
-without a font they use the default one.
+without a font they use the default one. Where the letters of a line are drawn,
+right-to-left ones too, `c.letters(s, font)` says: `x(i)` of the place before character
+`i`, `near(x)` for a click and `spans(from, upto)` for a selection.
 
 ### Typefaces
 
@@ -111,7 +117,8 @@ set the typeface yet.
 On Windows and macOS a character the chosen typeface does not have comes from the
 system's fonts. On Linux kilim draws from that typeface alone, not even
 from Kilim Sans, and shows an empty box: there, choose a typeface that has every
-character your app shows.
+character your app shows. A line is drawn there in one direction, the one of its first
+letter: Hebrew and English in one line do not come out right.
 
 ### Italic
 

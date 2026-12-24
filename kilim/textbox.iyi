@@ -76,8 +76,13 @@ pub class Textbox < Widget
 
   pub def text_rects(from : Int32, upto : Int32) : Array(Rect)
     return [] of Rect unless c = @canvas
-    x = bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(from)).w
-    [Rect.new(x, bounds.y + (bounds.h - c.line_height) / 2, c.measure(@edit.join(from, upto)).w, c.line_height)]
+    y = bounds.y + (bounds.h - c.line_height) / 2
+    @edit.spans(c, 0, @edit.size, from, upto).map { |s| Rect.new(text_x + s[0], y, s[1], c.line_height) }
+  end
+
+  # Where the text starts.
+  def text_x : Float32
+    bounds.x + style.padding.l - @scroll_x
   end
 
   pub def focusable? : Bool
@@ -133,57 +138,43 @@ pub class Textbox < Widget
     clip = bounds.inset(style.padding.l / 2)
     c.push_clip(Rect.new(clip.x, clip.y, clip.w - tail, clip.h))
     if sel = @edit.selection
-      x0 = bounds.x + style.padding.l - @scroll_x
-      xa = x0 + c.measure(@edit.prefix(sel[0])).w
-      xb = x0 + c.measure(@edit.prefix(sel[1])).w
       sp = part_style("selection")
-      sp.faded(c) { c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), sp.background) }
+      @edit.spans(c.as(Canvas), 0, @edit.size, sel[0], sel[1]).each do |q|
+        sp.faded(c) { c.fill_rect(Rect.new(text_x + q[0], ty, q[1], c.line_height), sp.background) }
+      end
     end
     if @edit.size == 0
       c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)
     else
-      c.text(bounds.x + style.padding.l - @scroll_x, ty, @edit.text, s.color)
+      c.text(text_x, ty, @edit.text, s.color)
     end
-    if focused && @caret_visible
-      draw_caret(c, caret_at(c))
+    if focused && @caret_visible && (r = caret_rect)
+      draw_caret(c, r)
     end
     c.pop_clip
   end
 
   pub def caret_rect : Rect?
     if c = @canvas
-      return caret_at(c)
+      ty = bounds.y + (bounds.h - c.line_height) / 2
+      return Rect.new(text_x + @edit.x_of(c, 0, @edit.size, @edit.cursor), ty, 1_f32, c.line_height)
     end
     nil
-  end
-
-  def caret_at(c : Canvas) : Rect
-    ty = bounds.y + (bounds.h - c.line_height) / 2
-    Rect.new(bounds.x + style.padding.l + c.measure(@edit.before_cursor).w - @scroll_x, ty, 1_f32, c.line_height)
   end
 
   # The caret index nearest to logical x (binary search over prefix widths).
   pub def index_at(x : Float32) : Int32
     c = @canvas
     return 0 unless c
-    @edit.index_near(c, 0, @edit.size, x - bounds.x - style.padding.l + @scroll_x)
-  end
-
-  # The index of the character under logical x (not the nearest caret position).
-  def char_at(x : Float32) : Int32
-    i = index_at(x)
-    if c = @canvas
-      i -= 1 if i > 0 && bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(i)).w > x
-    end
-    i
+    @edit.index_near(c, 0, @edit.size, x - text_x)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown
       return false unless e.button.left?
-      if e.clicks >= 2
-        @edit.select_word(char_at(e.x))
+      if e.clicks >= 2 && (c = @canvas)
+        @edit.select_word(@edit.char_at(c, 0, @edit.size, e.x - text_x))
       else
         @edit.move_to(index_at(e.x), false)
       end
@@ -205,10 +196,8 @@ pub class Textbox < Widget
         @edit.backspace
       when Key::Delete
         @edit.delete
-      when Key::Left
-        e.mods.word ? @edit.word_left(e.mods.shift) : @edit.left(e.mods.shift)
-      when Key::Right
-        e.mods.word ? @edit.word_right(e.mods.shift) : @edit.right(e.mods.shift)
+      when Key::Left, Key::Right
+        @edit.arrow(@canvas, 0, @edit.size, e.key == Key::Right, e.mods.word, e.mods.shift)
       when Key::Home
         @edit.home(e.mods.shift)
       when Key::End
@@ -267,7 +256,7 @@ pub class Textbox < Widget
   def adjust_scroll : Nil
     c = @canvas
     return unless c
-    cx = style.padding.l + c.measure(@edit.before_cursor).w
+    cx = style.padding.l + @edit.x_of(c, 0, @edit.size, @edit.cursor)
     right = bounds.w - style.padding.r - tail
     @scroll_x = cx - right if cx - @scroll_x > right
     @scroll_x = cx - style.padding.l if cx - @scroll_x < style.padding.l

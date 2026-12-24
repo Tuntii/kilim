@@ -16,6 +16,7 @@ import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/letters::{Letter, pieces}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
@@ -393,6 +394,41 @@ pub class CgCanvas < Canvas
     @stroke = null
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
     @ctx = null
+  end
+
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    # Core Text counts UTF-16 units.
+    at = [] of Int32
+    size = 0
+    s.each_char do |ch|
+      at << size
+      at << size if ch.ord > 0xffff
+      size += 1
+    end
+    line = make_line(s, null, ct(font.core).font, false)
+    runs = LibMac.CTLineGetGlyphRuns(line)
+    glyphs = [] of Letter
+    LibMac.CFArrayGetCount(runs).to_i32.times do |r|
+      run = LibMac.CFArrayGetValueAtIndex(runs, r.to_i64)
+      n = LibMac.CTRunGetGlyphCount(run)
+      next if n < 1
+      rtl = LibMac.CTRunGetStatus(run) & 1_u32 != 0_u32
+      units = Pointer(Int64).malloc(n.to_u64)
+      places = Pointer(LibMac::CGPoint).malloc(n.to_u64)
+      sizes = Pointer(LibMac::CGSize).malloc(n.to_u64)
+      LibMac.CTRunGetStringIndices(run, range(n), units)
+      LibMac.CTRunGetPositions(run, range(n), places)
+      LibMac.CTRunGetAdvances(run, range(n), sizes)
+      n.to_i32.times do |i|
+        next unless k = at[units[i].to_i32]?
+        glyphs << Letter.new(k, k, places[i].x.to_f32, sizes[i].w.to_f32, rtl)
+      end
+    end
+    LibMac.CFRelease(line)
+    # The runs come as they are drawn, from left to right.
+    pieces(glyphs.sorted_by { |g| g.start }, size)
   end
 
   # A CTLine of s in font, coloured with color unless it is null; bold strokes it too.

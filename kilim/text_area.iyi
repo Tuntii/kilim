@@ -92,11 +92,11 @@ pub class TextArea < Widget
     found = [] of Rect
     return found unless c = @canvas
     (line_of(from)..line_of(upto)).each do |k|
-      a = Math.max(from, @lines[k].start)
-      b = Math.min(upto, @lines[k].stop)
+      l = @lines[k]
+      a = Math.max(from, l.start)
+      b = Math.min(upto, l.stop)
       next if a >= b
-      x = x_in(k, a, c)
-      found << Rect.new(@bounds.x + style.padding.l + x, line_y(k), x_in(k, b, c) - x, @lh)
+      @edit.spans(c, l.start, l.stop, a, b).each { |s| found << Rect.new(@bounds.x + style.padding.l + s[0], line_y(k), s[1], @lh) }
     end
     found
   end
@@ -275,7 +275,7 @@ pub class TextArea < Widget
 
   # x of index i inside line k, from the text's left edge.
   def x_in(k : Int32, i : Int32, c : Canvas) : Float32
-    c.measure(@edit.join(@lines[k].start, i)).w
+    @edit.x_of(c, @lines[k].start, @lines[k].stop, i)
   end
 
   # Places the caret at i on line k (for the soft-break choice).
@@ -327,12 +327,14 @@ pub class TextArea < Widget
           a = s[0] > l.start ? s[0] : l.start
           b = s[1] < l.stop ? s[1] : l.stop
           if a <= b
-            xa = x0 + x_in(k, a, c)
-            xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
-            xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
+            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ").w : 0_f32
             sp = part_style("selection")
-            sp.faded(c) { c.fill_rect(Rect.new(xa, y, xb - xa, @lh), sp.background) } if xb > xa
+            spans = @edit.spans(c.as(Canvas), l.start, l.stop, a, b)
+            spans.each_with_index do |q, i|
+              w = i == spans.size - 1 ? q[1] + past : q[1]
+              sp.faded(c) { c.fill_rect(Rect.new(x0 + q[0], y, w, @lh), sp.background) } if w > 0
+            end
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)
@@ -413,13 +415,9 @@ pub class TextArea < Widget
         place(@lines[k].stop, k, shift)
         horizontal
         return true
-      when Key::Left
-        e.mods.word ? @edit.word_left(shift) : @edit.left(shift)
-        @upstream = false
-        horizontal
-        return true
-      when Key::Right
-        e.mods.word ? @edit.word_right(shift) : @edit.right(shift)
+      when Key::Left, Key::Right
+        l = @lines[caret_line]
+        @edit.arrow(@canvas, l.start, l.stop, e.key == Key::Right, e.mods.word, shift)
         @upstream = false
         horizontal
         return true
@@ -491,11 +489,9 @@ pub class TextArea < Widget
     k = line_at(y)
     l = @lines[k]
     tx = x - @bounds.x - style.padding.l
-    i = @edit.index_near(c, l.start, l.stop, tx)
     # The character under the pointer, not the nearest caret position; past the end
     # of a line, its last character (an empty line: its line break).
-    i -= 1 if i > l.start && (i == l.stop || x_in(k, i, c) > tx)
-    @edit.select_word(i)
+    @edit.select_word(@edit.char_at(c, l.start, l.stop, tx))
     @upstream = false
     horizontal
   end

@@ -4,8 +4,9 @@
 module kilim/text_edit
 
 import std/indexable
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/graphemes::*
+import kilim/letters::{Letters, rtl?}
 
 # One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
 # are the caret and selection before it, so an undo restores them.
@@ -62,6 +63,7 @@ pub class TextEdit
   pub def set(s : String) : Nil
     @chars.clear
     s.each_char { |ch| @chars << ch }
+    @rtl = rtl?(@chars, 0, @chars.size)
     @cursor = @chars.size
     @anchor = nil
     @version += 1
@@ -157,6 +159,7 @@ pub class TextEdit
     end
     @redo.clear
     @chars[from, upto - from] = add
+    @rtl ||= rtl?(add, 0, add.size)
     changed(from, upto - from, add.size)
     @cursor = from + add.size
     @anchor = nil
@@ -375,8 +378,64 @@ pub class TextEdit
     true
   end
 
+  # The letters of the line [from, upto) if some are read from right to left. Otherwise
+  # nil: a character is where the text before it ends. All callers here and below pass a
+  # plain Canvas; for a DisplayList there would be a second copy of each.
+  def letters(c : Canvas, from : Int32, upto : Int32) : Letters?
+    @rtl && rtl?(@chars, from, upto) ? c.letters(join(from, upto), Font.new) : nil
+  end
+
+  # x of the place before character i of the line [from, upto), from where the line starts.
+  pub def x_of(c : Canvas, from : Int32, upto : Int32, i : Int32) : Float32
+    if l = letters(c, from, upto)
+      return l.x(i - from)
+    end
+    c.measure(join(from, i)).w
+  end
+
+  # What characters [a, b) of the line [from, upto) cover: {x, width} of each stretch.
+  pub def spans(c : Canvas, from : Int32, upto : Int32, a : Int32, b : Int32) : Array(Tuple(Float32, Float32))
+    if l = letters(c, from, upto)
+      return l.spans(a - from, b - from)
+    end
+    x = c.measure(join(from, a)).w
+    [{x, c.measure(join(from, b)).w - x}]
+  end
+
+  # The character of the line [from, upto) under x, past its end the last one.
+  pub def char_at(c : Canvas, from : Int32, upto : Int32, x : Float32) : Int32
+    if l = letters(c, from, upto)
+      u = l.under(x)
+      return u ? from + u.start : from
+    end
+    i = index_near(c, from, upto, x)
+    i > from && (i == upto || c.measure(join(from, i)).w > x) ? i - 1 : i
+  end
+
+  # The left or the right arrow in the line [from, upto), by a word if so. Among
+  # right-to-left letters the caret goes to the side it is sent to, not back or on in the
+  # text; by a word, in the direction of the line.
+  pub def arrow(c : Canvas?, from : Int32, upto : Int32, to_right : Bool, word : Bool, grow : Bool) : Nil
+    l = c ? letters(c, from, upto) : nil
+    on = to_right != (l ? l.rtl? : false)
+    return on ? word_right(grow) : word_left(grow) if word
+    return on ? right(grow) : left(grow) if l.nil? || (selection && !grow)
+    i = l.beside(@cursor - from, to_right)
+    if i != @cursor - from
+      move_to(from + i, grow)
+    elsif on
+      # Out of the line at the side it ends.
+      move_to(upto + 1, grow) if upto < @chars.size
+    elsif from > 0
+      move_to(from - 1, grow)
+    end
+  end
+
   # The index in [from, upto] whose x, measured from the character at from, is nearest x.
   pub def index_near(c : Canvas, from : Int32, upto : Int32, x : Float32) : Int32
+    if l = letters(c, from, upto)
+      return from + l.near(x)
+    end
     i = last_fit(@chars, from, upto) { |k| c.measure(join(from, k)).w <= x }
     return i if i >= upto
     k = grapheme_after(@chars, i)
@@ -392,4 +451,6 @@ pub class TextEdit
   @undo : Array(EditStep)
   @redo : Array(EditStep)
   @merge : Bool
+  # Some of the text is, or was, read from right to left: only then are its lines searched.
+  @rtl : Bool = false
 end
