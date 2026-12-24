@@ -43,6 +43,19 @@ def main : Nil
     expect_eq({p.width, p.height}, {3, 1}, "png size")
     expect_eq(p.pixel(0, 0), {10_u8, 20_u8, 30_u8, 255_u8}, "png pixel")
     expect_eq(p.pixel(2, 0), {14_u8, 16_u8, 18_u8, 51_u8}, "png pixel premultiplied")
+    # A gAMA value past Int32, at which std/png panics, changes nothing, wherever it stands.
+    large = "\0\0\0\x04gAMA\x80\0\0\0\x66\x7c\xd6\x76"
+    usual = "\0\0\0\x04gAMA\0\0\xb1\x8f\x0b\xfc\x61\x05"
+    last = png.bytesize - 12
+    [
+      png[0, 33] + large + png[33, png.bytesize],
+      png[0, 33] + large + usual + large + png[33, last - 33] + large + png[last, 12],
+    ].each do |data|
+      img = Image.from_png(data)
+      expect(!img.nil? && img.width == 3 && img.bgra == p.bgra, "a PNG with a large gAMA value")
+    end
+    expect(Image.from_png(png[0, 33] + large).nil?, "a PNG that ends after one")
+    expect(Image.from_png(png[0, 33] + large[0, 15]).nil?, "and in the middle of one")
   else
     expect(false, "from_png")
   end
