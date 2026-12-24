@@ -357,6 +357,8 @@ slider::fill
 - Only `background` takes a gradient. It goes wherever the widget would fill its
   background, its parts included (`slider::fill`, `progress-bar::fill`,
   `toggle::track`, a list's rows). It follows the widget's `radius`.
+- A variable can hold one: `hero = linear-gradient(brand, #0b0b10)`, then
+  `background hero`.
 - A plain colour in a later or more specific rule replaces a gradient, and the
   other way round.
 - A gradient does not animate: a state that changes it switches at once, while

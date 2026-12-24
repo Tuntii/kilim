@@ -112,6 +112,21 @@ def main : Int32
   expect !b.style.gradient.nil?, "a variable can hold a gradient"
   b = styled(":root { --glow: linear-gradient(#000, #fff) } button { background: var(--glow) }")
   expect !b.style.gradient.nil?, "also in the CSS form"
+  b = styled("top = glow\nglow = linear-gradient(#f00, #fff)\nbutton\n  background top")
+  g = b.style.gradient
+  expect !g.nil? && g.stops[0].color == red, "a variable made from one holds it too"
+  expect_eq b.style.background, red, "with its first colour, for what paints none"
+  b = styled("button { background: var(--nope, linear-gradient(#000, #fff)) }")
+  expect !b.style.gradient.nil?, "a name nobody set falls back to one"
+  b = styled("glow = var(--nope, linear-gradient(#000, #fff))\nbutton\n  background glow")
+  expect !b.style.gradient.nil?, "in a variable as well"
+  b = styled("button { background: var(--accent, linear-gradient(#000, #fff)) }")
+  expect b.style.gradient.nil?, "a name that is set does not"
+  # Only a background takes it, and a colour for the name takes its place.
+  b = styled("glow = linear-gradient(#f00, #fff)\nbutton { color: #fff; color: glow; background: #000; background: mix(glow, #fff, 0) }")
+  expect b.style.color == white && b.style.background == black && b.style.gradient.nil?, "not a colour, nor in a mix"
+  b = styled("glow = linear-gradient(#000, #fff)\nglow = #f00\nbutton\n  background glow")
+  expect b.style.gradient.nil? && b.style.background == red, "the last line for a name counts"
 
   # test_gradient_to_colour_no_flash (review M8)
   b = TButton.new("b")

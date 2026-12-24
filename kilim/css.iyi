@@ -127,14 +127,19 @@ pub KIND_NUM = 1
 pub KIND_COLOR = 2
 pub KIND_IDENT = 3
 
-# A parsed value. number/color give nil when it is the other kind or cannot be worked acc.
+# A parsed value. number/color/gradient give nil when it is another kind or cannot be
+# worked out.
 pub abstract class Expr
   pub abstract def number(v : Vars, depth : Int32 = 0) : Float32?
   pub abstract def color(v : Vars, depth : Int32 = 0) : Color?
 
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    nil
+  end
+
   # Whatever it is, for a variable.
   pub def value(v : Vars, depth : Int32 = 0) : VarValue?
-    color(v, depth) || number(v, depth)
+    gradient(v, depth) || color(v, depth) || number(v, depth)
   end
 
   pub def kind : Int32
@@ -263,6 +268,14 @@ pub class VarExpr < Expr
     end
     x.is_a?(Color) ? x : nil
   end
+
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    x = v.value(@name, depth)
+    if x.nil? && (f = @fallback)
+      return f.gradient(v, depth + 1)
+    end
+    x.is_a?(Gradient) ? x : nil
+  end
 end
 
 pub class MixExpr < Expr
@@ -307,10 +320,6 @@ pub class GradientExpr < Expr
   # A gradient is not one colour.
   pub def color(v : Vars, depth : Int32 = 0) : Color?
     nil
-  end
-
-  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
-    gradient(v, depth)
   end
 
   pub def kind : Int32

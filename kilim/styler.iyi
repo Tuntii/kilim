@@ -11,7 +11,6 @@ import kilim/canvas::{Color, Palette}
 import kilim/css::*
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors}
-import kilim/gradient::{Gradient}
 import kilim/widget::{Widget}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
@@ -417,12 +416,7 @@ pub class Styler
     v = d.values
     case d.prop
     when Prop::Background
-      if (ge = v[0]).is_a?(GradientExpr)
-        if g = ge.gradient(@vars)
-          s.gradient = g
-          s.background = g.stops[0].color
-        end
-      elsif (ve = v[0]).is_a?(VarExpr) && (g = @vars.value(ve.name)).is_a?(Gradient)
+      if g = v[0].gradient(@vars)
         s.gradient = g
         s.background = g.stops[0].color
       elsif c = v[0].color(@vars)
