@@ -19,11 +19,13 @@ end
 # s with each of its line breaks as one "\n", or *to*: "\r\n", a lone "\r", and those Unicode
 # has besides, such as the U+000B Word writes for Shift+Enter. DirectWrite breaks at them all.
 pub def lf(s : String, to : Char = '\n') : String
+  change = false
+  s.each_char { |ch| change ||= other_break?(ch) || ch == '\n' && to != '\n' }
+  return s unless change
   String.build do |b|
     cr = false
     s.each_char do |ch|
-      case ch
-      when '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029'
+      if ch == '\n' || other_break?(ch)
         b << to unless cr && ch == '\n'
       else
         b << ch
@@ -31,6 +33,10 @@ pub def lf(s : String, to : Char = '\n') : String
       cr = ch == '\r'
     end
   end
+end
+
+def other_break?(ch : Char) : Bool
+  ch <= '\r' ? ch >= '\v' : ch == '\u0085' || ch == '\u2028' || ch == '\u2029'
 end
 
 # Breaks after spaces and tabs; a word wider than width breaks between graphemes; "\n"

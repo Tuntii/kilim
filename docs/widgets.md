@@ -49,10 +49,11 @@ note = Kilim.label("A long paragraph that wraps to the width it is given.", wrap
 title.text = "Inbox (3)"
 ```
 
-`text =` changes the text. With `wrap: true` it breaks at spaces (and `"\n"`)
-to fit its width and grows to as many lines as that takes; give it its width
-(a column, or `fill` in a row). `size` and `bold` set its font, and `font =`
-changes it later: see [Text and fonts](text.md#fonts).
+`text =` changes the text. A line break in it (`"\n"`) starts a new line. With
+`wrap: true` its lines also break at spaces to fit its width, and it grows to as
+many lines as that takes; give it its width (a column, or `fill` in a row).
+`size` and `bold` set its font, and `font =` changes it later: see
+[Text and fonts](text.md#fonts).
 
 ```iyi
 hint = Kilim.label("Saved two minutes ago", muted: true)
