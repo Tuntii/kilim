@@ -4,8 +4,10 @@
 @[Unsafe("hands the image cache made-up native handles")]
 module test/image_test
 
+import std/gc::{GC}
 import std/png
 import std/png::{Png, Layout}
+import std/weak_ref::{WeakRef}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/image::{Image}
@@ -13,6 +15,21 @@ import kilim/image_cache::{ImageCache}
 import kilim/image_view::{ImageView}
 import kilim/display_list::{DisplayList}
 import kilim/testing::*
+
+# Files a native image under a new Image, and keeps none of that.
+def filed(cache : ImageCache) : WeakRef(Image)
+  img = Image.new(1, 1, "\0\0\0\0")
+  cache.put(img, Pointer(Void).new(1_u64)) { |v| }
+  WeakRef.new(img)
+end
+
+# Draws a new image at a tenth of its size, in a frame of its own, and keeps none of it.
+def glanced(list : DisplayList) : WeakRef(Image)
+  img = Image.new(200, 200, "\0" * 160_000)
+  list.begin(Rect.new(0_f32, 0_f32, 100_f32, 100_f32))
+  list.draw_image(img, Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
+  WeakRef.new(img)
+end
 
 def main : Nil
   # Straight RGBA to premultiplied BGRA: opaque kept, half-transparent halved, clear zero.
@@ -156,6 +173,8 @@ def main : Nil
   v = 7_u32
   noise = Image.new(64, 48, String.build { |io| 12_288.times { v = v &* 1664525_u32 &+ 1013904223_u32; io.write_byte((v >> 24).to_u8) } })
   expect(ImageCache.copy(noise, 32, 24).bgra == noise.scaled(32, 24).bgra, "the same as scaled")
+  # A longer side than a backend takes ends where halving does not.
+  expect(ImageCache.copy(noise, 40, 24).bgra == noise.scaled(64, 24).scaled(40, 24).bgra, "one side halved, the other cut to 40")
   # Thin lines keep their ink: 60 of 3 pixels on a page of 3000, in a copy of 375.
   row = String.build do |io|
     3000.times { |x| 4.times { |c| io.write_byte(c < 3 && x % 50 >= x // 50 % 40 && x % 50 < x // 50 % 40 + 3 ? 0_u8 : 255_u8) } }
@@ -209,6 +228,18 @@ def main : Nil
   sizes.put(big, Pointer(Void).new(9_u64), 16, 16) { |v| gone << v.address }
   sizes.clear { |v| gone << v.address }
   expect_eq({gone.last(2), sizes.size, sizes.bytes}, {[8_u64, 9_u64], 0, 0_i64}, "cleared")
+  # It keeps the native images only. A few of the others may be held by what the last
+  # calls left on the stack.
+  roomy = ImageCache.new
+  refs = Array(WeakRef(Image)).new(40) { |i| filed(roomy) }
+  GC.collect
+  held = refs.count { |w| !w.value.nil? }
+  expect(held < 10, "the cache keeps #{held} of 40 images whose native ones it has")
+  dl = DisplayList.new(RecordCanvas.new)
+  refs = Array(WeakRef(Image)).new(40) { |i| glanced(dl) }
+  GC.collect
+  held = refs.count { |w| !w.value.nil? }
+  expect(held < 10, "the display list keeps #{held} of 40 images that were shown small once")
 
   # ImageView: centred fit with the aspect kept; the image's size, or none.
   wide = Image.from_rgba(4, 2, "\u{0}" * 32) || raise_none

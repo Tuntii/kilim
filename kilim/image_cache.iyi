@@ -22,28 +22,27 @@ end
 # Every other byte of a pixel: two channels, each with room for the sum of four.
 PAIR = 0x00ff00ff_u32
 
-# Native images (textures, bitmaps, surfaces) a backend made, by the image
-# they were made from, which has one for each size it is drawn from
-# (Canvas#copy_size). An entry keeps its Image, so the object_id it is filed
-# under cannot be reused by a new image while it is cached. Past size_max
-# images or bytes_max bytes, the images used least lately are dropped: a
-# screen that shows more than fits then reuploads only what scrolled back,
-# not everything every frame.
+# Native images (textures, bitmaps, surfaces) a backend made, by the number of
+# the image they were made from, which has one for each size it is drawn from
+# (Canvas#copy_size). The image itself is not kept. Past size_max images or
+# bytes_max bytes, those of the images used least lately are dropped: a screen
+# that shows more than fits then reuploads only what scrolled back, not
+# everything every frame.
 pub class ImageCache
   getter size_max : Int32
   getter bytes_max : Int64
   getter bytes : Int64 = 0_i64
 
   def initialize(@size_max : Int32 = 1024, @bytes_max : Int64 = 192_000_000_i64)
-    @entries = {} of UInt64 => Tuple(Image, Array(Native))
+    @entries = {} of Int64 => Array(Native)
   end
 
   # img's native image of w x h pixels. A hit moves img to the end: the hash
   # keeps insertion order, so its first entry is the one used least lately.
   pub def [](img : Image, w : Int32 = img.width, h : Int32 = img.height) : Void*?
-    if e = @entries.delete(img.object_id)
-      @entries[img.object_id] = e
-      e[1].each { |n| return n.handle if n.w == w && n.h == h }
+    if e = @entries.delete(img.number)
+      @entries[img.number] = e
+      e.each { |n| return n.handle if n.w == w && n.h == h }
     end
     nil
   end
@@ -52,32 +51,31 @@ pub class ImageCache
   # images used least lately to *drop*, which releases them, until it fits.
   pub def put(img : Image, native : Void*, w : Int32 = img.width, h : Int32 = img.height, &drop : Void* -> Nil) : Nil
     n = Native.new(w, h, native)
-    e = @entries.delete(img.object_id) || {img, [] of Native}
-    while !@entries.empty? && (@entries.size >= @size_max || @bytes + n.bytes > @bytes_max)
-      oldest = img
-      @entries.each_value do |o|
-        oldest = o[0]
-        break
-      end
-      delete(oldest) { |v| drop.call(v) }
+    e = @entries.delete(img.number) || [] of Native
+    while (@entries.size >= @size_max || @bytes + n.bytes > @bytes_max) && (oldest = @entries.shift?)
+      let_go(oldest[1]) { |v| drop.call(v) }
     end
-    e[1] << n
-    @entries[img.object_id] = e
+    e << n
+    @entries[img.number] = e
     @bytes += n.bytes
   end
 
   # Hands img's native images to *drop* and files them no more.
   pub def delete(img : Image, &drop : Void* -> Nil) : Nil
-    if e = @entries.delete(img.object_id)
-      e[1].each do |n|
-        @bytes -= n.bytes
-        drop.call(n.handle)
-      end
+    if e = @entries.delete(img.number)
+      let_go(e) { |v| drop.call(v) }
+    end
+  end
+
+  def let_go(natives : Array(Native), &drop : Void* -> Nil) : Nil
+    natives.each do |n|
+      @bytes -= n.bytes
+      drop.call(n.handle)
     end
   end
 
   pub def clear(&drop : Void* -> Nil) : Nil
-    @entries.each_value { |e| e[1].each { |n| drop.call(n.handle) } }
+    @entries.each_value { |e| e.each { |n| drop.call(n.handle) } }
     @entries.clear
     @bytes = 0_i64
   end
@@ -140,5 +138,5 @@ pub class ImageCache
     (br >> 2 & PAIR) | (ga >> 2 & PAIR) << 8
   end
 
-  @entries : Hash(UInt64, Tuple(Image, Array(Native)))
+  @entries : Hash(Int64, Array(Native))
 end

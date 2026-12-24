@@ -33,6 +33,8 @@ PART_WASTE = 4096_f32
 # Past this many bytes of images, those no longer on screen are forgotten: a canvas
 # keeps its own copy of each it drew. About two 4K screens.
 IMAGES_MAX = 64_000_000_i64
+# The same for the corners of boxes alone, which a pill that grows makes anew every frame.
+CORNERS_BYTES = 8_000_000
 # How many texts' inks are kept, at most.
 INKS_MAX = 4096
 # How far `parts` looks for the next command two frames share.
@@ -70,13 +72,14 @@ pub class DisplayList < Canvas
     @was = [] of Cmd
     @parts = [] of Rect
     @clips = [] of Rect
-    @images = {} of UInt64 => Tuple(Image, Int64, Int64)
+    @images = {} of Int64 => Tuple(Image, Int64, Int64)
     @inks = TextCache(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect).new(INKS_MAX)
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
   pub def begin(surface : Rect) : Nil
     trim_images
+    trim_corners
     @frame += 1
     @was, @cmds = @cmds, @was
     @cmds.clear
@@ -212,7 +215,7 @@ pub class DisplayList < Canvas
   end
 
   pub def forget_image(img : Image) : Nil
-    if e = @images.delete(img.object_id)
+    if e = @images.delete(img.number)
       @image_bytes -= e[2]
     end
     @real.forget_image(img)
@@ -319,12 +322,12 @@ pub class DisplayList < Canvas
     w, h = copy_size(img, r)
     bytes = w.to_i64 * h * 4
     # To the end of the hash: its first entry left the screen longest ago.
-    if e = @images.delete(img.object_id)
+    if e = @images.delete(img.number)
       @image_bytes -= e[2]
       bytes = e[2] if e[2] > bytes
     end
     @image_bytes += bytes
-    @images[img.object_id] = {img, @frame, bytes}
+    @images[img.number] = {e ? e[0] : Image.new(img.width, img.height, img.number), @frame, bytes}
   end
 
   pub def measure(s : String) : Size
@@ -440,6 +443,17 @@ pub class DisplayList < Canvas
     end
   end
 
+  # Past CORNERS_BYTES of corners, lets go of all that the last frame did not draw.
+  def trim_corners : Nil
+    return unless @corner_bytes > CORNERS_BYTES
+    @corner_images = @corner_images.select do |_, img|
+      next true if (e = @images[img.number]?) && e[1] == @frame
+      @corner_bytes -= img.bgra.bytesize
+      forget_image(img)
+      false
+    end
+  end
+
   # Adds r to the parts: joined to the one it fits best, or on its own.
   def changed(r : Rect) : Nil
     return unless r.w > 0 && r.h > 0
@@ -475,9 +489,9 @@ pub class DisplayList < Canvas
   @clips : Array(Rect)
   # Where in @cmds each open fade starts, and how many clips were open then.
   @fades = [] of {Int32, Int32}
-  # The images drawn and not forgotten, each with the last frame that drew it and the
-  # bytes of its largest copy.
-  @images : Hash(UInt64, Tuple(Image, Int64, Int64))
+  # The images drawn and not forgotten, by number: what stands for each (one that the app
+  # drops is not to stay here), the last frame that drew it and the bytes of its largest copy.
+  @images : Hash(Int64, Tuple(Image, Int64, Int64))
   @image_bytes : Int64 = 0_i64
   @inks : TextCache(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect)
   @frame : Int64 = 0_i64

@@ -443,13 +443,16 @@ pub abstract class Canvas
   # entry is the one drawn least lately.
   @paint = {} of String => Image
   getter paint_bytes : Int32 = 0
+  # Bytes deleted from it since it was last made anew.
+  @paint_gone = 0
   getter gradient_renders : Int32 = 0
   getter rounded_renders : Int32 = 0
   getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
   getter path_renders : Int32 = 0
 
   # The native copy a backend made of img is no longer needed: kilim will not draw
-  # img again. Backends that keep one release it.
+  # img again. Backends that keep one release it. img may only stand for the image
+  # drawn, with its number and no pixels.
   pub def forget_image(img : Image) : Nil
   end
 
@@ -557,9 +560,12 @@ pub abstract class Canvas
     k = {key, level, side, d}
     img = @corner_images[k]?
     unless img
+      # One a Scroll cuts off is not made before it shows.
+      return unless visible?(Rect.new(x, y, w, h))
       if @corner_images.size >= CORNERS_MAX
         @corner_images.each_value { |v| forget_image(v) }
         @corner_images.clear
+        @corner_bytes = 0_i64
       end
       pw = (w * d).round.to_i
       ph = (h * d).round.to_i
@@ -568,11 +574,13 @@ pub abstract class Canvas
       img = level == side ? tint(cov, pw, ph, level) : mitre(cov, pw, ph, key, level, side)
       @path_renders += 1
       @corner_images[k] = img
+      @corner_bytes += img.bgra.bytesize
     end
     draw_image(img, Rect.new(x, y, w, h))
   end
 
   @corner_images = {} of { {Float32, Float32, Float32, UInt8}, Color, Color, Float32 } => Image
+  @corner_bytes = 0_i64
 
   def shift(polys : Array(Array(Float32)), dx : Float32, dy : Float32) : Array(Array(Float32))
     polys.map do |pts|
@@ -667,7 +675,13 @@ pub abstract class Canvas
     @paint_bytes += paint_cost(key, img)
     while @paint_bytes > PAINT_BYTES && @paint.size > 1 && (e = @paint.shift?)
       @paint_bytes -= paint_cost(e[0], e[1])
+      @paint_gone += paint_cost(e[0], e[1])
       forget_image(e[1])
+    end
+    # A hash keeps what is deleted from it until it next grows.
+    if @paint_gone > PAINT_BYTES // 8
+      @paint = @paint.dup
+      @paint_gone = 0
     end
   end
 
