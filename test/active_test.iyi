@@ -1,4 +1,5 @@
-# A window gets the keyboard or loses it: the caret, and the timer it blinks by.
+# A window gets the keyboard or loses it: the caret, the timer it blinks by, and what is
+# open above the window.
 
 module test/active_test
 
@@ -6,6 +7,10 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
+import kilim/canvas::{Color}
+import kilim/color_field::{ColorField}
+import kilim/dropdown::{Dropdown}
+import kilim/menu::{Menu, MenuItem}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/timers::{Pacer}
@@ -20,7 +25,63 @@ def carets(ui : Ui, rc : RecordCanvas) : Int32
   rc.calls.count { |c| c.starts_with?("line ") }
 end
 
+def key(ui : Ui, k : Key) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new)
+end
+
+# A list, a menu and a colour picker close as the user goes to another window.
+def popups : Nil
+  picks = [] of Int32
+  pick = Dropdown.new(["one", "two"], 0, ->(i : Int32) { picks << i; nil })
+  pick.menu = Menu.new { [MenuItem.new("Copy", -> { picks << 9; nil })] }
+  shade = ColorField.new(Color.new(10_u8, 120_u8, 200_u8))
+  ui = Ui.new(Box.new(Axis::Column, [pick, shade] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 300_f32)
+  ui.frame
+  {"list" => {pick, Key::Space}, "menu" => {pick, Key::Menu}, "picker" => {shade, Key::Down}}.each do |what, how|
+    ui.focus(how[0])
+    key(ui, how[1])
+    ui.frame
+    expect !ui.overlay.nil?, "#{what}: open"
+    ui.active = true
+    expect !ui.overlay.nil?, "#{what}: open while the window has the keyboard"
+    ui.active = false
+    expect ui.overlay.nil?, "#{what}: closed as another window gets it"
+    ui.active = true
+    ui.frame
+    expect ui.overlay.nil? && ui.focused == how[0], "#{what}: it stays closed, the focus where it was"
+    # opened by the click that brings the window to the front, before it has the keyboard
+    ui.active = false
+    key(ui, how[1])
+    ui.active = true
+    expect !ui.overlay.nil?, "#{what}: opened just before the window got the keyboard, it stays"
+    ui.hide_overlay
+  end
+  expect picks.empty?, "nothing was picked"
+
+  # a colour chosen in the picker is kept, as by a click outside it
+  ui.focus(shade)
+  before = shade.value
+  key(ui, Key::Down)
+  key(ui, Key::PageDown)
+  chosen = shade.value
+  expect chosen != before, "a key in the picker chooses another colour"
+  ui.active = false
+  expect_eq shade.value, chosen, "which stays when the picker closes"
+
+  # a dialog is no popup: it stays, and only the list above it goes
+  ui.active = true
+  inner = Dropdown.new(["a", "b"], 0)
+  ui.show_modal(Box.new(Axis::Column, [inner] of Widget))
+  key(ui, Key::Space)
+  expect !ui.overlay.nil?, "a list open above a dialog"
+  ui.active = false
+  expect ui.overlay.nil? && !ui.modal.nil?, "the list closes, the dialog stays"
+end
+
 def main : Int32
+  popups
+
   box = Textbox.new("name")
   area = TextArea.new("notes")
   rc = RecordCanvas.new

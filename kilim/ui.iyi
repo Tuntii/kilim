@@ -855,7 +855,7 @@ pub class Ui < Context
   end
 
   # Whether the window has the keyboard; the window says so. While another has it, no caret
-  # shows here.
+  # shows here, and what was open above the window closes, as the system's menus do.
   pub def active : Bool
     @list.active
   end
@@ -864,6 +864,7 @@ pub class Ui < Context
     return if on == active
     @list.active = on
     @paint_pending = true
+    hide_overlay unless on
     # The caret comes back lit.
     if on && (f = @focused)
       f.focus_changed

@@ -177,7 +177,7 @@ and on leaving the field, not while typing.
 | Page Up, Page Down | The hue. |
 | Shift with Page Up, Page Down | More and less solid, with `alpha: true`. |
 | Shift with an arrow | Ten steps. Held keys repeat and get faster. |
-| Enter | Closes it. |
+| Enter | Closes it, as a click outside it or going to another window does. |
 | Escape | Closes it and brings back the colour from before. |
 
 `#e5484d`, `E5484D` and `#e54` are read; the field writes `#e5484d`. With
@@ -205,8 +205,8 @@ status.selected = 2   # does not call on_change
 
 It shows the chosen option; a click, Space or Enter opens the list as an
 overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
-click outside closes (that click does not reach the widget under it). A
-dropdown inside a modal opens above it.
+click outside closes (that click does not reach the widget under it), and so does going
+to another window. A dropdown inside a modal opens above it.
 
 <!-- shot: dropdown | An open dropdown with three options -->
 
@@ -409,9 +409,9 @@ pointer, so the block can ask it for `selected`; its headers have no menu.
   or "⌘D" on macOS.
 - `style:` and `classes:` are for a row that stands out, say a red "Delete".
 
-Up, Down, Home and End move, Enter or Space picks, Escape or a click outside
-closes. The menu does not take the focus. It stays inside the window, and scrolls
-when it is too long for it.
+Up, Down, Home and End move, Enter or Space picks, Escape, a click outside or
+going to another window closes. The menu does not take the focus. It stays inside
+the window, and scrolls when it is too long for it.
 
 <!-- shot: menu | The menu of a list's row, with a ticked row, a disabled one and a red Delete -->
 
