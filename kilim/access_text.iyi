@@ -83,6 +83,8 @@ pub class Stretch
   # text's end is just for a line, after a line break.
   def walk(i : Int32, u : Unit, n : Int32, whole : Bool) : Tuple(Int32, Int32)
     done = 0
+    # The smallest Int32, which a reader may ask for, has no abs.
+    n = Math.max(n, -2147483647)
     n.abs.times do
       j = n > 0 ? after(u, i) : i > 0 ? start_of(u, i - 1) : 0
       break if j == i
