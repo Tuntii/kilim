@@ -256,11 +256,17 @@ pub class X11Window
 
   pub def stylesheet=(s : Stylesheet?) : Nil
     @ui.stylesheet = s
+    server_background
   end
 
   pub def palette=(p : Palette) : Nil
     @ui.palette = p
-    LibX11.XSetWindowBackground(@dpy, @window, pixel_of(p.bg))
+    server_background
+  end
+
+  # The bg of the palette, or the sheet's own.
+  def server_background : Nil
+    LibX11.XSetWindowBackground(@dpy, @window, pixel_of(@canvas.palette.bg))
   end
 
   # Whether the desktop is set to dark, as xdg-desktop-portal has it; false without one.

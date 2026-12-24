@@ -63,7 +63,7 @@ it, in logical pixels.
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
 | `push_opacity(a)`, `pop_opacity` | Draw what is between them as one picture and fade it to a (0 to 1). Clip to its area first: the layer is as large as the clip. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
-| `palette` | The window's colours: see [Theming](theming.md). |
+| `palette` | The window's colours, with those that its stylesheet sets: see [Theming](theming.md). |
 
 `Color.new(r, g, b, a = 255)` makes a colour, but prefer the palette's, so the
 widget follows light and dark.

@@ -532,7 +532,10 @@ The window's palette is there as variables too, and follows a palette change:
 sheet adds `pill`, `half-radius`, `accent-hover`, `accent-pressed`,
 `disabled`, `disabled-bg` and `disabled-border` (the text, fill and outline of
 disabled widgets), and `invalid`, the red of a text that is not taken.
-`radius = 6` in your sheet rounds every widget that uses it.
+Set one of them in your sheet and everything follows, the window itself and
+your own widgets (`c.palette`) too: `accent = #e11d48` colours every widget that
+draws the accent, `bg = #fffbeb` is the window's background, and `radius = 6`
+rounds every widget that uses it. `win.palette` stays as you set it.
 
 ### Light and dark
 

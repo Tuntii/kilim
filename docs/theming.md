@@ -79,7 +79,9 @@ pressed = brand.mix(Kilim.rgb(0, 0, 0), 0.2_f32)
 The palette sets the colours every widget shares. To restyle particular
 widgets (a pill-shaped primary button, a tinted card, a bigger title) give
 the window a stylesheet: CSS-like rules with classes, ids, `:hover` and
-variables that follow the palette. See [Styling with stylesheets](styling.md).
+variables that follow the palette. A sheet can also set a colour of the palette
+itself, for all that draw with it: `accent = #e11d48`. See
+[Styling with stylesheets](styling.md).
 
 ```crystal
 win.stylesheet = Kilim.css(<<-STYLE)
