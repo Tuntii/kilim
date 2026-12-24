@@ -17,15 +17,19 @@ def shown(list : ListView) : Ui
 end
 
 def main : Int32
-  # test_the_apps_array_is_its_own
+  # test_a_row_taken_out_and_the_array_set_again
   items = ["a", "b", "c"].map { |s| ListRow.new(s, key: s) }
   list = ListView.new
   list.rows = items
   list.selected = 2
   items.delete_at(2)
-  expect_eq list.rows.size, 3, "the list changes with rows=, not before"
   list.rows = items
   expect_eq({list.rows.size, list.selected}, {2, nil}, "the selected row is gone")
+
+  list.selected = 1
+  items.delete_at(0)
+  list.rows = items
+  expect_eq list.selected, 0, "b is still selected, one row up"
 
   # test_a_row_added_in_place
   list = ListView.new

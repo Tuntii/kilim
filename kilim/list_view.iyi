@@ -40,9 +40,11 @@ end
 ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
 
 pub class ListView < Widget
-  # The list's own copy of what `rows=` got. After a change to it in place call `invalidate`.
+  # The array `rows=` got, not a copy. After a change to it in place call `invalidate`.
   getter rows : Array(ListRow) = [] of ListRow
   getter selected : Int32? = nil
+  # The selected row's key as it was chosen: the app may have changed the array since.
+  @selected_key : String = ""
   @hover_row : Int32? = nil
   property on_select : (Int32 -> Nil)?
   # Rows can be dragged when set: the payload is DragData.new(drag_kind, [row.key], row.title).
@@ -62,18 +64,11 @@ pub class ListView < Widget
   end
 
   pub def rows=(rows : Array(ListRow)) : Nil
-    key = ""
-    if (i = @selected) && (r = @rows[i]?)
-      key = r.key
-    end
-    @rows = rows.dup
+    key = @selected_key
+    @rows = rows
     # Found again by the next frame (Ui#prepare calls pointer_move).
     @hover_row = nil
-    @selected = nil
-    unless key.empty?
-      j = rows.index { |r| !r.header && r.key == key }
-      @selected = j
-    end
+    mark(key.empty? ? nil : rows.index { |r| !r.header && r.key == key })
     @dirty = true
     invalidate
   end
@@ -83,8 +78,13 @@ pub class ListView < Widget
     if j = i
       return if j < 0 || j >= @rows.size || @rows[j].header
     end
-    @selected = i
+    mark(i)
     invalidate
+  end
+
+  def mark(i : Int32?) : Nil
+    @selected = i
+    @selected_key = i ? @rows[i].key : ""
   end
 
   pub def style_type : String
@@ -146,7 +146,7 @@ pub class ListView < Widget
     end
     # Rows taken out of `rows` in place may have had the selected one among them.
     if (i = @selected) && i >= @rows.size
-      @selected = nil
+      mark(nil)
     end
   end
 
@@ -398,7 +398,7 @@ pub class ListView < Widget
   # Selects row i, shows it and tells the app. Out-of-range indexes and headers are ignored.
   pub def choose(i : Int32) : Nil
     return if i < 0 || i >= @rows.size || @rows[i].header
-    @selected = i
+    mark(i)
     invalidate
     measure_now
     reveal
