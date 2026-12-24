@@ -719,6 +719,30 @@ def main : Int32
   win.ui.focus(notes)
   fail("F10 did not reach the app") unless picked.last == "F10"
   fail("F10 opened the window's own menu") if own
+  # Alt with a key (lParam bit 29) is a shortcut's with alt: true, not the key alone. Its
+  # letter goes no further then; without a shortcut Windows gets it, for the window's menu.
+  held = 0x2000_0001_i64
+  sys = 0
+  win.hook = ->(m : UInt32, _w : UInt64, _l : Int64) { sys += 1 if m == WM_SYSCOMMAND; m == WM_SYSCOMMAND }
+  win.shortcut(Key::D, primary: false) { picked << "D"; nil }
+  win.shortcut(Key::D, primary: false, alt: true) { picked << "Alt+D"; nil }
+  win.shortcut(Key::D5, primary: false, alt: true) { picked << "Alt+5"; nil }
+  win.shortcut(Key::F5, primary: false) { picked << "F5"; nil }
+  text = notes.text
+  picked.clear
+  { {0x44_u64, 0x64_u64}, {0x35_u64, 0x35_u64}, {VK_BACK, 0x08_u64} }.each do |vk, u|
+    LibWin.SendMessageW(win.handle, WM_SYSKEYDOWN, vk, held)
+    LibWin.SendMessageW(win.handle, WM_SYSCHAR, u, held) unless vk == VK_BACK
+  end
+  post(win, WM_KEYDOWN, 0x74_u64, 1_i64)
+  win.step
+  fail("in a text field Alt+D, Alt+5 and F5 ran #{picked}") unless picked == ["Alt+D", "Alt+5", "F5"]
+  fail("Alt+Backspace changed the text: #{notes.text.inspect}") unless notes.text == text
+  fail("a shortcut's letter reached the window's menu") if sys > 0
+  LibWin.SendMessageW(win.handle, WM_SYSKEYDOWN, VK_SPACE, held)
+  LibWin.SendMessageW(win.handle, WM_SYSCHAR, 0x20_u64, held)
+  fail("Alt+Space no longer opens the window's menu") unless sys == 1
+  win.hook = nil
   puts "menu: ok"
 
   # Dropdown: a posted click opens the list, a click on the third option picks it.

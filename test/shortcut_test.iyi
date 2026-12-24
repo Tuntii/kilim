@@ -45,6 +45,52 @@ def main : Int32
   ui.dispatch KeyDown.new(Key::Delete, Mods.new)
   expect lg.del == 1, "plain shortcut runs with a button focused"
 
+  # test_keys_that_type_nothing_run_in_a_text_field_too
+  ran = [] of String
+  ui.shortcut(Key::F5, primary: false) { ran << "F5"; nil }
+  ui.shortcut(Key::Left, primary: false, alt: true) { ran << "Alt+Left"; nil }
+  ui.shortcut(Key::D, primary: false) { ran << "D"; nil }
+  ui.shortcut(Key::Plus) { ran << "Ctrl+Plus"; nil }
+  ui.shortcut(Key::D1) { ran << "Ctrl+1"; nil }
+  alt = Mods.new(alt: true)
+  ui.focus(tb)
+  tb.text = "abc"
+  tb.caret = 2
+  ui.dispatch KeyDown.new(Key::F5, Mods.new)
+  ui.dispatch KeyDown.new(Key::Left, alt)
+  ui.dispatch KeyDown.new(Key::D, Mods.new)
+  expect_eq ran, ["F5", "Alt+Left"], "F5 and Alt+Left, not D"
+  expect_eq tb.caret, 2, "the field does not see Alt+Left"
+
+  # test_plus_with_shift: on most keyboards Shift types it
+  ran.clear
+  ui.dispatch KeyDown.new(Key::Plus, Mods.new(shift: true, primary: true))
+  ui.dispatch KeyDown.new(Key::Plus, ctrl)
+  ui.dispatch KeyDown.new(Key::D1, ctrl)
+  expect_eq ran, ["Ctrl+Plus", "Ctrl+Plus", "Ctrl+1"], "with Shift and without"
+
+  # test_alt_with_a_key_is_not_the_key_alone
+  ran.clear
+  clicks = [] of Int32
+  go = Button.new("go", -> { clicks << 1; nil })
+  col.add(go)
+  ui.frame
+  ui.focus(go)
+  [Key::Space, Key::Enter, Key::D, Key::Tab].each { |k| ui.dispatch KeyDown.new(k, alt) }
+  expect_eq({clicks.size, ran.size, ui.focused == go}, {0, 0, true}, "no click, no shortcut, no Tab")
+  ui.focus(tb)
+  ui.dispatch KeyDown.new(Key::Backspace, alt)
+  expect_eq tb.text, "abc", "Alt+Backspace deletes nothing"
+
+  # test_option_on_macos: it moves by words, and types letters
+  opt = Mods.new(word: true, alt: true)
+  tb.caret = 3
+  ui.dispatch KeyDown.new(Key::Left, opt)
+  expect_eq({tb.caret, ran.size}, {0, 0}, "in a field Option+Left is the field's")
+  ui.focus(go)
+  ui.dispatch KeyDown.new(Key::Left, opt)
+  expect_eq ran, ["Alt+Left"], "elsewhere the shortcut's"
+
   puts "shortcut ok"
   0
 end

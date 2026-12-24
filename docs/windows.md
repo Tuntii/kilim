@@ -41,11 +41,16 @@ To hide the window instead of closing it: `win.on_close { win.hide; false }`.
 win.shortcut(Key::N) { new_note }                    # Ctrl+N, or Cmd+N on macOS
 win.shortcut(Key::S, shift: true) { save_as }        # Ctrl/Cmd+Shift+S
 win.shortcut(Key::Delete, primary: false) { delete_selected }
+win.shortcut(Key::F5, primary: false) { reload }
+win.shortcut(Key::Left, primary: false, alt: true) { go_back }  # Alt+Left, or Option+Left
+win.shortcut(Key::Plus) { zoom_in }                  # also Key::Minus, Key::Comma, Key::D0 to D9
 ```
 
 A shortcut runs before the focused widget sees the key. With `primary: false`
 (a plain key such as Delete) it applies only while no text field is focused,
-so typing is never taken over. `Key` is `Kilim::Event::Key`; for the short
+so typing is never taken over. F1 to F12, and Alt on Windows and Linux, type nothing and
+work there too. A key pressed with Alt runs only a shortcut with `alt: true`; widgets do
+not see it. On macOS Option types signs and moves by words, so there widgets do. `Key` is `Kilim::Event::Key`; for the short
 name, import `github.com/tuntii/kilim/kilim/event::{Key}`. Shortcuts do not
 fire while a modal dialog or a context menu is open.
 
