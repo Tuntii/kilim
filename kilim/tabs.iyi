@@ -50,6 +50,53 @@ pub class Tabs < Widget
     invalidate
   end
 
+  # A page more, as the last. None of these calls on_change.
+  pub def add(title : String, page : Widget) : Nil
+    insert(@pages.size, title, page)
+  end
+
+  # A page more, as number i; past the end it is the last. The page in view stays.
+  pub def insert(i : Int32, title : String, page : Widget) : Nil
+    i = i.clamp(0, @pages.size)
+    # Copies: the arrays may be the app's own.
+    @titles = @titles.dup
+    @titles.insert(i, title)
+    @pages = @pages.dup
+    @pages.insert(i, page)
+    if @pages.size == 1
+      page.parent = self
+    elsif i <= @selected
+      @selected += 1
+    end
+    invalidate
+  end
+
+  # Takes page i out. If it was in view the next one comes, or the one before the last.
+  # Out of range is ignored.
+  pub def remove(i : Int32) : Nil
+    return if i < 0 || i >= @pages.size
+    @titles = @titles.dup
+    @titles.delete_at(i)
+    @pages = @pages.dup
+    page = @pages.delete_at(i)
+    if i == @selected
+      page.parent = nil
+      @selected = Math.max(Math.min(i, @pages.size - 1), 0)
+      @pages[@selected].parent = self unless @pages.empty?
+    elsif i < @selected
+      @selected -= 1
+    end
+    invalidate
+  end
+
+  # Gives page i another title; out of range is ignored.
+  pub def rename(i : Int32, title : String) : Nil
+    return if i < 0 || i >= @titles.size
+    @titles = @titles.dup
+    @titles[i] = title
+    invalidate
+  end
+
   pub def focusable? : Bool
     true
   end
