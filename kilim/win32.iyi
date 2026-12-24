@@ -457,22 +457,6 @@ pub def null : Void*
   Pointer(Void).new(0_u64)
 end
 
-# CoCreateInstanceEx with void pointers, and not CoCreateInstance: an app may declare that
-# one with a GUID type of its own, and iyi takes only one signature for a C function.
-@[Link("ole32")]
-lib ::LibCom
-  fun CoCreateInstanceEx(clsid : Void*, outer : Void*, ctx : UInt32, server : Void*, count : UInt32, results : Void*) : Int32
-end
-
-# A new COM object in this process, as its interface iid; below 0 the HRESULT says why not.
-pub def create_object(clsid : LibD2D::Guid, iid : LibD2D::Guid, obj : Void**) : Int32
-  # A MULTI_QI: the interface asked for, the object, and its HRESULT.
-  one = StaticArray[pointerof(iid).address, 0_u64, 0_u64]
-  hr = LibCom.CoCreateInstanceEx(pointerof(clsid).as(Void*), null, 1_u32, null, 1_u32, one.to_unsafe.as(Void*)) # CLSCTX_INPROC_SERVER
-  obj.value = Pointer(Void).new(one[1])
-  hr
-end
-
 pub def guid(d1 : UInt32, d2 : UInt16, d3 : UInt16, d4 : StaticArray(UInt8, 8)) : LibD2D::Guid
   g = LibD2D::Guid.new
   g.d1 = d1

@@ -13,6 +13,7 @@ import std/list::{List}
 import std/mutex::{Mutex}
 import std/static_array
 import kilim/win32::*
+import kilim/win_com::{create_object}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileAsk, FileRequest}
 
