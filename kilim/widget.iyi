@@ -64,6 +64,15 @@ NO_PARTS = [] of String
 @[SafeReach("set before the first parallel task starts, then only read")]
 PLAIN_PART = [0_u8]
 
+# Counts the widgets that ask to be seen before they have a place.
+class Reveals
+  @@asked : Int32 = 0
+
+  def self.next : Int32
+    @@asked &+= 1
+  end
+end
+
 # A widget's part styles, kept apart so a widget without parts carries one nil.
 class PartSlot
   property resolved : Hash({String, UInt8}, Style)? = nil
@@ -578,6 +587,10 @@ pub abstract class Widget
     # stays dirty for the next pass.
     @layout_dirty = false
     layout(r, c)
+    if @reveal_turn != 0
+      reveal_soon(self, @reveal_turn)
+      @reveal_turn = 0
+    end
   end
 
   # Where the middle of its first line of text is, once it is laid out: a form puts the
@@ -734,8 +747,28 @@ pub abstract class Widget
     end
   end
 
+  # Scrolls it into view. While a layout is due, as for a widget just added, that waits for
+  # the next frame, which knows its place; in one Scroll the one that asked last is shown.
   pub def reveal : Nil
-    reveal(@bounds)
+    if root.layout_dirty?
+      @reveal_turn = Reveals.next
+      invalidate
+    elsif r = reveal_rect
+      reveal(r)
+    end
+  end
+
+  # What `reveal` shows; nil: nothing now.
+  pub def reveal_rect : Rect?
+    @bounds
+  end
+
+  # w, laid out just now, asked to be seen, as the turn-th to do so: the nearest Scroll
+  # ancestor sees to it when its content has settled (Scroll overrides this).
+  pub def reveal_soon(w : Widget, turn : Int32) : Nil
+    if p = @parent
+      p.reveal_soon(w, turn)
+    end
   end
 
   pub def attached_to?(r : Widget) : Bool
@@ -763,6 +796,9 @@ pub abstract class Widget
   @preferred_cache : Size? = nil
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true
+  # When it asked to be seen, if it waits for a layout; 0: it does not. (Kept next to a
+  # Bool: alone it takes 8 bytes in every widget.)
+  @reveal_turn : Int32 = 0
 end
 
 # An exclamation mark on a disc that fills r: "look here", also without the colour.

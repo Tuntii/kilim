@@ -77,6 +77,14 @@ list = Kilim.scroll(items)
 root = Kilim.column([header, list] of Widget, padding: 12, spacing: 8)
 ```
 
+`reveal` scrolls to a widget, also to one you have only just added:
+
+```iyi
+line = Kilim.label("Ada: see you at nine", wrap: true)
+items.add(line)
+line.reveal
+```
+
 A `list_view` belongs inside a `scroll`: on its own it neither scrolls nor
 keeps its selection in view.
 

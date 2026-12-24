@@ -152,7 +152,7 @@ pub class ListView < Widget
     end
   end
 
-  # For what cannot wait for the next layout: a click, a key, a row to show.
+  # For what cannot wait for the next layout: a click, a key.
   def measure_now : Nil
     if c = @canvas
       measure_rows(c)
@@ -221,12 +221,8 @@ pub class ListView < Widget
   end
 
   # Tab into the list shows the selected row; revealing the whole list would scroll it to its top.
-  pub def reveal : Nil
-    # Rows replaced since the last layout: the row tops are stale.
-    return if stale?
-    if i = @selected
-      reveal(row_rect(i))
-    end
+  pub def reveal_rect : Rect?
+    menu_anchor
   end
 
   pub def draw(c : Canvas) : Nil
@@ -426,7 +422,6 @@ pub class ListView < Widget
     return if i < 0 || i >= @rows.size || @rows[i].header
     mark(i)
     invalidate
-    measure_now
     reveal
     if f = @on_select
       f.call(i)

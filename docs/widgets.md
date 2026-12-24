@@ -257,7 +257,8 @@ selected, as for opening a file. `on_select` has run for the first of the two cl
 Put it inside `scroll(...)`: on its own it neither scrolls nor keeps the
 selection in view. `rows =` keeps the selection on the row with the same `key`,
 so read `selected` after it. `selected = i` selects from code without calling
-`on_select`. Rows can be dragged between lists: see [Drag and drop](drag-and-drop.md).
+`on_select`, and `list.reveal` scrolls to it. Rows can be dragged between lists: see
+[Drag and drop](drag-and-drop.md).
 
 <!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
 
