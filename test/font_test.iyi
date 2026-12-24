@@ -65,6 +65,15 @@ def main : Int32
     expect Face.new(s).whole?, "another kind of file is the platform's to judge"
   end
 
+  # test_sizes_no_platform_draws: one counted up from 0, or worked out from no room.
+  none = 0_f32
+  [none, -1_f32, none / none, -1_f32 / none].each do |v|
+    expect_eq Font.new(v).size, 0.01_f32, "a size of #{v} is too small to see"
+  end
+  expect_eq Font.new(1_f32 / none).size, 10_000_f32, "an endless one has an end"
+  [0.5_f32, 8.4_f32, 500_f32, 2000_f32].each { |v| expect_eq Font.new(v).size, v, "#{v} is as it was given" }
+  expect_eq Font.new(none), Font.new(none / none), "no number is one font, as caches ask for"
+
   # RecordCanvas: 8 px a character and 16 px a line, scaled by the size.
   rc = RecordCanvas.new
   expect_eq rc.measure("abcd", big), Size.new(64_f32, 32_f32), "twice the size measures twice as large"
@@ -121,6 +130,12 @@ def main : Int32
   ui.frame
   expect_eq l.bounds.h, 16_f32, "back at the default size"
   expect rec.calls.includes?("text 0.0,0.0,abcd 15.0 bold"), "drawn bold"
+  # A title that grows in, its size counted up from 0.
+  [0_f32, 7.5_f32, 15_f32].each do |size|
+    l.font = Font.new(size)
+    ui.frame
+    expect (l.bounds.h - 16 * size / 15).abs < 0.1, "at #{size} it is #{l.bounds.h} high"
+  end
 
   # A wrapping label wraps in its font.
   wl = Label.new("aa bb", nil, true, big)

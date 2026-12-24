@@ -34,7 +34,10 @@ pub struct Font
   # Slanted by the canvas as it draws (SLANT): it measures as upright.
   getter italic : Bool
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
+  # The size is kept to what every platform can set: 0, less, or no number, as 0 / 0 gives,
+  # is too small to see.
+  def initialize(size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
+    @size = size > 0.01_f32 ? Math.min(size, 10_000_f32) : 0.01_f32
   end
 
   pub def default? : Bool

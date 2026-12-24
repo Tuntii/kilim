@@ -366,6 +366,9 @@ def main : Int32
   sans = KILIM_SANS.data
   damaged = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(sans[0, 58] + "\u0000" + sans[59, sans.bytesize - 59])))
   fail("a damaged face measures #{damaged.w}, expected Kilim Sans's") unless damaged == canvas.measure("Merhaba")
+  # A size of 0, as a title has that grows in.
+  tiny = canvas.measure("Merhaba", Font.new(0_f32))
+  fail("text of size 0 is #{tiny.w} wide") unless tiny.w < 1
 
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not focus the button") unless button.focused
