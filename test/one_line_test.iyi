@@ -1,0 +1,53 @@
+# Texts that have one line: a line break in them is a space, as in HTML.
+
+module test/one_line_test
+
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/toggle::{Toggle}
+import kilim/radio_group::{RadioGroup}
+import kilim/dropdown::{Dropdown}
+import kilim/tabs::{Tabs}
+import kilim/list_view::{ListView, ListRow}
+import kilim/menu::{MenuPopup, MenuItem}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+TWO = "Save\r\nand close"
+ONE = "Save and close"
+
+# The texts a widget draws, and how wide it wants to be.
+def shown(w : Widget) : Tuple(Array(String), Float32)
+  c = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), c, MemoryClipboard.new)
+  ui.resize(400_f32, 200_f32)
+  ui.frame
+  {c.calls.select(&.starts_with?("text")).map { |s| s.split(',', 3).last }, w.preferred(c).w}
+end
+
+def compare(name : String, &make : String -> Widget) : Nil
+  expect_eq shown(make.call(TWO)), shown(make.call(ONE)), name
+end
+
+def main : Int32
+  compare("button") { |s| Button.new(s).as(Widget) }
+  compare("checkbox") { |s| Checkbox.new(s).as(Widget) }
+  compare("toggle") { |s| Toggle.new(s).as(Widget) }
+  compare("radio group") { |s| RadioGroup.new([s]).as(Widget) }
+  compare("dropdown") { |s| Dropdown.new([s]).as(Widget) }
+  compare("tabs") { |s| Tabs.new([s], [Button.new("page")] of Widget).as(Widget) }
+  compare("list") do |s|
+    list = ListView.new
+    list.rows = [ListRow.new(s, s), ListRow.new(s, header: true)]
+    list.as(Widget)
+  end
+  compare("menu") { |s| MenuPopup.new([MenuItem.new(s)]).as(Widget) }
+  b = Button.new(TWO)
+  expect_eq b.text, TWO, "the text itself stays"
+  puts "one_line ok"
+  0
+end
+
+exit main

@@ -13,6 +13,7 @@ import kilim/css::{HOVER, SELECTED}
 import kilim/scroll::{Scroll}
 import kilim/theme::*
 import kilim/type_ahead::{TypeAhead}
+import kilim/wrap
 
 # The open list: a column of rows on a white card; it scrolls when the window cuts it.
 pub class Popup < Scroll
@@ -123,7 +124,7 @@ class OptionRow < Widget
 
   pub def preferred(c : Canvas) : Size
     s = style
-    Size.new(c.measure(@text, s.font).w + s.padding.l + s.padding.r, s.height)
+    Size.new(c.measure(Kilim::Wrap.lf(@text, ' '), s.font).w + s.padding.l + s.padding.r, s.height)
   end
 
   # The background marks the row; the chosen option's text is in the accent colour.
@@ -131,7 +132,7 @@ class OptionRow < Widget
     s = style
     f = s.font
     s.paint_background(c, bounds.inset(2_f32), s.radius) if @lit
-    c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, @owner_dd.selected == @index ? s.accent : s.color, f)
+    c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, Kilim::Wrap.lf(@text, ' '), @owner_dd.selected == @index ? s.accent : s.color, f)
   end
 
   # `:selected` is the chosen option; `:hover` the one the pointer or the arrow keys are on:
@@ -215,7 +216,7 @@ pub class Dropdown < Widget
     s = style
     w = 0_f32
     @options.each do |o|
-      m = c.measure(o, s.font).w
+      m = c.measure(Kilim::Wrap.lf(o, ' '), s.font).w
       w = m if m > w
     end
     Size.new(w + s.padding.l + s.padding.r + CHECK_BOX, s.height)
@@ -228,7 +229,7 @@ pub class Dropdown < Widget
     s.paint_background(c, bounds, s.radius)
     draw_border(c, bounds, s.radius, s.border_color, s)
     if @selected >= 0 && @selected < @options.size
-      c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @options[@selected], s.color, f)
+      c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, Kilim::Wrap.lf(@options[@selected], ' '), s.color, f)
     end
     # Down arrow.
     ax = bounds.x + bounds.w - PADDING - CHECK_BOX / 2
