@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.23.0](https://github.com/Tuntii/kilim/compare/v0.22.1...v0.23.0) (2026-12-24)
+
+### Features
+
+* **input:** the wheel's event says which keys are held ([f055fc2](https://github.com/Tuntii/kilim/commit/f055fc28f8f4aeb837fb8a837d93e7f21acdbfe8))
+* **list-view:** on_open for a double click and Enter, and Home and End; the focus ring follows the row's corners ([15fe4b9](https://github.com/Tuntii/kilim/commit/15fe4b9e439bfff309aaa5a3b31b9978b9fdd0e1)), closes [#155](https://github.com/Tuntii/kilim/issues/155) [#164](https://github.com/Tuntii/kilim/issues/164)
+
+### Bug Fixes
+
+* **access:** a screen reader's NaN or smallest Int32 no longer ends the app ([3e6e10e](https://github.com/Tuntii/kilim/commit/3e6e10ee481359ecbd5ec145da81da077995d361)), closes [#185](https://github.com/Tuntii/kilim/issues/185) [#186](https://github.com/Tuntii/kilim/issues/186)
+* **canvas:** Color[#mix](https://github.com/Tuntii/kilim/issues/mix) and Path[#arc](https://github.com/Tuntii/kilim/issues/arc) take a number that is none ([bb97123](https://github.com/Tuntii/kilim/commit/bb97123d8cc5a76a7ec7a0ac821a2d16b3f2f5cc)), closes [#225](https://github.com/Tuntii/kilim/issues/225) [#231](https://github.com/Tuntii/kilim/issues/231)
+* **image:** too few bytes raise, and a large photo can be scaled to one pixel ([a739a59](https://github.com/Tuntii/kilim/commit/a739a5928a864e1794bcede7c23fb204977d188f)), closes [#184](https://github.com/Tuntii/kilim/issues/184) [#233](https://github.com/Tuntii/kilim/issues/233)
+* **list-view:** changing the app's array, or choosing a row early, no longer ends the app ([d5d6438](https://github.com/Tuntii/kilim/commit/d5d6438638f75126e8632ed8ae2c0047ca8422b8)), closes [#238](https://github.com/Tuntii/kilim/issues/238) [#240](https://github.com/Tuntii/kilim/issues/240)
+* **number-field:** ten steps of a value with many decimals no longer end the app ([63923bc](https://github.com/Tuntii/kilim/commit/63923bcbbe3f1aa21a2f5f7382e44b58c04755d6)), closes [#236](https://github.com/Tuntii/kilim/issues/236)
+* **number-field:** the rounding error of a limit or step is not taken for decimals ([3709c6e](https://github.com/Tuntii/kilim/commit/3709c6e0f4e3a7b44928d6e69675d2cc4881992f)), closes [#181](https://github.com/Tuntii/kilim/issues/181)
+
 ## [0.22.1](https://github.com/Tuntii/kilim/compare/v0.22.0...v0.22.1) (2026-12-24)
 
 ### Bug Fixes
