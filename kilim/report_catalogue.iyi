@@ -28,6 +28,7 @@ pub PLATFORM_REASONS = {
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub MISUSE = {
   "canvas.bad_hex" => "not a hex colour",
+  "image.too_few_bytes" => "image: too few bytes for its size",
   "tabs.titles_pages" => "tabs: the number of titles and pages differ",
 }
 
