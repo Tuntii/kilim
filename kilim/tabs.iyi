@@ -9,6 +9,7 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/wrap
 import kilim/style::{Insets}
 import kilim/css::{HOVER, FOCUS, FOCUS_VISIBLE, SELECTED}
 import kilim/report::{Report}
@@ -152,7 +153,7 @@ pub class Tabs < Widget
   pub def preferred(c : Canvas) : Size
     w = 0_f32
     pad = tab_padding
-    @titles.each { |t| w += c.measure(t).w + pad.l + pad.r }
+    @titles.each { |t| w += c.measure(Kilim::Wrap.lf(t, ' ')).w + pad.l + pad.r }
     return Size.new(w, tab_h) if @pages.empty?
     pg = @pages[@selected].cached_preferred(c)
     Size.new(pg.w > w ? pg.w : w, tab_h + pg.h)
@@ -165,7 +166,7 @@ pub class Tabs < Widget
     pad = tab_padding
     @titles.each do |t|
       @tab_x << x
-      x += c.measure(t).w + pad.l + pad.r
+      x += c.measure(Kilim::Wrap.lf(t, ' ')).w + pad.l + pad.r
     end
     @tab_x << x
     # Half a pixel lost in the sums needs no arrows.
@@ -254,7 +255,7 @@ pub class Tabs < Widget
       box = tab.inset(2_f32)
       ts.faded(c) do
         ts.paint_box(c, box, k, border: false)
-        c.text(tab.x + tab_padding.l, tab.y + (th - c.line_height) / 2, t, ts.color)
+        c.text(tab.x + tab_padding.l, tab.y + (th - c.line_height) / 2, Kilim::Wrap.lf(t, ' '), ts.color)
       end
       if on
         iw = part_size(ind.width, Math.max(tab.w - 8, 0_f32)).clamp(0_f32, tab.w)

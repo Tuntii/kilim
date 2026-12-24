@@ -128,6 +128,23 @@ def main : Nil
   kept = gone.count { |w| !w.value.nil? }
   expect kept < 25, "#{kept} of 40 renders of 4 MB are in memory, 64 MB may be"
 
+  # test_a_frame_over_the_limit is kept while it is drawn, and goes when it no longer is.
+  list = DisplayList.new(RecordCanvas.new)
+  sky = ->(n : Int32) do
+    list.begin(Rect.new(0_f32, 0_f32, 2000_f32, 2000_f32))
+    n.times { |i| list.fill_gradient(Rect.new(0_f32, 0_f32, 1000_f32 + i, 1000_f32), 0_f32, g) }
+  end
+  sky.call(20)
+  expect list.paint_bytes > 67_108_864, "the frame needs more than the limit"
+  2.times { sky.call(20) }
+  expect_eq list.gradient_renders, 20, "the next frames make none of it again"
+  2.times { sky.call(1) }
+  list.begin(Rect.new(0_f32, 0_f32, 2000_f32, 2000_f32))
+  expect list.paint_bytes <= 67_108_864, "drawn no more, it is within the limit again: #{list.paint_bytes}"
+  # But not whatever it takes: 200 of 4 MB in one frame (these have no pixels).
+  200.times { |i| list.remember("huge #{i}", Image.new(1000, 1000, -1_i64 - i)) }
+  expect list.paint_bytes <= 536_870_912, "one frame keeps at most 512 MB: #{list.paint_bytes}"
+
   # test_small_renders_count_whole: a dot in ever new colours, whose key is larger than its pixels.
   c = RecordCanvas.new
   dot = Path.new.arc(2_f32, 2_f32, 1_f32, 0_f32, 6.3_f32)

@@ -9,6 +9,7 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/wrap
 import kilim/css::{HOVER, ACTIVE, FOCUS, FOCUS_VISIBLE, CHECKED, SELECTED}
 
 # One widget for the whole group, focused as one: the arrow keys move the choice.
@@ -58,7 +59,7 @@ pub class RadioGroup < Widget
 
   pub def preferred(c : Canvas) : Size
     w = 0_f32
-    @options.each { |o| m = c.measure(o, style.font).w; w = m if m > w }
+    @options.each { |o| m = c.measure(Kilim::Wrap.lf(o, ' '), style.font).w; w = m if m > w }
     Size.new(option_w + PADDING + w, @options.size * style.height)
   end
 
@@ -103,7 +104,7 @@ pub class RadioGroup < Widget
         dot = Rect.new(opt.x + (ow - dw) / 2, opt.y + (oh - dh) / 2, dw, dh)
         dp.faded(c) { dp.paint_box(c, dot, part_radius(dp.radius, k)) }
       end
-      c.text(opt.x + ow + PADDING, y + (rh - c.line_height(f)) / 2, o, s.color, f)
+      c.text(opt.x + ow + PADDING, y + (rh - c.line_height(f)) / 2, Kilim::Wrap.lf(o, ' '), s.color, f)
     end
   end
 

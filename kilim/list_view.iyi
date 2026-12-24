@@ -27,9 +27,9 @@ pub struct ListRow
   end
 end
 
-# s cut with a trailing "…" so that it fits width; unchanged if it already fits.
+# s on one line, cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def ellipsize(c : Canvas, s : String, width : Float32) : String
-  Kilim::Wrap.shorten(c, s, width)
+  Kilim::Wrap.shorten(c, Kilim::Wrap.lf(s, ' '), width)
 end
 
 # The states a row is drawn in.

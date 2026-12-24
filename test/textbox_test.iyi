@@ -9,6 +9,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/textbox::{Textbox}
+import kilim/timers::{Timers}
 import kilim/theme::*
 import kilim/testing::*
 
@@ -208,6 +209,43 @@ def main : Int32
   expect_eq tb.text, "x", "text= cleared the history"
   ui.dispatch KeyDown.new(Key::Z, Mods.new(true, true))
   expect_eq tb.text, "xy", "Ctrl+Shift+Z redoes"
+
+  # test_a_drag_that_rests beside the field goes on, faster further out.
+  long = Textbox.new("", (1..60).map(&.to_s).join(" "))
+  ui = Ui.new(long, RecordCanvas.new, mem)
+  t = Timers.new
+  ui.now_ms = 0_i64
+  ui.later = ->(ms : Int32, fn : -> Nil) { t.add(ms, false, ui.now_ms, &fn); nil }
+  at = ->(ms : Int64) { ui.now_ms = ms; t.fire(ms); ui.frame; long.caret }
+  ui.resize(200_f32, 30_f32)
+  ui.frame
+  ui.focus(long)
+  key(ui, Key::Home)
+  ui.frame
+  ui.dispatch MouseDown.new(10_f32, 15_f32, MouseButton::Left)
+  ui.dispatch MouseMove.new(230_f32, 15_f32)
+  ui.frame
+  was = long.caret
+  now = at.call(400_i64)
+  expect now > was, "it goes on by itself, from #{was} to #{now}"
+  expect at.call(450_i64) > now, "and on"
+  ms = 450_i64
+  60.times { ms += 50_i64; at.call(ms) }
+  expect_eq long.selected_text, long.text, "up to the end"
+  ms += 50_i64
+  ui.now_ms = ms
+  t.fire(ms)
+  expect !ui.needs_frame?, "which is the end of it"
+  ui.dispatch MouseMove.new(-30_f32, 15_f32)
+  60.times { ms += 50_i64; at.call(ms) }
+  expect_eq long.caret, 0, "and back to the start"
+  ui.dispatch MouseMove.new(100_f32, 15_f32)
+  ui.frame
+  was = long.caret
+  expect_eq at.call(ms + 50), was, "within the field it rests"
+  ui.dispatch MouseUp.new(100_f32, 15_f32, MouseButton::Left)
+  at.call(ms + 1000)
+  expect t.next_in(ms + 1000).nil?, "the release ends it"
 
   puts "textbox ok"
   0

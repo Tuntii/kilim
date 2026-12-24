@@ -80,6 +80,9 @@ A primary button is filled with the palette's accent and written in
 `on_accent`: give it to the one action a screen leads to. `primary =` changes
 it later, and `text =` and `on_click =` make of Play a Pause.
 
+Its text is one line, as are those of checkboxes, toggles, radio groups, dropdowns, tabs,
+menus and list rows: a line break in them is drawn as a space.
+
 ## Toggle and radio group
 
 ```iyi
@@ -228,7 +231,8 @@ click outside closes (that click does not reach the widget under it), and so doe
 to another window. A dropdown inside a modal opens above it.
 
 `options =` gives it, or a radio group, other ones. What is chosen stays chosen if its
-text is still there; else nothing is and `selected` is -1. `on_change` is not called.
+text is still there; else nothing is and `selected` is -1. `on_change` is not called. An
+open list shows them at once; one added to the array you gave shows when the list opens next.
 
 <!-- shot: dropdown | An open dropdown with three options -->
 

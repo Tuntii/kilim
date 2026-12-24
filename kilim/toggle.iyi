@@ -21,7 +21,7 @@ pub class Toggle < Checkbox
 
   pub def preferred(c : Canvas) : Size
     w = track_w
-    w += PADDING + c.measure(text, style.font).w unless text.empty?
+    w += PADDING + c.measure(drawn_text, style.font).w unless text.empty?
     Size.new(w, style.height)
   end
 
@@ -48,6 +48,6 @@ pub class Toggle < Checkbox
     kp.faded(c) { kp.paint_box(c, Rect.new(x, track.y + (th - kh) / 2, kw, kh), part_radius(kp.radius, k > 2 ? k - 2 : 0_f32)) }
     return if text.empty?
     f = s.font
-    c.text(track.x + tw + PADDING, bounds.y + (bounds.h - c.line_height(f)) / 2, text, s.color, f)
+    c.text(track.x + tw + PADDING, bounds.y + (bounds.h - c.line_height(f)) / 2, drawn_text, s.color, f)
   end
 end

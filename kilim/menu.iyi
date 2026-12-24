@@ -12,6 +12,7 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/scroll::{Scroll}
 import kilim/list_view::{ellipsize}
+import kilim/wrap
 import kilim/css::{HOVER}
 import kilim/style::{Style, Insets}
 import kilim/theme::*
@@ -122,6 +123,11 @@ pub class MenuItem < Widget
     self.lit = false
   end
 
+  # The text as it is drawn.
+  def drawn_text : String
+    Kilim::Wrap.lf(@text, ' ')
+  end
+
   # The tick's column, and the shortcut's with the least space before it.
   def mark_w(s : Style) : Float32
     @ticks ? part_size(part_style("mark").width, CHECK_BOX) + s.gap : 0_f32
@@ -136,7 +142,7 @@ pub class MenuItem < Widget
   pub def preferred(c : Canvas) : Size
     s = style
     return Size.new(0_f32, s.height) if @separator
-    Size.new(s.padding.l + mark_w(s) + c.measure(@text, s.font).w + shortcut_w(c) + s.padding.r, s.height)
+    Size.new(s.padding.l + mark_w(s) + c.measure(drawn_text, s.font).w + shortcut_w(c) + s.padding.r, s.height)
   end
 
   pub def draw(c : Canvas) : Nil
@@ -160,11 +166,12 @@ pub class MenuItem < Widget
       k.faded(c) { c.text(b.x + b.w - p.r - c.measure(@shortcut, kf).w, b.y + (b.h - c.line_height(kf)) / 2, @shortcut, k.color, kf) }
     end
     f = s.font
-    w = c.measure(@text, f).w
+    t = drawn_text
+    w = c.measure(t, f).w
     # Half a unit more, for rounding.
     room = b.w - p.l - mark_w(s) - shortcut_w(c) - p.r + 0.5_f32
     # Cut in a window narrower than the menu. ellipsize measures in the default font.
-    t = w <= room ? @text : ellipsize(c, @text, room * c.measure(@text).w / w)
+    t = ellipsize(c, t, room * c.measure(t).w / w) if w > room
     c.text(b.x + p.l + mark_w(s), b.y + (b.h - c.line_height(f)) / 2, t, s.color, f)
   end
 

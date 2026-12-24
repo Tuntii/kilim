@@ -8,6 +8,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
+import kilim/wrap
 
 pub class Button < Widget
   getter text : String
@@ -39,9 +40,14 @@ pub class Button < Widget
     true
   end
 
+  # What is drawn: one line. (Named in full: iyi looks it up again in the file of a subclass.)
+  def drawn_text : String
+    Kilim::Wrap.lf(@text, ' ')
+  end
+
   pub def preferred(c : Canvas) : Size
     s = style
-    Size.new(c.measure(@text, s.font).w + s.padding.l + s.padding.r, s.height)
+    Size.new(c.measure(drawn_text, s.font).w + s.padding.l + s.padding.r, s.height)
   end
 
   pub def draw(c : Canvas) : Nil
@@ -51,7 +57,8 @@ pub class Button < Widget
     draw_border(c, bounds, s.radius, s.border_color, s)
     # Centred: the same as the padding in when it fits, and right in a wider slot.
     f = s.font
-    c.text(bounds.x + (bounds.w - c.measure(@text, f).w) / 2, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, s.color, f)
+    t = drawn_text
+    c.text(bounds.x + (bounds.w - c.measure(t, f).w) / 2, bounds.y + (bounds.h - c.line_height(f)) / 2, t, s.color, f)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
