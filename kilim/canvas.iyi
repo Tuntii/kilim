@@ -446,29 +446,28 @@ pub abstract class Canvas
     draw_image(img, r)
   end
 
-  # Most device pixels one path is rendered at; a larger one is not drawn.
+  # Most device pixels one path is rendered at in one piece; a larger one is rendered in
+  # tiles PATH_TILE wide and high, those that show. Past PATH_SIDE pixels a side it is not
+  # drawn: a Float32 no longer tells the pixels apart.
   PATH_CAP = 4_194_304
+  PATH_TILE = 2048
+  PATH_SIDE = 1_000_000
 
   # p filled with c, moved by (x, y): the nonzero rule, or even-odd.
   pub def fill_path(p : Path, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, even_odd : Bool = false) : Nil
     return if p.empty? || c.a == 0
-    draw_path(p, c, x, y, 0_f32, "f#{even_odd ? 1 : 0}") do |s, dx, dy, w, h|
-      coverage(shift(p.fill_polygons(s), dx, dy), w, h, even_odd)
-    end
+    draw_path(p, c, x, y, 0_f32, "f#{even_odd ? 1 : 0}", even_odd) { |s| p.fill_polygons(s) }
   end
 
   # p's outline width units wide in c, moved by (x, y); joins are round.
   pub def stroke_path(p : Path, width : Float32, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, cap : LineCap = LineCap::Round) : Nil
     return if p.empty? || c.a == 0 || !width.finite? || width <= 0
-    draw_path(p, c, x, y, width / 2, "s#{width}#{cap}") do |s, dx, dy, w, h|
-      coverage(shift(p.stroke_polygons(s, width, cap), dx, dy), w, h, false)
-    end
+    draw_path(p, c, x, y, width / 2, "s#{width}#{cap}", false) { |s| p.stroke_polygons(s, width, cap) }
   end
 
   # Renders a path once for each colour, kind and quarter-pixel offset, and
-  # draws it at its place. The block answers its coverage of a w x h image,
-  # given the scale and where the path's origin falls in that image.
-  def draw_path(p : Path, c : Color, x : Float32, y : Float32, grow : Float32, kind : String, & : Float32, Float32, Float32, Int32, Int32 -> Array(Float32)) : Nil
+  # draws it at its place. The block answers its polygons at a scale.
+  def draw_path(p : Path, c : Color, x : Float32, y : Float32, grow : Float32, kind : String, even_odd : Bool, & : Float32 -> Array(Array(Float32))) : Nil
     return unless x.finite? && y.finite?
     d = density
     b = p.bounds
@@ -485,18 +484,39 @@ pub abstract class Canvas
     gy0 = (b.y * d + fy - e).floor
     w = ((b.x + b.w) * d + fx + e).ceil - gx0
     h = ((b.y + b.h) * d + fy + e).ceil - gy0
-    return if w <= 0 || h <= 0 || w * h > PATH_CAP
+    return unless w > 0 && h > 0 && w <= PATH_SIDE && h <= PATH_SIDE
     wi = w.to_i
     hi = h.to_i
+    whole = w * h <= PATH_CAP
+    tw = whole ? wi : PATH_TILE
+    th = whole ? hi : PATH_TILE
     key = "path|#{p.key}|#{kind}|#{d}|#{fx},#{fy}|#{c.r},#{c.g},#{c.b},#{c.a}"
-    img = recall(key)
-    unless img
-      cov = yield d, fx - gx0, fy - gy0, wi, hi
-      img = tint(cov, wi, hi, c)
-      @path_renders += 1
-      remember(key, img)
+    left = ix + gx0
+    top = iy + gy0
+    polys = nil.as(Array(Array(Float32))?)
+    tx = 0
+    while tx < wi
+      pw = Math.min(tw, wi - tx)
+      # The column first: most of a very large path is out of sight.
+      ty = whole || visible?(Rect.new((left + tx) / d, top / d, pw / d, h / d)) ? 0 : hi
+      while ty < hi
+        ph = Math.min(th, hi - ty)
+        r = Rect.new((left + tx) / d, (top + ty) / d, pw / d, ph / d)
+        if whole || visible?(r)
+          k = whole ? key : "#{key}|#{tx},#{ty}"
+          img = recall(k)
+          unless img
+            polys ||= yield d
+            img = tint(coverage(shift(polys, fx - gx0 - tx, fy - gy0 - ty), pw, ph, even_odd), pw, ph, c)
+            @path_renders += 1
+            remember(k, img)
+          end
+          draw_image(img, r)
+        end
+        ty += ph
+      end
+      tx += pw
     end
-    draw_image(img, Rect.new((ix + gx0) / d, (iy + gy0) / d, w / d, h / d))
   end
 
   # Most corners kept; past it (a colour that changes every frame) all are made again.

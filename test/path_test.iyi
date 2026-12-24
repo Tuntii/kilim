@@ -198,6 +198,41 @@ def main : Nil
   canvas.stroke_path(p, 2_f32, red)
   took = (Time.monotonic - t0).total_milliseconds
   expect took < 4000, "a line of 2000 points took #{took.round.to_i} ms"
+
+  # test_large: past what one picture holds a path is drawn in tiles, each at its place.
+  big = RecordCanvas.new
+  big.stroke_path(Path.new.move_to(0, 1500).line_to(1500, 500).line_to(3000, 0), 2_f32, red)
+  expect_eq big.calls, ["image 2048x1502 -1.0,-1.0,2048.0,1502.0", "image 954x1502 2047.0,-1.0,954.0,1502.0"], "a line across a large window"
+  big.calls.clear
+  big.push_clip(Rect.new(2500, 100, 50, 50))
+  big.calls.clear
+  sheet = Path.new.move_to(0, 0).line_to(5000, 0).line_to(5000, 3000).line_to(0, 3000).close
+  before = big.path_renders
+  big.fill_path(sheet, red)
+  expect_eq big.calls, ["image 2048x2048 2048.0,0.0,2048.0,2048.0"], "only the tiles in the clip"
+  expect_eq big.last_image.pixel(0, 0)[3], 255_u8, "filled up to the seam"
+  expect_eq big.last_image.pixel(2047, 2047)[3], 255_u8, "on both sides"
+  big.fill_path(sheet, red)
+  expect_eq big.path_renders, before + 1, "a kept tile is not rendered again"
+  # The same shape in one piece and as a part of a tile: the same pixels.
+  ring = Path.new
+  ring.arc(2060, 40, 30, 0, 6.2831853)
+  big.fill_path(ring, red)
+  small = big.last_image
+  expect_eq big.calls.last, "image 62x66 2028.0,7.0,62.0,66.0", "a small one is one piece"
+  far = Path.new.move_to(0, 0).line_to(1, 0).line_to(1, 1).close.move_to(2090, 40)
+  far.arc(2060, 40, 30, 0, 6.2831853)
+  far.move_to(4999, 2999).line_to(5000, 2999).line_to(5000, 3000).close
+  big.pop_clip
+  big.push_clip(Rect.new(2060, 40, 5, 5))
+  big.fill_path(far, red)
+  tile = big.last_image
+  off = 0
+  66.times { |y| 42.times { |x| off = Math.max(off, (small.pixel(x + 20, y)[3].to_i32 - tile.pixel(x, y + 7)[3].to_i32).abs) } }
+  expect off <= 2, "a tile's pixels are off by #{off}"
+  big.calls.clear
+  big.fill_path(Path.new.move_to(0, 0).line_to(1.0e9_f32, 0).line_to(0, 1.0e9_f32).close, red)
+  expect big.calls.empty?, "nothing past a million pixels a side"
   puts "path_test: ok"
 end
 
