@@ -9,6 +9,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu
 import kilim/aloud::{read_aloud}
 import kilim/wrap
 
@@ -25,6 +26,26 @@ pub class Textbox < Widget
     @canvas = nil
     @last = @edit.text
     @sizing = Sizing.fill
+  end
+
+  # Read, selected and copied, but not changed by the user.
+  getter read_only : Bool = false
+
+  pub def read_only=(on : Bool) : Nil
+    @read_only = on
+    # Its caret stops blinking.
+    @caret_visible = true
+    invalidate
+  end
+
+  # The most characters (code points) the user can bring the text to; nil: any number.
+  # Text set from code is not cut.
+  pub def max_length : Int32?
+    @edit.max
+  end
+
+  pub def max_length=(n : Int32?) : Nil
+    @edit.max = n
   end
 
   pub def text : String
@@ -73,6 +94,38 @@ pub class Textbox < Widget
     changed
   end
 
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    Kilim::TextMenu.text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    i = index_at(x)
+    s = @edit.selection
+    unless s && i >= s[0] && i <= s[1]
+      @edit.move_to(i, false)
+      changed
+    end
+    true
+  end
+
+  pub def tabbed_to : Nil
+    select_all
+  end
+
   # For a screen reader: the text with its caret, and where [from, upto) of it is, also
   # where that is scrolled out of sight.
   pub def edit : TextEdit
@@ -95,7 +148,7 @@ pub class Textbox < Widget
   end
 
   pub def wants_text_input? : Bool
-    true
+    !@read_only
   end
 
   pub def focus_changed : Nil
@@ -174,33 +227,40 @@ pub class Textbox < Widget
     @edit.index_near(c, 0, @edit.size, x - text_x)
   end
 
+  # The character under logical x.
+  def char_at(x : Float32) : Int32
+    (c = @canvas) ? @edit.char_at(c, 0, @edit.size, x - text_x) : 0
+  end
+
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown
       return paste_selected(e, ui) unless e.button.left?
-      if e.clicks >= 2 && (c = @canvas)
-        @edit.select_word(@edit.char_at(c, 0, @edit.size, e.x - text_x))
+      if e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x), e.clicks)
       else
-        @edit.move_to(index_at(e.x), false)
+        @edit.move_to(index_at(e.x), e.mods.shift)
       end
       changed
       true
     when MouseMove
-      @edit.move_to(index_at(e.x), true)
+      @edit.move_to(index_at(e.x), true) unless @edit.drag(char_at(e.x))
       changed
       true
     when MouseUp
       offer(ui)
     when TextInput
+      return false if @read_only
       @edit.insert(Kilim::Wrap.lf(e.text, ' '))
       changed
       true
     when KeyDown
+      return false if @read_only && @edit.changed_by?(e)
+      # Named in full: iyi looks it up again in the file of a number field.
+      e = Kilim::TextEdit.as_home_end(e)
       case e.key
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, 0)
       when Key::Left, Key::Right
         @edit.arrow(@canvas, 0, @edit.size, e.key == Key::Right, e.mods.word, e.mods.shift)
       when Key::Home
@@ -253,7 +313,7 @@ pub class Textbox < Widget
   # A press of that button puts in what was selected last. False: it is not a press to hold,
   # or the pointer's next moves would select.
   def paste_selected(e : MouseDown, ui : Context) : Bool
-    return false unless e.button.middle?
+    return false if @read_only || !e.button.middle?
     s = one_line(ui.clipboard.selected)
     return false if s.empty?
     @edit.move_to(index_at(e.x), false)

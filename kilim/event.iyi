@@ -127,10 +127,12 @@ pub class MouseDown < Event
   getter x : Float32
   getter y : Float32
   getter button : MouseButton
-  # 1 for a click, 2 for the second click of a double-click (3 and up where the system counts them).
+  # 1 for a click, 2 for the second click of a double-click 3 for the third, and so on.
   getter clicks : Int32
+  # The keys held, as for selecting up to a click (shift).
+  getter mods : Mods
 
-  def initialize(@x : Float32, @y : Float32, @button : MouseButton, @clicks : Int32 = 1)
+  def initialize(@x : Float32, @y : Float32, @button : MouseButton, @clicks : Int32 = 1, @mods : Mods = Mods.new)
   end
 end
 

@@ -13,9 +13,13 @@ In a textbox and a text area:
 | Keys | Does |
 |---|---|
 | Arrows, Home, End | Move the caret. In a text area Up, Down, Home and End move by visual line. |
-| Shift + those keys, or click and drag | Select. Held above or below a text area, the pointer scrolls it on. |
+| Shift + those keys, click and drag, or Shift+click | Select. Held above or below a text area, the pointer scrolls it on. |
 | Ctrl+Left/Right (Option on macOS) | Move by word; with Shift, select by word. |
-| Double-click | Selects the word under the pointer. |
+| Ctrl+Backspace/Delete (Option on macOS) | Delete to the start or the end of the word. |
+| Ctrl+Home/End | Go to the start or the end of the text. |
+| Cmd + an arrow, on macOS | Left and Right go to the ends of the line, Up and Down to those of the text; Cmd+Backspace deletes to the start of the line. |
+| Double-click, third click | Select the word, and the paragraph, under the pointer; a drag from there goes on by words or paragraphs. |
+| Tab into a textbox | Selects its text, so typing replaces it. A text area keeps its caret. |
 | Ctrl/Cmd+A | Selects all. |
 | Ctrl/Cmd+C, X, V | Copy, cut and paste the selection (nothing is copied when it is empty). |
 | The middle mouse button, on Linux | Pastes what was selected last, in any program, where the pointer is. |
@@ -40,6 +44,11 @@ code. Pasting also turns tabs into spaces and drops other control characters. A 
 area keeps line breaks, all of them as `"\n"`, also Word's Shift+Enter (U+000B) and
 Unicode's line separator (U+2028).
 
+A right click, the Menu key or Shift+F10 opens a menu with Cut, Copy, Paste, Delete and
+Select all, unless the app gave the field a [menu](widgets.md#context-menu) of its own.
+Its words are English; for other ones, give the field a menu whose rows call `cut`, `copy`,
+`paste` and `select_all`.
+
 ## From code
 
 Both widgets have the same caret API. None of these calls `on_change`:
@@ -50,6 +59,9 @@ box.caret = 3               # a character index, clamped to the text; inside an 
 box.select_all              # as Ctrl/Cmd+A does, e.g. when focusing a search field
 s = box.selected_text       # "" when nothing is selected
 ```
+
+For an Edit menu there are `box.cut(win.ui)`, `copy` and `paste`. They do what the keys
+do, so `on_change` runs.
 
 `text =` on a text area shows the new text from its start. To keep the caret
 across a change from outside (a file changed on disk), save and restore it:

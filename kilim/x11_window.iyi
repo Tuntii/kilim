@@ -699,7 +699,7 @@ pub class X11Window
         @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32, mods_of(w[10] & 0xFFFF_FFFF_u64)) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
-          @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
+          @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])), mods_of(w[10] & 0xFFFF_FFFF_u64))
         else
           @ui.dispatch MouseUp.new(x, y, mb)
         end

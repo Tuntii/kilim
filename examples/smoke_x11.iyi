@@ -39,6 +39,7 @@ end
 # Records the click count of every MouseDown it gets.
 class ClickProbe < Widget
   getter clicks = [] of Int32
+  getter shifts = [] of Bool
 
   pub def preferred(c : Canvas) : Size
     Size.new(100_f32, 30_f32)
@@ -48,7 +49,10 @@ class ClickProbe < Widget
   end
 
   pub def handle(e : Event, ui : Context) : Bool
-    @clicks << e.clicks if e.is_a?(MouseDown)
+    if e.is_a?(MouseDown)
+      @clicks << e.clicks
+      @shifts << e.mods.shift
+    end
     e.is_a?(MouseDown) || e.is_a?(MouseUp)
   end
 end
@@ -187,7 +191,7 @@ end
 # A synthetic ButtonPress/Release sent to the window itself (XButtonEvent: window w4,
 # time w7, (x, y) w8, (state, button) w10, same_screen w11). Delivered because the window
 # selected Button{Press,Release}Mask.
-def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64, button : UInt64 = 1_u64) : Nil
+def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, time : UInt64 = 0_u64, button : UInt64 = 1_u64, state : UInt64 = 0_u64) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
@@ -197,7 +201,7 @@ def send_button(dpy : Void*, win : UInt64, press : Bool, x : Int32, y : Int32, t
   w[5] = win
   w[7] = time
   w[8] = (x.to_u64 & 0xFFFF_FFFF_u64) | (y.to_u64 << 32)
-  w[10] = button << 32 # 1 Left, 3 Right; state = 0
+  w[10] = button << 32 | state # 1 Left, 3 Right; state 1: Shift
   w[11] = 1_u64        # same_screen = True
   LibX11.XSendEvent(dpy, win, 1, press ? 4_i64 : 8_i64, pointerof(ev))
 end
@@ -559,12 +563,13 @@ def main : Int32
   # text area select a word on clicks >= 2); a late press, or one 20 px away, starts over.
   cx, cy = centre(probe, d)
   [{1000_u64, 0}, {1200_u64, 0}, {2000_u64, 0}, {2100_u64, 20}].each do |p|
-    send_button(wdpy, wwin, true, cx + p[1], cy, p[0])
+    send_button(wdpy, wwin, true, cx + p[1], cy, p[0], state: p[1] == 0 ? 0_u64 : 1_u64)
     send_button(wdpy, wwin, false, cx + p[1], cy, p[0])
   end
   LibX11.XSync(wdpy, 0)
   w.step
   expect(probe.clicks == [1, 2, 1, 1], "click counts are #{probe.clicks}, expected [1, 2, 1, 1]")
+  expect(probe.shifts == [false, false, false, true], "Shift with the presses is #{probe.shifts}, expected only with the last")
 
   # Key repeat: a second press of a key with no release between is a repeat (a held key);
   # a release, or the window losing focus, ends the hold.

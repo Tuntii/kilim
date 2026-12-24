@@ -137,6 +137,21 @@ def main : Int32
   drag(ui2, x, t2.bounds.y + 5, 3, 1, MouseButton::Middle)
   expect_eq t2.text, "abc", "no second clipboard, nothing pasted"
   expect_eq t2.selected_text, "ab", "no second clipboard, the selection stays"
+
+  # Text that is only read takes nothing, but what is selected in it can be pasted elsewhere.
+  still = Textbox.new("", "abcd")
+  still.read_only = true
+  area = TextArea.new("", "one\ntwo")
+  area.read_only = true
+  x11.selected = "XY"
+  ui3 = Ui.new(Box.new(Axis::Column, [still, area] of Widget), RecordCanvas.new, x11)
+  ui3.resize(240_f32, 200_f32)
+  ui3.frame
+  drag(ui3, x, still.bounds.y + 5, 1, 1, MouseButton::Middle)
+  drag(ui3, x, area.bounds.y + PADDING + 5, 1, 1, MouseButton::Middle)
+  expect_eq({still.text, area.text}, {"abcd", "one\ntwo"}, "nothing is pasted into text that is only read")
+  drag(ui3, x, still.bounds.y + 5, 0, 2)
+  expect_eq x11.selected, "ab", "a selection in it is handed over"
   puts "middle button ok"
   0
 end

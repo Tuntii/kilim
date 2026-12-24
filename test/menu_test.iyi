@@ -448,7 +448,7 @@ def check_typing : Nil
   expect ui.wants_text_input? && ui.focused == name, "the field has the keys again"
   type.call(Key::Space, " ", false)
   type.call(Key::C, "c", false)
-  expect_eq name.text, "ab c", "and takes the next space"
+  expect_eq name.text, " cab", "and takes the next space, where the right click put the caret"
 
   key(ui, Key::Home)
   key(ui, Key::Menu)

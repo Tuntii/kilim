@@ -550,6 +550,19 @@ def main : Int32
   post(win, WM_CHAR, 0x78_u64, 1_i64)
   win.step
   fail("after a double-click and x the text is #{input.text.inspect}, expected \"çift x\"") unless input.text == "çift x"
+  # The third press comes as a first one. MK_SHIFT (4) with one selects up to it.
+  input.text = "bir iki"
+  win.step
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, dx, dy))
+  post(win, WM_LBUTTONUP, 0_u64, at(win, dx, dy))
+  win.step
+  fail("a third click selects #{input.selected_text.inspect}, expected it all") unless input.selected_text == "bir iki"
+  input.caret = 0
+  post(win, WM_LBUTTONDOWN, 5_u64, at(win, dx, dy))
+  post(win, WM_LBUTTONUP, 4_u64, at(win, dx, dy))
+  win.step
+  fail("Shift and a click select #{input.selected_text.inspect}, expected it all") unless input.selected_text == "bir iki"
+  input.text = "x"
   puts "double-click: ok"
 
   # A note reaches whoever listens as a screen reader does.

@@ -10,6 +10,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu
 import kilim/aloud::{read_aloud}
 import kilim/wrap::{Line, Words, wrap}
 
@@ -26,6 +27,26 @@ pub class TextArea < Widget
     @edit.set(lf(text))
     @seen = @edit.version
     @sizing = Sizing.fill
+  end
+
+  # Read, selected and copied, but not changed by the user.
+  getter read_only : Bool = false
+
+  pub def read_only=(on : Bool) : Nil
+    @read_only = on
+    # Its caret stops blinking.
+    @caret_visible = true
+    invalidate
+  end
+
+  # The most characters (code points) the user can bring the text to; nil: any number.
+  # Text set from code is not cut.
+  pub def max_length : Int32?
+    @edit.max
+  end
+
+  pub def max_length=(n : Int32?) : Nil
+    @edit.max = n
   end
 
   pub def text : String
@@ -83,6 +104,32 @@ pub class TextArea < Widget
     horizontal
   end
 
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    Kilim::TextMenu.text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    return true unless c = @canvas
+    i = index_at(x, y)
+    s = @edit.selection
+    click(x, y, false, c) unless s && i >= s[0] && i <= s[1]
+    true
+  end
+
   # For a screen reader: the text with its caret, its lines as they are seen, and where
   # [from, upto) of it is, also where that is scrolled out of sight.
   pub def edit : TextEdit
@@ -119,7 +166,7 @@ pub class TextArea < Widget
   end
 
   pub def wants_text_input? : Bool
-    true
+    !@read_only
   end
 
   pub def focus_changed : Nil
@@ -365,10 +412,12 @@ pub class TextArea < Widget
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
         self.pressed = true
-      elsif e.clicks >= 2
-        double_click(e.x, e.y, c)
+      elsif e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x, e.y, c), e.clicks)
+        @upstream = false
+        horizontal
       else
-        click(e.x, e.y, false, c)
+        click(e.x, e.y, e.mods.shift, c)
       end
       true
     when MouseMove
@@ -377,7 +426,7 @@ pub class TextArea < Widget
         scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
       else
         @drag = {e.x, e.y}
-        click(e.x, e.y, true, c)
+        drag_to(e.x, e.y, c)
       end
       true
     when MouseUp
@@ -387,18 +436,20 @@ pub class TextArea < Widget
     when Wheel
       scroll_to(@offset - e.dy * WHEEL_STEP)
     when TextInput
+      return false if @read_only
       @edit.insert(lf(e.text))
       edited
       true
     when KeyDown
+      return false if @read_only && (e.key.enter? || @edit.changed_by?(e))
+      # Named in full: iyi looks it up again in the file of a subclass.
+      e = Kilim::TextEdit.as_home_end(e)
       shift = e.mods.shift
       case e.key
       when Key::Enter
         @edit.insert("\n")
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, @lines[caret_line].start)
       when Key::Up
         vertical(-1, shift, c)
         return offer(ui)
@@ -412,12 +463,12 @@ pub class TextArea < Widget
         vertical(page_lines, shift, c)
         return offer(ui)
       when Key::Home
-        k = caret_line
+        k = e.mods.primary ? 0 : caret_line
         place(@lines[k].start, k, shift)
         horizontal
         return offer(ui)
       when Key::End
-        k = caret_line
+        k = e.mods.primary ? @lines.size - 1 : caret_line
         place(@lines[k].stop, k, shift)
         horizontal
         return offer(ui)
@@ -466,9 +517,19 @@ pub class TextArea < Widget
     return false if pressed
     if (at = @drag) && (c = @canvas)
       y = at[1] - @bounds.y - style.padding.t
-      click(at[0], at[1], true, c) if y < 0 || y >= view_h
+      drag_to(at[0], at[1], c) if y < 0 || y >= view_h
     end
     true
+  end
+
+  # The selection goes on to x, y: by words or paragraphs if the press selected one.
+  def drag_to(x : Float32, y : Float32, c : Canvas) : Nil
+    if @edit.drag(char_at(x, y, c))
+      @upstream = false
+      horizontal
+    else
+      click(x, y, true, c)
+    end
   end
 
   # What the user has selected is there for X11's middle button. True, for handle.
@@ -480,7 +541,7 @@ pub class TextArea < Widget
   # A press of that button puts in what was selected last. False: it is not a press to hold,
   # or the pointer's next moves would select.
   def paste_selected(e : MouseDown, ui : Context, c : Canvas) : Bool
-    return false unless e.button.middle?
+    return false if @read_only || !e.button.middle?
     s = lf(ui.clipboard.selected)
     return false if s.empty?
     click(e.x, e.y, false, c)
@@ -508,16 +569,13 @@ pub class TextArea < Widget
     horizontal
   end
 
-  # Selects the word (or run of spaces, or punctuation) under the pointer.
-  def double_click(x : Float32, y : Float32, c : Canvas) : Nil
+  # The character under the pointer, not the nearest caret position; past the end of a
+  # line, its last one (an empty line: its line break).
+  def char_at(x : Float32, y : Float32, c : Canvas) : Int32
     k = line_at(y)
     l = @lines[k]
     tx = x - @bounds.x - style.padding.l
-    # The character under the pointer, not the nearest caret position; past the end
-    # of a line, its last character (an empty line: its line break).
-    @edit.select_word(@edit.char_at(c, l.start, l.stop, tx))
-    @upstream = false
-    horizontal
+    @edit.char_at(c, l.start, l.stop, tx)
   end
 
   # Up/Down by n visual lines at the remembered x; past the first or last line, to the text's end.

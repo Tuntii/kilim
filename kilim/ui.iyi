@@ -942,7 +942,7 @@ pub class Ui < Context
 
   # Opens w's menu at that place. keys: from the keyboard, so its first row is lit.
   def show_menu(w : Widget, at : Rect, keys : Bool) : Nil
-    return unless m = w.menu
+    return unless m = w.menu || w.own_menu(self)
     p = m.popup
     return unless p.is_a?(MenuPopup)
     p.owner = w
@@ -955,7 +955,7 @@ pub class Ui < Context
 
   # Has it a menu that can open? (enabled? is always true for a Scroll: it scrolls.)
   def menu_ready?(w : Widget) : Bool
-    !w.menu.nil? && !w.style_disabled?
+    !w.style_disabled? && !(w.menu || w.own_menu(self)).nil?
   end
 
   # A right press goes up from the widget under the pointer like any press. The first on
@@ -1246,6 +1246,7 @@ pub class Ui < Context
         hide_overlay unless o.owner == w
       end
       focus(w)
+      w.tabbed_to if @focused == w
       w.reveal
       break
     end
