@@ -64,6 +64,9 @@ is committed; until then the input method shows it in its own window (on
 Windows kilim places that window next to the caret). Inline composition on Windows and Linux is on
 the [roadmap](../ROADMAP.md).
 
+An input method gets keys only while a text field has the focus, so a shortcut on a plain
+letter works with it on.
+
 ## Fonts
 
 `Font.new(size, bold)` (in `kilim/canvas`) is a size in logical units and

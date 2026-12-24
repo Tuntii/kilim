@@ -655,6 +655,25 @@ def main : Int32
   expect(alts == ["Alt+C", "F5", "Ctrl+Plus", "Ctrl+1"], "the shortcuts ran #{alts}")
   expect(kprobe.texts.empty?, "Alt with a letter typed #{kprobe.texts}")
 
+  # A dead acute and e: composed in a text field, two keys elsewhere (a shortcut's, say).
+  kq_was = remap(wdpy, kq, Array(UInt64).new(4, 0xfe51_u64))
+  w.step
+  ke = keycode(wdpy, 0x65_u64)
+  kprobe.texts.clear
+  typed = [false, true].map do |text|
+    kprobe.text = text
+    [kq, ke].each do |k|
+      send_key(wdpy, wwin, true, k)
+      send_key(wdpy, wwin, false, k)
+    end
+    LibX11.XSync(wdpy, 0)
+    w.step
+    {kprobe.keys.last.key, kprobe.texts.join}
+  end
+  remap(wdpy, kq, kq_was)
+  kprobe.text = false
+  expect(typed == [{Key::E, ""}, {Key::Other, "é"}], "a dead acute and e are #{typed}")
+
   # Partial present: hovering the button repaints only around it. A black mark drawn into
   # the window far from it survives (a whole-window blit would cover it), and around the
   # button the window shows the surface's new pixels.

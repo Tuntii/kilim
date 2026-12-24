@@ -519,6 +519,7 @@ pub class X11Window
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
     sync_cursor
+    sync_text_input
     return unless r
     @ui.paint_damage
     LibX11.cairo_surface_flush(@surface)
@@ -571,7 +572,8 @@ pub class X11Window
       if @xic.address != 0
         # The events the input method needs to see on top of kilim's own (it filters them).
         LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null)
-        LibX11.XSetICFocus(@xic) if @keyboard
+        # A new one gets keys too, until it is told: see sync_text_input.
+        LibX11.XUnsetICFocus(@xic)
       end
     end
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
@@ -584,8 +586,18 @@ pub class X11Window
       LibX11.XCloseIM(@xim) if @xim.address != 0
     end
     @im_ended = false
+    @text_input = false
     @xic = Pointer(Void).new(0_u64)
     @xim = Pointer(Void).new(0_u64)
+  end
+
+  # The input method has the focus only while a text field in this window has it: keys typed
+  # elsewhere (shortcuts, Space on a button) are not composed.
+  def sync_text_input : Nil
+    want = @keyboard && @ui.wants_text_input?
+    return if want == @text_input || @xic.address == 0
+    @text_input = want
+    want ? LibX11.XSetICFocus(@xic) : LibX11.XUnsetICFocus(@xic)
   end
 
   # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.
@@ -614,6 +626,8 @@ pub class X11Window
     # a key released while the window had no focus does not stay down.
     @down[keycode(w)] = false if t == KEY_RELEASE
     @down.fill(false) if t == FOCUS_OUT
+    # An event just before it may have moved the focus.
+    sync_text_input if t == KEY_PRESS
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
     taken = LibX11.XFilterEvent(ev, 0_u64) != 0
     open_input_method if @im_ended
@@ -621,10 +635,8 @@ pub class X11Window
     case t
     when FOCUS_IN
       @keyboard = true
-      LibX11.XSetICFocus(@xic) if @xic.address != 0
     when FOCUS_OUT
       @keyboard = false
-      LibX11.XUnsetICFocus(@xic) if @xic.address != 0
     when EXPOSE
       @ui.repaint_all
     when CONFIGURE_NOTIFY
@@ -963,6 +975,8 @@ pub class X11Window
   @im_ended : Bool = false
   # The window has the keyboard. Without a window manager no FocusIn says so at the start.
   @keyboard : Bool = true
+  # The input method has the focus.
+  @text_input : Bool = false
   # XLookupString's text is UTF-8 (the fallback without an input method).
   @utf8_locale : Bool
   # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.

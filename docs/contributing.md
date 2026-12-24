@@ -112,7 +112,8 @@ CI runs without a visible display, so check these by hand on a real screen:
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
   candidate windows open next to the caret and do not cover the text. On
   macOS the composition is drawn at the caret, underlined, and the candidate
-  window and the emoji picker (Ctrl+Cmd+Space) open there.
+  window and the emoji picker (Ctrl+Cmd+Space) open there. On Linux, with ibus and
+  with fcitx, a letter typed while a button has the focus starts no composition.
 - On macOS: text sharp on a Retina display, moving the window between a
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
