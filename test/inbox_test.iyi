@@ -1,6 +1,7 @@
 # Inbox: values sent from two parallel tasks all arrive, once each, in each sender's
 # order; one wake is enough for all that wait; many values, or slow handlers, take turns
-# with the rest of the loop; nothing is queued or woken once the window is gone.
+# with the rest of the loop; nothing is queued or woken once the window is gone, and the
+# sender learns of it.
 
 module test/inbox_test
 
@@ -11,7 +12,47 @@ import kilim/testing::*
 
 N = 500
 
+# Two tasks send while the window closes: what send answered true for is there, and no more.
+def closing : Nil
+  gone = Mutex.new { false }
+  box = Inbox(Int32).new(SharedProc(Nil, Nil).of { |_x| nil }, gone)
+  taken = Atomic(Int32).new(0)
+  group do |g|
+    2.times do
+      g.spawn(unit: :new) do
+        200_000.times do
+          break unless box.send(1)
+          taken.add(1)
+        end
+        nil
+      end
+    end
+    sleep(2)
+    gone.update { |_g| true }
+  end
+  expect_eq box.take.size, taken.get, "the values send answered true for"
+end
+
+# A task cancelled while it waits to send has sent nothing, and send says so.
+def cancelled : Nil
+  gone = Mutex.new { false }
+  box = Inbox(Int32).new(SharedProc(Nil, Nil).of { |_x| nil }, gone)
+  answer = Atomic(Int32).new(-1)
+  gone.lock do |_g|
+    group do |g|
+      g.spawn(unit: :new) { answer.set(box.send(1) ? 1 : 0); nil }
+      sleep(20)
+      break
+    end
+    nil
+  end
+  expect_eq answer.get, 0, "a send that was cancelled"
+  expect_eq box.take.size, 0, "a send that was cancelled queues nothing"
+end
+
 def main : Int32
+  closing
+  cancelled
   wakes = Atomic(Int32).new(0)
   gone = Mutex.new { false }
   box = Inbox(Int32).new(SharedProc(Nil, Nil).of { |_x| wakes.add(1); nil }, gone)
@@ -39,7 +80,7 @@ def main : Int32
   expect_eq a, N - 1, "last value of the first sender"
   expect_eq b, 1000 + N - 1, "last value of the second sender"
   expect_eq box.take.size, 0, "take empties the queue"
-  box.send(1)
+  expect_eq box.send(1), true, "a send to a window that is there"
   expect_eq wakes.get, 2, "the next send after a take wakes again"
   box.take
 
@@ -82,10 +123,10 @@ def main : Int32
   nested[0].call(false)
   expect_eq seen, [0, 1, 2, 3], "the order around a step from a handler"
 
-  # After the window closed: accepted, dropped, no wake.
+  # After the window closed: refused, dropped, no wake.
   before = wakes.get
   gone.update { |_g| true }
-  box.send(7)
+  expect_eq box.send(7), false, "a send after close is refused"
   expect_eq box.take.size, 0, "a send after close is dropped"
   expect_eq wakes.get, before, "a send after close does not wake"
 

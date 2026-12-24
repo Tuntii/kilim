@@ -24,18 +24,23 @@ pub class Inbox(T)
   end
 
   # The one kilim call allowed from another thread. T must be Share (the compiler
-  # says so here). Dropped once the window has closed; the wake runs under the
-  # window's lock, so close cannot destroy the window between the check and the wake.
-  pub def send(value : T) : Nil
-    @gone.lock do |gone|
-      unless gone
+  # says so here). Answers whether the window takes the value: false once it has closed, so
+  # that a task that goes on and on can end. The wake runs under the window's lock, so close
+  # cannot destroy the window between the check and the wake.
+  pub def send(value : T) : Bool
+    taken = @gone.get do |gone|
+      if gone
+        false
+      else
         # The first one wakes the window, which then takes all there are. A wake for each would
         # fill the window's message queue, and what the user types meanwhile would be lost.
         first = @queue.get { |q| q << value; q.size == 1 }
         @wake.call(nil) if first == true
+        first.is_a?(Bool)
       end
     end
-    nil
+    # Cancelled when the task was cancelled while it waited for the lock.
+    taken == true
   end
 
   # For the window, on the UI thread: everything sent so far, in send order.

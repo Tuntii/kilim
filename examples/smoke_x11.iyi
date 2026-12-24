@@ -861,6 +861,7 @@ def main : Int32
     g.spawn(unit: :new) { sleep(30); closer.send("close"); nil }
     w4.run
   end
+  expect(!closer.send("late"), "a closed window took a value")
   puts "window ok"
 
   # on_close can keep the window open; close from a handler ends run and does not ask.

@@ -1035,9 +1035,8 @@ def main : Int32
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 200
   puts "inbox wake: #{took} ms"
 
-  # Closed: a send is accepted and dropped, so no handler can touch the closed window.
-  closer.send("late")
-  results.send("late")
+  # Closed: a send is refused, so no handler can touch the closed window.
+  fail("a closed window took a value") if closer.send("late") || results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
   fail("a handler ran after close") unless title.text == "done"
 

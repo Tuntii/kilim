@@ -93,7 +93,25 @@ it takes input, runs timers and draws, then goes on with the next.
 `send` is the only kilim call allowed from another thread: such a task cannot
 touch the window or its widgets (the compiler refuses it), only the inbox. Sent
 values must be `Share`: strings, numbers, `Share` structs, and kilim's `Image`.
-After the window closes, sends are dropped.
+
+After the window closes, `send` drops the value and answers `false`. `group` waits
+for its tasks, so one that goes on and on has to end then, or the program goes on
+without a window:
+
+```iyi
+group do |g|
+  g.spawn(unit: :new) do
+    while results.send(read_sensor)
+      sleep(1000)
+    end
+  end
+  win.run
+end
+```
+
+A task that waits long between two sends learns of it late. If nothing is lost when
+it stops half way, write `break` after `win.run`: that leaves the group and cancels
+its tasks, in the middle of a `sleep` too.
 
 On Intel Macs iyi 0.22.0 has no `group` or `spawn`, so there an app cannot send
 from another thread.

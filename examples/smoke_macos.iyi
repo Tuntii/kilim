@@ -608,8 +608,7 @@ def main : Int32
   fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 5
   puts "inbox wake: #{took} ms, #{passes} loop passes while idle"
 
-  closer.send("late")
-  results.send("late")
+  fail("a closed window took a value") if closer.send("late") || results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
 
   # A window can start hidden; show and hide toggle it.
