@@ -303,11 +303,19 @@ def main : Nil
   odd = plain(1024, 1024, 2048, 1, "02014100021400", "0201000200")
   expect(Image.from_jpeg(odd).is_a?(Image), "one colour, as few blocks as there can be")
   expect(Image.from_jpeg(plain(4096, 4096, 4096)).nil?, "a file far too short for its size")
+  # Sampled 4x4, a picture one pixel wide is filled up to 32.
+  expect(Image.from_jpeg(plain(1, 4096, 128, 1, "04014400024400034400044400", "040100020003000400")).nil?, "a narrow one, too")
   expect(Image.from_jpeg(plain(64, 64, 16, 2)).nil?, "a component in a second scan")
   # Two components of the same id take turns, as libjpeg has it.
   twins = S444.sub("011100021101031101", "011100011101011101").sub("010002110311003f00", "010001110111003f00")
   same = Image.from_jpeg(bytes(twins))
   expect(!a.nil? && !same.nil? && twins != S444 && all_same?(a, same), "components of the same id")
+  # Panoramas and long screenshots: any shape will do, up to as many pixels as std/png reads.
+  [{65_535, 8}, {8, 65_535}].each do |w, h|
+    long = Image.from_jpeg(plain(w, h, 2048))
+    expect(long.is_a?(Image) && {long.width, long.height} == {w, h}, "a picture of #{w} x #{h}")
+  end
+  expect(Image.from_jpeg(plain(65_535, 1366, 0) + "\0" * 360_000).nil?, "a picture of more pixels than that")
 
   # test_exif: a photo stored on its side or mirrored comes out as it is meant to be seen.
   # For each orientation, which corner of the stored picture ({0, 0} is its top left,

@@ -1,5 +1,5 @@
 # How every backend draws a picture that is much larger than its place: the thin lines of a
-# page shown small stay.
+# page shown small stay, and a very long picture is drawn at all.
 
 module examples/smoke_images
 
@@ -28,7 +28,22 @@ def lines_gone(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   nil
 end
 
-# What is wrong with such a picture on c, or nil.
+# A picture longer than a graphics card or Cairo takes, half red and half blue, at its own
+# size. What is wrong with its start or its end, or nil.
+def end_gone(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  long = Image.new(40_000, 1, "\x00\x00\xff\xff" * 20_000 + "\xff\x00\x00\xff" * 20_000)
+  px = yield(-> do
+    c.draw_image(long, Rect.new(0_f32, 0_f32, 40_000_f32, 8_f32))
+    c.draw_image(long, Rect.new(-39_760_f32, 8_f32, 40_000_f32, 8_f32))
+    nil
+  end)
+  start = px[4 * 240 + 120] & 0xFFFFFF_u32
+  stop = px[12 * 240 + 120] & 0xFFFFFF_u32
+  return nil if start == 0xFF0000_u32 && stop == 0x0000FF_u32
+  "a picture 40000 wide starts #{start.to_s(16)} and ends #{stop.to_s(16)}, not ff0000 and ff"
+end
+
+# What is wrong with such pictures on c, or nil.
 pub def images_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
-  lines_gone(c) { |paint| yield paint }
+  lines_gone(c) { |paint| yield paint } || end_gone(c) { |paint| yield paint }
 end

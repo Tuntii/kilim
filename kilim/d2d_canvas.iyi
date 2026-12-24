@@ -700,6 +700,10 @@ pub class D2dCanvas < Canvas
 
   pub def draw_image(img : Image, r : Rect) : Nil
     w, h = copy_size(img, r)
+    # ID2D1RenderTarget::GetMaximumBitmapSize
+    most = com(Proc(Void*, UInt32), slot(@target, 55)).call(@target).to_i64
+    w = Math.min(most, w).to_i
+    h = Math.min(most, h).to_i
     bmp = bitmap(img, w, h)
     return if bmp.address == 0
     rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
@@ -721,7 +725,7 @@ pub class D2dCanvas < Canvas
   end
 
   # The target's bitmap of img at w x h pixels, made on first use; null if Direct2D
-  # refused it (larger than the device allows, say): nothing is drawn then.
+  # refused it (out of memory, say): nothing is drawn then.
   def bitmap(img : Image, w : Int32, h : Int32) : Void*
     if b = @images[img, w, h]
       return b

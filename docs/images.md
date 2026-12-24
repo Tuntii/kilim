@@ -25,7 +25,8 @@ for print may look a little stronger than in a photo editor. A photo that the
 camera stored on its side or mirrored comes out as it is meant to be seen: the
 decoder follows the orientation in the file's EXIF data. Progressive,
 lossless and arithmetic-coded files answer `nil`. A damaged or cut file
-answers `nil` or a picture, never a crash.
+answers `nil` or a picture, never a crash. A PNG or a JPEG may have any shape
+and up to 89 million pixels; a larger one answers `nil`.
 
 ## Copies for painting
 
@@ -62,3 +63,7 @@ lines of a scanned page stay, and a small view of a large photo takes little of 
 graphics card's memory. Images that are no longer on screen are let
 go once all together pass 64 MB, the ones gone longest first, and are turned into
 native ones again if they come back.
+
+A native image has at most 16384 pixels a side with most graphics cards on Windows, and
+32000 on Linux. A longer image is drawn from a copy scaled down to that, so cut a very
+long screenshot into several images to keep it sharp.

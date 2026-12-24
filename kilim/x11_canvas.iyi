@@ -22,6 +22,9 @@ import kilim/report::{Report}
 # needs far fewer entries. Shaping was about a third of a full repaint.
 MEASURE_CACHE_MAX = 4096
 RUN_CACHE_MAX     = 1024
+# The longest side of a picture Cairo is given: it counts a picture's pixels, and the few
+# around them that its filter reads, in 16 bits.
+SIDE_MAX = 32000
 
 def x11_fatal(why : String) : NoReturn
   Report.platform("x11", why)
@@ -287,6 +290,8 @@ pub class X11Canvas < Canvas
 
   pub def draw_image(img : Image, r : Rect) : Nil
     iw, ih = copy_size(img, r)
+    iw = Math.min(iw, SIDE_MAX)
+    ih = Math.min(ih, SIDE_MAX)
     surface = image_surface(img, iw, ih)
     return if surface.address == 0
     d = @density.to_f64

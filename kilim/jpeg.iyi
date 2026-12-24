@@ -40,6 +40,9 @@ COS = {
   -0.4157348062_f32, 0.3535533906_f32, -0.2777851165_f32, 0.1913417162_f32, -0.0975451610_f32,
 }
 
+# The most pixels a picture may have, in any shape: as many as std/png reads.
+PIXELS_MAX = 89_478_485
+
 # A decoded picture: width * height * 4 bytes of R, G, B, A (always 255).
 pub struct Picture
   getter width : Int32
@@ -195,6 +198,9 @@ class Component
   property stride : Int32 = 0
   property bw : Int32 = 0
   property bh : Int32 = 0
+  # The blocks the picture needs of it; bw x bh with those that fill up the last MCUs.
+  property across : Int32 = 0
+  property down : Int32 = 0
   # Whether a scan has had it.
   property done : Bool = false
 
@@ -321,10 +327,7 @@ class Decoder
     @height = word(at + 1)
     @width = word(at + 3)
     nc = byte(at + 5)
-    return false if @width == 0 || @height == 0 || nc < 1 || nc > 4 || @width > 8192 || @height > 8192
-    # 64 pixels take a bit or more, however the components are sampled: a file too short for
-    # its picture is not worth the time and the memory of a whole one.
-    return false if @width * @height > @data.bytesize.to_i64 * 512
+    return false if @width == 0 || @height == 0 || nc < 1 || nc > 4 || @width.to_i64 * @height > PIXELS_MAX
     nc.times do |i|
       p = at + 6 + i * 3
       hv = byte(p + 1)
@@ -339,6 +342,15 @@ class Decoder
     return false if @comps.any? { |c| @hmax % c.h != 0 || @vmax % c.v != 0 }
     @mcux = (@width + 8 * @hmax - 1) // (8 * @hmax)
     @mcuy = (@height + 8 * @vmax - 1) // (8 * @vmax)
+    blocks = 0_i64
+    @comps.each do |c|
+      c.across = ((@width * c.h + @hmax - 1) // @hmax + 7) // 8
+      c.down = ((@height * c.v + @vmax - 1) // @vmax + 7) // 8
+      blocks += c.across.to_i64 * c.down
+    end
+    # A block takes two bits or more: a file too short for its picture is not worth the time
+    # and the memory of a whole one.
+    return false if blocks > @data.bytesize.to_i64 * 4
     @comps.each do |c|
       c.bw = @mcux * c.h
       c.bh = @mcuy * c.v
@@ -408,12 +420,10 @@ class Decoder
     if ns == 1
       c = sc[0]
       # One component alone: its blocks in raster order over its own size.
-      bx = ((@width * c.h + @hmax - 1) // @hmax + 7) // 8
-      by = ((@height * c.v + @vmax - 1) // @vmax + 7) // 8
-      total = bx * by
+      total = c.across * c.down
       i = 0
       while i < total
-        return -1 unless block(r, c, (i % bx) * 8, (i // bx) * 8)
+        return -1 unless block(r, c, (i % c.across) * 8, (i // c.across) * 8)
         i += 1
         restart(r, sc) if @restart > 0 && i % @restart == 0 && i < total
       end
