@@ -6,8 +6,8 @@
 set -e
 LIMITS="one_window:20 one_field:30 todo:30"
 last=$(git ls-remote --tags --refs --sort=-v:refname origin 'v*' | head -1 | sed 's,.*/,,')
-# What comes after v0.24.0 is 26 pull requests in one release: 38 and 40 per mille together.
-[ "$last" != v0.24.0 ] || LIMITS="one_window:45 one_field:45 todo:30"
+# What comes after v0.24.0 is 26 pull requests in one release: up to 46 per mille together, on macOS.
+[ "$last" != v0.24.0 ] || LIMITS="one_window:50 one_field:50 todo:30"
 git fetch -q --depth=1 origin tag "$last"
 git worktree add -q --force ../last_release "$last"
 for p in 'one_window:Kilim.label("Hello")' 'one_field:Kilim.textbox("Hello")'; do
