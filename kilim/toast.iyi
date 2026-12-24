@@ -34,7 +34,7 @@ class Message(T) < Text
   # In the middle of the row, where the buttons have their words.
   pub def layout(r : Rect, c : Canvas) : Nil
     super
-    h = Math.min(@lines.size * c.line_height(font), r.h)
+    h = Math.min(rows * c.line_height(font), r.h)
     @bounds = Rect.new(r.x, r.y + (r.h - h) / 2, r.w, h)
   end
 end

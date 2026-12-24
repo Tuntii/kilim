@@ -1,0 +1,63 @@
+# What a canvas keeps of each text it measured or drew, the least lately used dropped first.
+
+@[Unsafe("holds the native handles a backend keeps for texts; never reads through them")]
+module kilim/text_cache
+
+# Bytes of text one cache keeps things for. What is kept grows with the text, by up to 24
+# bytes a letter, so the count alone would let long texts fill the memory.
+pub TEXT_BYTES = 500_000
+
+struct Kept(V)
+  getter value : V
+  getter bytes : Int32
+
+  def initialize(@value : V, @bytes : Int32)
+  end
+end
+
+pub class TextCache(K, V)
+  # Bytes of the texts it keeps something for.
+  getter bytes : Int32 = 0
+
+  def initialize(@most : Int32)
+    @kept = {} of K => Kept(V)
+  end
+
+  pub def size : Int32
+    @kept.size
+  end
+
+  # A hit moves to the end: the first entry is the one used least lately.
+  pub def [](key : K) : V?
+    k = @kept.delete(key)
+    return nil if k.nil?
+    @kept[key] = k
+    k.value
+  end
+
+  # Keeps value for a key that is not there yet, whose text has that many bytes. The block
+  # gets each value dropped for it. One text past TEXT_BYTES is kept alone, until the next.
+  pub def put(key : K, bytes : Int32, value : V, & : V ->) : Nil
+    while !@kept.empty? && (@kept.size >= @most || @bytes + bytes > TEXT_BYTES)
+      e = @kept.shift?
+      break if e.nil?
+      @bytes -= e[1].bytes
+      yield e[1].value
+    end
+    @kept[key] = Kept(V).new(value, bytes)
+    @bytes += bytes
+  end
+
+  pub def clear(& : V ->) : Nil
+    @kept.each_value { |k| yield k.value }
+    clear
+  end
+
+  pub def clear : Nil
+    @kept.clear
+    @bytes = 0
+  end
+
+  @most : Int32
+  @kept : Hash(K, Kept(V))
+end

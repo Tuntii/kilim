@@ -1,0 +1,24 @@
+# Making COM objects. Apart from kilim/win32, whose plain functions other systems use as well:
+# there is no ole32 to link there.
+
+@[Unsafe("calls COM with raw pointers")]
+module kilim/win_com
+
+import std/static_array
+import kilim/win32::*
+
+# CoCreateInstanceEx with void pointers, and not CoCreateInstance: an app may declare that
+# one with a GUID type of its own, and iyi takes only one signature for a C function.
+@[Link("ole32")]
+lib ::LibCom
+  fun CoCreateInstanceEx(clsid : Void*, outer : Void*, ctx : UInt32, server : Void*, count : UInt32, results : Void*) : Int32
+end
+
+# A new COM object in this process, as its interface iid; below 0 the HRESULT says why not.
+pub def create_object(clsid : LibD2D::Guid, iid : LibD2D::Guid, obj : Void**) : Int32
+  # A MULTI_QI: the interface asked for, the object, and its HRESULT.
+  one = StaticArray[pointerof(iid).address, 0_u64, 0_u64]
+  hr = LibCom.CoCreateInstanceEx(pointerof(clsid).as(Void*), null, 1_u32, null, 1_u32, one.to_unsafe.as(Void*)) # CLSCTX_INPROC_SERVER
+  obj.value = Pointer(Void).new(one[1])
+  hr
+end

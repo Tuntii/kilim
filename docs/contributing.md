@@ -68,8 +68,10 @@ widget that not every app needs is two classes, as `SplitPane` is:
 `self.new` and the constructor function in `kilim.iyi` end in `forall T`, or iyi
 makes the class to check them. A default of a field in `Widget`, or in another
 class it is built on, names every type in full (`Kilim::Geom::Rect`): iyi 0.22.0
-looks these names up again in the new widget's file. A body that makes another
-one, as `SplitPaneBody` its divider, does so in `initialize`.
+looks these names up again in the new widget's file. A field that starts as nil
+has no default: `= nil` is one more store in every constructor, and with the
+collector's part in it about 600 bytes of a Linux program. A body that makes
+another one, as `SplitPaneBody` its divider, does so in `initialize`.
 
 Its default rules stay beside it too, and its constructor hands them to
 `more_rules`: a program without the widget does not read them at start-up.
@@ -112,19 +114,21 @@ CI runs without a visible display, so check these by hand on a real screen:
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
   candidate windows open next to the caret and do not cover the text. On
   macOS the composition is drawn at the caret, underlined, and the candidate
-  window and the emoji picker (Ctrl+Cmd+Space) open there.
+  window and the emoji picker (Ctrl+Cmd+Space) open there. On Linux, with ibus and
+  with fcitx, a letter typed while a button has the focus starts no composition.
 - On macOS: text sharp on a Retina display, moving the window between a
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
 - File dialogs on Linux: under GNOME and KDE the desktop's own opens, in front of
-  the window, with its type menu. In CI, scripts stand in for the portal and zenity.
+  the window, with its type menu, and closed with Escape no other opens after it. In CI,
+  scripts stand in for the portal and zenity.
 - On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
   `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
-  ç, ğ, ı, İ, ö, ş and ü both with ibus running and with it stopped (`XMODIFIERS`
-  still set); a held key repeats in a text field while a held Enter confirms a
-  dialog once; Shift+Tab moves focus backwards; Ctrl+C/V work with a Russian or
-  Greek layout active.
+  ç, ğ, ı, İ, ö, ş and ü with ibus running, with it stopped (`XMODIFIERS` still
+  set) and after `ibus restart` with the window open; a held key repeats in a text
+  field while a held Enter confirms a dialog once; Shift+Tab moves focus backwards;
+  Ctrl+C/V work with a Russian or Greek layout active.
 
 ## This documentation
 

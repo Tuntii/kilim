@@ -1,0 +1,31 @@
+# What a right click opens on a text that has no menu of its own from the app.
+
+module kilim/text_menu
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/menu::{Menu, MenuItem, keys_text}
+
+# Each row is one of w's own keys, so a row does what the key does. some: is there text;
+# selected: is some of it; change: may the user change it, nil for one that is only shown,
+# whose menu has no rows for that.
+pub def text_menu(w : Widget, ui : Context, some : Bool, selected : Bool, change : Bool?) : Menu
+  Menu.new do
+    rows = [] of MenuItem
+    add = ->(text : String, key : Key, primary : Bool, on : Bool) do
+      row = MenuItem.new(text, -> { w.handle(KeyDown.new(key, Mods.new(primary: primary)), ui); nil }, keys_text(key, primary, false))
+      row.disabled = !on
+      rows << row
+      nil
+    end
+    add.call("Cut", Key::X, true, selected && change == true) unless change.nil?
+    add.call("Copy", Key::C, true, selected)
+    unless change.nil?
+      add.call("Paste", Key::V, true, change == true)
+      add.call("Delete", Key::Delete, false, selected && change == true)
+    end
+    rows << MenuItem.new("", separator: true)
+    add.call("Select all", Key::A, true, some)
+    rows
+  end
+end

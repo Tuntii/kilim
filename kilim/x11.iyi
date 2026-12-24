@@ -21,7 +21,11 @@ lib ::LibX11
   fun XRootWindow(dpy : Void*, screen : Int32) : UInt64
   fun XCreateSimpleWindow(dpy : Void*, parent : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, border_w : UInt32, border : UInt64, background : UInt64) : UInt64
   fun XMapWindow(dpy : Void*, win : UInt64) : Int32
+  fun XMoveWindow(dpy : Void*, win : UInt64, x : Int32, y : Int32) : Int32
+  fun XResizeWindow(dpy : Void*, win : UInt64, w : UInt32, h : UInt32) : Int32
+  fun XTranslateCoordinates(dpy : Void*, from : UInt64, to : UInt64, x : Int32, y : Int32, to_x : Int32*, to_y : Int32*, child : UInt64*) : Int32
   fun XWithdrawWindow(dpy : Void*, win : UInt64, screen : Int32) : Int32
+  fun XGetInputFocus(dpy : Void*, win : UInt64*, revert : Int32*) : Int32
   # attrs: an XWindowAttributes (136 bytes on LP64; map_state is the Int32 at 92).
   fun XGetWindowAttributes(dpy : Void*, win : UInt64, attrs : Void*) : Int32
   fun XDestroyWindow(dpy : Void*, win : UInt64) : Int32
@@ -112,6 +116,12 @@ lib ::LibX11
   fun XUnsetICFocus(ic : Void*) : Void
   # Variadic in C like XCreateIC: exactly XGetICValues(ic, XNFilterEvents, &mask, NULL).
   fun XGetICValues(ic : Void*, a1 : UInt8*, v1 : Int64*, term : Void*) : UInt8*
+  struct XIMCallback
+    client_data : Void*
+    callback : (Void*, Void*, Void*) -> Void
+  end
+  # Variadic too: exactly XSetIMValues(im, XNDestroyCallback, &callback, NULL).
+  fun XSetIMValues(im : Void*, a1 : UInt8*, v1 : XIMCallback*, term : Void*) : UInt8*
   fun XDestroyIC(ic : Void*) : Void
   fun XCloseIM(im : Void*) : Int32
   fun XFilterEvent(ev : XEvent*, win : UInt64) : Int32
@@ -129,6 +139,8 @@ lib ::LibX11
   fun poll(fds : Pollfd*, nfds : UInt64, timeout : Int32) : Int32
   fun read(fd : Int32, buf : UInt8*, n : UInt64) : Int64
   fun write(fd : Int32, buf : UInt8*, n : UInt64) : Int64
+  fun signal(number : Int32, handler : Int32 -> Void) : Void*
+  fun _exit(status : Int32) : NoReturn
   fun close(fd : Int32) : Int32
 
   # The file dialogs: the session bus's socket, and starting zenity or kdialog. On Windows
@@ -224,6 +236,8 @@ lib ::LibX11
   fun hb_buffer_clear_contents(buf : Void*) : Void
   fun hb_buffer_add_utf8(buf : Void*, text : UInt8*, len : Int32, offset : UInt32, item_len : Int32) : Void
   fun hb_buffer_guess_segment_properties(buf : Void*) : Void
+  # 5: from right to left (HB_DIRECTION_RTL).
+  fun hb_buffer_get_direction(buf : Void*) : UInt32
   fun hb_shape(font : Void*, buf : Void*, features : Void*, n : UInt32) : Void
   fun hb_buffer_get_glyph_infos(buf : Void*, n : UInt32*) : UInt32*
   fun hb_buffer_get_glyph_positions(buf : Void*, n : UInt32*) : Int32*

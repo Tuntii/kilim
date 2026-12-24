@@ -3,6 +3,7 @@
 module kilim/scroll
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
@@ -10,7 +11,7 @@ import kilim/widget::*
 import kilim/theme::*
 
 pub class Scroll < Widget
-  getter offset : Float32 = 0_f32
+  @offset : Float32 = 0_f32
   @content_h : Float32 = 0_f32
 
   pub def style_type : String
@@ -34,6 +35,11 @@ pub class Scroll < Widget
     [@child] of Widget
   end
 
+  # Nothing is left to scroll.
+  pub def let_go(w : Widget) : Nil
+    @child = Widget.blank(self.as(Widget)) if w == @child
+  end
+
   # Always: in a disabled form it still scrolls, so what it holds can be read.
   pub def enabled? : Bool
     true
@@ -47,14 +53,28 @@ pub class Scroll < Widget
     @bounds = r
     @canvas = c
     @content_h = @child.cached_preferred(c).h
-    clamp
     place_child(c)
+    # New text that wraps has only now asked for its lines: the next pass knows where the
+    # end is, and an offset past this one may be right.
+    unsettled = @child.layout_dirty?
+    clamp unless unsettled
+    if (w = @waiting) && (@slow || !unsettled) && (s = w.reveal_rect)
+      w.reveal(s)
+      # Until the frame is drawn, what is around the Scroll can still change its height.
+      @waiting = w
+    end
+  end
+
+  # How far down it is scrolled, not past the end. (NoInline for the program's size.)
+  @[NoInline]
+  pub def offset : Float32
+    Math.max(Math.min(@offset, @content_h - @bounds.h), 0_f32)
   end
 
   def place_child(c : Canvas) : Nil
     r = @bounds
     sw = scrollbar_w
-    @child.place(Rect.new(r.x, r.y - @offset, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
+    @child.place(Rect.new(r.x, r.y - offset, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
   end
 
   # Scrolls the least amount that makes r (screen coordinates) fully visible; the top wins if r is taller.
@@ -70,10 +90,18 @@ pub class Scroll < Widget
     end
   end
 
+  pub def reveal_soon(w : Widget, turn : Int32) : Nil
+    # The difference: the count may have started over.
+    return if turn &- @turn < 0
+    @turn = turn
+    @waiting = w
+  end
+
   # Moves the offset; the next frame lays the content out. False if nothing moved.
   def scroll_by(d : Float32) : Bool
-    old = @offset
-    @offset += d
+    @waiting = nil
+    old = offset
+    @offset = old + d
     clamp
     return false if @offset == old
     invalidate
@@ -93,7 +121,7 @@ pub class Scroll < Widget
     when .page_up?   then scroll_by(-page)
     when .page_down? then scroll_by(page)
     when .space?     then scroll_by(e.mods.shift ? -page : page)
-    when .home?      then scroll_by(-@offset)
+    when .home?      then scroll_by(-offset)
     when .end?       then scroll_by(@content_h)
     else                  false
     end
@@ -116,9 +144,9 @@ pub class Scroll < Widget
     case e
     when Wheel
       # At a limit the step is not ours: bubble lets an outer Scroll take it.
-      scroll_by(-e.dy * WHEEL_STEP)
+      scroll_by(-ui.wheel_by(e.dy, page))
     when MouseDown
-      t = scroll_thumb(@offset, @bounds.h, @content_h)
+      t = scroll_thumb(offset, @bounds.h, @content_h)
       return false unless e.button.left? && t && e.x >= t.x && e.x < t.x + t.w
       if t.contains?(e.x, e.y)
         @held = e.y - t.y
@@ -129,7 +157,7 @@ pub class Scroll < Widget
       true
     when MouseMove
       return false unless pressed
-      scroll_by(drag_thumb(e.y, @held, @offset, @bounds.h, @content_h) - @offset)
+      scroll_by(drag_thumb(e.y, @held, offset, @bounds.h, @content_h) - offset)
     when MouseUp
       self.pressed = false
       true
@@ -139,10 +167,12 @@ pub class Scroll < Widget
   end
 
   pub def draw(c : Canvas) : Nil
+    @slow = @child.layout_dirty?
+    @waiting = nil unless @slow
     c.push_clip(@bounds)
     @child.paint(c)
     c.pop_clip
-    draw_scroll_thumb(c, @offset, @bounds.h, @content_h)
+    draw_scroll_thumb(c, offset, @bounds.h, @content_h)
   end
 
   # Children outside the visible area (scrolled away) cannot be hit.
@@ -152,14 +182,16 @@ pub class Scroll < Widget
   end
 
   def clamp : Nil
-    max = @content_h - @bounds.h
-    max = 0_f32 if max < 0
-    @offset = max if @offset > max
-    @offset = 0_f32 if @offset < 0
+    @offset = offset
   end
 
   @child : Widget
-  @canvas : Canvas? = nil
+  @canvas : Canvas?
+  # The widget in it that asked to be seen before it had a place, and its turn.
+  @waiting : Widget?
+  @turn : Int32 = 0
+  # What it holds takes more than a frame to lay out, as a very long text does.
+  @slow : Bool = false
   # How far below the thumb's top the pointer holds it.
   @held : Float32 = 0_f32
 end

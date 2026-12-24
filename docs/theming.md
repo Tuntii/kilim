@@ -79,7 +79,9 @@ pressed = brand.mix(Kilim.rgb(0, 0, 0), 0.2_f32)
 The palette sets the colours every widget shares. To restyle particular
 widgets (a pill-shaped primary button, a tinted card, a bigger title) give
 the window a stylesheet: CSS-like rules with classes, ids, `:hover` and
-variables that follow the palette. See [Styling with stylesheets](styling.md).
+variables that follow the palette. A sheet can also set a colour of the palette
+itself, for all that draw with it: `accent = #e11d48`. See
+[Styling with stylesheets](styling.md).
 
 ```crystal
 win.stylesheet = Kilim.css(<<-STYLE)
@@ -96,6 +98,7 @@ rather than fixed colours, so it follows the window's palette. A `Label` given
 its own colour keeps it. The old constants (`FG`, `BG`, ...) in `kilim/theme`
 are the light palette's colours.
 
-Metrics (padding, control height, scrollbar width) are constants in
-`kilim/theme` for now; moving them into the theme and per-widget styles are on
-the [roadmap](../ROADMAP.md).
+Metrics (padding, control height, scrollbar width) are not in the palette: a
+[stylesheet](styling.md) sets them, for a type of widget, a class or one widget.
+The constants in `kilim/theme` (`PADDING`, `CONTROL_H`, `SCROLLBAR_W`) are the
+defaults, for widgets of your own.

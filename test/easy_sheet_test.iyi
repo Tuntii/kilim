@@ -159,6 +159,14 @@ def main : Int32
   end
   e2 = Stylesheet.parse(wide)
   expect e2.is_a?(StyleError) && e2.message == "too many selectors", "a nested list blow-up is an error (#{e2.is_a?(Stylesheet) ? e2.rules.size : e2})"
+  # Many small rules under one long list add up as well, also those that say nothing.
+  list = ".a" + ", .a" * 999 + "\n"
+  too_many = ->(text : String) { r = Stylesheet.parse(text); r.is_a?(StyleError) && r.message == "too many selectors" }
+  expect_eq sheet(list + "  .b\n    gap 1\n" * 100).rules.size, 100000, "100 rules under a list of 1000"
+  expect too_many.call(list + "  .b\n    gap 1\n" * 101), "are as many as a sheet may have"
+  expect too_many.call(list + "  .b\n" * 101), "with nothing in them either"
+  expect too_many.call((list + "  .b { gap: 1 }\n") * 101), "nor under many lists"
+  expect_eq sheet("label { gap: 1 }\n" * 100001).rules.size, 100001, "rules on their own do not count"
   # A selector whose block is on a later line is CSS, as before.
   expect_eq selectors(sheet("#side\nlabel { gap: 1 }")), ["#side label"], "a descendant across lines"
   expect_eq selectors(sheet("button\n.primary { gap: 1 }")), ["button .primary"], "a class across lines"

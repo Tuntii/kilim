@@ -35,6 +35,7 @@ the same everywhere. These are not:
 | [A hook for the system's messages](windows.md#hidden-windows-and-tray-apps) | yes | no | no |
 | [Work on other threads](windows.md#background-work-the-inbox) | yes | arm64 only | yes |
 | Copied text once the app has closed | stays | stays | is gone, unless a clipboard manager keeps it |
+| [The middle mouse button](text.md#editing-keys) pastes what is selected | no | no | yes |
 
 ## Release builds
 
@@ -42,6 +43,15 @@ Ship with `iyi build --release main.iyi -o app`. A release build of the to-do
 example takes about 19 s instead of 3 s and is 1.6 MB instead of 4.8 MB, so
 keep debug builds for day-to-day work. Every built program embeds Kilim Sans,
 regular and bold (about 640 KB).
+
+On Windows a program built like that opens a console window beside its own when it is
+started from the Explorer. To ship one without:
+
+```sh
+iyi build --release main.iyi -o app --link-flags "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
+```
+
+What it prints then goes nowhere, so keep the console while you develop.
 
 ## What kilim does to stay fast
 

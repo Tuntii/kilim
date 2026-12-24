@@ -1,0 +1,96 @@
+# Label without wrap: a line break in the text starts a new line, and the label is as high as
+# its lines and as wide as the longest.
+
+module test/label_lines_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/label::{Label}
+import kilim/button::{Button}
+import kilim/canvas::{Font}
+import kilim/dialog::{Text}
+import kilim/testing::*
+
+# What a column of the label and a button below it draws of the label.
+def drawn(l : Label) : Array(String)
+  rc = RecordCanvas.new
+  below = Button.new("below")
+  ui = Ui.new(Box.new(Axis::Column, [l, below] of Widget), rc, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  expect_eq below.bounds.y, l.bounds.h, "the button starts under the label"
+  rc.calls.select { |s| s.starts_with?("text ") && !s.ends_with?("below") }
+end
+
+def main : Int32
+  # test_two_lines
+  l = Label.new("Main Street 1\n34000 Istanbul")
+  expect_eq drawn(l), ["text 0.0,0.0,Main Street 1", "text 0.0,16.0,34000 Istanbul"], "each line in its place"
+  expect_eq l.bounds.h, 32_f32, "room for both"
+
+  # test_every_break: the ones DirectWrite breaks a line at. The app gets back what it set.
+  {"\n", "\r\n", "\r", "\v", "\f", "\u0085", "\u2028", "\u2029"}.each do |mark|
+    text = "one#{mark}three"
+    [false, true].each do |wrap|
+      l = Label.new(text, wrap: wrap)
+      expect_eq drawn(l), ["text 0.0,0.0,one", "text 0.0,16.0,three"], "#{mark.inspect} wrap #{wrap}"
+      expect_eq l.text, text, "the text stays as it was given"
+    end
+  end
+  expect_eq drawn(Label.new("a\r\n\r\nb\n\rc")), ["text 0.0,0.0,a", "text 0.0,32.0,b", "text 0.0,64.0,c"], "two of them leave an empty line"
+
+  # test_as_wide_as_its_longest_line, in a slot that asks for its width
+  [false, true].each do |wrap|
+    l = Label.new("ab\nabcd\na", wrap: wrap)
+    ui = Ui.new(Box.new(Axis::Row, [l] of Widget), RecordCanvas.new, MemoryClipboard.new)
+    ui.resize(300_f32, 200_f32)
+    ui.frame
+    expect_eq l.bounds.w, 32_f32, "four characters, wrap #{wrap}"
+  end
+  rc = RecordCanvas.new
+  expect_eq Text.new("ab\u2028abcd\r\na", false, 300_f32).preferred(rc).w, 32_f32, "and in a dialog"
+
+  # test_one_line_and_none
+  expect_eq drawn(Label.new("one line")), ["text 0.0,0.0,one line"], "a line is one text"
+  l = Label.new("")
+  drawn(l)
+  expect_eq l.bounds.h, 16_f32, "no text is one line"
+  l = Label.new("\n")
+  drawn(l)
+  expect_eq l.bounds.h, 32_f32, "a line break alone is two"
+
+  # test_changes: the lines are those of the text it has now.
+  l = Label.new("one")
+  below = Button.new("below")
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [l, below] of Widget), rc, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  l.text = "one\ntwo\nthree"
+  ui.frame
+  expect_eq below.bounds.y, 48_f32, "three lines"
+  l.font = Font.new(30_f32)
+  ui.frame
+  expect_eq below.bounds.y, 96_f32, "twice as large"
+  l.font = Font.new
+  l.text = "one two\nthree"
+  l.wrap = true
+  ui.resize(32_f32, 200_f32)
+  ui.frame
+  expect_eq below.bounds.y, 64_f32, "wrapped at four characters: one, two, thre, e"
+  l.wrap = false
+  ui.frame
+  expect_eq below.bounds.y, 32_f32, "and no longer"
+  l.text = "one"
+  rc.calls.clear
+  ui.frame
+  expect_eq below.bounds.y, 16_f32, "one line again"
+  expect rc.calls.includes?("text 0.0,0.0,one"), "and it is drawn"
+
+  puts "label lines ok"
+  0
+end
+
+exit main

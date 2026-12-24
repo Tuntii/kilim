@@ -16,10 +16,16 @@ when something changed, so an idle window uses no CPU.
 `win.ui` is the window's `Ui`, which the dialog API and focus calls take
 (`Kilim.confirm(win.ui, ...)`, `win.ui.focus(widget)`).
 
+A Linux desktop tells apps apart by a name that their windows carry (`WM_CLASS`), and
+finds an app's `.desktop` file, with its icon, by it. It is the program's file name: a
+program `notes` goes with `notes.desktop`. For another one, say
+`Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
+
 ## Closing
 
 `win.close` closes the window from code; called in a handler, say a Quit
-button's, it ends `run`. When the user closes the window, `on_close` can stop it:
+button's, it ends `run`, and after a `close` before it `run` returns at once.
+When the user closes the window, `on_close` can stop it:
 
 ```iyi
 win.on_close do
@@ -31,9 +37,42 @@ end
 
 The block returns `true` to let the window close and `false` to keep it. It is
 asked for the close button, Alt+F4, Cmd+Q and a window manager's close, but not
-for `win.close`, when the user signs out, or for Quit in the macOS Dock.
+for `win.close`, when the user signs out, or for Quit in the macOS Dock. For those there is
+`on_end`, the last moment to save. It cannot keep the program running, so ask nothing there:
+
+```iyi
+win.on_end { save_draft }
+```
+
+On Linux it runs for SIGTERM, which a session sends as it ends.
 
 To hide the window instead of closing it: `win.on_close { win.hide; false }`.
+
+## Size and place
+
+```iyi
+win.size                    # {800, 600}: the inside, in logical units
+win.position                # {120, 90}: the top left corner on the desktop
+win.resize(1000, 700)
+win.move(40, 40)
+win.maximize
+win.maximized?
+win.fullscreen = true       # false brings the window back as it was
+win.fullscreen?
+win.on_resize { |w, h| sidebar.visible = w > 700 }
+```
+
+An app that opens where it was closed keeps `position`, `size` and `maximized?`, and gives
+them back in this order: `move`, `resize`, `maximize`. Keep the first two only while
+`maximized?` and `fullscreen?` are false.
+
+`position` and `move` count in the system's own units, which are the same on every screen:
+pixels on Windows and Linux, points on macOS. On Windows a `move` to a screen that is gone
+does nothing. `resize` and `move` do nothing either while the window is maximized or full
+screen. `maximize` shows a hidden window.
+
+On Linux the window manager decides: what was asked for is there only once it has answered,
+some steps of the loop later, and Wayland's stand-in for X11 may not say or change the place.
 
 ## Keyboard shortcuts
 
@@ -82,10 +121,30 @@ end
 ```
 
 `send` wakes the loop, which passes each value to the handler, in send order.
+Thousands of values do not hold up the window: after a few milliseconds of them
+it takes input, runs timers and draws, then goes on with the next.
 `send` is the only kilim call allowed from another thread: such a task cannot
 touch the window or its widgets (the compiler refuses it), only the inbox. Sent
 values must be `Share`: strings, numbers, `Share` structs, and kilim's `Image`.
-After the window closes, sends are dropped.
+
+After the window closes, `send` drops the value and answers `false`. `group` waits
+for its tasks, so one that goes on and on has to end then, or the program goes on
+without a window:
+
+```iyi
+group do |g|
+  g.spawn(unit: :new) do
+    while results.send(read_sensor)
+      sleep(1000)
+    end
+  end
+  win.run
+end
+```
+
+A task that waits long between two sends learns of it late. If nothing is lost when
+it stops half way, write `break` after `win.run`: that leaves the group and cancels
+its tasks, in the middle of a `sleep` too.
 
 On Intel Macs iyi 0.22.0 has no `group` or `spawn`, so there an app cannot send
 from another thread.
@@ -115,6 +174,15 @@ its inboxes and drawing go on. Only one can be open: another call does nothing.
 
 On Linux kilim asks xdg-desktop-portal, which most desktops have, then zenity or
 kdialog. Without any of them the block does not run and stderr says why.
+
+## The clipboard
+
+Text fields copy and paste by themselves. For a "Copy link" button:
+
+```iyi
+win.ui.clipboard.set(link)      # false if the system did not take it
+text = win.ui.clipboard.get     # "" when there is no text on it
+```
 
 ## Hidden windows and tray apps
 

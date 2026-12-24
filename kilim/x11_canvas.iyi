@@ -13,15 +13,20 @@ import kilim/face::{Face, KILIM_SANS}
 import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/text_cache::{TextCache}
+import kilim/letters::{Letter, pieces}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
 import kilim/report::{Report}
 
-# shortcut: both caches are cleared whole when full (no LRU); a frame
-# needs far fewer entries. Shaping was about a third of a full repaint.
+# Texts whose size and whose shaped glyphs are kept, at most; a frame needs far
+# fewer. Shaping was about a third of a full repaint.
 MEASURE_CACHE_MAX = 4096
 RUN_CACHE_MAX     = 1024
+# The longest side of a picture Cairo is given: it counts a picture's pixels, and the few
+# around them that its filter reads, in 16 bits.
+SIDE_MAX = 32000
 
 def x11_fatal(why : String) : NoReturn
   Report.platform("x11", why)
@@ -83,6 +88,7 @@ class FtFont
       @@ft = ft
     end
     face = Pointer(Void).new(0_u64)
+    return face unless file.whole?
     LibX11.FT_New_Memory_Face(@@ft, file.data.to_unsafe, file.data.bytesize.to_i64, 0_i64, pointerof(face)) == 0 ? face : Pointer(Void).new(0_u64)
   end
 
@@ -115,8 +121,8 @@ pub class X11Canvas < Canvas
     @clips = [] of Rect
     @saved = [] of FtFont
     @fades = [] of Float32
-    @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
-    @runs = {} of Tuple(String, UInt64) => Array(Float64)
+    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
+    @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
     @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
@@ -259,7 +265,7 @@ pub class X11Canvas < Canvas
   # and its offset from the start of the baseline in pixels.
   def shaped(s : String, f : FtFont) : Array(Float64)
     key = {s, f.object_id}
-    if run = @runs[key]?
+    if run = @runs[key]
       return run
     end
     n = shape(s, f)
@@ -275,8 +281,7 @@ pub class X11Canvas < Canvas
       run << -pos[i * 5 + 3] / 64.0
       pen += (pos[i * 5] + f.extra) / 64.0
     end
-    @runs.clear if @runs.size >= RUN_CACHE_MAX
-    @runs[key] = run
+    @runs.put(key, s.bytesize, run) { |_| nil }
     run
   end
 
@@ -285,7 +290,10 @@ pub class X11Canvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    surface = image_surface(img)
+    iw, ih = copy_size(img, r)
+    iw = Math.min(iw, SIDE_MAX)
+    ih = Math.min(ih, SIDE_MAX)
+    surface = image_surface(img, iw, ih)
     return if surface.address == 0
     d = @density.to_f64
     LibX11.cairo_save(@cr)
@@ -296,7 +304,7 @@ pub class X11Canvas < Canvas
     LibX11.cairo_rectangle(@cr, x, y, w, h)
     LibX11.cairo_clip(@cr)
     LibX11.cairo_translate(@cr, x, y)
-    LibX11.cairo_scale(@cr, w / img.width, h / img.height)
+    LibX11.cairo_scale(@cr, w / iw, h / ih)
     LibX11.cairo_set_source_surface(@cr, surface, 0.0, 0.0)
     pattern = LibX11.cairo_get_source(@cr)
     # CAIRO_FILTER_GOOD; CAIRO_EXTEND_PAD, so the edges do not fade into transparency.
@@ -307,12 +315,13 @@ pub class X11Canvas < Canvas
   end
 
   # A Cairo image surface (ARGB32: premultiplied B, G, R, A in memory on a
-  # little-endian machine, as Image keeps them) holding img, made on first use.
-  def image_surface(img : Image) : Void*
-    if s = @images[img]
+  # little-endian machine, as Image keeps them) holding img at w x h pixels, made
+  # on first use.
+  def image_surface(img : Image, w : Int32, h : Int32) : Void*
+    if s = @images[img, w, h]
       return s
     end
-    s = LibX11.cairo_image_surface_create(0, img.width, img.height)
+    s = LibX11.cairo_image_surface_create(0, w, h)
     data = LibX11.cairo_image_surface_get_data(s)
     # Out of memory, or too large: Cairo answers an error surface with no data.
     if data.address == 0
@@ -320,15 +329,16 @@ pub class X11Canvas < Canvas
       return Pointer(Void).new(0_u64)
     end
     stride = LibX11.cairo_image_surface_get_stride(s)
-    row = img.width * 4
-    src = img.bgra.to_unsafe
+    copy = ImageCache.copy(img, w, h)
+    row = w * 4
+    src = copy.bgra.to_unsafe
     y = 0
-    while y < img.height
+    while y < h
       Pointer(UInt8).new(data.address + (y * stride).to_u64).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
       y += 1
     end
     LibX11.cairo_surface_mark_dirty(s)
-    @images.put(img, s) { |v| LibX11.cairo_surface_destroy(v) }
+    @images.put(img, s, w, h) { |v| LibX11.cairo_surface_destroy(v) }
     s
   end
 
@@ -339,7 +349,7 @@ pub class X11Canvas < Canvas
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold, font.face}
-    if m = @sizes[key]?
+    if m = @sizes[key]
       return m
     end
     f = ft(font)
@@ -354,8 +364,7 @@ pub class X11Canvas < Canvas
       end
     end
     m = Size.new((w.ceil / @density).to_f32, (f.line_h / @density).to_f32)
-    @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
-    @sizes[key] = m
+    @sizes.put(key, s.bytesize, m) { |_| nil }
     m
   end
 
@@ -509,13 +518,35 @@ pub class X11Canvas < Canvas
     @font.free
   end
 
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    f = ft(font.core)
+    n = shape(s, f)
+    rtl = LibX11.hb_buffer_get_direction(@hb_buf) == 5_u32
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+    glyphs = [] of Letter
+    pen = 0.0
+    n.to_i32.times do |i|
+      w = (pos[i * 5] + f.extra) / 64.0
+      k = infos[i * 5 + 2].to_i32
+      glyphs << Letter.new(k, k, (pen / @density).to_f32, (w / @density).to_f32, rtl)
+      pen += w
+    end
+    pieces(glyphs, s.size)
+  end
+
   # Shapes s into @hb_buf and returns the glyph count.
   def shape(s : String, f : FtFont) : UInt32
     LibX11.hb_buffer_clear_contents(@hb_buf)
     LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, 0_u32, s.bytesize.to_i32)
+    # A glyph then says which character it is of by its number, not by its byte.
+    n = 0_u32
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    n.to_i32.times { |i| infos[i * 5 + 2] = i.to_u32 }
     LibX11.hb_buffer_guess_segment_properties(@hb_buf)
     LibX11.hb_shape(f.hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
-    n = 0_u32
     LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
     n
   end
@@ -529,8 +560,8 @@ pub class X11Canvas < Canvas
   @clips : Array(Rect)
   # The font set on the context at each push_clip, for pop_clip.
   @saved : Array(FtFont)
-  @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
-  @runs : Hash(Tuple(String, UInt64), Array(Float64))
+  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
+  @runs : TextCache(Tuple(String, UInt64), Array(Float64))
   # Cairo surfaces of images, by image.
   @images : ImageCache
   # The default font, the others by size and boldness, and the one set on the context.
@@ -542,9 +573,9 @@ pub class X11Canvas < Canvas
   @glyph_cap : Int32
 end
 
-# The CLIPBOARD selection through X11, owner-served: `set` keeps the UTF-8 bytes and
-# owns the selection; requesters get them from `serve`. `win` is any window of `dpy`
-# (the app window in the backend; selections need a window to own them).
+# The CLIPBOARD and PRIMARY selections through X11, owner-served: `set` and `select` keep the
+# UTF-8 bytes and own the selection; requesters get them from `serve`. `win` is any window of
+# `dpy` (the app window in the backend; selections need a window to own them).
 # Text over PART_BYTES goes in parts, one property after another (ICCCM's INCR).
 # shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), UTF8_STRING only;
 # a get gives up when the owner says nothing for GET_TIMEOUT_MS.
@@ -557,6 +588,8 @@ GET_TIMEOUT_MS = 700_u64
 PART_BYTES = 1_048_576
 # A longer text is not pasted at all, so that no owner can fill the memory.
 PASTE_MAX_BYTES = 67_108_864
+# The atom of the selection that the middle button pastes.
+PRIMARY = 1_u64
 # A program that has not taken its next part for this long is taken for gone.
 SEND_TIMEOUT_MS = 10_000_u64
 PROPERTY_NOTIFY = 28
@@ -610,14 +643,28 @@ pub class X11Clipboard < Clipboard
   end
 
   pub def get : String
-    owner = LibX11.XGetSelectionOwner(@dpy, @clipboard)
+    read(@clipboard, @text)
+  end
+
+  pub def select(& : -> String) : Nil
+    @selected = yield
+    LibX11.XSetSelectionOwner(@dpy, PRIMARY, @win, 0_u64)
+  end
+
+  pub def selected : String
+    read(PRIMARY, @selected)
+  end
+
+  # The selection's text; `own` if it is ours.
+  def read(selection : UInt64, own : String) : String
+    owner = LibX11.XGetSelectionOwner(@dpy, selection)
     return "" if owner == 0_u64
-    return @text if owner == @win
+    return own if owner == @win
     # A window for this one paste: what a late owner still sends to an earlier one is not
     # taken for its answer.
     win = LibX11.XCreateSimpleWindow(@dpy, @win, 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
     LibX11.XSelectInput(@dpy, win, PROPERTY_CHANGE_MASK)
-    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, win, 0_u64)
+    LibX11.XConvertSelection(@dpy, selection, @utf8, @prop, win, 0_u64)
     text = receive(win)
     LibX11.XDestroyWindow(@dpy, win)
     text
@@ -673,22 +720,23 @@ pub class X11Clipboard < Clipboard
     requestor = w[5]
     target = w[7]
     prop = w[8] == 0_u64 ? target : w[8]
-    if w[6] != @clipboard
+    text = w[6] == PRIMARY ? @selected : @text
+    if w[6] != @clipboard && w[6] != PRIMARY
       prop = 0_u64
     elsif target == @targets
       atoms = uninitialized StaticArray(UInt64, 2)
       atoms[0] = @targets
       atoms[1] = @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
-    elsif target == @utf8 && @text.bytesize > PART_BYTES
+    elsif target == @utf8 && text.bytesize > PART_BYTES
       now = Time.monotonic_nanoseconds
       @sending = @sending.reject { |s| s.win == requestor && s.prop == prop || now - s.since > SEND_TIMEOUT_MS * 1_000_000_u64 }
-      @sending << Sending.new(requestor, prop, @text)
+      @sending << Sending.new(requestor, prop, text)
       LibX11.XSelectInput(@dpy, requestor, PROPERTY_CHANGE_MASK)
-      size = @text.bytesize.to_u64
+      size = text.bytesize.to_u64
       LibX11.XChangeProperty(@dpy, requestor, prop, @incr, 32, 0, pointerof(size).as(UInt8*), 1)
     elsif target == @utf8
-      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
+      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, text.to_unsafe, text.bytesize.to_i32)
     else
       prop = 0_u64
     end
@@ -750,6 +798,8 @@ pub class X11Clipboard < Clipboard
   @prop : UInt64
   @incr : UInt64
   @text : String
+  # What was selected last in this window.
+  @selected : String = ""
   # Texts other programs are taking in parts.
   @sending : Array(Sending)
 end

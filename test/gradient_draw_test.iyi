@@ -11,6 +11,12 @@ import kilim/box::*
 import kilim/panel::{Panel}
 import kilim/button::{Button}
 import kilim/slider::{Slider}
+import kilim/toggle::{Toggle}
+import kilim/checkbox::{Checkbox}
+import kilim/progress_bar::{ProgressBar}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
+import kilim/list_view::{ListView, ListRow}
 import kilim/image_view::{ImageView}
 import kilim/label::{Label}
 import kilim/ui::{Ui}
@@ -46,6 +52,31 @@ def main : Int32
   # test_slider_fill
   rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::fill { background: linear-gradient(90deg, #2563eb, #db2777) }")
   expect_eq images(rc), 1, "the slider's fill is a gradient (#{rc.calls})"
+
+  # test_a_widgets_gradient_fills_its_part
+  g = "background: linear-gradient(90deg, #f00, #00f)"
+  {"slider" => Slider.new(0_f32, 1_f32, 0.5_f32), "toggle" => Toggle.new("a"), "checkbox" => Checkbox.new("a"),
+   "progress-bar" => ProgressBar.new(0.5_f32), "radio-group" => RadioGroup.new(["a"], 0)}.each do |type, w|
+    expect_eq images(draw(w, "#{type} { #{g} }")), 1, "a #{type}'s"
+    w.add_class("plain")
+    rc = draw(w, "#{type} { #{g} } #{type}.plain { background: #f00 }")
+    expect images(rc) == 0 && rc.colors.includes?(RED), "a #{type}'s colour in its place"
+  end
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider { #{g} } slider::thumb { background: widget(background) }")
+  expect_eq images(rc), 2, "an app's own widget(background)"
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider { #{g} } slider::track { background: widget(background) darker 50% }")
+  expect images(rc) == 0 && rc.colors.includes?(RED.mix(Color.new(0_u8, 0_u8, 0_u8), 0.5_f32)), "a shade of it is a colour"
+
+  # test_rows_and_tabs, also where the first colour is none
+  clear = "background: linear-gradient(transparent, #00f)"
+  [g, clear, "#{g}; radius: 6"].each do |look|
+    list = ListView.new
+    list.rows = [ListRow.new("H", header: true), ListRow.new("a"), ListRow.new("b")]
+    expect_eq images(draw(list, "list-view::row { #{look} }")), 2, "each row: #{look}"
+    tabs = Tabs.new(["a", "b"], [Label.new("a"), Label.new("b")] of Widget)
+    expect_eq images(draw(tabs, "tabs::tab, tabs::tab:selected { #{look} }")), 2, "each tab: #{look}"
+    expect_eq images(draw(tabs, "tabs::divider { #{look} }")), 1, "the line under them: #{look}"
+  end
 
   # test_button_colour_unchanged
   rc = draw(Button.new("ok"), "button { background: #f00 }")

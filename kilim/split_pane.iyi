@@ -47,7 +47,7 @@ class DividerBody(T) < Divider
       p = part_style(part)
       h = Math.min(part_size(p.height, b.h), b.h)
       r = Rect.new(b.x + (b.w - p.width) / 2, b.y + (b.h - h) / 2, p.width, h)
-      p.faded(c) { p.paint_background(c, r, part_radius(p.radius, 0_f32)) }
+      p.faded(c) { p.paint_box(c, r, part_radius(p.radius, 0_f32)) }
     end
   end
 
@@ -120,7 +120,7 @@ SPLIT_RULES = <<-CSS
   split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
   split-divider:hover::grip { background: var(--muted); }
   split-divider:active::line, split-divider:active::grip,
-  split-divider:focus::line, split-divider:focus::grip { background: var(--focus-ring); }
+  split-divider:focus-visible::line, split-divider:focus-visible::grip { background: var(--focus-ring); }
   CSS
 
 class SplitPaneBody(T) < SplitPane
@@ -153,6 +153,15 @@ class SplitPaneBody(T) < SplitPane
     [@first, @divider, @second] of Widget
   end
 
+  # The pane stays, empty.
+  pub def let_go(w : Widget) : Nil
+    if w == @first
+      @first = Widget.blank(self.as(Widget))
+    elsif w == @second
+      @second = Widget.blank(self.as(Widget))
+    end
+  end
+
   pub def fit(at : Float32, w : Float32, line : Float32) : Float32
     Math.max(Math.min(at, w - line - @min_second), Math.min(@min_first, Math.max(w - line, 0_f32)))
   end
@@ -177,11 +186,18 @@ class SplitPaneBody(T) < SplitPane
   pub def preferred(c : Canvas) : Size
     a = @first.cached_preferred(c)
     b = @second.cached_preferred(c)
+    return @first.visible ? a : b unless @first.visible && @second.visible
     Size.new(@position + @divider.cached_preferred(c).w + Math.max(b.w, @min_second), Math.max(a.h, b.h))
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
+    @divider.visible = @first.visible && @second.visible
+    unless @divider.visible
+      # The one pane that is left has all of the room.
+      [@first, @second].each { |w| w.place(r, c) }
+      return
+    end
     line = @divider.cached_preferred(c).w
     at = fit(@position, r.w, line)
     @first.place(Rect.new(r.x, r.y, at, r.h), c)

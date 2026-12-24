@@ -45,6 +45,14 @@ def main : Int32
   expect s.border_width == 0_f32 && s.border_color == RED, "border colour width"
   s = styled("w = 2\nc = #f00\nlabel\n  border w c\n")
   expect s.border_width == 2_f32 && s.border_color == RED, "border from variables"
+  ["c w", "c 2", "2 c", "#f00 w", "var(--no, #f00) w", "c calc(w)"].each do |v|
+    s = styled("w = 2\nc = #f00\nlabel\n  border #{v}\n")
+    expect s.border_width == 2_f32 && s.border_color == RED, "border #{v}"
+  end
+  ["w w", "c c"].each do |v|
+    s = styled("w = 2\nc = #f00\nlabel\n  border #{v}\n")
+    expect s.border_width == 1_f32 && s.border_color == CLEAR, "border #{v} is none"
+  end
 
   # test_shadow
   s = styled("label\n  shadow 0 2 6 #0003\n")

@@ -57,6 +57,8 @@ pub class Style
   # 0 left, 1 center, 2 right.
   property text_align : UInt8 = 0_u8
   property cursor : Cursor = Cursor::Default
+  # A line through the text.
+  property struck : Bool = false
   property padding : Insets = Insets.new(0_f32, 0_f32, 0_f32, 0_f32)
   # The outline's width: 1 is the one-pixel outline, 0 none.
   property border_width : Float32 = 1_f32
@@ -82,10 +84,21 @@ pub class Style
   # A gradient drawn instead of background; nil: none. It does not animate.
   property gradient : Gradient? = nil
 
-  # The background, gradient or colour, over r with corners rounded by radius, or by the
-  # style's own where they differ.
+  # The background, gradient or colour, over r with corners rounded by radius (below 0, as
+  # a part's that sets none: square), or by the style's own where they differ.
   pub def paint_background(c : Canvas, r : Rect, radius : Float32) : Nil
     Style.fill(c, r, radius, @corners, @background, @gradient)
+  end
+
+  # The shadow, background and border of a part over r, its corners as in paint_background.
+  # No shadow without a background: it would show inside r. border: false leaves the border
+  # to the caller, who draws something under it first.
+  @[NoInline]
+  pub def paint_box(c : Canvas, r : Rect, radius : Float32, border : Bool = true) : Nil
+    return unless r.w > 0 && r.h > 0
+    paint_shadow(c, r, Math.max(radius, 0_f32), @corners) if @gradient || @background.a > 0
+    paint_background(c, r, radius)
+    paint_border(c, r, radius, @border_color, @corners) if border
   end
 
   # The shadow of r with its corners rounded by k, or by ks. NoInline here and below: a
@@ -102,19 +115,20 @@ pub class Style
     end
   end
 
-  # The border of r in col, with its corners rounded by k, or by ks.
+  # The border of r in col, with its corners rounded by k (below 0: square), or by ks.
   @[NoInline]
   pub def paint_border(c : Canvas, r : Rect, k : Float32, col : Color, ks : Corners?) : Nil
+    return unless col.a > 0
     w = @border_width
     sides = @border_sides
     cs = col == @border_color ? @border_colors : nil
     if sides || cs
       n = sides || Insets.new(w, w, w, w)
-      draw_sides(c, r, ks || Corners.new(k, k, k, k), n.t, n.r, n.b, n.l, cs || SideColors.new(col, col, col, col)) if col.a > 0
+      draw_sides(c, r, ks || Corners.new(k, k, k, k), n.t, n.r, n.b, n.l, cs || SideColors.new(col, col, col, col))
     elsif ks
       ks.each(c, r, 0_f32) { |q| c.stroke_round_rect(r, q, col, w) } if w > 0
     elsif w == 1
-      c.stroke_round_rect(r, k, col)
+      k < 0 ? c.stroke_rect(r, col) : c.stroke_round_rect(r, k, col)
     elsif w > 0
       c.stroke_round_rect(r, k, col, w)
     end
@@ -126,9 +140,9 @@ pub class Style
     if k
       k.each(c, r, 0_f32) { |q| fill(c, r, q, nil, bg, g) } if g || bg.a > 0
     elsif g
-      c.fill_gradient(r, radius, g)
+      c.fill_gradient(r, Math.max(radius, 0_f32), g)
     elsif bg.a > 0
-      c.fill_round_rect(r, radius, bg)
+      radius < 0 ? c.fill_rect(r, bg) : c.fill_round_rect(r, radius, bg)
     end
   end
 
@@ -214,6 +228,7 @@ pub class Style
     s.line_height = @line_height
     s.text_align = @text_align
     s.cursor = @cursor
+    s.struck = @struck
     s.padding = @padding
     s.border_width = @border_width
     s.border_sides = @border_sides
@@ -242,12 +257,7 @@ pub class Style
   def ease(a : Color, b : Color, dur : Float32, ms : Float32) : {Color, Bool}
     return {b, true} if a == b
     k, over = ease(0_f32, 1_f32, dur, ms)
-    return {b, true} if over
-    {Color.new(mix(a.r, b.r, k), mix(a.g, b.g, k), mix(a.b, b.b, k), mix(a.a, b.a, k)), false}
-  end
-
-  def mix(x : UInt8, y : UInt8, k : Float32) : UInt8
-    (x.to_f32 + (y.to_f32 - x.to_f32) * k).round.clamp(0_f32, 255_f32).to_u8
+    over ? {b, true} : {a.mix(b, k), false}
   end
 
   # Nothing set: transparent, no sizes, the default font.
@@ -301,6 +311,7 @@ pub class Style
         {s.t, s.r, s.b, s.l}.each { |c| b << c.r << ',' << c.g << ',' << c.b << ',' << c.a << ';' }
       end
       b << ";o" << @opacity if @opacity != 1
+      b << ";s" if @struck
       if g = @gradient
         b << ';' << g.key
       end
@@ -313,7 +324,7 @@ pub class Style
       @border_sides == o.border_sides && @border_colors == o.border_colors && @opacity == o.opacity && @shadow_color == o.shadow_color &&
       @shadow_x == o.shadow_x && @shadow_y == o.shadow_y && @shadow_blur == o.shadow_blur &&
       @shadow_spread == o.shadow_spread && @tr_background == o.tr_background && @tr_color == o.tr_color &&
-      @tr_border == o.tr_border && @tr_accent == o.tr_accent && @tr_opacity == o.tr_opacity && same_gradient?(o)
+      @tr_border == o.tr_border && @tr_accent == o.tr_accent && @tr_opacity == o.tr_opacity && @struck == o.struck && same_gradient?(o)
   end
 
   def same_gradient?(o : Style) : Bool

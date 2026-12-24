@@ -13,9 +13,11 @@ import kilim/css::{HOVER, FOCUS}
 import kilim/default_sheet::{more_rules}
 import kilim/event::*
 import kilim/graphemes::*
+import kilim/letters::{rtl?}
 import kilim/markdown::*
 import kilim/style::{Cursor, Insets, Style}
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu::{text_menu}
 import kilim/widget::*
 
 # How long one layout measures new text before it leaves the rest to the next frame.
@@ -90,6 +92,9 @@ pub abstract class MarkdownView < Widget
   # Gets the address of a link the user opens; nil: the system's browser does. Only http
   # and https addresses are links.
   property on_link : (String -> Nil)? = nil
+  # Gets the address of the link under the pointer, or else of the one the keys are on; nil
+  # when there is none any more.
+  property on_over : (String? -> Nil)? = nil
 
   pub def self.new(text : String = "", on_link : (String -> Nil)? = nil) : MarkdownView forall T
     MarkdownViewBody(Nil).new(text, on_link)
@@ -105,7 +110,7 @@ end
 
 MARKDOWN_RULES = <<-CSS
   markdown { padding: 8; gap: 12; min-width: 120; cursor: text; radius: var(--radius); }
-  markdown:focus { border-color: var(--focus-ring); }
+  markdown:focus-visible { border-color: var(--focus-ring); }
   /* A heading's padding is more space above it. */
   markdown::h1 { font-size: calc(widget(font-size) * 1.6); font-weight: bold; padding: 8 0 0 0; }
   markdown::h2 { font-size: calc(widget(font-size) * 1.3); font-weight: bold; padding: 6 0 0 0; }
@@ -140,8 +145,29 @@ class MarkdownViewBody(T) < MarkdownView
     @link = -1
     @hover = -1
     @press = -1
+    over
     forget
     invalidate
+  end
+
+  pub def hovered=(v : Bool) : Nil
+    super
+    over
+  end
+
+  pub def focused=(v : Bool) : Nil
+    super
+    over
+  end
+
+  # Tells the app which link it is about now, if that is another one.
+  def over : Nil
+    k = hovered && @hover >= 0 ? @hover : focused ? @link : -1
+    return if k == @told
+    @told = k
+    if f = @on_over
+      f.call(k < 0 ? nil : @doc.links[k])
+    end
   end
 
   pub def selected_text : String
@@ -490,7 +516,7 @@ class MarkdownViewBody(T) < MarkdownView
     y = text_y + p.y
     if b.kind.rule?
       rule = part_style("rule")
-      rule.faded(c) { rule.paint_background(c, Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, 0_f32), p.h), part_radius(rule.radius, 0_f32)) }
+      rule.faded(c) { rule.paint_box(c, Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, 0_f32), p.h), part_radius(rule.radius, 0_f32)) }
       return
     end
     look = b.kind.heading? ? heading(b) : (b.kind.code? ? part_style("code") : (b.nest.any?(&.quote?) ? part_style("quote") : style))
@@ -498,7 +524,7 @@ class MarkdownViewBody(T) < MarkdownView
     if b.kind.code?
       pad = code_pad.l
       box = Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, MIN_COLUMN), p.h)
-      look.faded(c) { look.paint_background(c, box, part_radius(look.radius, 0_f32)) }
+      look.faded(c) { look.paint_box(c, box, part_radius(look.radius, 0_f32)) }
     end
     f = font_of(b)
     lh = c.line_height(f)
@@ -538,7 +564,7 @@ class MarkdownViewBody(T) < MarkdownView
       stop = @places[i].y + @places[i].h
     end
     q = part_style("quote")
-    q.faded(c) { q.paint_background(c, Rect.new(x, text_y + y, q.width, stop - y), part_radius(q.radius, 0_f32)) }
+    q.faded(c) { q.paint_box(c, Rect.new(x, text_y + y, q.width, stop - y), part_radius(q.radius, 0_f32)) }
   end
 
   # Whether block k is measured and in quote id, l levels in.
@@ -558,8 +584,7 @@ class MarkdownViewBody(T) < MarkdownView
       r = Rect.new((right - w).round, (y + (lh - h) / 2).round, w, h)
       k = part_radius(box.radius, 0_f32)
       box.faded(c) do
-        box.paint_background(c, r, k)
-        draw_border(c, r, k, box.border_color, box)
+        box.paint_box(c, r, k)
         draw_tick(c, r, box.color) if done
       end
       return
@@ -615,16 +640,18 @@ class MarkdownViewBody(T) < MarkdownView
     code = part_style("code")
     found.each do |r|
       next if r.flags & CODE == 0
-      code.faded(c) { code.paint_background(c, Rect.new(r.x - CODE_PAD, y, r.w + 2 * CODE_PAD, lh), part_radius(code.radius, 0_f32)) }
+      code.faded(c) { code.paint_box(c, Rect.new(r.x - CODE_PAD, y, r.w + 2 * CODE_PAD, lh), part_radius(code.radius, 0_f32)) }
     end
     a, z = selection
     if a < row.stop && z > row.start || (a <= row.start && z > row.stop)
-      xa = x_of(c, found, x, Math.max(a, row.start))
-      xz = x_of(c, found, x, Math.min(z, row.stop))
       # What goes on past the line shows a little past it, so that empty lines show too.
-      xz += MARKER_GAP if z > row.stop
+      past = z > row.stop ? MARKER_GAP : 0_f32
       sel = part_style("selection")
-      sel.faded(c) { c.fill_rect(Rect.new(xa, y, xz - xa, lh), sel.background) }
+      sel.faded(c) do
+        covered(c, found, x, Math.max(a, row.start), Math.min(z, row.stop), past).each do |s|
+          c.fill_rect(Rect.new(s[0], y, s[1], lh), sel.background)
+        end
+      end
     end
     found.each do |r|
       s = chars_between(@doc.chars, r.start, r.stop)
@@ -646,6 +673,24 @@ class MarkdownViewBody(T) < MarkdownView
         look.faded(c) { c.text(r.x, y, s, look.color, r.font) }
       end
     end
+  end
+
+  # What characters [from, upto) of a line with these runs that starts at x cover, and past
+  # more after its end: {x, width} of each stretch.
+  def covered(c : Canvas, found : Array(Run), x : Float32, from : Int32, upto : Int32, past : Float32) : Array(Tuple(Float32, Float32))
+    unless rtl?(@doc.chars, from, upto)
+      xa = x_of(c, found, x, from)
+      return [{xa, x_of(c, found, x, upto) + past - xa}]
+    end
+    spans = [] of Tuple(Float32, Float32)
+    found.each do |r|
+      a = Math.max(from, r.start)
+      z = Math.min(upto, r.stop)
+      next if a >= z
+      c.letters(chars_between(@doc.chars, r.start, r.stop), r.font).spans(a - r.start, z - r.start).each { |s| spans << {r.x + s[0], s[1]} }
+    end
+    spans << {found.last.x + found.last.w, past} if past > 0
+    spans
   end
 
   # x of character i in a line with these runs that starts at x.
@@ -679,6 +724,11 @@ class MarkdownViewBody(T) < MarkdownView
     found = runs_of(c, row)
     return row.start if found.empty?
     r = found.find { |q| x < q.x + q.w } || found.last
+    if rtl?(@doc.chars, r.start, r.stop)
+      l = c.letters(chars_between(@doc.chars, r.start, r.stop), r.font)
+      u = under ? l.under(x - r.x) : nil
+      return r.start + (u ? u.start : l.near(x - r.x))
+    end
     cs = @doc.chars[r.start, r.stop - r.start]
     i = last_fit(cs, 0, cs.size) { |n| r.x + c.measure(chars_between(cs, 0, n), r.font).w <= x }
     return r.start + Math.min(i, cs.size - 1) if under
@@ -740,6 +790,7 @@ class MarkdownViewBody(T) < MarkdownView
         break
       end
     end
+    over
     invalidate
     true
   end
@@ -757,11 +808,16 @@ class MarkdownViewBody(T) < MarkdownView
     k = link_at(x, y)
     return false if k == @hover
     @hover = k
+    over
     true
   end
 
   pub def pointer_shape : Cursor
     hovered && @hover >= 0 && enabled? ? part_style("link").cursor : style.cursor
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    text_menu(self, ui, !@doc.chars.empty?, @anchor != @caret, nil)
   end
 
   pub def handle(e : Event, ui : Context) : Bool
@@ -771,6 +827,7 @@ class MarkdownViewBody(T) < MarkdownView
       return false unless e.button.left?
       @press = link_at(e.x, e.y)
       @link = -1
+      over
       if e.clicks >= 2
         select_word(index_at(c, e.x, e.y, under: true), e.y)
       else
@@ -790,7 +847,7 @@ class MarkdownViewBody(T) < MarkdownView
       k = @press
       @press = -1
       open_link(k, ui) if k >= 0 && @anchor == @caret && link_at(e.x, e.y) == k
-      true
+      offer(ui)
     when KeyDown
       case e.key
       when Key::C
@@ -800,7 +857,7 @@ class MarkdownViewBody(T) < MarkdownView
       when Key::A
         return false unless e.mods.primary
         select_all
-        true
+        offer(ui)
       when Key::Right, Key::Down then step_link(c, 1)
       when Key::Left, Key::Up    then step_link(c, -1)
       when Key::Enter
@@ -815,8 +872,16 @@ class MarkdownViewBody(T) < MarkdownView
     end
   end
 
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { selected_text } if @anchor != @caret
+    true
+  end
+
   @text : String
   @doc : Document
+  # The link the app was told of last.
+  @told : Int32 = -1
   @canvas : Canvas? = nil
   # Numbered lists that go past 9, by Nest#id: their largest number.
   @widest : Hash(Int32, Int32) = {} of Int32 => Int32

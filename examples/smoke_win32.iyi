@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -33,16 +33,34 @@ import kilim/widget::{Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
+import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
 PAD = 12_f32
 
-WM_SYSKEYUP   = 0x0105_u32
-WM_SYSCOMMAND = 0x0112_u32
+WM_SYSKEYUP     = 0x0105_u32
+WM_SYSCOMMAND   = 0x0112_u32
+WM_PASTE        = 0x0302_u32
+EM_GETLINECOUNT = 0x00BA_u32
+ES_MULTILINE    =      4_u32
+
+# As an app may declare it, with a GUID type of its own: kilim must not declare it as well.
+@[Link("ole32")]
+lib LibSmokeCom
+  struct Guid
+    a : UInt32
+    b : UInt16
+    c : UInt16
+    d : StaticArray(UInt8, 8)
+  end
+
+  fun CoCreateInstance(clsid : Guid*, outer : Void*, context : UInt32, iid : Guid*, obj : Void**) : Int32
+end
 
 class Counter
   property n = 0
@@ -324,6 +342,104 @@ def lose_twice(win : Window) : Nil
   fail("no frame was drawn after a device lost in attach") if win.ui.needs_frame?
 end
 
+# Move, from the window's own menu: the arrow keys move it.
+SC_MOVE = 0xF010_u64
+
+# While the user moves a window Windows runs a loop of its own: timers and inboxes go on in it,
+# and a handler that closes the window ends it. If they do not, the thread does.
+def moving_window : Nil
+  w = Window.new("smoke move", 200, 100, Label.new("move"))
+  moving = false
+  w.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { moving = true if m == WM_ENTERSIZEMOVE; false }
+  got = 0
+  box = w.inbox(Int32) do |_v|
+    got += 1
+    w.close if got == 3
+    nil
+  end
+  w.every(20) { box.send(1) if moving }
+  w.after(10) { post(w, WM_SYSCOMMAND, SC_MOVE, 0_i64) }
+  over = Atomic(Int32).new(0)
+  h = w.handle.address
+  group do |g|
+    g.spawn(unit: :new) do
+      100.times { sleep(20) if over.get == 0 }
+      [WM_CANCELMODE, WM_CLOSE].each { |m| LibWin.PostMessageW(Pointer(Void).new(h), m, 0_u64, 0_i64) } if over.get == 0
+      nil
+    end
+    w.run
+    over.set(1)
+  end
+  fail("Windows did not start to move the window") unless moving
+  fail("while the window was moved #{got} values of a timer arrived, expected 3") unless got == 3
+  puts "timers and inbox while the window moves: ok"
+end
+
+SW_MINIMIZE = 6
+
+# The picture of a minimized window is the one from before; a window dragged down to its title
+# bar has none.
+def small_pictures : Nil
+  w = Window.new("smoke small", 200, 100, Label.new("small"))
+  w.step
+  before = w.screenshot("smoke_win32_small.bmp")
+  LibWin.ShowWindow(w.handle, SW_MINIMIZE)
+  w.step
+  fail("a minimized window's picture is not the one from before") unless w.screenshot("smoke_win32_small.bmp") == before
+  w.show
+  LibWin.SetWindowPos(w.handle, null, 0, 0, 200, 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  n = w.screenshot("smoke_win32_small.bmp").size
+  fail("a window of no height gave #{n} pixels") unless n == 0
+  w.close
+  puts "picture of a minimized window: ok"
+end
+
+# A maximized window comes back maximized, whether it was hidden, minimized or both.
+def still_maximized : Nil
+  w = Window.new("smoke maximized", 200, 100, Label.new("maximized"))
+  LibWin.ShowWindow(w.handle, 3) # SW_MAXIMIZE
+  big = w.ui.surface
+  [[SW_HIDE], [SW_MINIMIZE], [SW_MINIMIZE, SW_HIDE]].each do |gone|
+    gone.each { |cmd| LibWin.ShowWindow(w.handle, cmd) }
+    w.show
+    s = w.ui.surface
+    fail("a maximized window came back at #{s.w} x #{s.h}, not #{big.w} x #{big.h}") unless w.visible? && s == big
+  end
+  w.close
+  puts "maximized window hidden and shown: ok"
+end
+
+# The display's scale changes and the window keeps its size in pixels, as a maximized one
+# does: its content is laid out for the new scale.
+def scale_alone : Nil
+  root = Label.new("scale")
+  # Without a frame the window is as large as its client area.
+  w = Window.new("smoke scale", 200, 100, root, transparent: true)
+  r = LibWin::RectI.new
+  LibWin.GetClientRect(w.handle, pointerof(r))
+  LibWin.SendMessageW(w.handle, WM_DPICHANGED, (192_u64 << 16) | 192_u64, pointerof(r).address.unsafe_to_i64)
+  w.step
+  wide = (root.bounds.w * w.density).round.to_i
+  fail("at #{w.density} pixels per unit the content is #{wide} pixels wide in a window of #{r.right}") unless w.density == 2 && wide == r.right
+  w.close
+  puts "new scale, same size: ok"
+end
+
+# The caret goes with the keyboard and comes back lit.
+def caret_with_keyboard : Nil
+  field = Textbox.new
+  w = Window.new("smoke caret", 200, 60, field)
+  w.ui.focus(field)
+  shown = [WM_SETFOCUS, WM_KILLFOCUS, WM_SETFOCUS].map do |m|
+    LibWin.SendMessageW(w.handle, m, 0_u64, 0_i64)
+    w.screenshot("smoke_win32_small.bmp")
+  end
+  fail("the caret stays in a window that lost the keyboard") if shown[0] == shown[1]
+  fail("the caret did not come back with the keyboard") unless shown[0] == shown[2]
+  w.close
+  puts "caret and keyboard: ok"
+end
+
 def main : Int32
   n = Counter.new
   button = Button.new("OK", -> { n.n += 1; nil })
@@ -357,6 +473,17 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{canvas.measure("Merhaba")}") unless broken == canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == canvas.measure("Merhaba")
+  # And one that DirectWrite opens but cannot set a text in: its third table, GSUB, is
+  # said to be shorter than it is.
+  sans = KILIM_SANS.data
+  damaged = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(sans[0, 58] + "\u0000" + sans[59, sans.bytesize - 59])))
+  fail("a damaged face measures #{damaged.w}, expected Kilim Sans's") unless damaged == canvas.measure("Merhaba")
+  # A size of 0, as a title has that grows in.
+  tiny = canvas.measure("Merhaba", Font.new(0_f32))
+  fail("text of size 0 is #{tiny.w} wide") unless tiny.w < 1
 
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not focus the button") unless button.focused
@@ -399,6 +526,17 @@ def main : Int32
   win.step
   fail("typed text is #{input.text.inspect}, expected \"ş😀A\"") unless input.text == "ş😀A"
 
+  # Windows makes a WM_CHAR of each posted J. The first one's is not for the field: that key
+  # was the shortcut which put the focus there.
+  input.text = ""
+  win.shortcut(Key::J, primary: false) { win.ui.focus(input); nil }
+  win.ui.focus(button)
+  2.times do
+    post(win, WM_KEYDOWN, 0x4A_u64, 0x0024_0001_i64)
+    win.step
+  end
+  fail("a shortcut on J, then J typed #{input.text.inspect}, expected \"j\"") unless input.focused && input.text.downcase == "j"
+
   # A real double-click (CS_DBLCLKS: the second press is WM_LBUTTONDBLCLK) past the end
   # of the text selects its last word; typed text replaces it.
   input.text = "çift tıklama"
@@ -412,6 +550,19 @@ def main : Int32
   post(win, WM_CHAR, 0x78_u64, 1_i64)
   win.step
   fail("after a double-click and x the text is #{input.text.inspect}, expected \"çift x\"") unless input.text == "çift x"
+  # The third press comes as a first one. MK_SHIFT (4) with one selects up to it.
+  input.text = "bir iki"
+  win.step
+  post(win, WM_LBUTTONDOWN, 1_u64, at(win, dx, dy))
+  post(win, WM_LBUTTONUP, 0_u64, at(win, dx, dy))
+  win.step
+  fail("a third click selects #{input.selected_text.inspect}, expected it all") unless input.selected_text == "bir iki"
+  input.caret = 0
+  post(win, WM_LBUTTONDOWN, 5_u64, at(win, dx, dy))
+  post(win, WM_LBUTTONUP, 4_u64, at(win, dx, dy))
+  win.step
+  fail("Shift and a click select #{input.selected_text.inspect}, expected it all") unless input.selected_text == "bir iki"
+  input.text = "x"
   puts "double-click: ok"
 
   # A note reaches whoever listens as a screen reader does.
@@ -444,11 +595,29 @@ def main : Int32
   end
 
   saved = win.ui.clipboard.get
-  clip = "Merhaba şöğüt 😀"
-  win.ui.clipboard.set(clip)
+  clip = "Merhaba\nşöğüt 😀\n"
+  # Another program has the clipboard open for a moment, as clipboard managers do.
+  copied = false
+  group do |g|
+    g.spawn(unit: :new) do
+      LibWin.OpenClipboard(null)
+      LibWin.Sleep(30_u32)
+      LibWin.CloseClipboard
+      nil
+    end
+    LibWin.Sleep(10_u32)
+    copied = win.ui.clipboard.set(clip)
+  end
   got = win.ui.clipboard.get
+  # What Windows' own field makes of it.
+  edit = LibWin.CreateWindowExW(0_u32, wide("EDIT").to_unsafe, wide("").to_unsafe, ES_MULTILINE, 0, 0, 400, 300, null, null, null, null)
+  LibWin.SendMessageW(edit, WM_PASTE, 0_u64, 0_i64)
+  lines = LibWin.SendMessageW(edit, EM_GETLINECOUNT, 0_u64, 0_i64)
+  LibWin.DestroyWindow(edit)
   win.ui.clipboard.set(saved) unless saved.empty?
+  fail("nothing was copied while another program had the clipboard open") unless copied
   fail("clipboard round trip gave #{got.inspect}") unless got == clip
+  fail("Windows' own field shows the copied text in #{lines} lines, expected 3") unless lines == 3
 
   # Lost GPU device: the frame is dropped, the window target released, and the
   # WM_PAINT this queues recreates it and draws again on the next step.
@@ -866,6 +1035,12 @@ def main : Int32
     end
   end
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
+  # Values that wait take one message between them: Windows holds 10,000 for a thread, and
+  # what is typed after that is lost.
+  many = win.inbox(Int32) { |_v| nil }
+  12_000.times { |i| many.send(i) }
+  fail("12,000 values filled the message queue") if LibWin.PostMessageW(win.handle, WM_APP, 0_u64, 0_i64) == 0
+  win.step
   puts "inbox: ok"
 
   # File dialogs: the suggested name comes back with the folder, its Turkish letters and
@@ -920,9 +1095,8 @@ def main : Int32
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 200
   puts "inbox wake: #{took} ms"
 
-  # Closed: a send is accepted and dropped, so no handler can touch the closed window.
-  closer.send("late")
-  results.send("late")
+  # Closed: a send is refused, so no handler can touch the closed window.
+  fail("a closed window took a value") if closer.send("late") || results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
   fail("a handler ran after close") unless title.text == "done"
 
@@ -955,7 +1129,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
 
@@ -976,6 +1150,13 @@ def main : Int32
   cw.run
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
+  run_closed
+
+  moving_window
+  small_pictures
+  still_maximized
+  scale_alone
+  caret_with_keyboard
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).
@@ -1048,9 +1229,54 @@ def main : Int32
   fail("a window whose new devices are lost drew #{probe.frames} frames at once, expected 1") unless probe.frames == 1
   lw.close
   puts "device lost in its first frame: ok"
+  # Size and place, maximized, full screen, sign-out and what the system is set to.
+  wrong = wrong_place { LibWin.Sleep(5_u32) }
+  fail(wrong) if wrong
+  pw = Window.new("smoke states", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  pw.move(150, 100)
+  pw.step
+  was = {pw.position, pw.size}
+  pw.move(150_000, 100)
+  fail("it went where no screen is: #{pw.position}") unless {pw.position, pw.size} == was
+  pw.maximize
+  pw.step
+  fail("maximized it is #{pw.size}") unless pw.maximized? && pw.size[0] > 600
+  large = pw.size
+  pw.resize(200, 200)
+  pw.hide
+  pw.show
+  fail("hidden and shown a maximized window is #{pw.size}, was #{large}") unless pw.maximized? && pw.size == large
+  pw.fullscreen = true
+  pw.step
+  LibWin.GetClientRect(pw.handle, pointerof(r))
+  full = {r.right, r.bottom}
+  fail("full screen it is #{full} at #{pw.position}") unless pw.fullscreen? && pw.position == {0, 0} && pw.size[1] > large[1]
+  pw.fullscreen = false
+  pw.step
+  fail("after full screen it is #{pw.size}, was #{large} and maximized") unless pw.maximized? && pw.size == large
+  LibWin.ShowWindow(pw.handle, SW_SHOWNORMAL)
+  pw.step
+  fail("after all that it is at #{ {pw.position, pw.size} }, was #{was}") unless {pw.position, pw.size} == was
+  pw.fullscreen = true
+  pw.fullscreen = false
+  fail("full screen and back moved it to #{ {pw.position, pw.size} }, was #{was}") unless {pw.position, pw.size} == was
+  ends = 0
+  pw.on_end { ends += 1; nil }
+  LibWin.SendMessageW(pw.handle, WM_ENDSESSION, 0_u64, 0_i64)
+  fail("on_end ran although the session goes on") unless ends == 0
+  LibWin.SendMessageW(pw.handle, WM_ENDSESSION, 1_u64, 0_i64)
+  fail("on_end ran #{ends} times at sign-out") unless ends == 1
+  # Something the window reads anew when the settings change.
+  pw.ui.wheel_lines = 99_f32
+  LibWin.SendMessageW(pw.handle, WM_SETTINGCHANGE, 0_u64, 0_i64)
+  fail("the wheel's lines are not read again") if pw.ui.wheel_lines == 99
+  pw.close
+  puts "size, place, sign-out, settings: ok"
+
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
   wrong = ink_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
+  wrong ||= images_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
   ink.close
   fail(wrong) if wrong
   puts "text ink, picker: ok"

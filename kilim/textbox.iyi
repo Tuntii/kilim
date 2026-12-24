@@ -9,7 +9,9 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu
 import kilim/aloud::{read_aloud}
+import kilim/wrap
 
 pub class Textbox < Widget
   property caret_visible : Bool = true
@@ -20,18 +22,39 @@ pub class Textbox < Widget
   def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil) forall T
     read_aloud
     @edit = TextEdit.new
-    @edit.set(text)
+    @edit.set(Kilim::Wrap.lf(text, ' '))
     @canvas = nil
-    @last = text
+    @last = @edit.text
     @sizing = Sizing.fill
+  end
+
+  # Read, selected and copied, but not changed by the user.
+  getter read_only : Bool = false
+
+  pub def read_only=(on : Bool) : Nil
+    @read_only = on
+    # Its caret stops blinking.
+    @caret_visible = true
+    invalidate
+  end
+
+  # The most characters (code points) the user can bring the text to; nil: any number.
+  # Text set from code is not cut.
+  pub def max_length : Int32?
+    @edit.max
+  end
+
+  pub def max_length=(n : Int32?) : Nil
+    @edit.max = n
   end
 
   pub def text : String
     @edit.text
   end
 
+  # One line: a line break in s becomes a space.
   pub def text=(s : String) : Nil
-    @edit.set(s)
+    @edit.set(Kilim::Wrap.lf(s, ' '))
     # Not a user edit: remember the text so the next real edit compares against it.
     @last = @edit.text
     changed
@@ -47,6 +70,11 @@ pub class Textbox < Widget
   pub def caret=(i : Int32) : Nil
     @edit.move_to(i, false)
     changed
+  end
+
+  pub def placeholder=(s : String) : Nil
+    @placeholder = s
+    invalidate
   end
 
   # The selected text; "" when nothing is selected.
@@ -66,6 +94,38 @@ pub class Textbox < Widget
     changed
   end
 
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    Kilim::TextMenu.text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    i = index_at(x)
+    s = @edit.selection
+    unless s && i >= s[0] && i <= s[1]
+      @edit.move_to(i, false)
+      changed
+    end
+    true
+  end
+
+  pub def tabbed_to : Nil
+    select_all
+  end
+
   # For a screen reader: the text with its caret, and where [from, upto) of it is, also
   # where that is scrolled out of sight.
   pub def edit : TextEdit
@@ -74,8 +134,13 @@ pub class Textbox < Widget
 
   pub def text_rects(from : Int32, upto : Int32) : Array(Rect)
     return [] of Rect unless c = @canvas
-    x = bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(from)).w
-    [Rect.new(x, bounds.y + (bounds.h - c.line_height) / 2, c.measure(@edit.join(from, upto)).w, c.line_height)]
+    y = bounds.y + (bounds.h - c.line_height) / 2
+    @edit.spans(c, 0, @edit.size, from, upto).map { |s| Rect.new(text_x + s[0], y, s[1], c.line_height) }
+  end
+
+  # Where the text starts.
+  def text_x : Float32
+    bounds.x + style.padding.l - @scroll_x
   end
 
   pub def focusable? : Bool
@@ -83,7 +148,7 @@ pub class Textbox < Widget
   end
 
   pub def wants_text_input? : Bool
-    true
+    !@read_only
   end
 
   pub def focus_changed : Nil
@@ -131,82 +196,73 @@ pub class Textbox < Widget
     clip = bounds.inset(style.padding.l / 2)
     c.push_clip(Rect.new(clip.x, clip.y, clip.w - tail, clip.h))
     if sel = @edit.selection
-      x0 = bounds.x + style.padding.l - @scroll_x
-      xa = x0 + c.measure(@edit.prefix(sel[0])).w
-      xb = x0 + c.measure(@edit.prefix(sel[1])).w
       sp = part_style("selection")
-      sp.faded(c) { c.fill_rect(Rect.new(xa, ty, xb - xa, c.line_height), sp.background) }
+      @edit.spans(c.as(Canvas), 0, @edit.size, sel[0], sel[1]).each do |q|
+        sp.faded(c) { c.fill_rect(Rect.new(text_x + q[0], ty, q[1], c.line_height), sp.background) }
+      end
     end
     if @edit.size == 0
       c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)
     else
-      c.text(bounds.x + style.padding.l - @scroll_x, ty, @edit.text, s.color)
+      c.text(text_x, ty, @edit.text, s.color)
     end
-    if focused && @caret_visible
-      draw_caret(c, caret_at(c))
+    if focused && @caret_visible && (r = caret_rect)
+      draw_caret(c, r)
     end
     c.pop_clip
   end
 
   pub def caret_rect : Rect?
     if c = @canvas
-      return caret_at(c)
+      ty = bounds.y + (bounds.h - c.line_height) / 2
+      return Rect.new(text_x + @edit.x_of(c, 0, @edit.size, @edit.cursor), ty, 1_f32, c.line_height)
     end
     nil
-  end
-
-  def caret_at(c : Canvas) : Rect
-    ty = bounds.y + (bounds.h - c.line_height) / 2
-    Rect.new(bounds.x + style.padding.l + c.measure(@edit.before_cursor).w - @scroll_x, ty, 1_f32, c.line_height)
   end
 
   # The caret index nearest to logical x (binary search over prefix widths).
   pub def index_at(x : Float32) : Int32
     c = @canvas
     return 0 unless c
-    @edit.index_near(c, 0, @edit.size, x - bounds.x - style.padding.l + @scroll_x)
+    @edit.index_near(c, 0, @edit.size, x - text_x)
   end
 
-  # The index of the character under logical x (not the nearest caret position).
+  # The character under logical x.
   def char_at(x : Float32) : Int32
-    i = index_at(x)
-    if c = @canvas
-      i -= 1 if i > 0 && bounds.x + style.padding.l - @scroll_x + c.measure(@edit.prefix(i)).w > x
-    end
-    i
+    (c = @canvas) ? @edit.char_at(c, 0, @edit.size, x - text_x) : 0
   end
 
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown
-      return false unless e.button.left?
-      if e.clicks >= 2
-        @edit.select_word(char_at(e.x))
+      return paste_selected(e, ui) unless e.button.left?
+      if e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x), e.clicks)
       else
-        @edit.move_to(index_at(e.x), false)
+        @edit.move_to(index_at(e.x), e.mods.shift)
       end
       changed
       true
     when MouseMove
-      @edit.move_to(index_at(e.x), true)
+      @edit.move_to(index_at(e.x), true) unless @edit.drag(char_at(e.x))
       changed
       true
     when MouseUp
-      true
+      offer(ui)
     when TextInput
-      @edit.insert(e.text)
+      return false if @read_only
+      @edit.insert(Kilim::Wrap.lf(e.text, ' '))
       changed
       true
     when KeyDown
+      return false if @read_only && @edit.changed_by?(e)
+      # Named in full: iyi looks it up again in the file of a number field.
+      e = Kilim::TextEdit.as_home_end(e)
       case e.key
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
-      when Key::Left
-        e.mods.word ? @edit.word_left(e.mods.shift) : @edit.left(e.mods.shift)
-      when Key::Right
-        e.mods.word ? @edit.word_right(e.mods.shift) : @edit.right(e.mods.shift)
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, 0)
+      when Key::Left, Key::Right
+        @edit.arrow(@canvas, 0, @edit.size, e.key == Key::Right, e.mods.word, e.mods.shift)
       when Key::Home
         @edit.home(e.mods.shift)
       when Key::End
@@ -242,10 +298,28 @@ pub class Textbox < Widget
         return false
       end
       changed
-      true
+      offer(ui)
     else
       false
     end
+  end
+
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { @edit.selected_text } if @edit.selection
+    true
+  end
+
+  # A press of that button puts in what was selected last. False: it is not a press to hold,
+  # or the pointer's next moves would select.
+  def paste_selected(e : MouseDown, ui : Context) : Bool
+    return false if @read_only || !e.button.middle?
+    s = one_line(ui.clipboard.selected)
+    return false if s.empty?
+    @edit.move_to(index_at(e.x), false)
+    @edit.insert(s)
+    changed
+    false
   end
 
   # After every edit: caret visible, scroll fixed up, on_change (if the text changed).
@@ -265,7 +339,7 @@ pub class Textbox < Widget
   def adjust_scroll : Nil
     c = @canvas
     return unless c
-    cx = style.padding.l + c.measure(@edit.before_cursor).w
+    cx = style.padding.l + @edit.x_of(c, 0, @edit.size, @edit.cursor)
     right = bounds.w - style.padding.r - tail
     @scroll_x = cx - right if cx - @scroll_x > right
     @scroll_x = cx - style.padding.l if cx - @scroll_x < style.padding.l
@@ -275,23 +349,15 @@ pub class Textbox < Widget
     @scroll_x = 0_f32 if @scroll_x < 0
   end
 
-  # "\r\n", "\r", "\n" and tab become a single space; other control characters are dropped.
+  # For a paste: a line break and a tab become a space, other control characters are dropped.
   def one_line(s : String) : String
-    cs = [] of Char
-    s.each_char { |ch| cs << ch }
     String.build do |b|
-      i = 0
-      while i < cs.size
-        ch = cs[i]
-        if ch == '\r' && i + 1 < cs.size && cs[i + 1] == '\n'
-          i += 1
-          b << ' '
-        elsif ch == '\r' || ch == '\n' || ch == '\t'
+      Kilim::Wrap.lf(s, ' ').each_char do |ch|
+        if ch == '\t'
           b << ' '
         elsif !control?(ch)
           b << ch
         end
-        i += 1
       end
     end
   end

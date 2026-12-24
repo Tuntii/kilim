@@ -22,7 +22,7 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
@@ -150,6 +150,12 @@ def on_resize(v : Void*) : Nil
   end
 end
 
+def on_key_window(v : Void*, on : Bool) : Nil
+  if w = window_of(v)
+    w.ui.active = on
+  end
+end
+
 def on_backing(v : Void*) : Nil
   if w = window_of(v)
     w.backing_changed
@@ -159,6 +165,18 @@ end
 def on_system_look(v : Void*) : Nil
   if w = window_of(v)
     w.system_look_changed
+  end
+end
+
+def on_motion(v : Void*) : Nil
+  if w = window_of(v)
+    w.read_settings
+  end
+end
+
+def on_terminate(v : Void*) : Nil
+  if w = window_of(v)
+    w.ending
   end
 end
 
@@ -243,7 +261,11 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("windowDidBecomeKey:"), imp(->(v : Void*, s : Void*, n : Void*) { on_key_window(v, true); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("windowDidResignKey:"), imp(->(v : Void*, s : Void*, n : Void*) { on_key_window(v, false); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("systemLookChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_system_look(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("motionChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_motion(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("appWillTerminate:"), imp(->(v : Void*, s : Void*, n : Void*) { on_terminate(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
   mac_fatal("KilimView methods") unless ok
   LibMac.objc_registerClassPair(vc)
@@ -278,8 +300,9 @@ pub class MacWindow
   getter handle : Void*
   getter canvas : CgCanvas
 
-  # show false: the window starts hidden (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  # show false: the window starts hidden (see `show`). app_id is for Linux: macOS tells apps
+  # apart by their bundle.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -294,7 +317,8 @@ pub class MacWindow
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
     @panel = null
     @request = nil
     @picked = nil
@@ -335,16 +359,96 @@ pub class MacWindow
       send(@handle, "makeKeyAndOrderFront:", null)
       send_bool(ns_app, "activateIgnoringOtherApps:", true)
     end
+    @ui.active = show
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
+    read_settings
+    observe(workspace_center, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", "motionChanged:")
+    observe(send(cls("NSNotificationCenter"), "defaultCenter"), "NSApplicationWillTerminateNotification", "appWillTerminate:")
     relayout
     LibMac.objc_autoreleasePoolPop(pool)
   end
 
   # Brings the window to the front, key, and activates the app.
   pub def show : Nil
+    @ui.active = true
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, in the system's own units: points
+  # from the top left of the first screen.
+  pub def position : Tuple(Int32, Int32)
+    f = get_rect(@handle, "frame")
+    {f.origin.x.round.to_i, (screen_top - f.origin.y - f.size.h).round.to_i}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return if maximized? || fullscreen?
+    x, y = position
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentSize:"), width.to_f64, height.to_f64)
+    # AppKit counts from the bottom: the top left corner stays.
+    move(x, y)
+  end
+
+  # To x, y, as `position` has them; not while it is maximized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return if maximized? || fullscreen?
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setFrameTopLeftPoint:"), x.to_f64, screen_top - y)
+  end
+
+  # The height of the first screen, whose bottom left is AppKit's 0, 0.
+  def screen_top : Float64
+    screens = send(cls("NSScreen"), "screens")
+    return 0.0 if send_i64(screens, "count") == 0
+    get_rect(send(screens, "firstObject"), "frame").size.h
+  end
+
+  # As large as the screen has room for, as Option and the green button do it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    send(@handle, "zoom:", null) unless maximized? || fullscreen?
+    show unless visible?
+  end
+
+  pub def maximized? : Bool
+    msg(Proc(Void*, Void*, Bool)).call(@handle, sel("isZoomed"))
+  end
+
+  # NSWindowStyleMaskFullScreen.
+  pub def fullscreen? : Bool
+    send_i64(@handle, "styleMask") & (1_i64 << 14) != 0
+  end
+
+  # The whole screen, in a space of its own; false brings the window back as it was. macOS
+  # takes a moment for it.
+  pub def fullscreen=(on : Bool) : Nil
+    send(@handle, "toggleFullScreen:", null) if on != fullscreen?
+  end
+
+  # What the user has set for motion.
+  def read_settings : Nil
+    less = msg(Proc(Void*, Void*, Bool)).call(send(cls("NSWorkspace"), "sharedWorkspace"), sel("accessibilityDisplayShouldReduceMotion"))
+    @ui.system_animations = !less
+  end
+
+  def observe(center : Void*, name : String, selector : String) : Nil
+    msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*, Nil)).call(center, sel("addObserver:selector:name:object:"), @view, sel(selector), nsstring(name), null)
+  end
+
+  def workspace_center : Void*
+    send(send(cls("NSWorkspace"), "sharedWorkspace"), "notificationCenter")
   end
 
   # The colours the window draws in; the title bar and system controls follow
@@ -394,6 +498,7 @@ pub class MacWindow
   # Takes the window off the screen; it keeps running.
   pub def hide : Nil
     send(@handle, "orderOut:", null)
+    @ui.active = false
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -413,24 +518,34 @@ pub class MacWindow
 
   # Waits for and handles events until closed, then closes.
   pub def run : Nil
+    # Closed before: no event would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     @running = true
+    # Another window's loop may have taken the wakes of what was sent before.
+    @more = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
+      wait = 0 if @more
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
       idle = e.address == 0
       handle_event(e) unless idle
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, idle)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
       @pacer.timers.fire(now)
       drain
       deliver
       present
       LibMac.objc_autoreleasePoolPop(pool)
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    pool = LibMac.objc_autoreleasePoolPush
+    deliver
+    LibMac.objc_autoreleasePoolPop(pool)
     @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
@@ -461,18 +576,21 @@ pub class MacWindow
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each wakes the loop, which hands it to the
-  # handler here on the UI thread (see WinWindow#inbox for the pattern).
+  # An inbox other threads send T values to; a send wakes the loop, which hands the value to
+  # the handler here on the UI thread (see WinWindow#inbox for the pattern).
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     number = @number
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| post_wake(number); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
+  # After any handler the loop looks once more before it waits: an alert takes the wakes that
+  # come while it is open.
   def deliver : Nil
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
     if paths = @picked
       @picked = nil
       file_dialog_done(paths)
@@ -542,6 +660,18 @@ pub class MacWindow
     @on_close = fn
   end
 
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
   def may_close? : Bool
     ask = @on_close
     ask ? ask.call : true
@@ -565,6 +695,8 @@ pub class MacWindow
       send(@panel, "release")
       @panel = null
     end
+    send(workspace_center, "removeObserver:", @view)
+    send(send(cls("NSNotificationCenter"), "defaultCenter"), "removeObserver:", @view)
     send(@handle, "setDelegate:", null)
     send(@handle, "close")
     send(@handle, "release")
@@ -593,6 +725,8 @@ pub class MacWindow
   def redraw : Nil
     return if @closed
     relayout
+    # What on_resize ran may have closed it.
+    return if @closed
     @ui.repaint_all
     present
     send(@view, "displayIfNeeded")
@@ -644,12 +778,16 @@ pub class MacWindow
     @ui.resize(b.size.w.to_f32, b.size.h.to_f32)
   end
 
+  # Handles the events that wait. While `run` runs, for SLICE_MS: a stream of them must not
+  # keep the loop from the rest of its pass.
   def drain : Nil
     past = send(cls("NSDate"), "distantPast")
+    stop = clock_ms + SLICE_MS
     while !@quit
       e = next_event(past)
       break if e.address == 0
       handle_event(e)
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -683,7 +821,7 @@ pub class MacWindow
     when EV_LEFT_DOWN, EV_RIGHT_DOWN, EV_OTHER_DOWN
       @ctrl_click = modifiers(e) & MOD_CONTROL != 0 if t == EV_LEFT_DOWN
       if b = button(t, e)
-        @ui.dispatch MouseDown.new(x, y, b, send_i64(e, "clickCount").to_i32)
+        @ui.dispatch MouseDown.new(x, y, b, send_i64(e, "clickCount").to_i32, mods_of(modifiers(e)))
       end
     when EV_LEFT_UP, EV_RIGHT_UP, EV_OTHER_UP
       if b = button(t, e)
@@ -736,9 +874,14 @@ pub class MacWindow
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
-      return if primary || flags & MOD_CONTROL != 0
+      return if primary || flags & MOD_CONTROL != 0 || !@ui.types?
     end
-    return unless @ui.wants_text_input?
+    unless @ui.wants_text_input?
+      # A list: the letters as they are, without an input method.
+      s = @ui.types? ? typed(from_nsstring(send(e, "characters"))) : ""
+      @ui.dispatch TextInput.new(s) unless s.empty?
+      return
+    end
     send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))
   end
 
@@ -868,7 +1011,10 @@ pub class MacWindow
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
   # The open file panel, or null, and what it asks for.
   @panel : Void*
   @request : FileRequest?

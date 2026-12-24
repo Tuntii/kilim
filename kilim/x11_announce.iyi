@@ -5,7 +5,7 @@
 module kilim/x11_announce
 
 import kilim/dbus::*
-import kilim/x11_bus::{SessionBus, BUS}
+import kilim/x11_bus::{SessionBus}
 import kilim/speaker::{Speaker}
 
 ROOT = "/org/a11y/atspi/accessible/root"

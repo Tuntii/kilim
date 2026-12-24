@@ -12,8 +12,14 @@ import kilim/theme::*
 pub class Checkbox < Widget
   getter text : String
   getter checked : Bool
+  property on_change : (Bool -> Nil)?
 
   def initialize(@text : String, @checked : Bool = false, @on_change : (Bool -> Nil)? = nil)
+  end
+
+  pub def text=(s : String) : Nil
+    @text = s
+    invalidate
   end
 
   pub def checked=(v : Bool) : Nil
@@ -55,10 +61,7 @@ pub class Checkbox < Widget
     bh = part_size(bp.height, CHECK_BOX)
     box = Rect.new(bounds.x, bounds.y + (bounds.h - bh) / 2, bw, bh)
     r = part_radius(bp.radius, s.radius)
-    bp.faded(c) do
-      bp.paint_background(c, box, r)
-      draw_border(c, box, r, bp.border_color, bp)
-    end
+    bp.faded(c) { bp.paint_box(c, box, r) }
     if @checked
       mp = part_style("mark")
       mp.faded(c) { draw_tick(c, box, mp.color) }
@@ -66,10 +69,7 @@ pub class Checkbox < Widget
     tx = box.x + bw + PADDING
     ty = bounds.y + (bounds.h - c.line_height(f)) / 2
     c.text(tx, ty, @text, s.color, f)
-    if @checked
-      sy = ty + c.line_height(f) / 2
-      c.line(tx, sy, tx + c.measure(@text, f).w, sy, s.color)
-    end
+    strike(c, tx, ty, @text, s.color, f)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

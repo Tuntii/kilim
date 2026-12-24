@@ -23,13 +23,29 @@ pub class Image
   # width * height * 4 bytes: B, G, R, A, premultiplied.
   getter bgra : String
 
+  # Images made so far, on any thread.
+  @@made = Atomic(Int64).new(0_i64)
+  @number : Int64
+
   # From premultiplied BGRA bytes, as `bgra` holds them. Raises when there are too few:
   # a backend would read on behind them.
   def initialize(@width : Int32, @height : Int32, @bgra : String)
+    @number = @@made.add(1_i64)
     if @bgra.bytesize < @width.to_i64 * @height * 4
       Report.misuse("image.too_few_bytes", "image: too few bytes for its size")
       raise "image: #{@width} x #{@height} pixels take #{@width.to_i64 * @height * 4} bytes, not #{@bgra.bytesize}"
     end
+  end
+
+  # What a cache can name it by without keeping it: no other image ever has the same,
+  # where an object_id is used again.
+  def number : Int64
+    @number
+  end
+
+  # Stands for an image: its size and its number, and no pixels.
+  def initialize(@width : Int32, @height : Int32, @number : Int64)
+    @bgra = ""
   end
 
   # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
@@ -53,13 +69,35 @@ pub class Image
 
   # A PNG file's bytes, read with std/png; nil if it is not a PNG std/png can read.
   pub def self.from_png(data : String) : Image?
-    f = Png.decode(data)
+    f = Png.decode(without_large_gamma(data))
     return nil unless f.is_a?(PngFile)
     from_rgba(f.image.width, f.image.height, f.image.to_rgba8)
   end
 
+  # *data* without the gAMA chunks whose value does not fit an Int32: iyi 0.22's std/png
+  # panics at one. The pixels do not depend on it, so the picture is read all the same.
+  def self.without_large_gamma(data : String) : String
+    kept = [] of String
+    from = 0
+    at = 8
+    while data.bytesize - at >= 16
+      len = 0_i64
+      4.times { |i| len = len << 8 | data.byte_at(at + i) }
+      break if len > data.bytesize - at - 12
+      if len == 4 && data.byte_at(at + 8) > 127_u8 && data[at + 4, 4] == "gAMA"
+        kept << data[from, at - from]
+        from = at + 16
+      end
+      at += 12 + len.to_i
+    end
+    return data if kept.empty?
+    kept << data[from, data.bytesize - from]
+    kept.join
+  end
+
   # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
-  # sequential files; nil for progressive ones and anything it cannot read.
+  # sequential files, turned upright as their EXIF data says; nil for
+  # progressive ones and anything it cannot read.
   pub def self.from_jpeg(data : String) : Image?
     p = Kilim::Jpeg.decode(data)
     return nil if p.nil?

@@ -431,7 +431,7 @@ def check_typing : Nil
   ui.shortcut(Key::N) { log.hits << "new"; nil }
   type = ->(k : Key, s : String, again : Bool) do
     ui.dispatch KeyDown.new(k, Mods.new, again)
-    ui.dispatch TextInput.new(s)
+    ui.dispatch TextInput.new(s) if ui.types?
     nil
   end
   right(ui, name)
@@ -448,7 +448,7 @@ def check_typing : Nil
   expect ui.wants_text_input? && ui.focused == name, "the field has the keys again"
   type.call(Key::Space, " ", false)
   type.call(Key::C, "c", false)
-  expect_eq name.text, "ab c", "and takes the next space"
+  expect_eq name.text, " cab", "and takes the next space, where the right click put the caret"
 
   key(ui, Key::Home)
   key(ui, Key::Menu)
@@ -709,6 +709,60 @@ def check_look : Nil
   expect cut >= 0 && rc.calls[cut].ends_with?(",A long …"), "a text too long is cut (#{rc.calls[cut]})"
 end
 
+# What a rule for the page says of an open popup shows at once, as it does in the page.
+def check_restyled : Nil
+  ground = Palette.light.popup_bg
+  l = Label.new("text")
+  l.menu = Menu.new { [MenuItem.new("Copy")] }
+  list = Dropdown.new(["a", "b"], 0)
+  page = column([l, list] of Widget)
+  ui = ui_for(page)
+  ui.stylesheet = css(".night menu, .night dropdown-list { background: #f00 } .night menu-item { height: 70 } .page:hover > label menu { background: #f00 }")
+  ui.frame
+  right(ui, l)
+  low = shown(ui).bounds.h
+  page.add_class("night")
+  ui.frame
+  expect_eq shown(ui).style.background, RED, "a class on the page, seen by the open menu"
+  expect_eq shown(ui).items[0].bounds.h, 70_f32, "and by its rows"
+  expect_eq shown(ui).bounds.h, low - 30 + 70, "which make it taller"
+  page.remove_class("night")
+  ui.frame
+  expect shown(ui).style.background == ground && shown(ui).bounds.h == low, "taken off again"
+  page.add_class("page")
+  page.hovered = true
+  ui.frame
+  expect_eq shown(ui).style.background, RED, "a state of the page"
+  page.hovered = false
+  ui.frame
+  expect_eq shown(ui).style.background, ground, "and its end"
+  seen = ui.styler.resolves
+  list.add_class("other")
+  ui.frame
+  expect_eq ui.styler.resolves, seen + 1, "a class beside its widget is not the menu's matter"
+  ui.hide_overlay
+  page.add_class("night")
+  ui.frame
+  click(ui, list)
+  open = ui.overlay || page
+  expect_eq open.style.background, RED, "a dropdown's list"
+  page.remove_class("night")
+  ui.frame
+  expect_eq open.style.background, ground, "while it is open"
+
+  # In a dialog.
+  ui.hide_overlay
+  inside = Label.new("text")
+  inside.menu = Menu.new { [MenuItem.new("Copy")] }
+  dialog = column([inside] of Widget)
+  ui.show_modal(dialog)
+  ui.frame
+  right(ui, inside)
+  dialog.add_class("night")
+  ui.frame
+  expect_eq shown(ui).style.background, RED, "a menu over a dialog"
+end
+
 # The menu goes with its widget.
 def check_gone : Nil
   log = Log.new
@@ -782,6 +836,7 @@ def main : Int32
   check_long
   check_place
   check_look
+  check_restyled
   check_gone
   check_names
   puts "menu_test OK"

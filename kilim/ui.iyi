@@ -17,6 +17,7 @@ import kilim/box::{Box}
 import kilim/scroll::{Scroll}
 import kilim/markdown::{web_address?}
 import kilim/menu::{MenuPopup}
+import kilim/dropdown::{Popup}
 import kilim/toast::{Toast}
 import kilim/wrap::{wrap}
 import kilim/theme::*
@@ -58,6 +59,7 @@ pub class Ui < Context
   getter clipboard : Clipboard
   getter overlay : Widget? = nil
   getter modal : Widget? = nil
+  getter modals : Array(Widget) = [] of Widget
   # Text an input method is still composing (macOS marked text), drawn at the caret
   # until it is committed as TextInput. The window sets it; a focus change clears it.
   getter preedit : String = ""
@@ -104,7 +106,16 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
+  # Runs with the new width and height when the size has changed.
+  property on_resize : (Int32, Int32 -> Nil)? = nil
+
+  # The size in whole logical units.
+  pub def size : Tuple(Int32, Int32)
+    {@w.round.to_i, @h.round.to_i}
+  end
+
   pub def resize(w : Float32, h : Float32) : Nil
+    was = size
     # The popup is anchored to a rect that a new size moves; repaints at the same size keep it.
     if w != @w || h != @h
       hide_overlay
@@ -115,6 +126,9 @@ pub class Ui < Context
     @w = w
     @h = h
     @root.needs_frame = true
+    if (f = @on_resize) && size != was
+      f.call(size[0], size[1])
+    end
   end
 
   # Lets go of the last frame's images. A window calls it as it closes.
@@ -138,6 +152,14 @@ pub class Ui < Context
   getter animations : Bool = true
 
   pub def animations=(on : Bool) : Nil
+    @animations = on
+    @animations_own = true
+    stop_transitions unless on
+  end
+
+  # What the system is set to; what the app has set goes before it.
+  pub def system_animations=(on : Bool) : Nil
+    return if @animations_own
     @animations = on
     stop_transitions unless on
   end
@@ -232,15 +254,15 @@ pub class Ui < Context
     @styler.take_started
   end
 
-  # What the window shows, from the back: the root, the modal, the messages, the popup.
+  # What the window shows: the root, the messages, the popup, the modals.
   # One yield, as each is a copy of the block.
   def layers(& : Widget -> Nil) : Nil
-    4.times do |i|
+    (3 + @modals.size).times do |i|
       w = case i
           when 0 then @root
-          when 1 then @modal
-          when 2 then @toast_box
-          else        @overlay
+          when 1 then @toast_box
+          when 2 then @overlay
+          else        @modals[i - 3]?
           end
       yield w if w
     end
@@ -254,7 +276,8 @@ pub class Ui < Context
   # In the window: under one of its layers.
   pub def attached?(w : Widget) : Bool
     top = w.root
-    top == @root || top == @modal || top == @toast_box || top == @overlay
+    layers { |l| return true if l == top }
+    false
   end
 
   # Resolves the styles that went stale (a state, class, id or parent changed); a
@@ -262,9 +285,14 @@ pub class Ui < Context
   def resolve_styles : Nil
     return unless styles_pending?
     changed = false
+    @styler.popup = @overlay
     layers { |w| changed = @styler.resolve(w) || changed }
     @paint_pending = true if changed
     start_transitions
+    {% unless flag?(:release) %}
+      # Once the window runs: the app may set the sheet that defines them after this.
+      after(1) { @styler.tell_unknown } if @styler.untold?
+    {% end %}
   end
 
   def styles_pending? : Bool
@@ -290,6 +318,8 @@ pub class Ui < Context
   def restyle_all : Nil
     stop_transitions
     layers { |w| @styler.stale_all(w) }
+    # The window itself and widgets that draw with `c.palette` follow the sheet too.
+    @list.palette = @canvas.palette = @styler.sheet_palette
     @paint_pending = true
   end
 
@@ -299,12 +329,14 @@ pub class Ui < Context
     false
   end
 
-  # Replaces a modal already shown. Any popup goes: it belonged to the tree underneath.
+  # Covers a modal already shown. Any popup goes: it belonged to the tree underneath.
   pub def show_modal(w : Widget) : Nil
-    close_modal if @modal
+    # Shown again it opens anew, on top.
+    close_modal(w)
     hide_overlay
     cancel_drag
-    @modal_prev = @focused || @refocus
+    @modals << w
+    @modal_prevs << (@focused || @refocus)
     @modal = w
     # It may have been shown before, under another sheet or palette.
     w.mark_style_moved
@@ -320,20 +352,27 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
-  pub def close_modal : Nil
-    return unless m = @modal
-    @modal = nil
-    m.needs_frame = false
+  pub def close_modal(w : Widget? = modal) : Nil
+    return unless w && (i = @modals.index(w))
+    @modals.delete_at(i)
+    prev = @modal_prevs.delete_at(i)
+    @modal = @modals.last?
+    w.needs_frame = false
     if o = @overlay
-      if w = o.owner
-        hide_overlay if w.attached_to?(m)
+      if a = o.owner
+        hide_overlay if a.attached_to?(w)
       end
     end
-    prev = @modal_prev
-    @modal_prev = nil
-    # Back to where the user was: sanitize focuses it, unless it left the tree meanwhile.
-    focus(nil)
-    @refocus = prev
+    # The one on top had the focus. A field takes its value then, and the app may open the
+    # next for that.
+    focus(nil) if i == @modals.size
+    if i < @modals.size
+      # The one over it goes back to where this one would have.
+      @modal_prevs[i] = prev
+    else
+      # Back to where the user was: sanitize focuses it, unless it left the tree meanwhile.
+      @refocus = prev
+    end
     @root.needs_frame = true
     sanitize
   end
@@ -343,6 +382,7 @@ pub class Ui < Context
     # Not under a system dialog: the press that asks for w may have opened one first.
     return if @blocked
     @overlay = w
+    w.rest(@mx, @my) if w.is_a?(Popup)
     w.mark_style_moved
     @anchor = below
     @root.needs_frame = true
@@ -374,8 +414,7 @@ pub class Ui < Context
     @root.hit(x, y)
   end
 
-  def layout_modal : Nil
-    return unless m = @modal
+  def layout_modal(m : Widget) : Nil
     s = m.cached_preferred(@canvas)
     w = s.w < @w ? s.w : @w
     h = s.h < @h ? s.h : @h
@@ -426,7 +465,7 @@ pub class Ui < Context
       break unless needs_layout?
       layers { |w| w.needs_frame = false }
       @root.place(Rect.new(0_f32, 0_f32, @w, @h), @canvas)
-      layout_modal
+      @modals.each { |m| layout_modal(m) }
       layout_toasts
       layout_overlay
     end
@@ -502,14 +541,13 @@ pub class Ui < Context
     true
   end
 
-  # The colours the window draws in (light unless set). Setting another repaints it all.
+  # The colours the window draws in (light unless set), as set: without what the app's
+  # sheet changes of them. Setting another repaints it all.
   pub def palette : Palette
-    @list.palette
+    @styler.palette
   end
 
   pub def palette=(p : Palette) : Nil
-    @list.palette = p
-    @canvas.palette = p
     @styler.palette = p
     restyle_all
     repaint_all
@@ -672,8 +710,9 @@ pub class Ui < Context
       c.fill_rect(surface, c.palette.bg)
     end
     @root.paint(c)
-    if m = @modal
-      c.fill_rect(surface, c.palette.scrim)
+    @modals.each do |m|
+      # Once, under the top one: the window does not get darker with each.
+      c.fill_rect(surface, c.palette.scrim) if m == @modal
       m.paint(c)
     end
     if t = @toast_box
@@ -813,6 +852,15 @@ pub class Ui < Context
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
+  # `:focus-visible` follows it.
+  def at_keys(v : Bool) : Nil
+    return if v == @by_keys
+    @by_keys = v
+    if f = @focused
+      f.by_keys = v
+    end
+  end
+
   # A disabled widget cannot take the focus: enable it first.
   pub def focus(w : Widget?) : Nil
     w = nil if w && !w.focusable?
@@ -830,12 +878,20 @@ pub class Ui < Context
     end
     @focused = w
     if n = w
+      n.by_keys = @by_keys
       n.focused = true
       n.focus_changed
     end
     @root.needs_frame = true
     # Last: what it runs may move the focus itself, or open a modal.
     old.settle(self) if old
+  end
+
+  # Does typed text go to a widget (the window sends it then)? Also to a list, which has no
+  # caret and no input method.
+  pub def wants_letters? : Bool
+    return false if open_menu
+    (f = @focused) ? f.wants_letters? : false
   end
 
   # Is there a widget with text input focus (the window turns the input method on and off).
@@ -846,6 +902,35 @@ pub class Ui < Context
       return f.wants_text_input?
     end
     false
+  end
+
+  # Does the key dispatched last type its text? The window asks before it sends it. A key
+  # that picked a row of a menu, ran a shortcut or put the focus into the field has done what
+  # it was for.
+  pub def types? : Bool
+    wants_letters? && !@silent
+  end
+
+  # Whether the window has the keyboard; the window says so. While another has it, no caret
+  # shows here, and what was open above the window closes, as the system's menus do.
+  pub def active : Bool
+    @list.active
+  end
+
+  pub def active=(on : Bool) : Nil
+    return if on == active
+    @list.active = on
+    @paint_pending = true
+    hide_overlay unless on
+    # The caret comes back lit.
+    if on && (f = @focused)
+      f.focus_changed
+    end
+  end
+
+  # Is there a caret that blinks (the window's loop then wakes for it).
+  pub def blinks? : Bool
+    active && wants_text_input?
   end
 
   # The focused widget's caret, if it has one.
@@ -869,15 +954,14 @@ pub class Ui < Context
     @shortcuts << Shortcut.new(key, primary, shift, alt, fn)
   end
 
-  # Is it a text field's? F1 to F12 type nothing, nor does Alt; Option on macOS (`word`) does.
+  # May this key type? F1 to F12 do not, nor does one with Ctrl or Alt; Option on macOS (`word`) does.
   def typing?(e : KeyDown) : Bool
-    return false if e.mods.primary || (e.key >= Key::F1 && e.key <= Key::F12) || (e.mods.alt && !e.mods.word)
-    wants_text_input?
+    !e.mods.primary && (e.key < Key::F1 || e.key > Key::F12) && (!e.mods.alt || e.mods.word)
   end
 
   def run_shortcut(e : KeyDown) : Bool
     return false if @modal
-    return false if typing?(e)
+    return false if typing?(e) && wants_text_input?
     s = @shortcuts.find { |c| c.for?(e) }
     return false unless s
     # What is typed counts for it: a Ctrl+S saves the number in the field.
@@ -896,7 +980,7 @@ pub class Ui < Context
 
   # Opens w's menu at that place. keys: from the keyboard, so its first row is lit.
   def show_menu(w : Widget, at : Rect, keys : Bool) : Nil
-    return unless m = w.menu
+    return unless m = w.menu || w.own_menu(self)
     p = m.popup
     return unless p.is_a?(MenuPopup)
     p.owner = w
@@ -909,7 +993,7 @@ pub class Ui < Context
 
   # Has it a menu that can open? (enabled? is always true for a Scroll: it scrolls.)
   def menu_ready?(w : Widget) : Bool
-    !w.menu.nil? && !w.style_disabled?
+    !w.style_disabled? && !(w.menu || w.own_menu(self)).nil?
   end
 
   # A right press goes up from the widget under the pointer like any press. The first on
@@ -974,6 +1058,7 @@ pub class Ui < Context
       hide_overlay unless e.repeat
     else
       @spent = e.key
+      @silent = true
       m.rest(@mx, @my)
       m.handle(e, self)
     end
@@ -1003,6 +1088,7 @@ pub class Ui < Context
         set_hover(nil)
       end
     when MouseDown
+      at_keys(false)
       # Another button while dragging or while a press is held: the first button owns the mouse.
       return if @dragging
       if c = @captured
@@ -1076,7 +1162,12 @@ pub class Ui < Context
     when KeyDown, TextInput
       # App code may have changed the tree since the last frame (ListView#rows=): keys act on it as it is now.
       layout_pending
-      @spent = nil if e.is_a?(KeyDown) && !e.repeat
+      if e.is_a?(KeyDown) && !e.repeat
+        @spent = nil
+        @silent = false
+      end
+      # Not for a shortcut: who works with the mouse uses those as well.
+      at_keys(true) if e.is_a?(KeyDown) && !e.mods.primary && !e.mods.alt
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
@@ -1087,25 +1178,34 @@ pub class Ui < Context
         hide_overlay
       elsif m = open_menu
         menu_input(m, e) if e.is_a?(KeyDown)
-      elsif (k = @spent) && (e.is_a?(KeyDown) ? e.key == k : k.space? && e.text == " ")
+      elsif e.is_a?(KeyDown) && e.key == @spent
       elsif e.is_a?(KeyDown) && run_shortcut(e)
+        # Not after an F5: what comes then is an input method's, which ends with that key.
+        @silent = typing?(e)
       elsif e.is_a?(KeyDown) && menu_key?(e) && !@dragging
         menu_from_keys(e)
       elsif e.is_a?(KeyDown) && e.key.tab?
         move_focus(e.mods.shift ? -1 : 1)
       else
         handled = false
+        m = @modal
         if f = @focused
           handled = f.handle(e, self)
+          @silent = true if handled && e.is_a?(KeyDown) && @focused != f
         end
         # Escape / Enter that the focused widget left alone belong to the modal.
-        if !handled && e.is_a?(KeyDown)
-          if m = @modal
-            m.handle(e, self) if m.enabled?
+        if !handled && e.is_a?(KeyDown) && @modal == m
+          if m
+            handled = m.handle(e, self) if m.enabled?
           elsif e.key.escape? && (t = toast_of(@focused))
             close_toast(t)
           end
-          scroll_keys(e)
+          scroll_keys(e) unless handled
+        end
+        # What opened or closed a modal is no key for what has the focus now.
+        if e.is_a?(KeyDown) && @modal != m
+          @spent = e.key
+          @silent = true
         end
       end
     when Resize
@@ -1187,12 +1287,14 @@ pub class Ui < Context
         hide_overlay unless o.owner == w
       end
       focus(w)
+      w.tabbed_to if @focused == w
       w.reveal
       break
     end
   end
 
   def collect(w : Widget, acc : Array(Widget)) : Nil
+    return unless w.visible
     acc << w if w.focusable?
     w.children.each { |k| collect(k, acc) }
   end
@@ -1303,7 +1405,9 @@ pub class Ui < Context
       end
     end
     if o = @overlay
-      if w = o.owner
+      if !o.visible
+        hide_overlay
+      elsif w = o.owner
         hide_overlay unless in_reach?(w) && w.enabled?
       end
     end
@@ -1311,8 +1415,8 @@ pub class Ui < Context
       hide_note unless live?(w)
     end
     # Added to a tree from outside: it is no longer a root of its own.
-    if m = @modal
-      close_modal if m.parent
+    while m = @modals.find { |x| !x.parent.nil? }
+      close_modal(m)
     end
     # The pointer goes to the dialog, and no event tells the window that it left.
     if @blocked
@@ -1321,7 +1425,8 @@ pub class Ui < Context
     end
   end
 
-  @modal_prev : Widget? = nil
+  # What had the focus before each modal opened.
+  @modal_prevs = [] of Widget?
   # Had the focus before a message got it.
   @toast_prev : Widget? = nil
   # Had the focus when it was disabled: gets it back when enabled, unless something else
@@ -1334,11 +1439,16 @@ pub class Ui < Context
   @press_y : Float32 = 0_f32
   @press_button : MouseButton = MouseButton::Left
   @drag_asked : Bool = true
-  # The last key an open menu took. With the menu gone it is for no one while it is held
-  # down, nor is the space it types.
+  # The last key an open menu took, or one that opened or closed a modal. After that it is for
+  # no one while it is held down.
   @spent : Key? = nil
+  @animations_own : Bool = false
+  # The user pressed a key last, not a mouse button.
+  @by_keys : Bool = true
   # The last key with Alt ran a shortcut.
   getter alt_ran : Bool = false
+  # What the last key types is for no one: see `types?`.
+  @silent : Bool = false
   # Where the note is, and which one it is: an older one's time does not end it.
   @told_at : Widget? = nil
   @told_no : Int32 = 0

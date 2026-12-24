@@ -1,0 +1,106 @@
+# Letters typed in a list view and a dropdown go to the row that starts with them.
+
+module test/type_ahead_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/dropdown::{Dropdown}
+import kilim/list_view::{ListRow, ListView}
+import kilim/scroll::{Scroll}
+import kilim/textbox::{Textbox}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+LANDS = ["Almanya", "Belçika", "Çin", "Danimarka", "Fransa", "İsveç", "Irak", "Tayland", "Tunus", "Türkiye", "Ürdün", "Yunanistan"]
+
+def shown(w : Widget, focus : Widget) : Ui
+  ui = Ui.new(w, RecordCanvas.new, MemoryClipboard.new)
+  ui.now_ms = 10_000_i64
+  ui.resize(300_f32, 100_f32)
+  ui.frame
+  ui.focus(focus)
+  ui
+end
+
+# As a window sends them: the key, then its text.
+def type(ui : Ui, s : String) : Nil
+  s.each_char do |ch|
+    ui.dispatch KeyDown.new(ch == 'k' ? Key::K : Key::Other, Mods.new)
+    ui.dispatch TextInput.new(ch.to_s) if ui.types?
+  end
+  ui.frame
+end
+
+def pause(ui : Ui) : Nil
+  ui.now_ms = ui.now_ms + 1500
+end
+
+def main : Int32
+  told = [] of Int32
+  # test_list
+  list = ListView.new(->(i : Int32) { told << i; nil })
+  list.rows = [ListRow.new("Tanrıça", header: true)] + LANDS.map { |n| ListRow.new(n) }
+  at = -> { (i = list.selected) ? list.rows[i].title : "none" }
+  scroll = Scroll.new(list)
+  ui = shown(scroll, list)
+  expect ui.wants_letters? && !ui.wants_text_input?, "letters come, but no caret blinks and no input method opens"
+  type ui, "t"
+  expect_eq at.call, "Tayland", "the first with a t; a header is none"
+  expect scroll.offset > 0 && told.size == 1, "it is shown, and the app told"
+  type ui, "ür"
+  expect_eq at.call, "Türkiye", "and on with the word"
+  pause ui
+  type ui, "t"
+  expect_eq at.call, "Tayland", "after a pause a new word, from the top again"
+  type ui, "t"
+  expect_eq at.call, "Tunus", "the same letter: the next one"
+  type ui, "tt"
+  expect_eq at.call, "Tayland", "and round"
+  pause ui
+  type ui, "ç"
+  expect_eq at.call, "Çin", "capital or small, beyond ASCII too"
+  pause ui
+  type ui, "i"
+  expect_eq at.call, "İsveç", "the Turkish i"
+  type ui, "r"
+  expect_eq at.call, "Irak", "with a dot or without"
+  told.clear
+  pause ui
+  type ui, "q "
+  expect_eq({at.call, told}, {"Irak", [] of Int32}, "no such row: it stays")
+
+  # test_a_shortcut_of_one_letter
+  hits = 0
+  ui.shortcut(Key::K, primary: false) { hits += 1; nil }
+  list.rows = [ListRow.new("a"), ListRow.new("kilim")]
+  list.selected = 0
+  pause ui
+  type ui, "k"
+  expect_eq({hits, list.selected}, {1, 0}, "goes before the list, and its letter goes no further")
+
+  # test_dropdown
+  told.clear
+  dd = Dropdown.new(LANDS, 0, ->(i : Int32) { told << i; nil })
+  ui = shown(Box.new(Axis::Column, [dd] of Widget), dd)
+  type ui, "tü"
+  expect_eq({LANDS[dd.selected], told}, {"Türkiye", [7, 9]}, "closed it chooses")
+  ui.dispatch KeyDown.new(Key::Space, Mods.new)
+  ui.dispatch TextInput.new(" ")
+  ui.frame
+  expect dd.open?(ui), "Space opens it"
+  pause ui
+  type ui, "f"
+  expect_eq({LANDS[dd.highlight], dd.selected}, {"Fransa", 9}, "open it moves the light")
+  ui.dispatch KeyDown.new(Key::Enter, Mods.new)
+  expect_eq LANDS[dd.selected], "Fransa", "for Enter to choose"
+
+  # test_others
+  tb = Textbox.new
+  ui = shown(tb, tb)
+  expect ui.wants_letters? && ui.wants_text_input?, "a text field has both"
+  puts "type_ahead_test OK"
+  0
+end
+
+exit main

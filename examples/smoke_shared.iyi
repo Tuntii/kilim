@@ -1,6 +1,7 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, the list they drag a row of, a number field held on its arrow, that text which
-# changes leaves nothing behind, and the colours of a colour picker.
+# turns, that many inbox values do not hold it up, that it wakes for a caret only where
+# someone types, the list they drag a row of, a number field held on its arrow, that text
+# which changes leaves nothing behind, and the colours of a colour picker.
 
 module examples/smoke_shared
 
@@ -19,7 +20,8 @@ import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
 import kilim/radio_group::{RadioGroup}
 import kilim/tabs::{Tabs}
-import kilim/testing::{MemoryClipboard}
+import kilim/testing::{MemoryClipboard, expect}
+import kilim/textbox::{Textbox}
 import kilim/toggle::{Toggle}
 import kilim/ui::{Ui}
 import kilim/widget::{DragData, Sizing, Widget}
@@ -46,6 +48,62 @@ pub def restless_loop : String?
   took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
   puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
+end
+
+# Many values at once, each a millisecond of work: a timer has its turn between them, and
+# those that wait as the window closes are still handed over. What is wrong, or nil.
+pub def held_up_loop : String?
+  got = [] of Int32
+  w = Window.new("smoke flood", 200, 100, Label.new("flood"), show: false)
+  box = w.inbox(Int32) do |v|
+    got << v
+    t0 = Time.monotonic_nanoseconds
+    while Time.monotonic_nanoseconds - t0 < 1_000_000_u64
+    end
+    nil
+  end
+  sent = Array(Int32).new(300) { |i| i }
+  sent.each { |i| box.send(i) }
+  early = 0
+  w.after(10) { early = got.size; w.close; nil }
+  w.run
+  puts "inbox flood: a timer of 10 ms ran after #{early} of #{sent.size} values"
+  return "a timer waited until #{early} values were handed over" if early == sent.size
+  got == sent ? nil : "of #{sent.size} values #{got.size} were handed over, the last #{got.last?}"
+end
+
+# Counts how often its caret blinks.
+class Blinks < Textbox
+  getter blinks = 0
+
+  def blink : Nil
+    @blinks += 1
+    super
+  end
+end
+
+# The loop of a hidden window does not wake for a caret no one sees; that of a window with
+# the keyboard does. What is wrong, or nil.
+pub def unseen_caret : String?
+  field = Blinks.new
+  w = Window.new("smoke caret", 200, 60, field, show: false)
+  w.ui.focus(field)
+  hidden = 0
+  w.after(800) { hidden = field.blinks; w.ui.active = true; nil }
+  w.after(1600) { w.close }
+  w.run
+  puts "caret: #{hidden} blinks in a hidden window, then #{field.blinks - hidden} with the keyboard"
+  return "the caret of a hidden window blinked #{hidden} times" if hidden > 0
+  field.blinks > 0 ? nil : "the caret does not blink in a window with the keyboard"
+end
+
+# A window that is closed before `run`, because a file cannot be read say: `run` returns.
+pub def run_closed : Nil
+  w = Window.new("smoke closed", 200, 100, Label.new("closed"), show: false)
+  w.after(2000) { expect(false, "run did not return, though the window was closed before it") }
+  w.close
+  w.run
+  puts "run after close: ok"
 end
 
 # A number field in a window: what is typed, an arrow held for 900 ms of the window's own
@@ -117,6 +175,35 @@ pub def sizes_off : String?
   w.close
   puts "widths: #{got}"
   got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
+end
+
+# A window goes where it is told and has the size it is told, and says so. What is wrong,
+# or nil. The block waits a moment.
+pub def wrong_place(& : -> Nil) : String?
+  told = [] of Tuple(Int32, Int32)
+  w = Window.new("smoke place", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  w.on_resize { |a, b| told << {a, b}; nil }
+  w.step
+  return "a window of 300 x 200 says it is #{w.size}" unless w.size == {300, 200}
+  return "it is maximized or full screen as it opens" if w.maximized? || w.fullscreen?
+  w.resize(420, 260)
+  100.times do
+    w.step
+    break if w.size == {420, 260}
+    yield
+  end
+  return "resized to 420 x 260 it is #{w.size}" unless w.size == {420, 260}
+  return "on_resize was told #{told}" unless told.last? == {420, 260}
+  w.move(120, 90)
+  100.times do
+    w.step
+    break if w.position == {120, 90}
+    yield
+  end
+  return "moved to 120, 90 it is at #{w.position}" unless w.position == {120, 90}
+  return "the move made it #{w.size}" unless w.size == {420, 260}
+  w.close
+  nil
 end
 
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's
@@ -210,7 +297,20 @@ pub def picker_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   wrong
 end
 
-# text_left, then picker_off.
+# A Hebrew word: its first letter is at its right end and its last at the left one. What is
+# wrong, or nil.
+def letters_off(c : Canvas) : String?
+  word = "\u05E9\u05DC\u05D5\u05DD"
+  l = c.letters(word, Font.new)
+  at = (0..4).map { |i| l.x(i) }
+  w = c.measure(word).w
+  puts "Hebrew letters: #{at} of #{w}"
+  wrong = at[4].abs > 0.5 || (at[0] - w).abs > 1.5
+  at.each_with_index { |x, i| wrong = true if i > 0 && x > at[i - 1] - 1 }
+  wrong ? "the letters of a Hebrew word are at #{at}" : nil
+end
+
+# text_left, then picker_off and letters_off.
 pub def ink_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
-  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint }
+  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint } || letters_off(c)
 end

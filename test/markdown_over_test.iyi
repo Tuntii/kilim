@@ -1,0 +1,54 @@
+# The Markdown view tells which address the link under the pointer, or the focus, leads to.
+
+module test/markdown_over_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/markdown_view::{MarkdownView}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+def main : Int32
+  seen = [] of String?
+  view = MarkdownView.new("[https://bank.example/login](https://evil.example/x) and [b](https://b.example)")
+  view.on_over = ->(url : String?) { seen << url; nil }
+  other = Button.new("other")
+  ui = Ui.new(Box.new(Axis::Column, [view, other] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(700_f32, 200_f32)
+  ui.frame
+  y = view.bounds.y + 16
+  # test_pointer
+  ui.dispatch MouseMove.new(20_f32, y)
+  ui.dispatch MouseMove.new(24_f32, y)
+  expect_eq seen, ["https://evil.example/x"] of String?, "where it leads, not what it says, once"
+  ui.dispatch MouseMove.new(650_f32, y)
+  expect_eq seen.last, nil, "off the link"
+  ui.dispatch MouseMove.new(20_f32, y)
+  ui.dispatch MouseMove.new(5_f32, 190_f32)
+  expect_eq seen.last, nil, "off the text"
+  ui.dispatch MouseMove.new(20_f32, y)
+  ui.dispatch MouseLeave.new
+  expect_eq seen.last, nil, "out of the window"
+  # test_keys
+  seen.clear
+  ui.focus(view)
+  [Key::Right, Key::Right].each { |k| ui.dispatch KeyDown.new(k, Mods.new) }
+  expect_eq seen, ["https://evil.example/x", "https://b.example"] of String?, "the link the keys are on"
+  ui.dispatch MouseMove.new(20_f32, y)
+  expect_eq seen.last, "https://evil.example/x", "the pointer goes first"
+  ui.dispatch MouseLeave.new
+  expect_eq seen.last, "https://b.example", "then the keys' again"
+  ui.focus(other)
+  expect_eq seen.last, nil, "none without the focus"
+  # test_new_text
+  ui.focus(view)
+  ui.dispatch KeyDown.new(Key::Right, Mods.new)
+  view.text = "none"
+  expect_eq seen.last, nil, "the link went with the text"
+  puts "markdown_over_test OK"
+  0
+end
+
+exit main

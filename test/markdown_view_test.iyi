@@ -212,6 +212,11 @@ def main : Int32
   b.ui.opener = ->(url : String) { asked << url; true }
   b.key(Key::Enter)
   expect_eq asked, ["https://a.b/c"], "the window opens it"
+  spaced = Bench.new("[the plan](<https://example.com/the plan.pdf>)")
+  spaced.md.on_link = nil
+  spaced.ui.opener = ->(url : String) { asked << url; true }
+  spaced.click(spaced.at("the plan")[0] + 4, spaced.at("the plan")[1])
+  expect_eq asked.pop?, "https://example.com/the%20plan.pdf", "and an address with a space"
   expect !b.ui.open_url("javascript:alert(1)") && !b.ui.open_url("file:///etc/passwd") && !b.ui.open_url("https://a b") && !b.ui.open_url("https://a\nb") && asked.size == 1, "and nothing but http and https"
 
   # test_selecting

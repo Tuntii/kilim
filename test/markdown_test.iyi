@@ -102,6 +102,13 @@ CASES = [
   {"<https://a.b>", "p <a https://a.b>https://a.b</a>"},
   {"[https://a.b](https://c.d)", "p <a https://c.d>https://a.b</a>"},
   {"[a](https://a.b)[c](https://c.d)", "p <a https://a.b>a</a><a https://c.d>c</a>"},
+  # What no address may hold goes into it as a browser writes it, or ends it.
+  {"[a](<https://a.b/the plan.pdf>)", "p <a https://a.b/the%20plan.pdf>a</a>"},
+  {"[a](<https://a.b/ x%20y > \"title\")", "p <a https://a.b/%20x%20y%20>a</a>"},
+  {"[a](<https://a.b/\u{a0}\u{3000}\u{7f}ş>)", "p <a https://a.b/%C2%A0%E3%80%80%7Fş>a</a>"},
+  {"<https://a.b/c d>", "p <<a https://a.b/c>https://a.b/c</a> d>"},
+  {"https://a.b/c\u{7f}d", "p <a https://a.b/c>https://a.b/c</a>\u{7f}d"},
+  {"[a](https://a.b/c\u{7f}d)", "p [a](<a https://a.b/c>https://a.b/c</a>\u{7f}d)"},
   {"[a](javascript:alert(1))", "p [a](javascript:alert(1))"},
   {"[a](file:///etc/passwd)", "p [a](file:///etc/passwd)"},
   {"[a](mailto:x@y.z) [b](c.md)", "p [a](mailto:x@y.z) [b](c.md)"},
@@ -187,7 +194,8 @@ class Dice
 end
 
 BITS = ["*", "**", "_", "`", "``", "```", "~~~", "[", "]", "](", "(", ")", "https://a.b", "\\", "!", "<", ">", "> ", "- ", "1. ",
-        "# ", "---", "===", "\n", "\n\n", "  ", "    ", "\t", "\r", "[ ] ", "[x] ", "word", "ş", "👩‍👩‍👧", "́", "\0", " "]
+        "# ", "---", "===", "\n", "\n\n", "  ", "    ", "\t", "\r", "[ ] ", "[x] ", "word", "ş", "👩‍👩‍👧", "́", "\0", " ",
+        "[a](<https://a.b/", ">)", "\u{a0}", "\u{7f}"]
 
 # The letters and digits of a text, in order: what no reading may lose.
 def words(chars : Array(Char)) : String
@@ -220,6 +228,7 @@ def main : Int32
       expect s.link < d.links.size, "a link without an address in #{text.inspect}"
       at = s.stop
     end
+    d.links.each { |l| expect web_address?(l), "#{l.inspect}, which does not open, in #{text.inspect}" }
     at = 0
     d.blocks.each do |b|
       expect b.start >= at && b.stop >= b.start && b.stop <= d.chars.size, "block #{b.start}...#{b.stop} after #{at} in #{text.inspect}"

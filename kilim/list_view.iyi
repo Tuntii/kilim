@@ -8,11 +8,12 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
-import kilim/graphemes::{last_fit, chars_between}
+import kilim/wrap
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
-import kilim/css::{HOVER, FOCUS, SELECTED}
+import kilim/type_ahead::{TypeAhead}
+import kilim/css::{HOVER, FOCUS, FOCUS_VISIBLE, SELECTED}
 import kilim/style::{Insets}
 
 pub struct ListRow
@@ -28,16 +29,13 @@ end
 
 # s cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def ellipsize(c : Canvas, s : String, width : Float32) : String
-  return s if c.measure(s).w <= width
-  chars = [] of Char
-  s.each_char { |ch| chars << ch }
-  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…").w <= width }
-  chars_between(chars, 0, n) + "…"
+  Kilim::Wrap.shorten(c, s, width)
 end
 
 # The states a row is drawn in.
 @[SafeReach("set before the first parallel task starts, then only read")]
-ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
+ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER,
+              SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | FOCUS | FOCUS_VISIBLE | HOVER]
 
 pub class ListView < Widget
   # The array `rows=` got, not a copy. After a change to it in place call `invalidate`.
@@ -62,6 +60,10 @@ pub class ListView < Widget
   end
 
   pub def focusable? : Bool
+    true
+  end
+
+  pub def wants_letters? : Bool
     true
   end
 
@@ -152,7 +154,7 @@ pub class ListView < Widget
     end
   end
 
-  # For what cannot wait for the next layout: a click, a key, a row to show.
+  # For what cannot wait for the next layout: a click, a key.
   def measure_now : Nil
     if c = @canvas
       measure_rows(c)
@@ -221,12 +223,8 @@ pub class ListView < Widget
   end
 
   # Tab into the list shows the selected row; revealing the whole list would scroll it to its top.
-  pub def reveal : Nil
-    # Rows replaced since the last layout: the row tops are stale.
-    return if stale?
-    if i = @selected
-      reveal(row_rect(i))
-    end
+  pub def reveal_rect : Rect?
+    menu_anchor
   end
 
   pub def draw(c : Canvas) : Nil
@@ -310,20 +308,10 @@ pub class ListView < Widget
     st = 0_u8
     st |= SELECTED if on
     st |= HOVER if hover_row == i
-    st |= FOCUS if on && focused
+    st |= focus_bits if on
     rs = part_style("row", st)
     rs.faded(c) do
-      if rs.background.a > 0
-        if rs.radius < 0
-          c.fill_rect(rr, rs.background)
-        else
-          rs.paint_background(c, rr, rs.radius)
-        end
-      end
-      if on && focused && rs.border_color.a > 0
-        # Below 0: no radius is set.
-        rs.radius > 0 ? c.stroke_round_rect(rr, rs.radius, rs.border_color) : c.stroke_rect(rr, rs.border_color)
-      end
+      rs.paint_box(c, rr, rs.radius)
       c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), rs.color)
       c.text(rr.x + p.l, rr.y + p.t + c.line_height, ellipsize(c, r.detail, w), rs.muted) unless r.detail.empty?
     end
@@ -357,6 +345,9 @@ pub class ListView < Widget
           choose(i)
         end
       end
+      true
+    when TextInput
+      go(@typed.find(e.text, ui.now_ms, @selected || -1, @rows.size) { |i| @rows[i].header ? nil : @rows[i].title })
       true
     when KeyDown
       return false if @rows.empty?
@@ -426,13 +417,13 @@ pub class ListView < Widget
     return if i < 0 || i >= @rows.size || @rows[i].header
     mark(i)
     invalidate
-    measure_now
     reveal
     if f = @on_select
       f.call(i)
     end
   end
 
+  @typed : TypeAhead = Kilim::TypeAhead::TypeAhead.new
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
   # What row heights were measured with: row and header padding, row and header minimums.

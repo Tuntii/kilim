@@ -1,0 +1,51 @@
+# A label with less room than its text needs ends in "…".
+
+module test/label_cut_test
+
+import kilim/canvas::{Font}
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/label::{Label}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+def texts(c : RecordCanvas, ui : Ui) : Array(String)
+  c.calls.clear
+  ui.repaint_all
+  ui.frame
+  c.calls.select { |s| s.starts_with?("text") }.map { |s| s.split(',', 3).last }
+end
+
+def main : Int32
+  name = Label.new("a very long file name.txt")
+  name.sizing = Sizing.fill
+  c = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Row, [name, Button.new("Open")] of Widget), c, MemoryClipboard.new)
+  ui.resize(128_f32, 40_f32)
+  ui.frame
+  expect_eq name.bounds.w, 80_f32, "ten letters of room"
+  expect_eq texts(c, ui), ["a very lo…", "Open"], "cut before the button"
+  expect_eq name.text, "a very long file name.txt", "the text itself is whole"
+  ui.resize(400_f32, 40_f32)
+  ui.frame
+  expect_eq texts(c, ui).first, "a very long file name.txt", "whole again with room"
+  ui.resize(128_f32, 40_f32)
+  name.text = "short"
+  ui.frame
+  expect_eq texts(c, ui).first, "short", "a new text is measured anew"
+  name.text = "0123456789"
+  ui.frame
+  expect_eq texts(c, ui).first, "0123456789", "one that just fits is whole"
+  name.font = Font.new(size: 28_f32)
+  ui.frame
+  expect_eq texts(c, ui).first, "0123… 28.0", "a larger font needs more"
+  name.font = Font.new
+  name.text = "one\na very long second line"
+  ui.frame
+  expect_eq texts(c, ui).first(2), ["one", "a very lo…"], "of several lines each is cut by itself"
+  puts "label_cut_test OK"
+  0
+end
+
+exit main

@@ -12,7 +12,6 @@ import kilim/theme::*
 
 pub class Slider < Widget
   getter min : Float32
-  getter max : Float32
   # Values snap to min + n * step; 0 means no snapping.
   getter step : Float32
   getter value : Float32
@@ -20,9 +19,35 @@ pub class Slider < Widget
 
   def initialize(@min : Float32 = 0_f32, @max : Float32 = 1_f32, value : Float32 = 0_f32, @step : Float32 = 0_f32,
                  @on_change : (Float32 -> Nil)? = nil)
-    @max = @min if @max < @min
     @value = @min
     @value = snap(value)
+  end
+
+  # Not below min, whatever was asked for: that is kept, so the two can be set one after
+  # the other.
+  pub def max : Float32
+    @max < @min ? @min : @max
+  end
+
+  # A new range or step: the value moves into it, and on_change is not called.
+  pub def min=(v : Float32) : Nil
+    @min = v
+    refit
+  end
+
+  pub def max=(v : Float32) : Nil
+    @max = v
+    refit
+  end
+
+  pub def step=(v : Float32) : Nil
+    @step = v
+    refit
+  end
+
+  def refit : Nil
+    @value = snap(@value)
+    invalidate
   end
 
   # Sets the value from code (clamped and snapped); on_change is not called.
@@ -55,7 +80,7 @@ pub class Slider < Widget
 
   # The part of the width the value covers, 0 to 1.
   def fraction : Float32
-    @max > @min ? (@value - @min) / (@max - @min) : 0_f32
+    max > @min ? (@value - @min) / (max - @min) : 0_f32
   end
 
   # The thumb's size: its part's, or the theme's.
@@ -82,18 +107,15 @@ pub class Slider < Widget
     h = part_size(tr.height, SLIDER_TRACK_H)
     k = part_radius(tr.radius, h / 2)
     track = Rect.new(bounds.x + tw / 2, bounds.y + (bounds.h - h) / 2, bounds.w - tw, h)
-    tr.faded(c) { tr.paint_background(c, track, k) }
+    tr.faded(c) { tr.paint_box(c, track, k) }
     fl = part_style("fill")
-    fl.faded(c) { fl.paint_background(c, Rect.new(track.x, track.y, track.w * fraction, track.h), part_radius(fl.radius, k)) }
+    fl.faded(c) { fl.paint_box(c, Rect.new(track.x, track.y, track.w * fraction, track.h), part_radius(fl.radius, k)) }
     th = part_style("thumb")
     t = thumb_rect
     # The radius rounds the thumb, up to a circle.
     r = part_radius(th.radius, t.w)
     r = t.w if r > t.w
-    th.faded(c) do
-      th.paint_background(c, t, r)
-      draw_border(c, t, r, th.border_color, th)
-    end
+    th.faded(c) { th.paint_box(c, t, r) }
   end
 
   pub def handle(e : Event, ui : Context) : Bool
@@ -113,15 +135,15 @@ pub class Slider < Widget
       invalidate
       true
     when KeyDown
-      big = (@max - @min) / 10
-      small = @step > 0 ? @step : (@max - @min) / 100
+      big = (max - @min) / 10
+      small = @step > 0 ? @step : (max - @min) / 100
       case e.key
       when Key::Left, Key::Down then change(@value - small)
       when Key::Right, Key::Up then change(@value + small)
       when Key::PageDown then change(@value - big)
       when Key::PageUp then change(@value + big)
       when Key::Home then change(@min)
-      when Key::End then change(@max)
+      when Key::End then change(max)
       else return false
       end
       true
@@ -135,7 +157,7 @@ pub class Slider < Widget
     travel = bounds.w - tw
     return if travel <= 0
     f = ((x - bounds.x - tw / 2) / travel).clamp(0_f32, 1_f32)
-    change(@min + f * (@max - @min))
+    change(@min + f * (max - @min))
   end
 
   # A change by the user: on_change runs if the value moved.
@@ -149,8 +171,10 @@ pub class Slider < Widget
   end
 
   def snap(v : Float32) : Float32
-    v = v.clamp(@min, @max)
+    v = v.clamp(@min, max)
     return v unless @step > 0
-    (@min + ((v - @min) / @step).round * @step).clamp(@min, @max)
+    (@min + ((v - @min) / @step).round * @step).clamp(@min, max)
   end
+
+  @max : Float32
 end

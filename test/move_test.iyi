@@ -1,0 +1,213 @@
+# A widget is in one container at a time: put into another one, it leaves the one it was in.
+
+module test/move_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::{Box, Axis}
+import kilim/button::{Button}
+import kilim/form::{Form}
+import kilim/label::{Label}
+import kilim/panel::{Panel}
+import kilim/scroll::{Scroll}
+import kilim/split_pane::{SplitPane}
+import kilim/tabs::{Tabs}
+import kilim/textbox::{Textbox}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+KINDS = ["column", "panel", "form", "scroll", "first pane", "second pane", "tab"]
+
+# A container that knows nothing of the others.
+class Frame < Widget
+  def initialize(@child : Widget)
+    @child.parent = self
+  end
+
+  pub def children : Array(Widget)
+    [@child] of Widget
+  end
+
+  pub def let_go(w : Widget) : Nil
+    @child = Label.new("gone")
+    @child.parent = self
+    invalidate
+  end
+
+  pub def preferred(c : Canvas) : Size
+    @child.cached_preferred(c)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    @bounds = r
+    @child.place(r, c)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    @child.paint(c)
+  end
+
+  @child : Widget
+end
+
+# A container of each kind with w in it.
+def holding(kind : String, w : Widget) : Widget
+  case kind
+  when "column"      then Box.new(Axis::Column, [w] of Widget)
+  when "panel"       then Panel.new([w] of Widget)
+  when "form"        then Form.new(["Name"], [w] of Widget)
+  when "scroll"      then Scroll.new(w)
+  when "first pane"  then SplitPane.new(w, Label.new("y"), 100_f32)
+  when "second pane" then SplitPane.new(Label.new("y"), w, 100_f32)
+  else                    Tabs.new(["One"], [w] of Widget)
+  end
+end
+
+def shown(root : Widget) : Tuple(Ui, RecordCanvas)
+  c = RecordCanvas.new
+  ui = Ui.new(root, c, MemoryClipboard.new)
+  ui.resize(600_f32, 300_f32)
+  ui.frame
+  {ui, c}
+end
+
+# How often a text ends in s in a new picture of the whole window.
+def drawn(ui : Ui, c : RecordCanvas, s : String) : Int32
+  c.calls.clear
+  ui.repaint_all
+  ui.frame
+  c.calls.count { |t| t.starts_with?("text") && t.ends_with?(",#{s}") }
+end
+
+def main : Int32
+  # test_from_each_container_to_each_other, and back again
+  KINDS.each do |from|
+    KINDS.each do |to|
+      b = Button.new("Save")
+      a = holding(from, b)
+      root = Box.new(Axis::Row, [a] of Widget)
+      ui, c = shown(root)
+      z = holding(to, b)
+      root.add(z)
+      expect !a.children.includes?(b) && z.children.includes?(b), "from a #{from} to a #{to}"
+      expect_eq drawn(ui, c, "Save"), 1, "from a #{from} to a #{to}: it shows once"
+      a = holding(from, b)
+      expect a.children.includes?(b) && !z.children.includes?(b), "from a #{to} back to a #{from}"
+      expect_eq drawn(ui, c, "Save"), 0, "that one is in no window"
+    end
+  end
+
+  # test_the_row_of_a_form_goes_with_its_field
+  a, b, d = Textbox.new, Textbox.new, Textbox.new
+  f = Form.new(["A", "B", "D"], [a, b, d] of Widget)
+  col = Box.new(Axis::Column)
+  ui, c = shown(Box.new(Axis::Row, [f, col] of Widget))
+  ui.focus(b)
+  col.add(b)
+  expect_eq f.children.size, 4, "two rows are left"
+  expect_eq({f.label_of(a), f.label_of(d)}, {"A", "D"}, "each with its label")
+  expect_eq drawn(ui, c, "B"), 0, "the label is gone, too"
+  expect ui.focused == b, "the field keeps the focus"
+  ui.dispatch TextInput.new("x")
+  expect_eq b.text, "x", "and takes what is typed"
+
+  # test_the_label_of_a_row_alone
+  l = f.add("Name", b)
+  expect col.children.empty? && f.label_of(b) == "Name", "back in the form"
+  col.add(l)
+  expect_eq({f.children.size, f.label_of(b), f.label_of(d)}, {6, nil, "D"}, "its row stays, without a text")
+  expect_eq drawn(ui, c, "Name"), 1, "the label shows where it is now"
+
+  # test_a_field_that_moves_in_its_form
+  f = Form.new(["A", "B", "D"], [a, b, d] of Widget)
+  f.insert(3, "A2", a)
+  expect_eq f.children.select { |w| w.is_a?(Textbox) }, [b, d, a] of Widget, "to the end"
+  f.insert(0, "D2", d)
+  expect_eq f.children.select { |w| w.is_a?(Textbox) }, [d, b, a] of Widget, "to the top"
+  expect_eq({f.children.size, f.label_of(d), f.label_of(b), f.label_of(a)}, {6, "D2", "B", "A2"}, "with new labels")
+
+  # test_a_page_in_view: its tab stays, empty.
+  one, two = Button.new("1"), Button.new("2")
+  pages = [one, two] of Widget
+  t = Tabs.new(["One", "Two"], pages)
+  col = Box.new(Axis::Column)
+  ui, c = shown(Box.new(Axis::Row, [t, col] of Widget))
+  col.add(one)
+  expect_eq({t.titles, t.pages.size, t.selected}, {["One", "Two"], 2, 0}, "the tab stays")
+  expect_eq({drawn(ui, c, "1"), drawn(ui, c, "2")}, {1, 0}, "it is empty")
+  expect pages == [one, two] of Widget, "the app's own array is left alone"
+  t.selected = 1
+  t.selected = 0
+  expect one.parent == col && two.parent.nil?, "and stays so"
+  t.remove(0)
+  expect one.parent == col && t.children == [two] of Widget, "without it the widget stays where it is"
+
+  # test_a_hidden_page
+  t = Tabs.new(["One", "Two", "Three"], [one, two, Button.new("3")] of Widget)
+  expect col.children.empty?, "in view: out of the column"
+  ui, c = shown(Box.new(Axis::Row, [t, col] of Widget))
+  col.add(two)
+  t.selected = 1
+  expect two.parent == col && col.children == [two] of Widget, "put elsewhere while hidden, it stays there"
+  expect_eq drawn(ui, c, "2"), 1, "and shows once"
+  col.add(t.pages[2])
+  t.remove(1)
+  expect_eq({t.selected, drawn(ui, c, "3")}, {1, 1}, "the same for one that comes into view when another is taken out")
+  t = Tabs.new(["One", "Two"], [Label.new("x"), two] of Widget)
+  expect !col.children.includes?(two) && two.parent.nil?, "a page hidden from the start leaves the column, too"
+  col.add(two)
+  t.add("Three", two)
+  expect !col.children.includes?(two), "and one that is added"
+  t.selected = 2
+  expect t.children == [two] of Widget && two.parent == t, "it comes into view"
+
+  # test_one_page_for_several_tabs
+  list = Button.new("list")
+  t = Tabs.new(["All", "Open", "Done"], [list, list, list] of Widget)
+  [1, 2, 0].each do |i|
+    t.selected = i
+    expect t.children == [list] of Widget && list.parent == t, "tab #{i} shows it"
+  end
+
+  # test_a_scroll_left_empty
+  tall = Box.new(Axis::Column, (0...50).map { |i| Label.new("line #{i}").as(Widget) })
+  s = Scroll.new(tall)
+  col = Box.new(Axis::Column)
+  ui, c = shown(Box.new(Axis::Row, [s, col] of Widget))
+  ui.dispatch Wheel.new(5_f32, 5_f32, -3_f32)
+  expect s.offset > 0, "scrolled"
+  col.add(tall)
+  ui.frame
+  expect_eq s.offset, 0_f32, "nothing to scroll"
+  ui.dispatch Wheel.new(5_f32, 5_f32, -3_f32)
+  expect_eq({s.offset, drawn(ui, c, "line 3")}, {0_f32, 1}, "nor is there later")
+
+  # test_a_button_that_moves_itself
+  col = Box.new(Axis::Column)
+  held = [] of Widget
+  b = Button.new("Move", -> { held.each { |w| col.add(w) }; nil })
+  held << b
+  f = Form.new(["x"], [b] of Widget)
+  ui, c = shown(Box.new(Axis::Row, [f, col] of Widget))
+  x, y = b.bounds.x + 2, b.bounds.y + 2
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  expect f.children.empty? && col.children == [b] of Widget, "out of the form in its own click"
+  expect_eq drawn(ui, c, "Move"), 1, "it shows in the column"
+
+  # test_a_container_of_your_own
+  w = Label.new("mine")
+  frame = Frame.new(w)
+  s = Scroll.new(w)
+  expect !frame.children.includes?(w) && s.children.includes?(w), "it is asked to let go"
+  Frame.new(w)
+  expect !s.children.includes?(w), "and takes it out of the others"
+
+  puts "move_test OK"
+  0
+end
+
+exit main

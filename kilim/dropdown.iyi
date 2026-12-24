@@ -3,14 +3,16 @@
 module kilim/dropdown
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
-import kilim/css::{SELECTED}
+import kilim/css::{HOVER, SELECTED}
 import kilim/scroll::{Scroll}
 import kilim/theme::*
+import kilim/type_ahead::{TypeAhead}
 
 # The open list: a column of rows on a white card; it scrolls when the window cuts it.
 pub class Popup < Scroll
@@ -19,13 +21,46 @@ pub class Popup < Scroll
 
   getter dropdown : Dropdown
 
-  def initialize(@dropdown : Dropdown, rows : Array(Widget))
-    super(Box.new(Axis::Column, rows))
+  def initialize(@dropdown : Dropdown)
+    super(Box.new(Axis::Column))
+    refill
+  end
+
+  # Its rows from the dropdown's options; without any it closes.
+  pub def refill : Nil
+    box = @child.as(Box)
+    box.clear
+    @dropdown.options.each_with_index { |o, i| box.add(OptionRow.new(@dropdown, i, o, i == @dropdown.highlight)) }
+    @show_row = @dropdown.options.empty? ? -1 : @dropdown.highlight
+    self.visible = !@dropdown.options.empty?
   end
 
   # Where option i is.
   pub def option_rect(i : Int32) : Rect
     @child.children[i].bounds
+  end
+
+  def row(i : Int32) : OptionRow
+    @child.children[i].as(OptionRow)
+  end
+
+  # The pointer lies at x, y. Until it moves, an option that comes under it is not marked:
+  # the keys move the mark.
+  pub def rest(x : Float32, y : Float32) : Nil
+    @rest = {x, y}
+  end
+
+  # The pointer is on option i. false: the mark stays where it is.
+  def pointer_on(i : Int32, x : Float32, y : Float32) : Bool
+    return false if @rest == {x, y}
+    rest(x, y)
+    @dropdown.mark(i)
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    # The option that comes under the pointer is marked, as if the pointer had moved.
+    @rest = nil if e.is_a?(Wheel)
+    super
   end
 
   pub def preferred(c : Canvas) : Size
@@ -59,10 +94,21 @@ pub class Popup < Scroll
     super
     draw_border(c, bounds, s.radius, s.border_color, s)
   end
+
+  # Where the pointer was when it last moved, or as the list opened.
+  @rest : {Float32, Float32}? = nil
 end
 
 class OptionRow < Widget
-  def initialize(@owner_dd : Dropdown, @index : Int32, @text : String)
+  # The pointer or the arrow keys are on it.
+  getter lit : Bool
+
+  def initialize(@owner_dd : Dropdown, @index : Int32, @text : String, @lit : Bool)
+  end
+
+  pub def lit=(v : Bool) : Nil
+    @lit = v
+    state_changed
   end
 
   pub def style_type : String
@@ -74,25 +120,34 @@ class OptionRow < Widget
     Size.new(c.measure(@text, s.font).w + s.padding.l + s.padding.r, s.height)
   end
 
-  # The background marks the row under the pointer or the keyboard's highlight;
-  # the chosen option's text is in the accent colour.
+  # The background marks the row; the chosen option's text is in the accent colour.
   pub def draw(c : Canvas) : Nil
     s = style
     f = s.font
-    s.paint_background(c, bounds.inset(2_f32), s.radius) if hovered || @owner_dd.highlight == @index
+    s.paint_background(c, bounds.inset(2_f32), s.radius) if @lit
     c.text(bounds.x + s.padding.l, bounds.y + (bounds.h - c.line_height(f)) / 2, @text, @owner_dd.selected == @index ? s.accent : s.color, f)
   end
 
-  # `:selected` is the chosen option.
+  # `:selected` is the chosen option; `:hover` the one the pointer or the arrow keys are on:
+  # they move one mark.
   pub def state_bits : UInt8
-    @owner_dd.selected == @index ? super | SELECTED : super
+    b = super & ~HOVER
+    b |= HOVER if @lit
+    b |= SELECTED if @owner_dd.selected == @index
+    b
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    (p = @owner_dd.popup) ? p.pointer_on(@index, x, y) : false
   end
 
   # Picks on release, like a button click.
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown
-      e.button.left?
+      return false unless e.button.left?
+      @owner_dd.mark(@index)
+      true
     when MouseUp
       @owner_dd.pick(@index, ui) if bounds.contains?(e.x, e.y)
       true
@@ -106,10 +161,22 @@ pub class Dropdown < Widget
   getter options : Array(String)
   getter selected : Int32
   property on_change : (Int32 -> Nil)?
-  # The option the keyboard would pick while the list is open.
+  # The marked option of the open list, which Enter picks.
   getter highlight : Int32 = 0
 
   def initialize(@options : Array(String), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
+  end
+
+  # The same text stays chosen where it is still there, else none is; on_change is not
+  # called. An open list shows the new ones.
+  pub def options=(o : Array(String)) : Nil
+    @selected = moved_option(@options, @selected, o)
+    @options = o
+    @highlight = @highlight.clamp(0, Math.max(o.size - 1, 0))
+    if p = @popup
+      p.refill
+    end
+    invalidate
   end
 
   # Does not call on_change (the app is the one setting it).
@@ -119,6 +186,10 @@ pub class Dropdown < Widget
   end
 
   pub def focusable? : Bool
+    true
+  end
+
+  pub def wants_letters? : Bool
     true
   end
 
@@ -169,6 +240,12 @@ pub class Dropdown < Widget
       return false unless e.button.left?
       open(ui)
       true
+    when TextInput
+      on = open?(ui)
+      if i = @typed.find(e.text, ui.now_ms, on ? @highlight : @selected, @options.size) { |k| @options[k] }
+        on ? move_highlight(i - @highlight) : choose(i)
+      end
+      true
     when KeyDown
       return false if @options.empty?
       if open?(ui)
@@ -214,11 +291,8 @@ pub class Dropdown < Widget
   pub def open(ui : Context) : Nil
     return if @options.empty? || open?(ui)
     @highlight = @selected < 0 ? 0 : (@selected >= @options.size ? @options.size - 1 : @selected)
-    rows = [] of Widget
-    @options.each_with_index { |o, i| rows << OptionRow.new(self, i, o) }
-    popup = Popup.new(self, rows)
+    popup = Popup.new(self)
     popup.owner = self
-    popup.show_row = @highlight
     @popup = popup
     ui.show_overlay(popup, bounds)
   end
@@ -226,13 +300,21 @@ pub class Dropdown < Widget
   def move_highlight(d : Int32) : Nil
     j = @highlight + d
     return if j < 0 || j >= @options.size
-    @highlight = j
-    invalidate
+    mark(j)
     # Only called while the list is open, so @popup is the one on screen.
     if p = @popup
       p.show_row = j
       p.invalidate
     end
+  end
+
+  # Marks option i of the open list; false if it is marked.
+  def mark(i : Int32) : Bool
+    return false if i == @highlight || !(p = @popup)
+    p.row(@highlight).lit = false
+    p.row(i).lit = true
+    @highlight = i
+    true
   end
 
   # Selects i if it is a different, valid option.
@@ -245,5 +327,11 @@ pub class Dropdown < Widget
     end
   end
 
+  # The list opened last.
+  def popup : Popup?
+    @popup
+  end
+
   @popup : Popup? = nil
+  @typed : TypeAhead = Kilim::TypeAhead::TypeAhead.new
 end

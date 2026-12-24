@@ -38,14 +38,14 @@ pub class Toggle < Checkbox
     # The default radius is a pill; corners never go past half the track's height.
     k = part_radius(tp.radius, th / 2)
     k = th / 2 if k > th / 2
-    tp.faded(c) { tp.paint_background(c, track, k) }
-    c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused
+    tp.faded(c) { tp.paint_box(c, track, k) }
+    c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused && s.border_color.a > 0
     kp = part_style("knob")
     # A knob fits in its track, and a tiny track has a knob of 0.
     kw = part_size(kp.width, th - 4).clamp(0_f32, Math.max(tw - 4, 0_f32))
     kh = part_size(kp.height, th - 4).clamp(0_f32, Math.max(th, 0_f32))
     x = checked ? track.x + tw - 2 - kw : track.x + 2
-    kp.faded(c) { kp.paint_background(c, Rect.new(x, track.y + (th - kh) / 2, kw, kh), part_radius(kp.radius, k > 2 ? k - 2 : 0_f32)) }
+    kp.faded(c) { kp.paint_box(c, Rect.new(x, track.y + (th - kh) / 2, kw, kh), part_radius(kp.radius, k > 2 ? k - 2 : 0_f32)) }
     return if text.empty?
     f = s.font
     c.text(track.x + tw + PADDING, bounds.y + (bounds.h - c.line_height(f)) / 2, text, s.color, f)

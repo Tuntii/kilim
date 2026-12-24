@@ -514,7 +514,7 @@ def value : Void**
     # get_IsReadOnly
     code(->(me : Face, to : Int32*) do
       s = element(me).spot
-      flag(to, s ? !s.enabled? || s.edit.nil? : true)
+      flag(to, s ? !s.enabled? || s.edit.nil? || s.read_only? : true)
     end),
   ])
 end

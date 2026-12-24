@@ -3,6 +3,7 @@
 
 module test/label_wrap_test
 
+import kilim/geom::{Size}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
@@ -10,7 +11,45 @@ import kilim/ui::{Ui}
 import kilim/label::{Label}
 import kilim/button::{Button}
 import kilim/canvas::{Font}
+import kilim/css::{Stylesheet}
 import kilim/testing::*
+
+# Counts how often a text is broken into lines: that takes the width of a space each time.
+class CountingCanvas < RecordCanvas
+  property breaks : Int32 = 0
+
+  pub def measure(s : String) : Size
+    @breaks += 1 if s == " "
+    super
+  end
+end
+
+# A label of two lines beside two buttons, which keep the row as high, and a button below.
+# Does something to the label, then takes the buttons away: the row has the label's height.
+def card(what : String, lines : Int32, &first : Label, Ui -> Nil) : Nil
+  l = Label.new("one\ntwo", wrap: true)
+  l.sizing = Sizing.fill
+  buttons = Box.new(Axis::Column, [Button.new("Edit"), Button.new("Delete")] of Widget)
+  buttons.sizing = Sizing.fixed(100_f32)
+  row = Box.new(Axis::Row, [l, buttons] of Widget)
+  below = Button.new("below")
+  ui = Ui.new(Box.new(Axis::Column, [row, below] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.frame
+  first.call(l, ui)
+  ui.frame
+  buttons.clear
+  ui.frame
+  expect_eq row.bounds.h, lines * 16_f32, "#{what}: the row is as high as the label's lines"
+  expect_eq below.bounds.y, lines * 16_f32, "#{what}: the button is below them"
+end
+
+# Labels twice as large.
+def larger(ui : Ui) : Nil
+  r = Stylesheet.parse("label { font-size: 30 }")
+  expect r.is_a?(Stylesheet), "the sheet"
+  ui.stylesheet = r if r.is_a?(Stylesheet)
+end
 
 def main : Int32
   # 8 px per character, 16 px per line. 100 px fits 12 characters.
@@ -73,6 +112,39 @@ def main : Int32
     expect x + 8_f32 <= sl.bounds.x + sl.bounds.w, "#{s} ends inside the label"
   end
   expect_eq sl.bounds.h, 48_f32, "three lines: \"aa bb \", \"cc dd \", \"ee ff\""
+
+  # test_height_after_a_change: what held the row up goes away later.
+  card("nothing before", 2) { nil }
+  card("a new text", 2) { |l, _ui| l.text = "three\nfour" }
+  card("a longer text", 3) { |l, _ui| l.text = "three\nfour\nfive" }
+  card("a shorter text", 1) { |l, _ui| l.text = "three" }
+  card("another screen", 2) { |_l, ui| ui.drop_caches }
+  card("the font it has", 2) { |l, _ui| l.font = Font.new }
+  card("a larger font", 4) { |l, _ui| l.font = Font.new(30_f32) }
+  card("a larger font from the sheet", 4) { |_l, ui| larger(ui) }
+  card("wrap off and on", 2) { |l, _ui| l.wrap = false; l.wrap = true; nil }
+  card("no text for a moment", 2) { |l, ui| l.text = ""; ui.frame; l.text = "a\nb"; nil }
+
+  # test_height_before_layout: a new text asks for the height it has at the width there is.
+  cc = CountingCanvas.new
+  l5 = Label.new("", wrap: true)
+  ui5 = Ui.new(Box.new(Axis::Column, [l5] of Widget), cc, MemoryClipboard.new)
+  ui5.resize(100_f32, 300_f32)
+  expect_eq l5.cached_preferred(cc).h, 16_f32, "one line before there is a width"
+  ui5.frame
+  expect_eq l5.bounds.h, 16_f32, "and one without a text"
+  cc.breaks = 0
+  l5.text = text
+  expect_eq l5.cached_preferred(cc).h, 64_f32, "four lines"
+  ui5.frame
+  expect_eq l5.bounds.h, 64_f32, "which it gets"
+  expect_eq cc.breaks, 1, "the text is broken once for all of that"
+  l5.text = text
+  expect !ui5.needs_frame?, "the text it has is no change"
+  ui5.resize(200_f32, 300_f32)
+  ui5.frame
+  expect_eq l5.bounds.h, 32_f32, "another width: two lines"
+  expect_eq cc.breaks, 2, "broken once more"
 
   puts "label wrap ok"
   0

@@ -13,13 +13,13 @@ import std/list::{List}
 import std/mutex::{Mutex}
 import std/static_array
 import kilim/win32::*
+import kilim/win_com::{create_object}
 import kilim/inbox::{Inbox}
 import kilim/file_dialog::{FileAsk, FileRequest}
 
 @[Link("ole32")]
 lib ::LibOle
   fun CoInitializeEx(reserved : Void*, flags : UInt32) : Int32
-  fun CoCreateInstance(clsid : LibD2D::Guid*, outer : Void*, ctx : UInt32, iid : LibD2D::Guid*, out : Void**) : Int32
   fun CoTaskMemFree(p : Void*) : Void
 end
 
@@ -38,7 +38,6 @@ end
 
 # COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
 STA = 0x6_u32
-CLSCTX_INPROC_SERVER = 1_u32
 # HRESULT_FROM_WIN32(ERROR_CANCELLED)
 CANCELLED = -2147023673
 SIGDN_FILESYSPATH = 0x80058000_u32
@@ -142,7 +141,7 @@ def show(owner : UInt64, r : FileRequest) : FileReply
   clsid = r.ask.save? ? save : open
   iid = r.ask.save? ? save_iid : open_iid
   dialog = null
-  hr = LibOle.CoCreateInstance(pointerof(clsid), null, CLSCTX_INPROC_SERVER, pointerof(iid), pointerof(dialog))
+  hr = create_object(clsid, iid, pointerof(dialog))
   reply = hr < 0 ? failed("CoCreateInstance", hr) : ask(dialog, Pointer(Void).new(owner), r)
   release(dialog)
   reply

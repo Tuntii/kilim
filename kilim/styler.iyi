@@ -12,6 +12,7 @@ import kilim/css::*
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors}
 import kilim/widget::{Widget}
+import kilim/report::{Report}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
 class Entry
@@ -55,13 +56,22 @@ pub class Styler
   pub def sheet=(s : Stylesheet?) : Nil
     @app = s
     rebuild
+    read_palette
   end
+
+  # As set, without what the app's sheet changes of it.
+  getter palette : Palette
 
   # The palette whose colours the variables hold. Call stale_all on the trees after.
   pub def palette=(p : Palette) : Nil
     @palette = p
     rebuild
+    read_palette
   end
+
+  # The palette with the colours that the app's sheet sets by its names (`accent = #e11d48`):
+  # what no rule paints, such as the window itself, is painted in these.
+  getter sheet_palette : Palette = Palette.light
 
   # Marks every widget under root (overlays included through their own roots) stale.
   pub def stale_all(root : Widget) : Nil
@@ -95,6 +105,9 @@ pub class Styler
     @started = [] of {Widget, Style}
     s
   end
+
+  # The open popup: rules see it below its owner, which does not list it as a child.
+  property popup : Widget? = nil
 
   # How many widgets the resolver looked at (resolved or passed through).
   getter visits : Int32 = 0
@@ -133,7 +146,12 @@ pub class Styler
     queued = w.take_style_kids
     return unless redo_kids || w.style_below?
     w.style_below = false
-    w.children.each { |k| walk(k, true, quiet) } if redo_kids
+    if redo_kids
+      w.children.each { |k| walk(k, true, quiet) }
+      if (o = @popup) && o.owner == w
+        walk(o, true, quiet)
+      end
+    end
     return unless q = queued
     # The queue may hold widgets that moved away since, children already walked above,
     # and overlays this widget opened (their parent is nil, their owner is w).
@@ -175,7 +193,15 @@ pub class Styler
     s = parent.inherit
     matched.each { |m| m.rule.decls.each { |d| apply(s, d) } }
     # A widget's own declarations make its style its own: not shared, not kept.
-    w.inline_decls.each { |d| apply(s, d) }
+    w.inline_decls.each do |d|
+      @vars.missing = nil
+      apply(s, d)
+      {% unless flag?(:release) %}
+        if (n = @vars.missing) && !@unknown.includes?(n)
+          @unknown << n
+        end
+      {% end %}
+    end
     # One object per distinct style, so equal styles are shared.
     ck = s.content_key
     if c = @interned[ck]?
@@ -185,6 +211,27 @@ pub class Styler
     end
     @cache[key] = {parent, s} unless own
     s
+  end
+
+  # Has a widget's own style read a variable that held nothing? Not known in a release build.
+  pub def untold? : Bool
+    @told < @unknown.size
+  end
+
+  # Tells the app's author of these, each once, but for those that the app's sheet defines
+  # (for the other palette, or by now). Returns the ones it told of.
+  pub def tell_unknown : Array(String)
+    names = @unknown[@told..]
+    @told = @unknown.size
+    if a = @app
+      names = names.reject { |n| a.vars.any? { |d| d.name == n } }
+    end
+    names.each do |n|
+      text = unknown_variable(n)
+      Report.style_error(text)
+      STDERR.puts "kilim: style: #{text}"
+    end
+    names
   end
 
   # The styles of w's parts, from the part rules and w's own style ws. A plain part's
@@ -310,22 +357,11 @@ pub class Styler
     s.radius = -1_f32
     s.padding = Insets.new(-1_f32, -1_f32, -1_f32, -1_f32)
     unless use.empty?
-      @vars.widget = widget_values(ws)
-      @part_of = ws
+      @vars.widget = ws
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }
       @vars.widget = nil
-      @part_of = nil
     end
     keep ? intern(s) : s
-  end
-
-  # What widget(<property>) reads: the widget's resolved values.
-  def widget_values(ws : Style) : Hash(Prop, Color | Float32)
-    {Prop::Background => ws.background, Prop::Color => ws.color, Prop::BorderColor => ws.border_color,
-     Prop::AccentColor => ws.accent, Prop::MutedColor => ws.muted, Prop::Radius => ws.radius,
-     Prop::Gap => ws.gap, Prop::FontSize => ws.font_size, Prop::Height => ws.height,
-     Prop::MinWidth => ws.min_width, Prop::BorderWidth => ws.border_width, Prop::Width => ws.width,
-     Prop::LetterSpacing => ws.letter_spacing, Prop::LineHeight => ws.line_height} of Prop => Color | Float32
   end
 
   def intern(s : Style) : Style
@@ -407,12 +443,7 @@ pub class Styler
     v = d.values
     case d.prop
     when Prop::Background
-      if (ge = v[0]).is_a?(GradientExpr)
-        if g = ge.gradient(@vars)
-          s.gradient = g
-          s.background = g.stops[0].color
-        end
-      elsif (ve = v[0]).is_a?(VarExpr) && (g = @vars.gradient(ve.name))
+      if g = v[0].gradient(@vars)
         s.gradient = g
         s.background = g.stops[0].color
       elsif c = v[0].color(@vars)
@@ -497,6 +528,10 @@ pub class Styler
       if (e = v[0]).is_a?(IdentExpr)
         s.text_align = (TEXT_ALIGNS.index(e.name) || 0).to_u8
       end
+    when Prop::TextDecoration
+      if (e = v[0]).is_a?(IdentExpr)
+        s.struck = e.name == "line-through"
+      end
     when Prop::Opacity
       if n = v[0].number(@vars)
         s.opacity = n.clamp(0_f32, 1_f32)
@@ -515,8 +550,9 @@ pub class Styler
         s.border_width = Math.max(Math.max(n.t, n.r), Math.max(n.b, n.l))
       end
     when Prop::Border
-      n = v[0].number(@vars)
-      c = v[1].color(@vars)
+      # Of two variables only their values tell which is the width.
+      n = v[0].number(@vars) || v[1].number(@vars)
+      c = v[1].color(@vars) || v[0].color(@vars)
       if n && c
         s.border_width = n.clamp(0_f32, 100_f32)
         s.border_sides = nil
@@ -579,7 +615,7 @@ pub class Styler
   # The part's widget when the value is only widget(p): the part then takes all four
   # of what the widget has, not one number.
   def whole(v : Array(Expr), p : Prop) : Style?
-    v.size == 1 && (e = v[0]).is_a?(WidgetExpr) && e.property == p ? @part_of : nil
+    v.size == 1 && (e = v[0]).is_a?(WidgetExpr) && e.property == p ? @vars.widget : nil
   end
 
   # Empties the tables of resolved styles; widgets keep the ones they have.
@@ -613,39 +649,54 @@ pub class Styler
      "on-accent" => p.on_accent, "button-bg" => p.button_bg, "button-hover" => p.button_hover,
      "button-pressed" => p.button_pressed, "focus-ring" => p.focus_ring, "scrollbar" => p.scrollbar,
      "popup-bg" => p.popup_bg, "row-selected" => p.row_selected, "row-hover" => p.row_hover,
-     "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set_color(k, c) }
-    v.set_num("radius", p.radius)
+     "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set(k, c) }
+    v.set("radius", p.radius)
     # What a tree's top widget inherits: the palette's text colours.
     top = Style.new
     top.color = p.fg
     top.muted = p.muted
     top.accent = p.accent
     @top = top
-    # The app's variables first, so the default sheet's derived ones (--accent-hover,
-    # --pill, ...) follow an app that sets --accent or --radius; then the app's again,
-    # so its own can build on the derived ones.
+    # All are declared before any is worked out, so the default sheet's derived ones
+    # (--accent-hover, --pill, ...) follow an app that sets --accent or --radius, and the
+    # app's can build on the derived ones.
+    declare(v, @base_sheet)
     if a = @app
-      define(v, a)
+      declare(v, a)
     end
-    define(v, @base_sheet)
-    if a = @app
-      define(v, a)
-    end
+    v.settle
     @vars = v
   end
 
-  def define(v : Vars, s : Stylesheet) : Nil
+  # The palette as its names stand after the app's sheet. Not in rebuild, for the size of
+  # programs that set neither.
+  def read_palette : Nil
+    p = @palette
+    if (a = @app) && a.vars.any? { |d| PALETTE_VARS.includes?(d.name) }
+      c = ->(name : String, was : Color) { (x = @vars.value(name)).is_a?(Color) ? x : was }
+      r = @vars.value("radius")
+      bg = c.call("bg", p.bg)
+      # The window is drawn over what it showed before: a bg one can see through is laid on
+      # the palette's.
+      bg = p.bg.mix(Color.new(bg.r, bg.g, bg.b), bg.a / 255_f32)
+      p = Palette.new(p.dark, bg, c.call("fg", p.fg), c.call("muted", p.muted), c.call("border", p.border),
+        c.call("accent", p.accent), c.call("on-accent", p.on_accent), c.call("button-bg", p.button_bg),
+        c.call("button-hover", p.button_hover), c.call("button-pressed", p.button_pressed), c.call("focus-ring", p.focus_ring),
+        c.call("scrollbar", p.scrollbar), c.call("popup-bg", p.popup_bg), c.call("row-selected", p.row_selected),
+        c.call("selection", p.selection), c.call("scrim", p.scrim), c.call("row-hover", p.row_hover),
+        r.is_a?(Float32) ? Math.max(r, 0_f32) : p.radius)
+      @top.color = p.fg
+      @top.muted = p.muted
+      @top.accent = p.accent
+    end
+    @sheet_palette = p
+  end
+
+  # The sheet's variables that fit the palette, over the ones before.
+  def declare(v : Vars, s : Stylesheet) : Nil
     s.vars.each do |d|
       next if (d.scheme == 1_u8 && @palette.dark) || (d.scheme == 2_u8 && !@palette.dark)
-      if (ge = d.value).is_a?(GradientExpr)
-        if g = ge.gradient(v)
-          v.set_gradient(d.name, g)
-        end
-      elsif c = d.value.color(v)
-        v.set_color(d.name, c)
-      elsif n = d.value.number(v)
-        v.set_num(d.name, n)
-      end
+      v.declare(d.name, d.value)
     end
   end
 
@@ -687,8 +738,6 @@ pub class Styler
   @app : Stylesheet?
   @palette : Palette
   @vars : Vars
-  # The style of the widget whose part is being resolved.
-  @part_of : Style? = nil
   @index : Hash(String, Array(Entry))
   # Part rules by part name; the part maps shared by widgets that resolve alike.
   @part_by_name = {} of String => Array(Entry)
@@ -710,6 +759,9 @@ pub class Styler
   # How many of the default sheet's rules are in.
   @base_rules : Int32 = 0
   @changed : Bool = false
+  # The variables of widgets' own styles that held nothing, and how many were told of.
+  @unknown = [] of String
+  @told : Int32 = 0
   @top : Style = Style.new
   @started = [] of {Widget, Style}
 end

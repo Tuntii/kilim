@@ -22,7 +22,7 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/win_file_dialog::{WinFileDialog, FileReply}
 import kilim/theme::*
@@ -62,6 +62,12 @@ CLASS_NAME = wide("kilim")
 # one takes up to 200 ms of CPU on a real card.
 ATTACH_RETRY_MS = 1000
 
+# The id of the window's own WM_TIMER (see `turn`), one no app is likely to use.
+TURN_TIMER = 0x6B696C696D_u64
+
+# How often it comes: the shortest time Windows takes.
+TURN_MS = 10_u32
+
 # The system cursor of each Cursor, in its order: arrow, hand, I-beam, cross, size-all, no, size-WE, size-NS.
 CURSOR_IDS = [32512_u64, 32649_u64, 32513_u64, 32515_u64, 32646_u64, 32648_u64, 32644_u64, 32645_u64]
 
@@ -88,7 +94,9 @@ pub class WinWindow
   # each frame starts fully transparent, and what is drawn blends with what is behind
   # it, anti-aliased edges and shadows included. The pointer passes through pixels
   # nothing painted.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  #
+  # app_id is for Linux: Windows tells apps apart by their program file.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     @transparent = transparent
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -97,23 +105,36 @@ pub class WinWindow
     @ui = Ui.new(root, @canvas, @clipboard)
     @ui.opener = ->(url : String) { browse(url) }
     @ui.transparent = transparent
+    # Until WM_SETFOCUS: the window may open hidden, or behind the one the user is in.
+    @ui.active = false
     @handle = null
     @msg = LibWin::Msg.new
     @quit = false
     @running = false
     @closed = false
+    @size = {0, 0}
     @attach_at = 0_i64
     @text_input = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
+    @loops = 0
+    @turning = false
     @file_replies = nil
     @file_dialog = nil
+    @before_full = nil.as(LibWin::WindowPlacement?)
+    @full_style = 0_i64
     @high_surrogate = 0_u16
     @hook = nil
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
     @cursor = Cursor::Default
     @tracking = false
+    @clicks = 0
+    @press_with = MouseButton::Left
+    @press_time = 0
+    @press_px = 0
+    @press_py = 0
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
@@ -164,13 +185,117 @@ pub class WinWindow
     @canvas.set_density(d)
     LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
     LibWin.ShowWindow(@handle, SW_SHOWNORMAL) if show
+    read_settings
     relayout
   end
 
   # Shows the window (restored if it was minimized). Its first frame is drawn from the
   # WM_PAINT this sends.
   pub def show : Nil
-    LibWin.ShowWindow(@handle, SW_SHOWNORMAL)
+    # SW_SHOWNORMAL would make a maximized window small.
+    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? SW_SHOW : SW_RESTORE)
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, in the system's own units: pixels
+  # here. (Logical units differ from one screen to the next.)
+  pub def position : Tuple(Int32, Int32)
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(@handle, pointerof(r))
+    {r.left, r.top}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized, minimized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return unless free?
+    r = LibWin::RectI.new
+    r.right = (width * density).round.to_i
+    r.bottom = (height * density).round.to_i
+    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE).unsafe_to_u32
+    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, @transparent ? WS_EX_LAYERED : 0_u32, LibWin.GetDpiForWindow(@handle))
+    LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  end
+
+  # To x, y, as `position` has them; not where no screen is (any more), nor while it is
+  # maximized, minimized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return unless free?
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(@handle, pointerof(r))
+    r.right += x - r.left
+    r.bottom += y - r.top
+    r.left = x
+    r.top = y
+    return if LibWin.MonitorFromRect(pointerof(r), 0_u32).address == 0
+    LibWin.SetWindowPos(@handle, null, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+  end
+
+  def free? : Bool
+    !maximized? && !fullscreen? && LibWin.IsIconic(@handle) == 0
+  end
+
+  # As large as the screen has room for, as the button in the title bar does it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    LibWin.ShowWindow(@handle, SW_MAXIMIZE) unless fullscreen?
+  end
+
+  pub def maximized? : Bool
+    LibWin.IsZoomed(@handle) != 0
+  end
+
+  pub def fullscreen? : Bool
+    !@before_full.nil?
+  end
+
+  # The whole screen, without a frame; false brings the window back as it was.
+  pub def fullscreen=(on : Bool) : Nil
+    return if on == fullscreen?
+    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE)
+    if back = @before_full
+      p = back
+      @before_full = nil
+      # Shown or hidden as it is now.
+      LibWin.SetWindowLongPtrW(@handle, GWL_STYLE, (@full_style & ~WS_VISIBLE) | (style & WS_VISIBLE))
+      p.show_cmd = SW_HIDE.to_u32 unless visible?
+      LibWin.SetWindowPlacement(@handle, pointerof(p))
+      LibWin.SetWindowPos(@handle, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    else
+      now = LibWin::WindowPlacement.new
+      now.length = sizeof(LibWin::WindowPlacement).to_u32
+      LibWin.GetWindowPlacement(@handle, pointerof(now))
+      m = LibWin::MonitorInfo.new
+      m.cb_size = sizeof(LibWin::MonitorInfo).to_u32
+      # 2: the nearest one.
+      return if LibWin.GetMonitorInfoW(LibWin.MonitorFromWindow(@handle, 2_u32), pointerof(m)) == 0
+      @before_full = now
+      @full_style = style
+      LibWin.SetWindowLongPtrW(@handle, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW.to_i64)
+      r = m.monitor
+      LibWin.SetWindowPos(@handle, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_FRAMECHANGED)
+    end
+  end
+
+  # What the user has set for motion, the wheel and the caret.
+  def read_settings : Nil
+    on = 1_i32
+    LibWin.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0_u32, pointerof(on).as(Void*), 0_u32)
+    @ui.system_animations = on != 0
+    lines = 3_u32
+    LibWin.SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0_u32, pointerof(lines).as(Void*), 0_u32)
+    # WHEEL_PAGESCROLL is the largest UInt32.
+    @ui.wheel_lines = lines == INFINITE ? -1_f32 : lines.to_f32
+    ms = LibWin.GetCaretBlinkTime
+    @pacer.blink_ms = ms == INFINITE ? 0 : ms == 0 ? BLINK_MS : ms.to_i32
   end
 
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
@@ -216,22 +341,30 @@ pub class WinWindow
 
   # Waits for and handles messages until closed, then closes.
   pub def run : Nil
+    # Closed before: no message would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     LibWinmm.timeBeginPeriod(1_u32)
     @running = true
+    # Another window's loop may have taken the wakes of what was sent before.
+    @more = true
     until @quit
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
+      wait = 0 if @more
       timeout = wait < 0 ? INFINITE : wait.to_u32
       idle = LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, idle)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
       @pacer.timers.fire(now)
       drain
       deliver
       present
       tell_reader
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
     @running = false
     LibWinmm.timeEndPeriod(1_u32)
     close
@@ -246,6 +379,25 @@ pub class WinWindow
     deliver
     present
     tell_reader
+  end
+
+  # A pass of the loop while Windows runs one of its own: timers, inboxes and a frame. The
+  # messages are left to that loop.
+  def turn : Nil
+    # A handler of the last pass is still busy, in a message box say.
+    return if @turning
+    @turning = true
+    unless @quit
+      now = clock_ms
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
+      @pacer.timers.fire(now)
+      deliver
+      present
+      tell_reader
+    end
+    @turning = false
+    # The window closes: Windows' loop has to end for `run` to go on.
+    LibWin.SendMessageW(@handle, WM_CANCELMODE, 0_u64, 0_i64) if @quit
   end
 
   # A screen reader hears where the user is now, and what changed there.
@@ -269,20 +421,23 @@ pub class WinWindow
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each wakes the loop, which hands it to the
-  # handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
+  # An inbox other threads send T values to; a send wakes the loop, which hands the value to
+  # the handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
   # Share values, so it cannot touch this window or its widgets; it captures the
   # (Share) inbox, and the handler, which never leaves this thread, may.
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     hwnd = @handle.address
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| LibWin.PostMessageW(Pointer(Void).new(hwnd), WM_APP, 0_u64, 0_i64); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
+  # After any handler the loop looks once more before it waits: a message box takes the wakes
+  # that come while it is open.
   def deliver : Nil
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -314,10 +469,12 @@ pub class WinWindow
   end
 
   # Redraws the whole window into a bitmap and saves it as a BMP; returns the pixels
-  # (0xFFRRGGBB, client size, rows top to bottom).
+  # (0xFFRRGGBB, client size, rows top to bottom). Of a minimized window it is the size it
+  # had; of one with nothing under its title bar there is no picture and no pixel.
   pub def screenshot(path : String) : Array(UInt32)
     relayout
     pw, ph = client_size
+    return [] of UInt32 if pw == 0 || ph == 0
     pixels = @canvas.capture(path, pw, ph) { @ui.frame; nil }
     relayout
     present
@@ -328,6 +485,18 @@ pub class WinWindow
   # `close` does not ask.
   pub def on_close(&fn : -> Bool) : Nil
     @on_close = fn
+  end
+
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
   end
 
   def may_close? : Bool
@@ -356,7 +525,9 @@ pub class WinWindow
     LibWin.DestroyWindow(@handle)
   end
 
-  def press(hwnd : Void*, e : MouseDown) : Nil
+  # again: Windows calls it a second click.
+  def press(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64, again : Bool) : Nil
+    e = MouseDown.new(lx(lp), ly(lp), button(msg), count_click(msg, lp, again), mouse_mods(wp))
     # Captured so the release arrives even outside the window.
     LibWin.SetCapture(hwnd)
     @ui.dispatch e
@@ -364,9 +535,52 @@ pub class WinWindow
     @ui.mouse_lost unless LibWin.GetCapture.address == hwnd.address
   end
 
+  # Which click in a row it is. Windows tells only every second one apart: the third comes as
+  # a first, the fourth as a second.
+  def count_click(msg : UInt32, lp : Int64, again : Bool) : Int32
+    x = lo16(lp)
+    y = hi16(lp)
+    b = button(msg)
+    now = LibWin.GetMessageTime
+    # &-: the clock starts over after 49 days.
+    d = now &- @press_time
+    soon = d >= 0 && d <= LibWin.GetDoubleClickTime.to_i
+    near = (x - @press_px).abs <= LibWin.GetSystemMetrics(SM_CXDOUBLECLK) // 2 && (y - @press_py).abs <= LibWin.GetSystemMetrics(SM_CYDOUBLECLK) // 2
+    on = b == @press_with && soon && near
+    @clicks = on && (again || @clicks > 1) ? @clicks + 1 : again ? 2 : 1
+    @press_with = b
+    @press_time = now
+    @press_px = x
+    @press_py = y
+    @clicks
+  end
+
+  # The keys held, as a mouse message tells them: MK_SHIFT 4 and MK_CONTROL 8.
+  def mouse_mods(wp : UInt64) : Mods
+    prim = wp & 8_u64 != 0
+    Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
+  end
+
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
   # frame, moving the window), which is why resizing redraws from here.
   def message(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int64
+    # While the user moves or sizes the window, or is in its menu, Windows runs a loop of its
+    # own, and a timer makes the passes `run` cannot. A handler may open a menu inside such a
+    # loop, hence the count. Not left to the hook: an app that handles the end of a move would
+    # keep the timer going for good.
+    case msg
+    when WM_ENTERSIZEMOVE, WM_ENTERMENULOOP
+      @loops += 1
+      LibWin.SetTimer(hwnd, TURN_TIMER, TURN_MS, null)
+    when WM_EXITSIZEMOVE, WM_EXITMENULOOP
+      @loops -= 1
+      LibWin.KillTimer(hwnd, TURN_TIMER) if @loops == 0
+    when WM_TIMER
+      if wp == TURN_TIMER
+        turn
+        return 0_i64
+      end
+    end
     if h = @hook
       return 0_i64 if h.call(msg, wp, lp)
     end
@@ -390,8 +604,18 @@ pub class WinWindow
       return 0_i64
     when WM_SIZE
       redraw unless wp == SIZE_MINIMIZED
+      # Windows sends its WM_TIMER only when no mouse move waits, and a quick mouse sizing the
+      # window leaves no such moment.
+      turn if @loops > 0
+      return 0_i64
+    when WM_SETFOCUS, WM_KILLFOCUS
+      @ui.active = msg == WM_SETFOCUS
+    when WM_ENDSESSION
+      # 0: something else kept the session open.
+      ending if wp != 0
       return 0_i64
     when WM_SETTINGCHANGE
+      read_settings
       if w = @dark_watch
         w.now(system_dark?)
       end
@@ -404,7 +628,10 @@ pub class WinWindow
     when WM_DPICHANGED
       @canvas.set_density((wp & 0xFFFF_u64).to_f32 / 96_f32)
       r = Pointer(LibWin::RectI).new(lp.unsafe_to_u64).value
+      was = @size
       LibWin.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE)
+      # A window that keeps its size in pixels, a maximized one say, gets no WM_SIZE.
+      redraw if @size == was
       return 0_i64
     when WM_MOUSEMOVE
       track_leave unless @tracking
@@ -415,11 +642,11 @@ pub class WinWindow
       @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
-      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg)))
+      press(hwnd, msg, wp, lp, false)
       return 0_i64
     when WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK
       # CS_DBLCLKS: the second press of a double-click, in place of its BUTTONDOWN.
-      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg), 2))
+      press(hwnd, msg, wp, lp, true)
       return 0_i64
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
       # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
@@ -437,10 +664,7 @@ pub class WinWindow
       p.x = lo16(lp)
       p.y = hi16(lp)
       LibWin.ScreenToClient(hwnd, pointerof(p))
-      # MK_SHIFT 4 and MK_CONTROL 8: the keys when it turned.
-      prim = wp & 8_u64 != 0
-      mods = Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
-      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mods)
+      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mouse_mods(wp))
       return 0_i64
     when WM_KEYDOWN, WM_SYSKEYDOWN
       shift = LibWin.GetKeyState(VK_SHIFT) < 0
@@ -489,7 +713,7 @@ pub class WinWindow
     # Control characters (Backspace, Tab, Enter, Esc, Ctrl+letter) are keys, not text;
     # without a text field focused nothing is typed.
     return if u < 0x20_u16 || u == 0x7F_u16
-    return unless @ui.wants_text_input?
+    return unless @ui.types?
     return if primary_down?
     # IME commits arrive here without a WM_KEYDOWN of their own.
     @pacer.restart_blink(clock_ms)
@@ -626,17 +850,25 @@ pub class WinWindow
     @ui.resize(pw / d, ph / d)
   end
 
+  # The client area in pixels. A minimized window has none: the size it had.
   def client_size : Tuple(Int32, Int32)
-    r = LibWin::RectI.new
-    LibWin.GetClientRect(@handle, pointerof(r))
-    {r.right - r.left, r.bottom - r.top}
+    if LibWin.IsIconic(@handle) == 0
+      r = LibWin::RectI.new
+      LibWin.GetClientRect(@handle, pointerof(r))
+      @size = {r.right - r.left, r.bottom - r.top}
+    end
+    @size
   end
 
+  # Handles the messages that wait. While `run` runs, for SLICE_MS: a stream of them must not
+  # keep the loop from the rest of its pass.
   def drain : Nil
+    stop = clock_ms + SLICE_MS
     while !@quit && LibWin.PeekMessageW(pointerof(@msg), null, 0_u32, 0_u32, PM_REMOVE) != 0
       @quit = true if @msg.message == WM_QUIT
       LibWin.TranslateMessage(pointerof(@msg))
       LibWin.DispatchMessageW(pointerof(@msg))
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -692,13 +924,21 @@ pub class WinWindow
   @quit : Bool
   @running : Bool
   @closed : Bool
+  # The client area as client_size last saw it.
+  @size : Tuple(Int32, Int32)
   # No device is made before this (clock_ms); see attach_later.
   @attach_at : Int64
   @text_input : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
+  # How many loops of Windows' own the window is in, and whether it is in `turn`.
+  @loops : Int32
+  @turning : Bool
   # Made with the first file dialog.
   @file_replies : Inbox(FileReply)?
   @file_dialog : WinFileDialog?
@@ -721,9 +961,19 @@ pub class WinClipboard < Clipboard
   # The owner window: with no owner, SetClipboardData fails after EmptyClipboard.
   property hwnd : Void* = Pointer(Void).new(0_u64)
 
-  # Empty when the clipboard holds no text or another program has it open.
+  # One program at a time has the clipboard open, and clipboard managers and remote desktops
+  # open it for a moment after each change.
+  def open? : Bool
+    10.times do
+      return true if LibWin.OpenClipboard(@hwnd) != 0
+      LibWin.Sleep(10_u32)
+    end
+    false
+  end
+
+  # Empty when the clipboard holds no text or another program keeps it open.
   pub def get : String
-    return "" if LibWin.OpenClipboard(@hwnd) == 0
+    return "" unless open?
     s = ""
     mem = LibWin.GetClipboardData(CF_UNICODETEXT)
     if mem.address != 0
@@ -734,11 +984,12 @@ pub class WinClipboard < Clipboard
       end
     end
     LibWin.CloseClipboard
-    s
+    s.gsub("\r\n", "\n")
   end
 
+  # A line ends in "\r\n" there: with "\n" alone, Windows' own fields show several as one.
   pub def set(s : String) : Bool
-    w = wide(s)
+    w = wide(s.gsub("\r\n", "\n").gsub("\n", "\r\n"))
     mem = LibWin.GlobalAlloc(GMEM_MOVEABLE, (w.size * 2).to_u64)
     return false if mem.address == 0
     p = LibWin.GlobalLock(mem)
@@ -749,7 +1000,7 @@ pub class WinClipboard < Clipboard
     dst = p.as(UInt16*)
     w.each_with_index { |u, i| dst[i] = u }
     LibWin.GlobalUnlock(mem)
-    if LibWin.OpenClipboard(@hwnd) == 0
+    unless open?
       LibWin.GlobalFree(mem)
       return false
     end

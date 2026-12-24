@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -30,6 +30,7 @@ import kilim/canvas::{Color, Font, Face}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -186,6 +187,9 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == win.canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{win.canvas.measure("Merhaba")}") unless broken == win.canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == win.canvas.measure("Merhaba")
   fail("the hint is #{hint.bounds.h} high, expected two lines (#{2 * title.bounds.h})") unless hint.bounds.h >= 2 * title.bounds.h
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
 
@@ -206,6 +210,12 @@ def main : Int32
   win.step
   fail("a repeated Enter clicked (counter #{n.n}, expected 3)") unless n.n == 3
   puts "click and keys: ok"
+
+  # AppKit tells the window whether it has the keyboard.
+  {"windowDidResignKey:" => false, "windowDidBecomeKey:" => true}.each do |name, on|
+    send(send(win.handle, "delegate"), name, null)
+    fail("after #{name} the window is#{on ? " not" : ""} active") unless win.ui.active == on
+  end
 
   # Shortcuts: Cmd+N injected; a posted plain q (kVK_ANSI_Q = 12) proves the letter mapping.
   hits = Counter.new
@@ -602,8 +612,7 @@ def main : Int32
   fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 5
   puts "inbox wake: #{took} ms, #{passes} loop passes while idle"
 
-  closer.send("late")
-  results.send("late")
+  fail("a closed window took a value") if closer.send("late") || results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
 
   # A window can start hidden; show and hide toggle it.
@@ -636,8 +645,9 @@ def main : Int32
   cw.run
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
+  run_closed
 
-  if why = restless_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
 
@@ -645,6 +655,12 @@ def main : Int32
   ink = CgCanvas.new
   ink.resize(240, 120)
   wrong = ink_off(ink) do |paint|
+    ink.begin_frame
+    paint.call
+    ink.end_frame
+    ink.pixels
+  end
+  wrong ||= images_off(ink) do |paint|
     ink.begin_frame
     paint.call
     ink.end_frame
@@ -692,6 +708,22 @@ def main : Int32
   fail("the button stays pressed although none is down") if held.pressed || pw.ui.captured
   pw.close
   puts "lost press: ok"
+
+  # Size and place, zoomed, and Quit.
+  wrong = wrong_place { nil }
+  fail(wrong) if wrong
+  zw = Window.new("smoke states", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  zw.step
+  zw.maximize
+  zw.step
+  fail("maximized it is #{zw.size}") unless zw.maximized? && zw.size[0] > 600
+  ends = 0
+  zw.on_end { ends += 1; nil }
+  msg(Proc(Void*, Void*, Void*, Void*, Nil)).call(send(cls("NSNotificationCenter"), "defaultCenter"), sel("postNotificationName:object:"),
+    nsstring("NSApplicationWillTerminateNotification"), null)
+  fail("on_end ran #{ends} times for Quit") unless ends == 1
+  zw.close
+  puts "size, place, quit: ok"
   puts "smoke ok"
   0
 end

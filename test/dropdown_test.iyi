@@ -3,6 +3,8 @@
 module test/dropdown_test
 
 import kilim/geom::{Rect, Size}
+import kilim/canvas::{Color}
+import kilim/css::{Stylesheet}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
@@ -37,6 +39,39 @@ end
 
 def key(ui : Ui, k : Key) : Nil
   ui.dispatch KeyDown.new(k, Mods.new)
+end
+
+# n options, the first chosen, in a window of 300 x 200 with the list open.
+def opened(n : Int32, log : Log) : Tuple(Dropdown, Ui, RecordCanvas)
+  d = Dropdown.new((0...n).map { |i| "option #{i}" }, 0, ->(i : Int32) { log.picks << i; nil })
+  c = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [d] of Widget), c, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  click(ui, d)
+  ui.frame
+  {d, ui, c}
+end
+
+# The options with a mark behind them, once the next frame is drawn.
+def marked(ui : Ui, c : RecordCanvas) : Array(String)
+  c.calls.clear
+  ui.repaint_all
+  ui.frame
+  found = [] of String
+  c.calls.each_with_index do |s, i|
+    t = c.calls[i + 1]? || ""
+    found << t.split(',').last if s.starts_with?("rfill") && s.includes?(",26.0 ") && t.starts_with?("text")
+  end
+  found
+end
+
+# The middle of row i of the open list, as it is scrolled now.
+def on_row(ui : Ui, i : Int32) : Tuple(Float32, Float32)
+  o = ui.overlay
+  return {0_f32, 0_f32} unless o
+  b = o.children[0].children[i].bounds
+  {b.x + 40, b.y + 15}
 end
 
 def main : Int32
@@ -131,6 +166,58 @@ def main : Int32
   key(ui, Key::Home)
   expect_eq d.highlight, 0, "and to the first"
   key(ui, Key::Enter)
+
+  # the pointer and the keys move one mark, and Enter picks what it is on
+  log = Log.new
+  d, ui, c = opened(3, log)
+  expect_eq marked(ui, c), ["option 0"], "the chosen one as the list opens"
+  x, y = on_row(ui, 2)
+  ui.dispatch MouseMove.new(x, y)
+  expect_eq({marked(ui, c), d.highlight}, {["option 2"], 2}, "the one under the pointer")
+  key(ui, Key::Up)
+  expect_eq marked(ui, c), ["option 1"], "a key takes the mark from there"
+  expect_eq marked(ui, c), ["option 1"], "and keeps it while the pointer rests"
+  ui.dispatch MouseMove.new(x + 1, y)
+  expect_eq marked(ui, c), ["option 2"], "until the pointer moves again"
+  ui.dispatch MouseMove.new(x, 195_f32)
+  expect_eq marked(ui, c), ["option 2"], "outside the list it leaves the mark"
+  key(ui, Key::Enter)
+  expect_eq log.picks, [2], "Enter picks the marked one"
+
+  # a list that opens or scrolls under the pointer
+  log = Log.new
+  d, ui, c = opened(20, log)
+  key(ui, Key::Escape)
+  x, y = d.bounds.x + 40, d.bounds.y + d.bounds.h + 45
+  ui.dispatch MouseMove.new(x, y)
+  key(ui, Key::Space)
+  expect_eq marked(ui, c), ["option 0"], "opened by a key it marks the chosen one, not the one under the pointer"
+  ui.dispatch MouseMove.new(x, y)
+  expect_eq marked(ui, c), ["option 0"], "nor when a move is told that is none"
+  key(ui, Key::End)
+  expect_eq marked(ui, c), ["option 19"], "a key that scrolls keeps the mark"
+  ui.dispatch Wheel.new(x, y, 100_f32)
+  expect_eq marked(ui, c), ["option 1"], "the wheel marks what comes under the pointer"
+  key(ui, Key::Down)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  expect_eq marked(ui, c), ["option 1"], "a press marks its option"
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  expect_eq({log.picks, ui.overlay.nil?}, {[1], true}, "and the release picks it")
+
+  # `:hover` is the marked option, as in a menu
+  log = Log.new
+  d, ui, c = opened(3, log)
+  s = Stylesheet.parse("dropdown-option:hover { color: #112233; }")
+  ui.stylesheet = s if s.is_a?(Stylesheet)
+  ui.frame
+  x, y = on_row(ui, 1)
+  [[false, true, false], [false, false, true]].each_with_index do |lit, i|
+    i == 0 ? ui.dispatch(MouseMove.new(x, y)) : key(ui, Key::Down)
+    ui.frame
+    if o = ui.overlay
+      expect_eq o.children[0].children.map { |r| r.style.color == Color.hex("#112233") }, lit, "by the pointer, by a key"
+    end
+  end
 
   # removing the owner while open hides the overlay
   log = Log.new

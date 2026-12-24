@@ -19,6 +19,8 @@ import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/text_cache::{TextCache}
+import kilim/letters::{Letter}
 import kilim/theme::*
 import kilim/report::{Report}
 
@@ -45,7 +47,7 @@ struct TextLayout
   end
 end
 
-# Text layouts kept, the least lately used dropped first.
+# Text layouts kept, at most.
 LAYOUT_CACHE_MAX = 4096
 # The width and height a layout is made with: text does not wrap.
 LAYOUT_BOX = 100000_f32
@@ -85,7 +87,7 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
-    @layouts = {} of Tuple(String, Float32, Bool, Face?) => TextLayout
+    @layouts = TextCache(Tuple(String, Float32, Bool, Face?), TextLayout).new(LAYOUT_CACHE_MAX)
     @formats = {} of Tuple(Float32, Bool, Face?) => Void*
     @heights = {} of Tuple(Float32, Bool, Face?) => Float32
     @images = ImageCache.new
@@ -167,7 +169,7 @@ pub class D2dCanvas < Canvas
   end
 
   def load(face : Face) : DwFace?
-    return nil if @font_loader.address == 0
+    return nil if @font_loader.address == 0 || !face.whole?
     file = builder = set = coll = null
     # IDWriteInMemoryFontFileLoader::CreateInMemoryFontFileReference(factory, data, size, owner, out);
     # a null owner makes the loader keep its own copy of the data.
@@ -699,33 +701,51 @@ pub class D2dCanvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    bmp = bitmap(img)
+    w, h = copy_size(img, r)
+    # ID2D1RenderTarget::GetMaximumBitmapSize
+    most = com(Proc(Void*, UInt32), slot(@target, 55)).call(@target).to_i64
+    w = Math.min(most, w).to_i
+    h = Math.min(most, h).to_i
+    bmp = bitmap(img, w, h)
     return if bmp.address == 0
     rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
-    # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
-    # shortcut: linear, the best a DC render target has; an image much larger than r
-    # looks a little rough. ID2D1DeviceContext's cubic mode would need two paths.
-    draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
-    draw.call(@target, bmp, pointerof(rf), 1_f32, 1_u32, Pointer(LibD2D::RectF).new(0_u64))
+    whole = Pointer(LibD2D::RectF).new(0_u64)
+    # An edge between two pixels is soft, as on the other platforms, whatever was drawn before.
+    smooth(true)
+    if r.w * @density >= w * 0.75_f32 && r.h * @density >= h * 0.75_f32
+      # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
+      draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
+      draw.call(@target, bmp, pointerof(rf), 1_f32, 1_u32, whole)
+    else
+      # Shrunk by more, some pixels would hardly count. A device context can look at four
+      # places for each one it draws, which costs a graphics card nothing.
+      iid = guid(0xe8f7fe7a_u32, 0x191c_u16, 0x466d_u16, StaticArray[0xad_u8, 0x95_u8, 0x97_u8, 0x56_u8, 0x78_u8, 0xbd_u8, 0xa9_u8, 0x98_u8])
+      ctx = query(@target, iid, "ID2D1DeviceContext")
+      # ID2D1DeviceContext::DrawBitmap(bitmap, dest, opacity, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, whole source, no perspective)
+      draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Void*, Nil), slot(ctx, 85))
+      draw.call(ctx, bmp, pointerof(rf), 1_f32, 3_u32, whole, null)
+      release(ctx)
+    end
   end
 
-  # The target's bitmap of img, made on first use; null if Direct2D refused it
-  # (larger than the device allows, say): nothing is drawn then.
-  def bitmap(img : Image) : Void*
-    if b = @images[img]
+  # The target's bitmap of img at w x h pixels, made on first use; null if Direct2D
+  # refused it (out of memory, say): nothing is drawn then.
+  def bitmap(img : Image, w : Int32, h : Int32) : Void*
+    if b = @images[img, w, h]
       return b
     end
+    copy = ImageCache.copy(img, w, h)
     props = LibD2D::BitmapProps.new
     props.format = 87_u32         # DXGI_FORMAT_B8G8R8A8_UNORM
     props.alpha_mode = 1_u32      # D2D1_ALPHA_MODE_PREMULTIPLIED
     props.dpi_x = 96_f32
     props.dpi_y = 96_f32
-    size = img.width.to_u32.to_u64 | (img.height.to_u32.to_u64 << 32)
+    size = w.to_u32.to_u64 | (h.to_u32.to_u64 << 32)
     made = null
     # ID2D1RenderTarget::CreateBitmap(D2D1_SIZE_U, data, pitch, props, out)
     create = com(Proc(Void*, UInt64, Void*, UInt32, LibD2D::BitmapProps*, Void**, Int32), slot(@target, 4))
-    return null if create.call(@target, size, img.bgra.to_unsafe.as(Void*), (img.width * 4).to_u32, pointerof(props), pointerof(made)) < 0
-    @images.put(img, made) { |v| release(v) }
+    return null if create.call(@target, size, copy.bgra.to_unsafe.as(Void*), (w * 4).to_u32, pointerof(props), pointerof(made)) < 0
+    @images.put(img, made, w, h) { |v| release(v) }
     made
   end
 
@@ -800,8 +820,7 @@ pub class D2dCanvas < Canvas
   end
 
   pub def close : Nil
-    @layouts.each_value { |t| release(t.layout) }
-    @layouts.clear
+    @layouts.clear { |t| release(t.layout) }
     drop_layered
     drop_target
     release(@format)
@@ -860,32 +879,59 @@ pub class D2dCanvas < Canvas
     Rect.new(-m.left, -m.top, w, h)
   end
 
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    found = [] of Letter
+    tl = layout(s, font.core).layout
+    # IDWriteTextLayout::HitTestTextPosition(position, trailing, x, y, metrics)
+    hit = com(Proc(Void*, UInt32, Int32, Float32*, Float32*, LibDWrite::HitTestMetrics*, Int32), slot(tl, 65))
+    m = LibDWrite::HitTestMetrics.new
+    x = y = 0_f32
+    # DirectWrite counts UTF-16 units.
+    at = i = 0
+    s.each_char do |ch|
+      if found.empty? || at >= (m.position + m.length).to_i32
+        break if hit.call(tl, at.to_u32, 0, pointerof(x), pointerof(y), pointerof(m)) < 0
+        found << Letter.new(i, i + 1, m.left, m.width, m.bidi_level & 1_u32 != 0_u32)
+      else
+        found[found.size - 1] = found.last.upto(i + 1)
+      end
+      at += ch.ord > 0xffff ? 2 : 1
+      i += 1
+    end
+    found
+  end
+
   def layout(s : String, font : Font = Font.new) : TextLayout
     key = {s, font.size, font.bold, font.face}
-    # A hit moves to the end; the first entry is the one used least lately.
-    if t = @layouts.delete(key)
-      @layouts[key] = t
+    if t = @layouts[key]
       return t
     end
-    if @layouts.size >= LAYOUT_CACHE_MAX
-      @layouts.each do |k, o|
-        release(o.layout)
-        @layouts.delete(k)
-        break
-      end
-    end
     ws = wide(s)
+    tl = new_layout(ws, font)
+    m = LibDWrite::TextMetrics.new
+    # IDWriteTextLayout::GetMetrics
+    metrics = com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60))
+    if metrics.call(tl, pointerof(m)) < 0
+      # Damage inside a typeface's file shows only here, and drawing the layout would fail
+      # the frame.
+      release(tl)
+      tl = new_layout(ws, Font.new(font.size, font.bold, face: KILIM_SANS))
+      metrics.call(tl, pointerof(m))
+    end
+    # Trailing spaces count (the caret sits after them).
+    t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
+    @layouts.put(key, s.bytesize, t) { |o| release(o.layout) }
+    t
+  end
+
+  def new_layout(ws : Array(UInt16), font : Font) : Void*
     tl = null
     # IDWriteFactory::CreateTextLayout(text, length, format, max_w, max_h, out)
     create = com(Proc(Void*, UInt16*, UInt32, Void*, Float32, Float32, Void**, Int32), slot(@dwrite, 18))
     hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), LAYOUT_BOX, LAYOUT_BOX, pointerof(tl)), "CreateTextLayout")
-    m = LibDWrite::TextMetrics.new
-    # IDWriteTextLayout::GetMetrics
-    com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60)).call(tl, pointerof(m))
-    # Trailing spaces count (the caret sits after them).
-    t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
-    @layouts[key] = t
-    t
+    tl
   end
 
   # Makes *target*'s brush and sets how the target draws; returns CreateSolidColorBrush's result.
@@ -953,7 +999,7 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @smooth : Bool = false
-  @layouts : Hash(Tuple(String, Float32, Bool, Face?), TextLayout)
+  @layouts : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout)
   # Formats of fonts other than the default, and their line heights.
   @formats : Hash(Tuple(Float32, Bool, Face?), Void*)
   @heights : Hash(Tuple(Float32, Bool, Face?), Float32)

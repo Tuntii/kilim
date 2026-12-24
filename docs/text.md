@@ -13,11 +13,16 @@ In a textbox and a text area:
 | Keys | Does |
 |---|---|
 | Arrows, Home, End | Move the caret. In a text area Up, Down, Home and End move by visual line. |
-| Shift + those keys, or click and drag | Select. |
+| Shift + those keys, click and drag, or Shift+click | Select. Held above or below a text area, the pointer scrolls it on. |
 | Ctrl+Left/Right (Option on macOS) | Move by word; with Shift, select by word. |
-| Double-click | Selects the word under the pointer. |
+| Ctrl+Backspace/Delete (Option on macOS) | Delete to the start or the end of the word. |
+| Ctrl+Home/End | Go to the start or the end of the text. |
+| Cmd + an arrow, on macOS | Left and Right go to the ends of the line, Up and Down to those of the text; Cmd+Backspace deletes to the start of the line. |
+| Double-click, third click | Select the word, and the paragraph, under the pointer; a drag from there goes on by words or paragraphs. |
+| Tab into a textbox | Selects its text, so typing replaces it. A text area keeps its caret. |
 | Ctrl/Cmd+A | Selects all. |
 | Ctrl/Cmd+C, X, V | Copy, cut and paste the selection (nothing is copied when it is empty). |
+| The middle mouse button, on Linux | Pastes what was selected last, in any program, where the pointer is. |
 | Ctrl/Cmd+Z | Undo; typing goes back a word at a time. |
 | Ctrl+Y or Ctrl/Cmd+Shift+Z | Redo. |
 | Enter | A textbox calls `on_submit`; a text area starts a new line. |
@@ -30,8 +35,19 @@ flag, a family emoji or a letter with a combining accent, and Backspace and
 Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
 Arabic, Backspace takes only the last sign.
 
-Pasting into a textbox turns line breaks and tabs into spaces and drops other
-control characters; a text area keeps line breaks (as `"\n"`).
+Among right-to-left letters (Hebrew, Arabic) the caret, the selection and a click
+are where the letters are drawn, and Left and Right go to that side. The text still
+starts at the field's left edge.
+
+A textbox holds one line: a line break in its text becomes a space, pasted or set from
+code. Pasting also turns tabs into spaces and drops other control characters. A text
+area keeps line breaks, all of them as `"\n"`, also Word's Shift+Enter (U+000B) and
+Unicode's line separator (U+2028).
+
+A right click, the Menu key or Shift+F10 opens a menu with Cut, Copy, Paste, Delete and
+Select all, unless the app gave the field a [menu](widgets.md#context-menu) of its own.
+Its words are English; for other ones, give the field a menu whose rows call `cut`, `copy`,
+`paste` and `select_all`.
 
 ## From code
 
@@ -43,6 +59,9 @@ box.caret = 3               # a character index, clamped to the text; inside an 
 box.select_all              # as Ctrl/Cmd+A does, e.g. when focusing a search field
 s = box.selected_text       # "" when nothing is selected
 ```
+
+For an Edit menu there are `box.cut(win.ui)`, `copy` and `paste`. They do what the keys
+do, so `on_change` runs.
 
 `text =` on a text area shows the new text from its start. To keep the caret
 across a change from outside (a file changed on disk), save and restore it:
@@ -64,6 +83,9 @@ is committed; until then the input method shows it in its own window (on
 Windows kilim places that window next to the caret). Inline composition on Windows and Linux is on
 the [roadmap](../ROADMAP.md).
 
+An input method gets keys only while a text field has the focus, so a shortcut on a plain
+letter works with it on.
+
 ## Fonts
 
 `Font.new(size, bold)` (in `kilim/canvas`) is a size in logical units and
@@ -77,7 +99,9 @@ title.font = Kilim::Canvas::Font.new(18_f32)
 
 A widget of your own draws and measures in a font with
 `c.text(x, y, s, colour, font)`, `c.measure(s, font)` and `c.line_height(font)`;
-without a font they use the default one.
+without a font they use the default one. Where the letters of a line are drawn,
+right-to-left ones too, `c.letters(s, font)` says: `x(i)` of the place before character
+`i`, `near(x)` for a click and `spans(from, upto)` for a selection.
 
 ### Typefaces
 
@@ -109,7 +133,8 @@ set the typeface yet.
 On Windows and macOS a character the chosen typeface does not have comes from the
 system's fonts. On Linux kilim draws from that typeface alone, not even
 from Kilim Sans, and shows an empty box: there, choose a typeface that has every
-character your app shows.
+character your app shows. A line is drawn there in one direction, the one of its first
+letter: Hebrew and English in one line do not come out right.
 
 ### Italic
 

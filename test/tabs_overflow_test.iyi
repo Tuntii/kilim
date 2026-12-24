@@ -1,0 +1,87 @@
+# More tabs than fit: the row scrolls, by itself to the selected one.
+
+module test/tabs_overflow_test
+
+import kilim/geom::{Rect}
+import kilim/event::*
+import kilim/widget::*
+import kilim/label::{Label}
+import kilim/tabs::{Tabs}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+def seen?(t : Tabs, i : Int32) : Bool
+  r = t.tab_rect(i)
+  r.x >= t.bounds.x && r.x + r.w <= t.bounds.x + t.bounds.w
+end
+
+def press(ui : Ui, x : Float32) : Nil
+  ui.dispatch MouseDown.new(x, 10_f32, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, 10_f32, MouseButton::Left)
+  ui.frame
+end
+
+def main : Int32
+  titles = (1..12).map { |i| "Document #{i}" }
+  t = Tabs.new(titles, titles.map { |s| Label.new(s).as(Widget) })
+  c = RecordCanvas.new
+  ui = Ui.new(t, c, MemoryClipboard.new)
+  ui.resize(400_f32, 200_f32)
+  ui.frame
+  expect seen?(t, 0) && !seen?(t, 11), "it starts at the first"
+
+  # test_keys
+  ui.focus(t)
+  ui.dispatch KeyDown.new(Key::End, Mods.new)
+  ui.frame
+  expect t.selected == 11 && seen?(t, 11) && !seen?(t, 0), "the selected title is in view"
+  ui.dispatch KeyDown.new(Key::Left, Mods.new)
+  ui.frame
+  expect seen?(t, 10) && seen?(t, 11), "the row moves no more than it must"
+
+  # test_wheel
+  20.times { ui.dispatch Wheel.new(50_f32, 10_f32, 3_f32) }
+  ui.frame
+  expect t.selected == 10 && seen?(t, 0), "the wheel moves the row and not the choice"
+  at = t.tab_rect(0).x
+  ui.dispatch Wheel.new(50_f32, 100_f32, -3_f32)
+  ui.frame
+  expect_eq t.tab_rect(0).x, at, "over the page it is not the row's"
+
+  # test_arrows
+  press(ui, 395_f32)
+  expect t.selected == 10 && !seen?(t, 0) && t.tab_rect(0).x > -400, "the right arrow goes on by less than a view"
+  20.times { press(ui, 395_f32) }
+  expect seen?(t, 11), "to the last"
+  20.times { press(ui, 5_f32) }
+  expect seen?(t, 0) && t.selected == 10, "and the left one back"
+  x = t.tab_rect(1).x
+  press(ui, x + 5)
+  expect_eq t.selected, 1, "a click finds the title where it is now"
+
+  # test_no_more_than_needed
+  c.calls.clear
+  ui.repaint_all
+  ui.frame
+  expect c.calls.any?(&.starts_with?("clip")), "the titles stay between the arrows"
+  ui.resize(2000_f32, 200_f32)
+  ui.frame
+  expect_eq t.tab_rect(0).x, 0_f32, "with room for all there are no arrows"
+  c.calls.clear
+  ui.repaint_all
+  ui.frame
+  expect c.calls.none?(&.starts_with?("line")), "none drawn either"
+
+  # test_smaller_window
+  t.selected = 11
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  expect seen?(t, 11), "the selected one stays in view as the window gets smaller"
+  t.remove(11)
+  ui.frame
+  expect seen?(t, 10), "and the next one after it is closed"
+  puts "tabs_overflow_test OK"
+  0
+end
+
+exit main

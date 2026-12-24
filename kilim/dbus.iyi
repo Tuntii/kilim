@@ -11,6 +11,9 @@ pub METHOD_RETURN = 2_u8
 pub ERROR = 3_u8
 pub SIGNAL = 4_u8
 
+# The bus itself, as a receiver and as a sender.
+pub BUS = "org.freedesktop.DBus"
+
 LITTLE_ENDIAN = 108_u8 # 'l'
 PROTOCOL = 1_u8
 # A longer message than a portal ever sends is a stream gone wrong.

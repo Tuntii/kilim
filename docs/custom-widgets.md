@@ -60,10 +60,14 @@ it, in logical pixels.
 | `fill_gradient(r, radius, gradient)` | A `Kilim::Gradient::Gradient` (an angle and `Stop`s) over r; drawn once per size and kept. |
 | `fill_path(path, colour, x, y)`, `stroke_path(path, width, colour, x, y)` | A vector path (below), filled or outlined, moved by x, y; anti-aliased on every backend. |
 | `style.paint_background(c, r, radius)` | The style's background, gradient or colour, as kilim's own widgets paint it. |
+| `style.paint_box(c, r, radius)` | The same with the style's shadow and border. |
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
 | `push_opacity(a)`, `pop_opacity` | Draw what is between them as one picture and fade it to a (0 to 1). Clip to its area first: the layer is as large as the clip. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
-| `palette` | The window's colours: see [Theming](theming.md). |
+| `palette` | The window's colours, with those that its stylesheet sets: see [Theming](theming.md). |
+| `active` | Whether the window has the keyboard: a caret you draw shows only then. |
+
+`draw` may return early: a clip or layer that is still open then ends with it.
 
 `Color.new(r, g, b, a = 255)` makes a colour, but prefer the palette's, so the
 widget follows light and dark.
@@ -93,7 +97,9 @@ end
 - A path is rendered in software at the device's pixels and kept as an image, one
   per colour and quarter-pixel offset: build it once (a constant) and move it with
   x, y, and moving it by whole pixels renders nothing again. Paths change shape
-  freely too; each new shape is one more render.
+  freely too; each new shape is one more render. Past four million pixels, as a chart
+  across a 4K window has, only the parts that show are rendered. More than a million
+  pixels wide or high, a path is not drawn.
 
 ## Changing state
 
@@ -111,12 +117,15 @@ Override what your widget needs; the defaults do nothing.
 |---|---|
 | `handle(e, ui) : Bool` | For an event aimed at the widget: mouse down, up and moves while it holds the mouse, wheel, keys and text while focused. Return `true` when handled; unhandled events go to the parent. |
 | `focusable? : Bool` | Whether Tab stops here and a click focuses it. |
-| `focus_changed` | Focus came or went (also on the caret blink timer). |
+| `focus_changed` | Focus came or went, or the window has the keyboard again: a caret starts lit. |
+| `blink` | About every half second while the widget has the focus and wants text input, in a window that has the keyboard: for a caret. |
 | `pointer_move(x, y) : Bool` | The pointer moved over the widget with no button held. Return `true` when what you mark under the pointer changed: Ui then paints a frame. |
 | `pointer_shape : Cursor` | The pointer's shape over the widget; its style's `cursor` unless you say otherwise. Override it when that depends on what `pointer_move` found under the pointer. |
 | `layout(r, c)` | Layout gave the widget its rect. Containers place their children here. They draw them with `child.paint(c)`, which is `draw` with the child's `opacity`. |
+| `let_go(w)` | For a container: its child w, which it gave itself as `parent`, is put into another one. Take it out of your `children`. |
 | `wants_text_input? : Bool`, `caret_rect` | For text entry: turn on text input and the IME, and say where the caret is. |
 | `menu_press(x, y) : Bool`, `menu_anchor` | A right click at x, y is about to open the widget's [`menu`](widgets.md#context-menu): choose what it is for, or return `false` for none there. `menu_anchor` is where it opens from the keyboard; `nil` for none now. A list selects a row in one and gives its rect in the other. |
+| `reveal_rect` | What Tab and `reveal` scroll to: all of the widget, unless you say otherwise; `nil` for nothing now. A list gives its selected row. |
 | `settle(ui)` | The user turned elsewhere: a press outside the widget, a shortcut, or the focus went. A widget that holds back what is typed takes it now. |
 | `held(n) : Bool` | The button that pressed the widget is still down: after 400 ms, then every 50 ms, while you return `true`. |
 | `escaped` | Escape is about to close the widget, a popup: one that changes something while it is open takes it back. |
@@ -138,6 +147,11 @@ held while it turned: Shift to go sideways, `primary` to zoom), `KeyDown` (`key`
 `mods` with `shift`, `primary` and `word`, and `repeat` for a held key),
 `TextInput` (`text`) and `Resize`. `mods.primary` is Ctrl on Windows and Linux
 and Cmd on macOS.
+
+What a key types comes as a `TextInput` after its `KeyDown`. If `handle` took the
+key and moved the focus, there is none: the space bar on a button that opens a
+form writes no space into it. To start a search with the letter pressed, focus the
+field and return `false`.
 
 ## Testing widgets
 

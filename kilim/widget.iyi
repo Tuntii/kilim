@@ -7,7 +7,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/theme::{PADDING, SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, FOCUS_VISIBLE, CHECKED, DISABLED}
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners}
 import kilim/report::{Report}
@@ -64,6 +64,15 @@ NO_PARTS = [] of String
 @[SafeReach("set before the first parallel task starts, then only read")]
 PLAIN_PART = [0_u8]
 
+# Counts the widgets that ask to be seen before they have a place.
+class Reveals
+  @@asked : Int32 = 0
+
+  def self.next : Int32
+    @@asked &+= 1
+  end
+end
+
 # A widget's part styles, kept apart so a widget without parts carries one nil.
 class PartSlot
   property resolved : Hash({String, UInt8}, Style)? = nil
@@ -72,32 +81,37 @@ end
 
 pub abstract class Widget
   # In full, as in the other defaults here: iyi 0.22.0 looks these names up once more, in the
-  # file of each generic widget (docs/contributing.md, "A new widget").
+  # file of each generic widget (docs/contributing.md, "A new widget"). What starts as nil has
+  # no default: it would be one more store in every constructor.
   property bounds : Rect = Kilim::Geom::Rect.new(0, 0, 0, 0)
-  getter parent : Widget? = nil
+  getter parent : Widget?
   getter sizing : Sizing = Kilim::Widget::Sizing.fit
   # Only Ui writes these.
   getter hovered : Bool = false
   getter pressed : Bool = false
   getter focused : Bool = false
+  @by_keys : Bool = true
   # Takes no clicks, keys, focus or hover, and is `:disabled` in a stylesheet. On a
   # container it holds for everything inside: `enabled?` says what it comes to.
   getter disabled : Bool = false
+  # false: it takes no room and no gap, is not drawn, and Tab, clicks and screen readers
+  # pass over it and what is in it.
+  getter visible : Bool = true
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
-  getter owner : Widget? = nil
+  getter owner : Widget?
   # The context menu a right click, the Menu key or Shift+F10 opens. Without one the
   # container's opens, if it has one.
-  property menu : MenuSource? = nil
+  property menu : MenuSource?
 
   # ---- Styling ----
   # A widget's name for `#id` selectors, its `.class` names and its own declarations
   # (the `style:` of a builder), above every rule.
-  getter id : String? = nil
+  getter id : String?
   # What a screen reader calls it, where its own text, its label in a form or its
   # placeholder does not say it: a list's name, a button that is only a sign.
-  property spoken_name : String? = nil
+  property spoken_name : String?
   getter classes : Array(String) = [] of String
   getter inline_decls : Array(Decl) = [] of Kilim::Css::Decl
 
@@ -170,7 +184,7 @@ pub abstract class Widget
     return unless t = scroll_thumb(offset, view, total)
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      sb.faded(c) { sb.paint_background(c, t, part_radius(sb.radius, t.w / 2)) }
+      sb.faded(c) { sb.paint_box(c, t, part_radius(sb.radius, t.w / 2)) }
     else
       c.fill_round_rect(t, t.w / 2, c.palette.scrollbar)
     end
@@ -184,8 +198,9 @@ pub abstract class Widget
   end
 
   # A text field's caret in r: one line in the caret part's colour, or a bar as wide as
-  # its width.
+  # its width. None while another window has the keyboard.
   def draw_caret(c : Canvas, r : Rect) : Nil
+    return unless c.active
     cp = part_style("caret")
     col = cp.background.a > 0 ? cp.background : style.color
     cp.faded(c) do
@@ -262,23 +277,62 @@ pub abstract class Widget
     @parent || @owner
   end
 
+  # `:focus`, and `:focus-visible` where the focus should be seen; what a part with the
+  # focus has as well.
+  pub def focus_bits : UInt8
+    return 0_u8 unless @focused
+    @by_keys || wants_text_input? ? FOCUS | FOCUS_VISIBLE : FOCUS
+  end
+
+  # Ui says whether the user is at the keyboard rather than the mouse.
+  pub def by_keys=(v : Bool) : Nil
+    return if v == @by_keys
+    @by_keys = v
+    state_changed if @focused
+  end
+
   pub def state_bits : UInt8
     b = 0_u8
     b |= HOVER if @hovered
     b |= ACTIVE if @pressed
-    b |= FOCUS if @focused
+    b |= focus_bits
     b |= CHECKED if checked_state?
     b |= DISABLED if @style_disabled
     b
   end
 
-  # A new parent has not heard of this widget's stale style yet: it queues again.
+  # The container it is in. Another one than before: the old one lets go of it first. A new
+  # parent has not heard of this widget's stale style yet: it queues again.
   pub def parent=(p : Widget?) : Nil
+    put_in(p.as(Widget?))
+  end
+
+  # One for all kinds of containers and NoInline, for the program's size: each of their
+  # constructors would have its own.
+  @[NoInline]
+  def put_in(p : Widget?) : Nil
+    if p && (old = @parent) && old != p
+      old.let_go(self)
+    end
     leave_style_queue
     @parent = p
     @style_queued = false
     names_changed
     @style_moved = true
+  end
+
+  # Its child w is put into another container: one that holds widgets takes it out here, so
+  # that none is in two.
+  pub def let_go(w : Widget) : Nil
+  end
+
+  # An empty place in p, to keep where such a child was.
+  @[NoInline]
+  def self.blank(p : Widget) : Widget
+    w = Blank.new.as(Widget)
+    w.parent = p
+    p.invalidate
+    w
   end
 
   pub def owner=(o : Widget?) : Nil
@@ -324,6 +378,14 @@ pub abstract class Widget
     state_changed
   end
 
+  pub def visible=(v : Bool) : Nil
+    return if v == @visible
+    @visible = v
+    # Nothing can hit it before the next layout either; it keeps its place among the others.
+    @bounds = Rect.new(@bounds.x, @bounds.y, 0_f32, 0_f32)
+    invalidate
+  end
+
   # Neither it nor a container around it is disabled.
   pub def enabled? : Bool
     return false if @disabled
@@ -362,7 +424,8 @@ pub abstract class Widget
   end
 
   # This widget's own declarations, as in CSS's style="...". A mistake in them is a
-  # mistake in the program: it prints where and exits (Kilim.css does the same).
+  # mistake in the program: it prints where and exits (Kilim.css does the same). Only a
+  # variable that nobody defines is told of when the window runs, and the program goes on.
   pub def style=(text : String) : Nil
     r = parse_inline(text)
     if r.is_a?(StyleError)
@@ -513,10 +576,21 @@ pub abstract class Widget
     [] of Widget
   end
 
+  # The line through a text drawn at x, y, where the style's text-decoration asks for it.
+  pub def strike(c : Canvas, x : Float32, y : Float32, s : String, color : Kilim::Canvas::Color, f : Kilim::Canvas::Font) : Nil
+    return unless style.struck
+    m = y + c.line_height(f) / 2
+    c.line(x, m, x + c.measure(s, f).w, m, color)
+  end
+
   # Draws it as its opacity says; what a container calls for each child. At 0 nothing is
-  # drawn, but it keeps its place and takes input.
+  # drawn, but it keeps its place and takes input. What a draw that returned early left
+  # open, a clip or a layer, ends here.
   pub def paint(c : Canvas) : Nil
+    return unless @visible
+    n = c.depth
     style.faded(c) { draw(c) }
+    c.unwind(n) if c.depth > n
   end
 
   # The style's shadow under r, a box with corners k, or ks where they differ.
@@ -545,6 +619,7 @@ pub abstract class Widget
   # Containers call this on their children, never `preferred` directly.
   # shortcut: the cache assumes one canvas (one font) per tree; call drop_caches when that changes.
   pub def cached_preferred(c : Canvas) : Size
+    return Size.new(0_f32, 0_f32) unless @visible
     if s = @preferred_cache
       return s
     end
@@ -564,14 +639,28 @@ pub abstract class Widget
     @bounds = r
   end
 
+  # It, or something in it, waits for a layout: right after one too, if that gave a
+  # wrapping label another height than it had asked for.
+  pub def layout_dirty? : Bool
+    @layout_dirty
+  end
+
   # How a container lays out a child: a subtree that keeps its rect and has not been
   # invalidated since its last layout is skipped. A widget overrides `layout`, not this.
   pub def place(r : Rect, c : Canvas) : Nil
+    unless @visible
+      @bounds = Rect.new(r.x, r.y, 0_f32, 0_f32)
+      return
+    end
     return if !@layout_dirty && r == @bounds
     # Cleared first: a widget that invalidates itself during layout (a wrapping label)
     # stays dirty for the next pass.
     @layout_dirty = false
     layout(r, c)
+    if @reveal_turn != 0
+      reveal_soon(self, @reveal_turn)
+      @reveal_turn = 0
+    end
   end
 
   # Where the middle of its first line of text is, once it is laid out: a form puts the
@@ -594,15 +683,25 @@ pub abstract class Widget
     false
   end
 
+  # Does it take typed letters without being a text field, as a list does to find a row?
+  pub def wants_letters? : Bool
+    wants_text_input?
+  end
+
   # Where text is inserted, in logical units (the IME places its windows there).
   pub def caret_rect : Rect?
     nil
   end
 
-  # Ui calls this when focus changes and on the blink timer.
+  # Ui calls this when focus changes, and when the window has the keyboard again.
   pub def focus_changed : Nil
   end
 
+  # The focus came with Tab: a one-line field selects its text.
+  pub def tabbed_to : Nil
+  end
+
+  # Ui calls this on the caret's blink timer, while the widget takes text.
   pub def blink : Nil
   end
 
@@ -639,6 +738,11 @@ pub abstract class Widget
   # for (a list, the row there). false: none for that place, the click goes on up.
   pub def menu_press(x : Float32, y : Float32) : Bool
     true
+  end
+
+  # The menu it has when the app gave it none, as a text field has.
+  pub def own_menu(ui : Context) : MenuSource?
+    nil
   end
 
   # The menu opens under this from the keyboard. nil: none now, as for a list with no
@@ -728,18 +832,44 @@ pub abstract class Widget
     end
   end
 
+  # Scrolls it into view. While a layout is due, as for a widget just added, that waits for
+  # the next frame, which knows its place; in one Scroll the one that asked last is shown.
   pub def reveal : Nil
-    reveal(@bounds)
+    if root.layout_dirty?
+      @reveal_turn = Reveals.next
+      invalidate
+    elsif r = reveal_rect
+      reveal(r)
+    end
   end
 
+  # What `reveal` shows; nil: nothing now.
+  pub def reveal_rect : Rect?
+    @bounds
+  end
+
+  # w, laid out just now, asked to be seen, as the turn-th to do so: the nearest Scroll
+  # ancestor sees to it when its content has settled (Scroll overrides this).
+  pub def reveal_soon(w : Widget, turn : Int32) : Nil
+    if p = @parent
+      p.reveal_soon(w, turn)
+    end
+  end
+
+  # In r's tree, and not hidden there.
   pub def attached_to?(r : Widget) : Bool
-    root == r
+    w = self
+    while w.visible
+      return w == r unless p = w.parent
+      w = p
+    end
+    false
   end
 
   @style : Style = Kilim::Style::Style.base
-  @shown : Style? = nil
+  @shown : Style?
   # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
-  @parts : PartSlot? = nil
+  @parts : PartSlot?
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
@@ -753,10 +883,31 @@ pub abstract class Widget
   # it takes 8 bytes in every widget.)
   @style_queued : Bool = false
   @style_epoch : Int32 = -1
-  @style_kids : Array(Widget)? = nil
-  @preferred_cache : Size? = nil
+  @style_kids : Array(Widget)?
+  @preferred_cache : Size?
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true
+  # When it asked to be seen, if it waits for a layout; 0: it does not. (Kept next to a
+  # Bool: alone it takes 8 bytes in every widget.)
+  @reveal_turn : Int32 = 0
+end
+
+# An empty place in a container. (Not an empty Label or Box: a small program would carry
+# their constructors for this.)
+class Blank < Widget
+  pub def preferred(c : Canvas) : Size
+    Size.new(0_f32, 0_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+end
+
+# Where the option chosen of old, number i there, is in the new ones; -1: it is gone.
+pub def moved_option(old : Array(String), i : Int32, new : Array(String)) : Int32
+  return -1 if i < 0 || i >= old.size
+  return i if new[i]? == old[i]
+  new.index(old[i]) || -1
 end
 
 # An exclamation mark on a disc that fills r: "look here", also without the colour.
@@ -793,20 +944,36 @@ pub abstract class Context
   pub def close_toast(w : Widget) : Nil
   end
 
+  # The clock, in ms.
+  pub abstract def now_ms : Int64
+  # How many lines a notch of the wheel scrolls, as the system is set: 3 unless it says
+  # otherwise; negative for a page.
+  property wheel_lines : Float32 = 3_f32
+
+  # How far a wheel's dy scrolls something whose page is so long.
+  pub def wheel_by(dy : Float32, page : Float32) : Float32
+    @wheel_lines < 0 ? dy * page : dy * Kilim::Theme::WHEEL_STEP * @wheel_lines / 3
+  end
+
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).
   pub abstract def overlay : Widget?
   # Shows w above everything, at the bottom-left of `below` (above it if that would leave the window).
-  # A click outside it, Escape, a Wheel or a resize hides it; the click or wheel does not go further.
+  # A click outside it, Escape, a Wheel, a resize or another window that gets the keyboard hides
+  # it; the click or wheel does not go further.
   # Nothing is shown while a file dialog is open.
   pub abstract def show_overlay(w : Widget, below : Rect) : Nil
   pub abstract def hide_overlay : Nil
-  # The modal currently shown (one at a time); it is centred over a dimmed window and owns input and Tab.
+  # The modal on top; it is centred over a dimmed window and owns input and Tab.
   # Escape and Enter that its focused widget does not handle go to the modal's own `handle`.
   # Window shortcuts do not fire. Focus goes back to the previously focused widget on close.
   # An overlay shown from inside the modal draws above it.
   pub abstract def modal : Widget?
+  # All that are open, the one on top last.
+  pub abstract def modals : Array(Widget)
+  # Covers a modal that is open. That one is back, as it was, when w closes.
   pub abstract def show_modal(w : Widget) : Nil
-  pub abstract def close_modal : Nil
+  # Closes the one on top, or w, also when another covers it. Does nothing when w is not open.
+  pub abstract def close_modal(w : Widget? = modal) : Nil
 end

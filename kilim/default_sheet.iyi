@@ -27,7 +27,7 @@ pub DEFAULT_CSS = <<-CSS
   button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   button.primary:active { background: var(--accent-pressed); border-color: var(--accent-pressed); }
-  button:focus, dropdown:focus, button.primary:focus { border-color: var(--focus-ring); }
+  button:focus-visible, dropdown:focus-visible, button.primary:focus-visible { border-color: var(--focus-ring); }
 
   dropdown-list { background: var(--popup-bg); border-color: var(--border); radius: var(--radius); }
   dropdown-option { background: var(--row-selected); radius: var(--half-radius); padding: 0 8; height: 30; }
@@ -47,16 +47,16 @@ pub DEFAULT_CSS = <<-CSS
   checkbox:hover { background: var(--button-hover); }
   checkbox:active { background: var(--button-pressed); }
   checkbox:checked { color: var(--muted); }
-  checkbox:focus { border-color: var(--focus-ring); }
+  checkbox:focus-visible { border-color: var(--focus-ring); }
 
   toggle { background: var(--button-pressed); radius: var(--pill); height: 30; }
   toggle:hover { background: var(--border); }
-  toggle:focus { border-color: var(--focus-ring); }
+  toggle:focus-visible { border-color: var(--focus-ring); }
 
   radio-group { background: var(--button-bg); border-color: var(--border); height: 30; }
 
   slider { background: var(--button-pressed); border-color: var(--border); radius: var(--pill); height: 30; }
-  slider:focus { border-color: var(--focus-ring); }
+  slider:focus-visible { border-color: var(--focus-ring); }
 
   progress-bar { background: var(--button-bg); border-color: var(--border); radius: var(--pill); }
 
@@ -73,7 +73,10 @@ pub DEFAULT_CSS = <<-CSS
 
   toggle::track { width: 36; height: 20; background: widget(background); radius: widget(radius); }
   toggle:checked::track { background: widget(accent-color); }
-  toggle::knob { background: var(--on-accent); }
+  /* The knob's colour goes through the widget, so that a sheet's toggle::knob sets both. */
+  toggle { muted-color: white; }
+  toggle:checked { muted-color: var(--on-accent); }
+  toggle::knob { background: widget(muted-color); }
 
   checkbox::box {
     width: 16; height: 16; background: widget(background);
@@ -93,20 +96,20 @@ pub DEFAULT_CSS = <<-CSS
   }
   radio-group::option:hover { background: var(--button-hover); }
   radio-group::option:active { background: var(--button-pressed); }
-  radio-group::option:focus { border-color: var(--focus-ring); }
+  radio-group::option:focus-visible { border-color: var(--focus-ring); }
   radio-group::dot { background: widget(accent-color); }
 
   tabs::tab { height: 34; padding: 0 8; color: widget(muted-color); radius: var(--radius); }
   tabs::tab:hover { background: var(--button-hover); }
   tabs::tab:selected { color: widget(color); background: transparent; }
-  tabs::tab:focus { border-color: var(--focus-ring); }
+  tabs::tab:focus-visible { border-color: var(--focus-ring); }
   tabs::indicator { height: 2; background: widget(accent-color); }
   tabs::divider { height: 1; background: var(--border); }
 
-  list-view:focus { border-color: var(--focus-ring); }
+  list-view:focus-visible { border-color: var(--focus-ring); }
   list-view::row:hover { background: var(--row-hover); }
   list-view::row:selected { background: var(--row-selected); }
-  list-view::row:focus { border-color: var(--focus-ring); }
+  list-view::row:focus-visible { border-color: var(--focus-ring); }
   list-view::header { color: widget(muted-color); }
 
   *::scrollbar { width: 6; background: var(--scrollbar); }
@@ -145,7 +148,7 @@ pub DEFAULT_CSS = <<-CSS
     background: var(--disabled-bg); border-color: var(--disabled-border); color: var(--disabled);
   }
   toggle:disabled, slider:disabled { background: var(--disabled-border); border-color: var(--disabled-border); }
-  toggle:disabled::knob { background: mix(var(--on-accent), var(--bg), 0.5); }
+  toggle:disabled::knob { background: mix(white, var(--bg), 0.5); }
   slider:disabled::thumb { background: var(--disabled-bg); }
   dropdown:disabled::arrow, label.muted:disabled { color: var(--disabled); }
   list-view:disabled::row:selected { background: var(--button-hover); }

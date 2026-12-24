@@ -19,7 +19,7 @@ import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/x11_file_dialog::{X11FileDialog, PORTAL_WAIT_MS}
 import kilim/x11_dark::{DarkSetting}
@@ -62,9 +62,6 @@ PROPERTY_CHANGE_MASK  = 4194304_i64
 
 POLLIN = 1_i16
 
-# WM_CLASS: instance and class name, each NUL-terminated.
-WM_CLASS = "kilim\0Kilim\0"
-
 # The cursor font's shape of each Cursor, in its order: none for Default (the parent's
 # pointer, see sync_cursor), hand2, xterm, crosshair, fleur, circle, sb_h_double_arrow,
 # sb_v_double_arrow.
@@ -85,6 +82,21 @@ BUTTONS_MASK = 0x700_u64
 # method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
 def primary_down?(state : UInt64) : Bool
   state & CONTROL_MASK != 0_u64 && state & MOD1_MASK == 0_u64
+end
+
+# WM_CLASS: instance and class name, each NUL-terminated. A desktop tells apps apart by it and
+# finds an app's .desktop file with it. Without an app_id it is the file name of the program
+# (argv[0]), as for GTK and Qt.
+pub def wm_class(app_id : String, program : UInt8*) : String
+  return "#{app_id}\0#{app_id}\0" unless app_id.empty?
+  from = 0
+  size = 0
+  while program[size] != 0_u8
+    size += 1
+    from = size if program[size - 1] == 0x2f_u8 # '/'
+  end
+  name = size > from ? String.new(size - from) { |t| t.copy_from(program + from, size - from) } : "kilim"
+  "#{name}\0#{name[0, 1].upcase}#{name[1, name.bytesize - 1]}\0"
 end
 
 # The density for a RESOURCE_MANAGER string: its integer Xft.dpi / 96, clamped to
@@ -121,6 +133,22 @@ pub def xft_density(s : String) : Float32
   d < 0.5_f32 ? 0.5_f32 : (d > 4.0_f32 ? 4.0_f32 : d)
 end
 
+# What SIGTERM leaves for the loop: that it came, and the pipe that wakes it.
+class Ending
+  property fd : Int32 = -1
+  property came : Bool = false
+end
+
+ENDING = Ending.new
+
+def end_signal : Nil
+  # No window to tell: as without a handler.
+  LibX11._exit(143) if ENDING.fd < 0
+  ENDING.came = true
+  b = 0_u8
+  LibX11.write(ENDING.fd, pointerof(b), 1_u64)
+end
+
 pub class X11Window
   getter ui : Ui
   # Raw Display*; for Xlib calls kilim does not bind.
@@ -129,7 +157,7 @@ pub class X11Window
   getter window : UInt64
 
   # show false: the window starts unmapped (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -155,40 +183,21 @@ pub class X11Window
     net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
     utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
     LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
-    # WM_CLASS (atom 67, type STRING 31): instance and class name, each NUL-terminated.
-    LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, WM_CLASS.to_unsafe, WM_CLASS.bytesize.to_i32)
+    # WM_CLASS is atom 67, its type STRING 31.
+    name = wm_class(app_id, ARGV_UNSAFE[0])
+    LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, name.to_unsafe, name.bytesize.to_i32)
     # A held key repeats as KeyPresses without KeyReleases between them: see @down.
     LibX11.XkbSetDetectableAutoRepeat(@dpy, 1, Pointer(Int32).new(0_u64))
     @down = Array(Bool).new(256, false)
 
-    # Input method for committed text and keysyms. Best-effort: with no IM available key
-    # handling falls back to XLookupString. LC_CTYPE only (0): the rest (LC_NUMERIC's
-    # decimal comma under tr_TR) would change float parsing process-wide.
+    # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density, and
+    # XIM_SERVERS for an input method that starts later.
+    LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
+    # LC_CTYPE only (0): the rest (LC_NUMERIC's decimal comma under tr_TR) would change
+    # float parsing process-wide.
     LibX11.setlocale(0, "".to_unsafe)
     @utf8_locale = utf8_codeset?
-    LibX11.XSetLocaleModifiers("".to_unsafe)
-    @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
-    if @xim.address == 0
-      # XMODIFIERS names an input method that is not running (ibus or fcitx set up but
-      # dead): Xlib's built-in one still gives UTF-8 text and dead keys.
-      LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
-      @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
-    end
-    @xic = Pointer(Void).new(0_u64)
-    im_events = 0_i64
-    if @xim.address != 0
-      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
-      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, Pointer(Void).new(0_u64))
-      if @xic.address != 0
-        # The events the input method needs to see on top of kilim's own (it filters them).
-        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), Pointer(Void).new(0_u64))
-        LibX11.XSetICFocus(@xic)
-      end
-    end
-
-    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
-    # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
-    LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
+    open_input_method
     del = @wm_delete
     LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
     LibX11.XMapWindow(@dpy, @window) if show
@@ -217,7 +226,8 @@ pub class X11Window
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
     @file_dialog = nil
     # The wake pipe: an inbox sender writes one byte, the loop's poll() sees the read end.
     # Non-blocking (O_NONBLOCK | O_CLOEXEC): Inbox#send writes under the window's lock, so a
@@ -234,6 +244,7 @@ pub class X11Window
     @cursors = CURSOR_SHAPES.map { |s| s == 0 ? 0_u64 : LibX11.XCreateFontCursor(@dpy, s) }
     @cursor = Cursor::Default
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.active = show && keyboard?
     relayout
   end
 
@@ -242,6 +253,16 @@ pub class X11Window
     LibX11.XMapWindow(@dpy, @window)
     LibX11.XFlush(@dpy)
     @shown = true
+    @ui.active = keyboard?
+  end
+
+  # Whether the window has the keyboard already, or the one under the pointer has it
+  # (PointerRoot, 1): without a window manager no FocusIn comes.
+  def keyboard? : Bool
+    w = 0_u64
+    revert = 0
+    LibX11.XGetInputFocus(@dpy, pointerof(w), pointerof(revert))
+    w == @window || w == 1
   end
 
   # The colours the window draws in; the server's background for the window follows.
@@ -256,11 +277,17 @@ pub class X11Window
 
   pub def stylesheet=(s : Stylesheet?) : Nil
     @ui.stylesheet = s
+    server_background
   end
 
   pub def palette=(p : Palette) : Nil
     @ui.palette = p
-    LibX11.XSetWindowBackground(@dpy, @window, pixel_of(p.bg))
+    server_background
+  end
+
+  # The bg of the palette, or the sheet's own.
+  def server_background : Nil
+    LibX11.XSetWindowBackground(@dpy, @window, pixel_of(@canvas.palette.bg))
   end
 
   # Whether the desktop is set to dark, as xdg-desktop-portal has it; false without one.
@@ -290,6 +317,7 @@ pub class X11Window
     LibX11.XWithdrawWindow(@dpy, @window, @screen)
     LibX11.XFlush(@dpy)
     @shown = false
+    @ui.active = false
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -309,19 +337,26 @@ pub class X11Window
 
   # Waits for and handles events until closed, then closes.
   pub def run : Nil
+    # Closed before: no event would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     @running = true
     until @quit
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
+      wait = 0 if @more
       woke = block(wait)
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, !woke)
       @pacer.timers.fire(now)
       drain
       deliver
+      ended
       present
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
     @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
@@ -338,7 +373,17 @@ pub class X11Window
     return if @quit
     deliver
     return if @quit
+    ended
+    return if @quit
     present
+  end
+
+  # SIGTERM came: the app saves, and the program ends as the signal asks.
+  def ended : Nil
+    return if !ENDING.came || @on_end.nil?
+    ENDING.came = false
+    ending
+    close
   end
 
   # Runs the block every ms milliseconds on the event loop (no threads); returns an id for cancel_timer.
@@ -355,21 +400,23 @@ pub class X11Window
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each writes a byte to the wake pipe, and the
+  # An inbox other threads send T values to; a send writes a byte to the wake pipe, and the
   # loop hands the value to the handler here on the UI thread (see WinWindow#inbox).
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     w = @wake_w
     # EAGAIN (pipe full) is ignored: unread bytes already guarantee a wake.
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| b = 1_u8; LibX11.write(w, pointerof(b), 1_u64); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers. The wake pipe is emptied
-  # first: a byte written after that is for a value the next pass takes.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them,
+  # and the loop does not wait after any. The wake pipe is emptied first: a byte written after
+  # that is for a value the next pass takes.
   def deliver : Nil
     drain_wake
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
     if d = @file_dialog
       d.pump
     end
@@ -445,6 +492,21 @@ pub class X11Window
     @on_close = fn
   end
 
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+    ENDING.fd = @wake_w
+    # 15: SIGTERM. The handler may do no more than wake the loop.
+    LibX11.signal(15, ->(n : Int32) { end_signal })
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
   def may_close? : Bool
     ask = @on_close
     ask ? ask.call : true
@@ -470,11 +532,11 @@ pub class X11Window
     @ui.close
     LibX11.XFree(@image) if @image.address != 0
     LibX11.cairo_surface_destroy(@surface)
-    LibX11.XDestroyIC(@xic) if @xic.address != 0
-    LibX11.XCloseIM(@xim) if @xim.address != 0
+    close_input_method
     LibX11.XDestroyWindow(@dpy, @window)
     @cursors.each { |c| LibX11.XFreeCursor(@dpy, c) if c != 0 }
     LibX11.XCloseDisplay(@dpy)
+    ENDING.fd = -1 if ENDING.fd == @wake_w
     LibX11.close(@wake_r)
     LibX11.close(@wake_w)
   end
@@ -484,9 +546,122 @@ pub class X11Window
     @canvas.density
   end
 
-  # The window's size in pixels.
-  pub def size : Tuple(Int32, Int32)
+  # Test hook: the window's size in pixels.
+  pub def pixels : Tuple(Int32, Int32)
     {@pw, @ph}
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, its frame included, in the
+  # system's own units: pixels here.
+  pub def position : Tuple(Int32, Int32)
+    x = 0
+    y = 0
+    child = 0_u64
+    LibX11.XTranslateCoordinates(@dpy, @window, @root_win, 0, 0, pointerof(x), pointerof(y), pointerof(child))
+    # Left, right, top, bottom.
+    f = numbers("_NET_FRAME_EXTENTS")
+    f.size == 4 ? {x - f[0].to_i32, y - f[2].to_i32} : {x, y}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return if maximized? || fullscreen?
+    LibX11.XResizeWindow(@dpy, @window, clamp1((width * density).round.to_i32).to_u32, clamp1((height * density).round.to_i32).to_u32)
+    LibX11.XFlush(@dpy)
+  end
+
+  # To x, y, as `position` has them; not while it is maximized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return if maximized? || fullscreen?
+    # WM_NORMAL_HINTS (40, of type WM_SIZE_HINTS 41): USPosition, or a window manager puts a
+    # new window where it likes.
+    hints = StaticArray(Int64, 18).new(0_i64)
+    hints[0] = 1_i64
+    hints[1] = x.to_i64
+    hints[2] = y.to_i64
+    LibX11.XChangeProperty(@dpy, @window, 40_u64, 41_u64, 32, 0, pointerof(hints).as(UInt8*), 18)
+    LibX11.XMoveWindow(@dpy, @window, x, y)
+    LibX11.XFlush(@dpy)
+  end
+
+  # As large as the screen has room for, as the button in the title bar does it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    want_state(true, ["_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"])
+    show unless @shown
+  end
+
+  pub def maximized? : Bool
+    state?("_NET_WM_STATE_MAXIMIZED_VERT") && state?("_NET_WM_STATE_MAXIMIZED_HORZ")
+  end
+
+  pub def fullscreen? : Bool
+    state?("_NET_WM_STATE_FULLSCREEN")
+  end
+
+  # The whole screen, without a frame; false brings the window back as it was.
+  pub def fullscreen=(on : Bool) : Nil
+    want_state(on, ["_NET_WM_STATE_FULLSCREEN"])
+  end
+
+  def atom(name : String) : UInt64
+    LibX11.XInternAtom(@dpy, name, 0)
+  end
+
+  def state?(name : String) : Bool
+    numbers("_NET_WM_STATE").includes?(atom(name))
+  end
+
+  # A window's list of numbers or atoms; empty without one.
+  def numbers(property : String) : Array(UInt64)
+    type = 0_u64
+    fmt = 0
+    n = 0_u64
+    left = 0_u64
+    data = Pointer(UInt8).new(0_u64)
+    LibX11.XGetWindowProperty(@dpy, @window, atom(property), 0_i64, 64_i64, 0, 0_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+    return [] of UInt64 if data.address == 0
+    # Format 32 comes as longs, 64 bits each.
+    got = fmt == 32 ? Array(UInt64).new(n.to_i) { |i| data.as(UInt64*)[i] } : [] of UInt64
+    LibX11.XFree(data.as(Void*))
+    got
+  end
+
+  # The window manager owns the state of a window it shows, and is asked for a change; one
+  # not shown yet carries it as a property.
+  def want_state(on : Bool, names : Array(String)) : Nil
+    atoms = names.map { |s| atom(s) }
+    if @shown
+      ev = uninitialized LibX11::XEvent
+      o = pointerof(ev).as(UInt64*)
+      24.times { |i| o[i] = 0_u64 }
+      o[0] = CLIENT_MESSAGE.to_u64
+      o[4] = @window
+      o[5] = atom("_NET_WM_STATE")
+      o[6] = 32_u64
+      o[7] = on ? 1_u64 : 0_u64
+      atoms.each_with_index { |a, i| o[8 + i] = a }
+      # From an application.
+      o[10] = 1_u64
+      # SubstructureNotifyMask | SubstructureRedirectMask.
+      LibX11.XSendEvent(@dpy, @root_win, 0, 0x180000_i64, pointerof(ev))
+    else
+      all = numbers("_NET_WM_STATE").reject { |a| atoms.includes?(a) }
+      all.concat(atoms) if on
+      # 4: ATOM.
+      LibX11.XChangeProperty(@dpy, @window, atom("_NET_WM_STATE"), 4_u64, 32, 0, all.to_unsafe.as(UInt8*), all.size)
+    end
+    LibX11.XFlush(@dpy)
   end
 
   # Blocks until the X connection, the wake pipe, an open file dialog, the dark setting's
@@ -528,11 +703,14 @@ pub class X11Window
     LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 5_u64, wait_ms) > 0
   end
 
-  # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
+  # Handles the events already queued in Xlib (XPending never lets XNextEvent block). While
+  # `run` runs, for SLICE_MS: a stream of them must not keep the loop from the rest of its pass.
   def drain : Nil
+    stop = clock_ms + SLICE_MS
     while !@quit && LibX11.XPending(@dpy) > 0
       LibX11.XNextEvent(@dpy, pointerof(@event))
       handle_event
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -540,6 +718,7 @@ pub class X11Window
     r = @ui.prepare
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
     sync_cursor
+    sync_text_input
     return unless r
     @ui.paint_damage
     LibX11.cairo_surface_flush(@surface)
@@ -562,6 +741,62 @@ pub class X11Window
     y1 = @ph if y1 > @ph
     return if x1 <= x0 || y1 <= y0
     LibX11.XPutImage(@dpy, @window, @gc, @image, x0, y0, x0, y0, (x1 - x0).to_u32, (y1 - y0).to_u32)
+  end
+
+  # The input method, for committed text and keysyms: opened at the start, once it has ended
+  # (an update, `ibus restart`) and when it is back. Best-effort: without one key handling
+  # falls back to XLookupString.
+  def open_input_method : Nil
+    null = Pointer(Void).new(0_u64)
+    LibX11.XSetLocaleModifiers("".to_unsafe)
+    im = LibX11.XOpenIM(@dpy, null, null.as(UInt8*), null.as(UInt8*))
+    @im_missing = im.address == 0
+    if @im_missing
+      # XMODIFIERS names an input method that is not running (ibus or fcitx set up but
+      # dead): Xlib's built-in one still gives UTF-8 text and dead keys.
+      LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
+      im = LibX11.XOpenIM(@dpy, null, null.as(UInt8*), null.as(UInt8*))
+    end
+    close_input_method
+    @xim = im
+    im_events = 0_i64
+    if @xim.address != 0
+      # Not a closure: it gets the address of @im_ended.
+      ended = LibX11::XIMCallback.new
+      ended.client_data = pointerof(@im_ended).as(Void*)
+      ended.callback = ->(_im : Void*, flag : Void*, _data : Void*) { flag.as(Bool*).value = true; nil }
+      LibX11.XSetIMValues(@xim, "destroyCallback".to_unsafe, pointerof(ended), null)
+      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, null)
+      if @xic.address != 0
+        # The events the input method needs to see on top of kilim's own (it filters them).
+        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null)
+        # A new one gets keys too, until it is told: see sync_text_input.
+        LibX11.XUnsetICFocus(@xic)
+      end
+    end
+    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
+  end
+
+  def close_input_method : Nil
+    # Xlib has closed one that has ended, and freed it with its context.
+    unless @im_ended
+      LibX11.XDestroyIC(@xic) if @xic.address != 0
+      LibX11.XCloseIM(@xim) if @xim.address != 0
+    end
+    @im_ended = false
+    @text_input = false
+    @xic = Pointer(Void).new(0_u64)
+    @xim = Pointer(Void).new(0_u64)
+  end
+
+  # The input method has the focus only while a text field in this window has it: keys typed
+  # elsewhere (shortcuts, Space on a button) are not composed.
+  def sync_text_input : Nil
+    want = @ui.active && @ui.wants_text_input?
+    return if want == @text_input || @xic.address == 0
+    @text_input = want
+    want ? LibX11.XSetICFocus(@xic) : LibX11.XUnsetICFocus(@xic)
   end
 
   # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.
@@ -590,13 +825,21 @@ pub class X11Window
     # a key released while the window had no focus does not stay down.
     @down[keycode(w)] = false if t == KEY_RELEASE
     @down.fill(false) if t == FOCUS_OUT
+    # An event just before it may have moved the focus.
+    sync_text_input if t == KEY_PRESS
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
-    return if @xic.address != 0 && LibX11.XFilterEvent(ev, 0_u64) != 0
+    taken = LibX11.XFilterEvent(ev, 0_u64) != 0
+    open_input_method if @im_ended
+    return if taken
     case t
     when FOCUS_IN
-      LibX11.XSetICFocus(@xic) if @xic.address != 0
+      @ui.active = true
     when FOCUS_OUT
-      LibX11.XUnsetICFocus(@xic) if @xic.address != 0
+      # NotifyGrab (1): a hot key of another program took the keys for as long as it is held.
+      @ui.active = false unless lo32(w[5]) == 1
+      if d = @file_dialog
+        d.shown = true
+      end
     when EXPOSE
       @ui.repaint_all
     when CONFIGURE_NOTIFY
@@ -612,7 +855,7 @@ pub class X11Window
         @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32, mods_of(w[10] & 0xFFFF_FFFF_u64)) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
-          @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
+          @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])), mods_of(w[10] & 0xFFFF_FFFF_u64))
         else
           @ui.dispatch MouseUp.new(x, y, mb)
         end
@@ -639,13 +882,16 @@ pub class X11Window
       # Still down since its last press, with no release between: auto-repeat. (Without
       # detectable auto-repeat the server sends a release before each repeat: all false.)
       kc = keycode(w)
-      repeat = @down[kc]
+      # 0: text from the input method, which no key holds down.
+      repeat = kc != 0 && @down[kc]
       @down[kc] = true
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
       k = key(ks)
       mods = mods_of(state)
-      if k.other? && (mods.primary || mods.alt)
+      # The keypad's characters (0xffaa to 0xffb9) stay what they are: the first keysym of its
+      # point is Delete.
+      if k.other? && (mods.primary || mods.alt) && (ks < 0xffaa_u64 || ks > 0xffb9_u64)
         # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
         k = key(LibX11.XLookupKeysym(ev, 0))
         # What Shift types on it: the plus, and a French keyboard's digits.
@@ -656,7 +902,7 @@ pub class X11Window
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) or Alt is down.
       unless text.empty? || mods.primary || mods.alt
-        @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
+        @ui.dispatch TextInput.new(text) if @ui.types?
       end
     when CLIENT_MESSAGE
       @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete && may_close?
@@ -668,6 +914,8 @@ pub class X11Window
           @ui.drop_caches
           relayout
         end
+      elsif @im_missing && w[5] == LibX11.XInternAtom(@dpy, "XIM_SERVERS", 0)
+        open_input_method
       else
         c = @ui.clipboard
         c.send_next(ev) if c.is_a?(X11Clipboard)
@@ -810,21 +1058,21 @@ pub class X11Window
 
   def key(ks : UInt64) : Key
     case ks
-    # Shift+Tab is ISO_Left_Tab (0xfe20) under XKB.
+    # Shift+Tab is ISO_Left_Tab (0xfe20) under XKB; 0xff8d to 0xff9f are the keypad's.
     when 0xff09_u64, 0xfe20_u64  then Key::Tab
     when 0xff0d_u64, 0xff8d_u64  then Key::Enter
     when 0x0020_u64              then Key::Space
     when 0xff08_u64              then Key::Backspace
-    when 0xffff_u64              then Key::Delete
-    when 0xff51_u64              then Key::Left
-    when 0xff53_u64              then Key::Right
-    when 0xff50_u64              then Key::Home
-    when 0xff57_u64              then Key::End
+    when 0xffff_u64, 0xff9f_u64  then Key::Delete
+    when 0xff51_u64, 0xff96_u64  then Key::Left
+    when 0xff53_u64, 0xff98_u64  then Key::Right
+    when 0xff50_u64, 0xff95_u64  then Key::Home
+    when 0xff57_u64, 0xff9c_u64  then Key::End
     when 0xff1b_u64              then Key::Escape
-    when 0xff52_u64              then Key::Up
-    when 0xff54_u64              then Key::Down
-    when 0xff55_u64              then Key::PageUp
-    when 0xff56_u64              then Key::PageDown
+    when 0xff52_u64, 0xff97_u64  then Key::Up
+    when 0xff54_u64, 0xff99_u64  then Key::Down
+    when 0xff55_u64, 0xff9a_u64  then Key::PageUp
+    when 0xff56_u64, 0xff9b_u64  then Key::PageDown
     when 0xffbe_u64..0xffc9_u64  then function_key((ks - 0xffbe_u64).to_i32 + 1)
     when 0x30_u64..0x39_u64      then digit_key((ks - 0x30_u64).to_i32)
     when 0xffb0_u64..0xffb9_u64  then digit_key((ks - 0xffb0_u64).to_i32)
@@ -915,7 +1163,10 @@ pub class X11Window
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
   # The one open, if any.
   @file_dialog : X11FileDialog?
   # From the first system_dark? on.
@@ -924,8 +1175,14 @@ pub class X11Window
   @dark_watch : DarkWatch? = nil
   @wake_r : Int32
   @wake_w : Int32
-  @xim : Void*
-  @xic : Void*
+  @xim : Void* = Pointer(Void).new(0_u64)
+  @xic : Void* = Pointer(Void).new(0_u64)
+  # XMODIFIERS names an input method that is not running.
+  @im_missing : Bool = false
+  # Set by Xlib when the input method has ended.
+  @im_ended : Bool = false
+  # The input method has the focus.
+  @text_input : Bool = false
   # XLookupString's text is UTF-8 (the fallback without an input method).
   @utf8_locale : Bool
   # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.

@@ -392,9 +392,15 @@ pub struct Spot
     true
   end
 
+  # A text the user can read but not change?
+  pub def read_only? : Bool
+    w = @widget
+    w.is_a?(Textbox) ? w.read_only : w.is_a?(TextArea) && w.read_only
+  end
+
   # Puts s in place of a field's text.
   pub def write(ui : Ui, s : String) : Bool
-    return false unless edit && focused?(ui)
+    return false unless edit && focused?(ui) && !read_only?
     ui.dispatch KeyDown.new(Key::A, Mods.new(false, true))
     ui.dispatch KeyDown.new(Key::Backspace, Mods.new)
     ui.dispatch TextInput.new(s)
@@ -429,9 +435,14 @@ pub def inside(ui : Ui, s : Spot? = nil) : Array(Spot)
 end
 
 def gather(w : Widget, found : Array(Spot)) : Nil
+  return unless w.visible
   s = Spot.new(w)
   found << s if s.role
-  w.children.each { |k| gather(k, found) }
+  if w.is_a?(Form)
+    w.each_row { |l, f| [l, f].each { |k| gather(k, found) } }
+  else
+    w.children.each { |k| gather(k, found) }
+  end
 end
 
 # What it is in: a widget for a part, the dialog, or the window (nil).

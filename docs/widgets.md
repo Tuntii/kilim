@@ -49,10 +49,11 @@ note = Kilim.label("A long paragraph that wraps to the width it is given.", wrap
 title.text = "Inbox (3)"
 ```
 
-`text =` changes the text. With `wrap: true` it breaks at spaces (and `"\n"`)
-to fit its width and grows to as many lines as that takes; give it its width
-(a column, or `fill` in a row). `size` and `bold` set its font, and `font =`
-changes it later: see [Text and fonts](text.md#fonts).
+`text =` changes the text. A line break in it (`"\n"`) starts a new line, and a line that
+is wider than its place ends in "…". With `wrap: true` the lines break at spaces instead
+to fit the width, and it grows to as many lines as that takes; give it its width (a
+column, or `fill` in a row). `size` and `bold` set its font, and `font =` changes it
+later: see [Text and fonts](text.md#fonts).
 
 ```iyi
 hint = Kilim.label("Saved two minutes ago", muted: true)
@@ -77,7 +78,7 @@ send = Kilim.button("Send", -> { send_mail; nil }, primary: true)
 
 A primary button is filled with the palette's accent and written in
 `on_accent`: give it to the one action a screen leads to. `primary =` changes
-it later.
+it later, and `text =` and `on_click =` make of Play a Pause.
 
 ## Toggle and radio group
 
@@ -103,8 +104,12 @@ done = Kilim.checkbox("Water the plants", on_change: ->(on : Bool) { mark(on); n
 done.checked = true   # does not call on_change
 ```
 
-A checked item is drawn struck through. Space toggles it; a held key does not
-toggle it again and again.
+Space toggles it; a held key does not toggle it again and again. For a list of tasks, a
+stylesheet can strike a checked one through:
+
+```css
+checkbox:checked { text-decoration: line-through }
+```
 
 ## Textbox and text area
 
@@ -117,6 +122,17 @@ notes = Kilim.text_area("Notes")
 A textbox is one line; Enter calls `on_submit`. A text area wraps words,
 scrolls on its own and takes Enter as a new line. Both have selection, copy and
 paste, undo and redo, and a caret API for code: see [Text and fonts](text.md).
+
+```iyi
+title = Kilim.textbox("Title", max_length: 80)
+report = Kilim.text_area(read_only: true)
+```
+
+`max_length` is the most characters the user can bring the text to; a longer paste is cut
+there. An emoji can count as several, and is never cut in two. A `read_only` text can be
+selected and copied, not changed, and stays black where a [disabled](#disabled-widgets)
+one is grey. Your code can still set either text to anything. A number field and a colour
+field have `read_only =` too.
 
 ## Number field
 
@@ -142,6 +158,8 @@ dialog, Enter is also its OK.
 decimals as `step`, `min` and `max` have (none for `step: 1`), or `decimals:`.
 Nothing is guessed: in a field for whole numbers `1.000`, a thousand to some
 readers, is refused rather than read as 1. `min` and `max` may be left out.
+`min =`, `max =` and `step =` change them later: the value moves into the new range
+without a call of `on_change`. A slider has them too.
 
 A text the field does not take is marked while it is typed, with a red outline
 and an exclamation mark. On Enter or on leaving, the old value comes back and a
@@ -177,7 +195,7 @@ and on leaving the field, not while typing.
 | Page Up, Page Down | The hue. |
 | Shift with Page Up, Page Down | More and less solid, with `alpha: true`. |
 | Shift with an arrow | Ten steps. Held keys repeat and get faster. |
-| Enter | Closes it. |
+| Enter | Closes it, as a click outside it or going to another window does. |
 | Escape | Closes it and brings back the colour from before. |
 
 `#e5484d`, `E5484D` and `#e54` are read; the field writes `#e5484d`. With
@@ -204,9 +222,13 @@ status.selected = 2   # does not call on_change
 ```
 
 It shows the chosen option; a click, Space or Enter opens the list as an
-overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
-click outside closes (that click does not reach the widget under it). A
-dropdown inside a modal opens above it.
+overlay. Up, Down, Home and End change the choice. In the open list they and the
+pointer move one mark, and Enter or a click picks the option it is on. Escape or a
+click outside closes (that click does not reach the widget under it), and so does going
+to another window. A dropdown inside a modal opens above it.
+
+`options =` gives it, or a radio group, other ones. What is chosen stays chosen if its
+text is still there; else nothing is and `selected` is -1. `on_change` is not called.
 
 <!-- shot: dropdown | An open dropdown with three options -->
 
@@ -248,7 +270,9 @@ scroller = Kilim.scroll(list)
 Rows have a title, an optional detail line and a `key` (your id). Header rows
 group the others and cannot be selected. Up, Down, PageUp, PageDown, Home and End
 move the selection; long text ends in an ellipsis; the row under the pointer is marked
-in the palette's `row_hover`.
+in the palette's `row_hover`. Typed letters go to the next row that starts with them, as in
+the systems' own lists: "tü" to Türkiye, and the same letter again to the next one. A
+shortcut of a single letter goes before that. A dropdown does it too, open or closed.
 
 `on_open: ->(i : Int32) { ... }` runs for a double click on a row and for Enter with one
 selected, as for opening a file. `on_select` has run for the first of the two clicks.
@@ -256,7 +280,8 @@ selected, as for opening a file. `on_select` has run for the first of the two cl
 Put it inside `scroll(...)`: on its own it neither scrolls nor keeps the
 selection in view. `rows =` keeps the selection on the row with the same `key`,
 so read `selected` after it. `selected = i` selects from code without calling
-`on_select`. Rows can be dragged between lists: see [Drag and drop](drag-and-drop.md).
+`on_select`, and `list.reveal` scrolls to it. Rows can be dragged between lists: see
+[Drag and drop](drag-and-drop.md).
 
 <!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
 
@@ -288,13 +313,26 @@ on the screen. Code is in the typeface of the rest, on a tint: kilim has no
 monospace typeface yet.
 
 **Links.** Only `http` and `https` addresses become links; any other, such as
-`file:` or `javascript:`, stays text. A click opens the system's browser. On Linux
+`file:` or `javascript:`, stays text. An address with spaces goes between `<` and `>`,
+as in `[plan](<https://example.com/the plan.pdf>)`; they become `%20`, as in a
+browser. A click opens the system's browser. On Linux
 that is `xdg-open`; without it nothing happens. Give `on_link:` to do something
 else with the address:
 
 ```iyi
 Kilim.markdown(text, on_link: ->(url : String) { open_in_app(url); nil })
 ```
+
+A link's text can name another address than the one it opens. Show where it leads, in a
+status bar say, for texts that others wrote:
+
+```iyi
+status = Kilim.label("")
+Kilim.markdown(text, on_over: ->(url : String?) { status.text = url || ""; nil })
+```
+
+`on_over` gets the address of the link under the pointer, or the one the arrow keys are
+on, and nil when there is none any more.
 
 With the focus on the text, the arrow keys go from link to link and Enter opens
 the one they are on. Your own code can open an address with `win.ui.open_url(url)`,
@@ -334,6 +372,9 @@ A click on a tab shows its page; with the focus on the tab bar, Left and Right
 switch, Home and End go to the first and last. Only the page in view is in the
 widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
+
+Titles that do not fit scroll: the selected one comes into view by itself, the wheel over
+the titles moves them, and so do the arrows at the ends that have more.
 
 `add(title, page)`, `insert(i, title, page)`, `remove(i)` and `rename(i, title)` change
 the pages later. The page in view stays; when it is the one removed, the next one comes.
@@ -409,9 +450,9 @@ pointer, so the block can ask it for `selected`; its headers have no menu.
   or "⌘D" on macOS.
 - `style:` and `classes:` are for a row that stands out, say a red "Delete".
 
-Up, Down, Home and End move, Enter or Space picks, Escape or a click outside
-closes. The menu does not take the focus. It stays inside the window, and scrolls
-when it is too long for it.
+Up, Down, Home and End move, Enter or Space picks, Escape, a click outside or
+going to another window closes. The menu does not take the focus. It stays inside
+the window, and scrolls when it is too long for it.
 
 <!-- shot: menu | The menu of a list's row, with a ticked row, a disabled one and a red Delete -->
 
@@ -428,15 +469,20 @@ A modal confirmation, centred over a dimmed window, with Cancel and `ok_text`;
 Enter confirms (Enter on a focused Cancel cancels) and Escape cancels. Input
 behind it is ignored, Tab stays inside, window shortcuts do not fire, and focus
 goes back to the previous widget on close. The block runs after the dialog
-closes.
+closes. The same question asked again while it is open stays one dialog, with the
+new block.
 
 A long title or message wraps. In a window too low for all of the message, the
 message scrolls and the buttons stay in view.
 
 <!-- shot: dialog | A confirmation dialog over a dimmed window -->
 
-Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
-any widget as a modal.
+Underneath it is `Context#show_modal(widget)`, which shows any widget as a modal.
+One shown while another is open covers it, as a question asked from a dialog does.
+When it closes, the one below is back as it was, with its focus. `#close_modal`
+closes the one on top, `#close_modal(widget)` that one, also when another covers it:
+say the app's progress dialog when the job is done. To show one dialog instead of
+another, close the first.
 
 ## Messages
 
@@ -484,6 +530,21 @@ If the widget with the focus is disabled, say by the Enter that sends the form,
 it gets the focus back when it is enabled, unless the user has moved on.
 
 <!-- shot: disabled | A form, and next to it the same form disabled -->
+
+## Hidden widgets
+
+```iyi
+extra = Kilim.textbox("Company")
+extra.visible = false
+as_company = Kilim.checkbox("I buy for a company", on_change: ->(on : Bool) { extra.visible = on; nil })
+```
+
+A hidden widget keeps its place among the others, but takes no room and no gap there.
+It is not drawn, and Tab, clicks and screen readers pass over it. On a container it
+holds for all that is inside. What is typed or chosen in it stays; the focus does not.
+
+In a form the label goes with its field, and of a split the other pane gets all the
+room, while `position` stays for when it is back.
 
 ## Screen readers
 

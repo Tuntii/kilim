@@ -9,6 +9,8 @@ pub import kilim/color
 pub alias Color = Kilim::Color::Color
 import kilim/image::{Image}
 import kilim/gradient::{Gradient}
+import kilim/graphemes::{chars_of}
+import kilim/letters::{Letter, Letters}
 import kilim/path::{Path, LineCap, coverage}
 import kilim/report::{Report}
 pub import kilim/face
@@ -34,7 +36,10 @@ pub struct Font
   # Slanted by the canvas as it draws (SLANT): it measures as upright.
   getter italic : Bool
 
-  def initialize(@size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
+  # The size is kept to what every platform can set: 0, less, or no number, as 0 / 0 gives,
+  # is too small to see.
+  def initialize(size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
+    @size = size > 0.01_f32 ? Math.min(size, 10_000_f32) : 0.01_f32
   end
 
   pub def default? : Bool
@@ -118,14 +123,14 @@ pub struct Palette
     Palette.new(false,
       bg: Color.new(250_u8, 250_u8, 252_u8),
       fg: Color.new(28_u8, 30_u8, 36_u8),
-      muted: Color.new(120_u8, 124_u8, 134_u8),
+      muted: Color.new(96_u8, 100_u8, 110_u8),
       border: Color.new(200_u8, 203_u8, 210_u8),
       accent: Color.new(37_u8, 99_u8, 235_u8),
       on_accent: Color.new(255_u8, 255_u8, 255_u8),
       button_bg: Color.new(235_u8, 237_u8, 242_u8),
       button_hover: Color.new(224_u8, 228_u8, 238_u8),
       button_pressed: Color.new(205_u8, 211_u8, 226_u8),
-      focus_ring: Color.new(96_u8, 150_u8, 250_u8),
+      focus_ring: Color.new(70_u8, 130_u8, 240_u8),
       scrollbar: Color.new(170_u8, 174_u8, 184_u8, 200_u8),
       popup_bg: Color.new(255_u8, 255_u8, 255_u8),
       row_selected: Color.new(220_u8, 232_u8, 252_u8),
@@ -140,7 +145,7 @@ pub struct Palette
       muted: Color.new(148_u8, 153_u8, 166_u8),
       border: Color.new(68_u8, 72_u8, 84_u8),
       accent: Color.new(96_u8, 145_u8, 255_u8),
-      on_accent: Color.new(255_u8, 255_u8, 255_u8),
+      on_accent: Color.new(24_u8, 25_u8, 29_u8),
       button_bg: Color.new(40_u8, 42_u8, 49_u8),
       button_hover: Color.new(50_u8, 53_u8, 62_u8),
       button_pressed: Color.new(64_u8, 68_u8, 80_u8),
@@ -156,6 +161,9 @@ end
 pub abstract class Canvas
   # The colours to draw with; Ui sets it from the window's.
   property palette : Palette = Palette.light
+  # Whether the window has the keyboard, set by Ui too: only then does a text field show
+  # its caret.
+  property active : Bool = true
   pub abstract def fill_rect(r : Rect, c : Color) : Nil
   pub abstract def stroke_rect(r : Rect, c : Color) : Nil
   pub abstract def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
@@ -182,6 +190,25 @@ pub abstract class Canvas
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
     font.default? ? line_height : line_height * font.scale
+  end
+
+  # The letters of s drawn at 0, 0: where a text field has its caret, its selection and a
+  # click in a line with right-to-left letters.
+  pub def letters(s : String, font : Font) : Letters
+    Letters.new(chars_of(s), placed(s, font))
+  end
+
+  # The pieces s is drawn in, in reading order and without gaps. A backend that draws
+  # right-to-left letters says where; here one character follows the other.
+  pub def placed(s : String, font : Font) : Array(Letter)
+    found = [] of Letter
+    x = 0_f32
+    chars_of(s).each do |ch|
+      w = measure(ch.to_s, font).w
+      found << Letter.new(found.size, found.size + 1, x, w, false)
+      x += w + font.spacing
+    end
+    found
   end
 
   # Where s drawn at 0, 0 leaves pixels, in a font without spacing or leading. A backend
@@ -362,6 +389,15 @@ pub abstract class Canvas
   pub def pop_opacity : Nil
   end
 
+  # How many clips and layers are open, on the canvas that a window's widgets draw on.
+  def depth : Int32
+    0
+  end
+
+  # Ends all but the first n of them.
+  def unwind(n : Int32) : Nil
+  end
+
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?
   pub abstract def visible?(r : Rect) : Bool
 
@@ -377,6 +413,22 @@ pub abstract class Canvas
     1_f32
   end
 
+  # The size of the copy a backend draws over r for img: its own, each side halved as long
+  # as it still covers r's device pixels. A filter looks at the few pixels next to each
+  # point; in a much larger picture it would miss the rest, and thin lines come and go.
+  # One copy serves all sizes down to its half, so an animation makes a new one seldom.
+  def copy_size(img : Image, r : Rect) : Tuple(Int32, Int32)
+    d = density
+    {Canvas.halved(img.width, r.w * d), Canvas.halved(img.height, r.h * d)}
+  end
+
+  def self.halved(side : Int32, place : Float32) : Int32
+    while side > 1 && side - side // 2 >= place
+      side -= side // 2
+    end
+    side
+  end
+
   # Most pixels, and most pixels a side, one gradient is rendered at; a larger
   # area gets a smaller render, stretched by draw_image (a linear gradient
   # stretches without visible loss).
@@ -386,21 +438,21 @@ pub abstract class Canvas
   # first. A frame that draws more than this makes some of them again each frame.
   PAINT_BYTES = 67_108_864
 
-  # key => {source image (nil for a gradient), what is drawn}. The source is kept so
-  # the object_id in the key is not reused while the entry lives.
-  # shortcut: a kept entry also keeps its source alive; fine while apps hold their
-  # images anyway, a weak reference if one day they do not.
+  # What was rendered, by what it was made of.
   # The hash keeps insertion order and a hit is moved to the end, so its first
   # entry is the one drawn least lately.
-  @paint = {} of String => Tuple(Image?, Image)
+  @paint = {} of String => Image
   getter paint_bytes : Int32 = 0
+  # Bytes deleted from it since it was last made anew.
+  @paint_gone = 0
   getter gradient_renders : Int32 = 0
   getter rounded_renders : Int32 = 0
   getter last_gradient_size : Tuple(Int32, Int32) = {0, 0}
   getter path_renders : Int32 = 0
 
   # The native copy a backend made of img is no longer needed: kilim will not draw
-  # img again. Backends that keep one release it.
+  # img again. Backends that keep one release it. img may only stand for the image
+  # drawn, with its number and no pixels.
   pub def forget_image(img : Image) : Nil
   end
 
@@ -415,35 +467,34 @@ pub abstract class Canvas
     unless img
       img = g.render(pw, ph, rp)
       @gradient_renders += 1
-      remember(key, nil, img)
+      remember(key, img)
     end
     @last_gradient_size = {pw, ph}
     draw_image(img, r)
   end
 
-  # Most device pixels one path is rendered at; a larger one is not drawn.
+  # Most device pixels one path is rendered at in one piece; a larger one is rendered in
+  # tiles PATH_TILE wide and high, those that show. Past PATH_SIDE pixels a side it is not
+  # drawn: a Float32 no longer tells the pixels apart.
   PATH_CAP = 4_194_304
+  PATH_TILE = 2048
+  PATH_SIDE = 1_000_000
 
   # p filled with c, moved by (x, y): the nonzero rule, or even-odd.
   pub def fill_path(p : Path, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, even_odd : Bool = false) : Nil
     return if p.empty? || c.a == 0
-    draw_path(p, c, x, y, 0_f32, "f#{even_odd ? 1 : 0}") do |s, dx, dy, w, h|
-      coverage(shift(p.fill_polygons(s), dx, dy), w, h, even_odd)
-    end
+    draw_path(p, c, x, y, 0_f32, "f#{even_odd ? 1 : 0}", even_odd) { |s| p.fill_polygons(s) }
   end
 
   # p's outline width units wide in c, moved by (x, y); joins are round.
   pub def stroke_path(p : Path, width : Float32, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, cap : LineCap = LineCap::Round) : Nil
     return if p.empty? || c.a == 0 || !width.finite? || width <= 0
-    draw_path(p, c, x, y, width / 2, "s#{width}#{cap}") do |s, dx, dy, w, h|
-      coverage(shift(p.stroke_polygons(s, width, cap), dx, dy), w, h, false)
-    end
+    draw_path(p, c, x, y, width / 2, "s#{width}#{cap}", false) { |s| p.stroke_polygons(s, width, cap) }
   end
 
   # Renders a path once for each colour, kind and quarter-pixel offset, and
-  # draws it at its place. The block answers its coverage of a w x h image,
-  # given the scale and where the path's origin falls in that image.
-  def draw_path(p : Path, c : Color, x : Float32, y : Float32, grow : Float32, kind : String, & : Float32, Float32, Float32, Int32, Int32 -> Array(Float32)) : Nil
+  # draws it at its place. The block answers its polygons at a scale.
+  def draw_path(p : Path, c : Color, x : Float32, y : Float32, grow : Float32, kind : String, even_odd : Bool, & : Float32 -> Array(Array(Float32))) : Nil
     return unless x.finite? && y.finite?
     d = density
     b = p.bounds
@@ -460,18 +511,39 @@ pub abstract class Canvas
     gy0 = (b.y * d + fy - e).floor
     w = ((b.x + b.w) * d + fx + e).ceil - gx0
     h = ((b.y + b.h) * d + fy + e).ceil - gy0
-    return if w <= 0 || h <= 0 || w * h > PATH_CAP
+    return unless w > 0 && h > 0 && w <= PATH_SIDE && h <= PATH_SIDE
     wi = w.to_i
     hi = h.to_i
+    whole = w * h <= PATH_CAP
+    tw = whole ? wi : PATH_TILE
+    th = whole ? hi : PATH_TILE
     key = "path|#{p.key}|#{kind}|#{d}|#{fx},#{fy}|#{c.r},#{c.g},#{c.b},#{c.a}"
-    img = recall(key)
-    unless img
-      cov = yield d, fx - gx0, fy - gy0, wi, hi
-      img = tint(cov, wi, hi, c)
-      @path_renders += 1
-      remember(key, nil, img)
+    left = ix + gx0
+    top = iy + gy0
+    polys = nil.as(Array(Array(Float32))?)
+    tx = 0
+    while tx < wi
+      pw = Math.min(tw, wi - tx)
+      # The column first: most of a very large path is out of sight.
+      ty = whole || visible?(Rect.new((left + tx) / d, top / d, pw / d, h / d)) ? 0 : hi
+      while ty < hi
+        ph = Math.min(th, hi - ty)
+        r = Rect.new((left + tx) / d, (top + ty) / d, pw / d, ph / d)
+        if whole || visible?(r)
+          k = whole ? key : "#{key}|#{tx},#{ty}"
+          img = recall(k)
+          unless img
+            polys ||= yield d
+            img = tint(coverage(shift(polys, fx - gx0 - tx, fy - gy0 - ty), pw, ph, even_odd), pw, ph, c)
+            @path_renders += 1
+            remember(k, img)
+          end
+          draw_image(img, r)
+        end
+        ty += ph
+      end
+      tx += pw
     end
-    draw_image(img, Rect.new((ix + gx0) / d, (iy + gy0) / d, w / d, h / d))
   end
 
   # Most corners kept; past it (a colour that changes every frame) all are made again.
@@ -488,9 +560,12 @@ pub abstract class Canvas
     k = {key, level, side, d}
     img = @corner_images[k]?
     unless img
+      # One a Scroll cuts off is not made before it shows.
+      return unless visible?(Rect.new(x, y, w, h))
       if @corner_images.size >= CORNERS_MAX
         @corner_images.each_value { |v| forget_image(v) }
         @corner_images.clear
+        @corner_bytes = 0_i64
       end
       pw = (w * d).round.to_i
       ph = (h * d).round.to_i
@@ -499,11 +574,13 @@ pub abstract class Canvas
       img = level == side ? tint(cov, pw, ph, level) : mitre(cov, pw, ph, key, level, side)
       @path_renders += 1
       @corner_images[k] = img
+      @corner_bytes += img.bgra.bytesize
     end
     draw_image(img, Rect.new(x, y, w, h))
   end
 
   @corner_images = {} of { {Float32, Float32, Float32, UInt8}, Color, Color, Float32 } => Image
+  @corner_bytes = 0_i64
 
   def shift(polys : Array(Array(Float32)), dx : Float32, dy : Float32) : Array(Array(Float32))
     polys.map do |pts|
@@ -560,12 +637,12 @@ pub abstract class Canvas
     return draw_image(img, r) if rad <= 0
     pw, ph, f = paint_size(r, GRADIENT_CAP * 4, 8192)
     rp = rad * density * f
-    key = "#{img.object_id}|#{pw}x#{ph}|#{rp}"
+    key = "#{img.number}|#{pw}x#{ph}|#{rp}"
     cut = recall(key)
     unless cut
       cut = img.scaled(pw, ph).rounded(rp, rp)
       @rounded_renders += 1
-      remember(key, img, cut)
+      remember(key, cut)
     end
     draw_image(cut, r)
   end
@@ -584,30 +661,33 @@ pub abstract class Canvas
   end
 
   def recall(key : String) : Image?
-    e = @paint.delete(key)
-    return nil unless e
-    @paint[key] = e
-    e[1]
+    img = @paint.delete(key)
+    @paint[key] = img if img
+    img
   end
 
-  def remember(key : String, src : Image?, img : Image) : Nil
+  def remember(key : String, img : Image) : Nil
     if old = @paint.delete(key)
-      @paint_bytes -= old[1].width * old[1].height * 4
-      forget_image(old[1])
+      @paint_bytes -= paint_cost(key, old)
+      forget_image(old)
     end
-    @paint[key] = {src, img}
-    @paint_bytes += img.width * img.height * 4
-    while @paint_bytes > PAINT_BYTES && @paint.size > 1
-      oldest = ""
-      @paint.each_key do |k|
-        oldest = k
-        break
-      end
-      if e = @paint.delete(oldest)
-        @paint_bytes -= e[1].width * e[1].height * 4
-        forget_image(e[1])
-      end
+    @paint[key] = img
+    @paint_bytes += paint_cost(key, img)
+    while @paint_bytes > PAINT_BYTES && @paint.size > 1 && (e = @paint.shift?)
+      @paint_bytes -= paint_cost(e[0], e[1])
+      @paint_gone += paint_cost(e[0], e[1])
+      forget_image(e[1])
     end
+    # A hash keeps what is deleted from it until it next grows.
+    if @paint_gone > PAINT_BYTES // 8
+      @paint = @paint.dup
+      @paint_gone = 0
+    end
+  end
+
+  # About what keeping it takes. Beside a dot of a few pixels the rest is most of it.
+  def paint_cost(key : String, img : Image) : Int32
+    img.width * img.height * 4 + key.bytesize + 200
   end
 
 end

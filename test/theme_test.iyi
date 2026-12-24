@@ -10,7 +10,14 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/label::{Label}
 import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/toggle::{Toggle}
+import kilim/slider::{Slider}
+import kilim/progress_bar::{ProgressBar}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
 import kilim/textbox::{Textbox}
+import kilim/css::{Stylesheet, StyleError}
 import kilim/theme::{LIGHT, DARK, BG, FG}
 import kilim/testing::*
 
@@ -65,6 +72,32 @@ def text_color(cc : ColorCanvas, s : String) : Color?
   nil
 end
 
+# An app's own widget, drawn with the canvas's palette.
+class Meter < Widget
+  def preferred(c : Canvas) : Size
+    Size.new(100_f32, 12_f32)
+  end
+
+  def draw(c : Canvas) : Nil
+    c.fill_rect(bounds, c.palette.accent)
+  end
+end
+
+# A window of that one widget under a sheet, after its first frame.
+def shown(w : Widget, css : String) : {Ui, RecordCanvas}
+  s = Stylesheet.parse(css)
+  if s.is_a?(StyleError)
+    puts "FAIL: #{s}"
+    exit 1
+  end
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), rc, MemoryClipboard.new)
+  ui.stylesheet = s
+  ui.resize(300_f32, 100_f32)
+  ui.frame
+  {ui, rc}
+end
+
 def main : Int32
   # The old constants are the light palette's colours.
   expect_eq LIGHT.bg, BG, "LIGHT.bg is BG"
@@ -106,6 +139,39 @@ def main : Int32
   cc.clear
   ui.frame
   expect_eq cc.fills[0], LIGHT.bg, "back to light"
+
+  # test_a_sheet_sets_a_colour_of_the_palette
+  own = Color.new(225_u8, 29_u8, 72_u8)
+  {"a primary button" => Button.new("a", nil, true), "a checkbox" => Checkbox.new("a", true), "a toggle" => Toggle.new("a", true),
+   "a slider" => Slider.new(0_f32, 1_f32, 0.5_f32), "a progress bar" => ProgressBar.new(0.5_f32),
+   "a radio group" => RadioGroup.new(["a", "b"], 1), "tabs" => Tabs.new(["a", "b"], [Label.new("a"), Label.new("b")] of Widget),
+   "an app's own widget" => Meter.new}.each do |name, w|
+    _, rc = shown(w, "accent = #e11d48")
+    expect rc.colors.includes?(own) && !rc.colors.includes?(LIGHT.accent), "#{name} in the sheet's accent"
+  end
+  ui, rc = shown(Label.new("text"), "fg = #e11d48\nbg = #fffbeb\nradius = 10\n")
+  expect_eq rc.colors[0], Color.new(255_u8, 251_u8, 235_u8), "the window is filled with the sheet's bg"
+  expect_eq rc.colors[rc.calls.index(&.ends_with?(",text")) || 0], own, "and its text has the sheet's fg"
+  expect_eq rc.palette.radius, 10_f32, "the radius too"
+  expect_eq ui.palette, LIGHT, "the app's palette is as it set it"
+  ui.palette = DARK
+  expect rc.palette.fg == own && rc.palette.muted == DARK.muted && rc.palette.dark, "a new palette under the same sheet"
+  ui.stylesheet = nil
+  rc.calls.clear
+  rc.colors.clear
+  ui.frame
+  expect_eq rc.palette, DARK, "without the sheet the palette as it is"
+  expect_eq rc.colors[0], DARK.bg, "in the window as well"
+
+  # test_a_sheets_bg_is_never_see_through: the window would show its last frame behind it.
+  _, rc = shown(Label.new("text"), "bg = transparent")
+  expect_eq rc.colors[0], LIGHT.bg, "nothing over the palette's"
+  _, rc = shown(Label.new("text"), "bg = rgba(255, 0, 0, 0.2)")
+  expect_eq rc.colors[0], LIGHT.bg.mix(Color.new(255_u8, 0_u8, 0_u8), 0.2_f32), "a tint of the palette's"
+  # What is no colour changes none.
+  _, rc = shown(Label.new("text"), "bg = 5\nfg = linear-gradient(#000, #fff)\nradius = -4")
+  expect rc.palette.bg == LIGHT.bg && rc.palette.fg == LIGHT.fg, "a number for bg, a gradient for fg"
+  expect_eq rc.palette.radius, 0_f32, "no radius below 0"
   puts "theme_test ok"
   0
 end

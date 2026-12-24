@@ -1,0 +1,138 @@
+# The focus ring is for who uses the keys: `:focus-visible`. And what a sheet says of the
+# line through a checked item.
+
+module test/focus_visible_test
+
+import std/math::{Math}
+import kilim/canvas::{Color, Palette}
+import kilim/css::{Stylesheet}
+import kilim/geom::{Rect}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/dropdown::{Dropdown}
+import kilim/label::{Label}
+import kilim/list_view::{ListRow, ListView}
+import kilim/radio_group::{RadioGroup}
+import kilim/slider::{Slider}
+import kilim/tabs::{Tabs}
+import kilim/textbox::{Textbox}
+import kilim/toggle::{Toggle}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+class Inks < RecordCanvas
+  getter inks : Array(Color) = [] of Color
+
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    @inks << c
+  end
+
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    @inks << c
+  end
+end
+
+def ring?(ui : Ui, c : Inks) : Bool
+  c.inks.clear
+  ui.repaint_all
+  ui.frame
+  c.inks.includes?(Palette.light.focus_ring)
+end
+
+def click(ui : Ui, w : Widget) : Nil
+  ui.dispatch MouseDown.new(w.bounds.x + 9, w.bounds.y + 12, MouseButton::Left)
+  ui.dispatch MouseUp.new(w.bounds.x + 9, w.bounds.y + 12, MouseButton::Left)
+  ui.hide_overlay
+end
+
+def lines(css : String, w : Widget) : Int32
+  c = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), c, MemoryClipboard.new)
+  s = Stylesheet.parse(css)
+  ui.stylesheet = s if s.is_a?(Stylesheet)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  c.calls.count { |x| x.starts_with?("line") }
+end
+
+def light(v : UInt8) : Float64
+  c = v.to_f64 / 255
+  c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+end
+
+def light(c : Color) : Float64
+  0.2126 * light(c.r) + 0.7152 * light(c.g) + 0.0722 * light(c.b)
+end
+
+# The contrast ratio as WCAG 2 defines it.
+def ratio(a : Color, b : Color) : Float64
+  x = light(a)
+  y = light(b)
+  (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+end
+
+def main : Int32
+  # test_a_click_leaves_no_ring
+  list = ListView.new
+  list.rows = [ListRow.new("a"), ListRow.new("b")]
+  list.sizing = Sizing.fixed(60_f32)
+  [Button.new("Save"), Checkbox.new("a"), Toggle.new("a"), Slider.new, RadioGroup.new(["a", "b"]),
+   Tabs.new(["a", "b"], [Label.new("1"), Label.new("2")] of Widget), Dropdown.new(["a", "b"]), list].each do |w|
+    c = Inks.new
+    ui = Ui.new(Box.new(Axis::Column, [w] of Widget), c, MemoryClipboard.new)
+    ui.resize(200_f32, 100_f32)
+    ui.frame
+    click(ui, w)
+    expect ui.focused == w && !ring?(ui, c), "#{w.style_type}: no ring after a click"
+    ui.dispatch KeyDown.new(Key::Other, Mods.new(primary: true))
+    expect !ring?(ui, c), "#{w.style_type}: nor for a shortcut"
+    ui.dispatch KeyDown.new(Key::Other, Mods.new)
+    expect ring?(ui, c), "#{w.style_type}: a key shows where the keys go"
+    click(ui, w)
+    expect !ring?(ui, c), "#{w.style_type}: the mouse takes it away"
+    ui.focus(nil)
+    ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+    expect ring?(ui, c), "#{w.style_type}: Tab shows it"
+  end
+
+  # test_text_fields_keep_theirs
+  tb = Textbox.new
+  c = Inks.new
+  ui = Ui.new(Box.new(Axis::Column, [tb] of Widget), c, MemoryClipboard.new)
+  ui.resize(200_f32, 100_f32)
+  ui.frame
+  click(ui, tb)
+  expect ring?(ui, c), "a text field shows it after a click"
+
+  # test_the_apps_own_focus
+  b = Button.new("OK")
+  c = Inks.new
+  ui = Ui.new(Box.new(Axis::Column, [b] of Widget), c, MemoryClipboard.new)
+  ui.resize(200_f32, 100_f32)
+  ui.focus(b)
+  expect ring?(ui, c), "before the mouse was used the app's focus is seen"
+
+  # test_line_through
+  expect_eq lines("", Checkbox.new("a", true)), 2, "a checked setting has its tick only"
+  expect_eq lines("checkbox:checked { text-decoration: line-through }", Checkbox.new("a", true)), 3, "a task list strikes it through"
+  expect_eq lines("checkbox:checked { text-decoration: line-through }", Checkbox.new("a")), 0, "not what is still to do"
+  expect_eq lines("label { text-decoration: line-through }", Label.new("a")), 1, "a label can have one"
+  long = Label.new("one two three four five six seven eight nine ten", wrap: true)
+  expect lines("label { text-decoration: line-through }", long) > 1, "one for each of its lines"
+  expect !Stylesheet.parse("label { text-decoration: wavy }").is_a?(Stylesheet), "no other word"
+
+  # test_contrast: WCAG 2 AA, 4.5 for text and 3 for the ring.
+  {"light" => Palette.light, "dark" => Palette.dark}.each do |name, p|
+    { {"muted text", p.muted, p.bg, 4.5}, {"muted text on a panel", p.muted, p.popup_bg, 4.5}, {"a placeholder", p.muted, p.button_bg, 4.5},
+      {"a primary button", p.on_accent, p.accent, 4.5}, {"the ring", p.focus_ring, p.bg, 3.0} }.each do |what, a, b, least|
+      expect ratio(a, b) >= least, "#{name}: #{what} has #{ratio(a, b).round(2)}, needs #{least}"
+    end
+  end
+  puts "focus_visible_test OK"
+  0
+end
+
+exit main

@@ -19,7 +19,8 @@ form = Kilim.column([
 
 Children can change after the window is up: a `Box` (what `row` and `column`
 return) has `add`, `insert(i, w)`, `remove`, `clear` and `children`. A widget
-can be in one box at a time; adding it to another moves it.
+is in one container at a time: putting it into another moves it. A form loses the
+row with its field; a scroll, a pane of a split or a page of tabs is left empty.
 
 ## Sizing
 
@@ -75,6 +76,14 @@ Tab moves focus into view, and so does a list's keyboard selection.
 items = Kilim.column(spacing: 4)
 list = Kilim.scroll(items)
 root = Kilim.column([header, list] of Widget, padding: 12, spacing: 8)
+```
+
+`reveal` scrolls to a widget, also to one you have only just added:
+
+```iyi
+line = Kilim.label("Ada: see you at nine", wrap: true)
+items.add(line)
+line.reveal
 ```
 
 A `list_view` belongs inside a `scroll`: on its own it neither scrolls nor

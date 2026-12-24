@@ -23,6 +23,34 @@ pub class Face
     bold ? (@bold || self) : self
   end
 
+  # Whether every table that the file lists lies in it. One cut short, as by a download
+  # that broke off, the platforms may open, and then letters are missing or the frame fails.
+  def whole? : Bool
+    case number(0, 4)
+    when 0x00010000, 0x4f54544f # TrueType, "OTTO"
+      list = 0_i64
+    when 0x74746366 # "ttcf", a collection: its first face is the one drawn
+      list = number(12, 4)
+    else
+      return true
+    end
+    table = list + 12
+    last = table + number(list + 4, 2) * 16
+    while table < last
+      return false if number(table + 8, 4) + number(table + 12, 4) > @data.bytesize
+      table += 16
+    end
+    true
+  end
+
+  # The big-endian number of n bytes at byte i; more than any file has if this one ends before.
+  def number(i : Int64, n : Int32) : Int64
+    return 1_i64 << 32 if i + n > @data.bytesize
+    v = 0_i64
+    n.times { |k| v = v * 256 + @data.byte_at((i + k).to_i32) }
+    v
+  end
+
   # What a Font without a face is drawn in. A window takes it when it opens.
   pub def self.default : Face
     @@default || KILIM_SANS

@@ -30,15 +30,16 @@ def main : Int32
   expect_eq drawn(Label.new("abcd"), "label { }"), ["text 0.0,0.0,abcd"], "left by default"
   expect_eq drawn(Label.new("abcd"), "label { text-align: center }"), ["text 84.0,0.0,abcd"], "centre"
   expect_eq drawn(Label.new("abcd"), "label { text-align: right }"), ["text 168.0,0.0,abcd"], "right"
-  expect_eq drawn(Label.new("abcd"), "label { text-align: center }", 20_f32), ["text 0.0,0.0,abcd"], "never left of the bounds"
+  expect_eq drawn(Label.new("abcd"), "label { text-align: center }", 20_f32), ["text 2.0,0.0,a…"], "cut to its place first"
 
   # Each wrapped line by its own width.
   expect_eq drawn(Label.new("ab\ncdef", nil, true), "label { text-align: right }"), ["text 184.0,0.0,ab", "text 168.0,16.0,cdef"], "wrapped right"
   expect_eq drawn(Label.new("ab\ncdef", nil, true), "label { text-align: center }"), ["text 92.0,0.0,ab", "text 84.0,16.0,cdef"], "wrapped centre"
 
-  # A soft-wrapped line keeps its trailing space; it does not count: "aa" (16 px) in 32 px.
+  # A soft-wrapped line keeps its trailing space or tab; it does not count: "aa" (16 px) in 32 px.
   expect_eq drawn(Label.new("aa bb", nil, true), "label { text-align: right }", 32_f32), ["text 16.0,0.0,aa ", "text 16.0,16.0,bb"], "soft-wrapped right"
   expect_eq drawn(Label.new("aa bb", nil, true), "label { text-align: center }", 32_f32), ["text 8.0,0.0,aa ", "text 8.0,16.0,bb"], "soft-wrapped centre"
+  expect_eq drawn(Label.new("aa\tbb", nil, true), "label { text-align: right }", 32_f32), ["text 16.0,0.0,aa\t", "text 16.0,16.0,bb"], "soft-wrapped after a tab"
 
   # Spacing widens, leading heightens.
   rc = RecordCanvas.new

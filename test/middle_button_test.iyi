@@ -1,0 +1,159 @@
+# X11's second clipboard: what the user has selected is in it, and the middle button pastes it.
+
+module test/middle_button_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/markdown_view::{MarkdownView}
+import kilim/theme::*
+import kilim/testing::*
+
+class X11Like < MemoryClipboard
+  property selected : String = ""
+  # How often a widget has handed over a text.
+  property handed : Int32 = 0
+
+  pub def select(& : -> String) : Nil
+    @selected = yield
+    @handed += 1
+  end
+end
+
+def key(ui : Ui, k : Key, shift : Bool = false, primary : Bool = false) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new(shift, primary))
+end
+
+# A press at character i of the text that starts at x, y, a move to character j and a release.
+def drag(ui : Ui, x : Float32, y : Float32, i : Int32, j : Int32, button : MouseButton = MouseButton::Left) : Nil
+  ui.dispatch MouseDown.new(x + 8 * i + 1, y, button)
+  ui.dispatch MouseMove.new(x + 8 * j + 1, y)
+  ui.dispatch MouseUp.new(x + 8 * j + 1, y, button)
+end
+
+def main : Int32
+  changes = [] of String
+  tb = Textbox.new("", "one two three")
+  to = Textbox.new("", "abcd", ->(s : String) { changes << s; nil })
+  ta = TextArea.new("", "alpha beta\ngamma")
+  md = MarkdownView.new("some *text* here")
+  x11 = X11Like.new
+  ui = Ui.new(Box.new(Axis::Column, [tb, to, ta, md] of Widget), RecordCanvas.new, x11)
+  ui.resize(240_f32, 400_f32)
+  ui.frame
+  x = tb.bounds.x + PADDING
+  y = tb.bounds.y + 5
+  to_y = to.bounds.y + 5
+  ta_y = ta.bounds.y + PADDING + 5
+
+  # A selection is handed over when it is made, not while it is.
+  ui.dispatch MouseDown.new(x + 1, y, MouseButton::Left)
+  ui.dispatch MouseMove.new(x + 8 * 3 + 1, y)
+  expect_eq x11.handed, 0, "nothing is handed over during a drag"
+  ui.dispatch MouseUp.new(x + 8 * 3 + 1, y, MouseButton::Left)
+  expect_eq x11.selected, "one", "a drag"
+  ui.dispatch MouseDown.new(x + 8 * 5, y, MouseButton::Left, 2)
+  ui.dispatch MouseUp.new(x + 8 * 5, y, MouseButton::Left)
+  expect_eq x11.selected, "two", "a double click"
+  drag(ui, x, y, 7, 7)
+  key(ui, Key::Left)
+  expect_eq x11.selected, "two", "a click and an arrow key select nothing"
+  key(ui, Key::End, shift: true)
+  expect_eq x11.selected, "o three", "Shift+End"
+  key(ui, Key::A, primary: true)
+  expect_eq x11.selected, "one two three", "Ctrl+A"
+  expect_eq x11.get, "", "the clipboard of Ctrl+C is another one"
+  # What the program selects is not the user's.
+  tb.select(0, 1)
+  tb.select_all
+  expect_eq x11.handed, 4, "a selection from code is not handed over"
+
+  # The middle button puts it in where the pointer is; no drag starts.
+  x11.selected = "two"
+  drag(ui, x, to_y, 2, 4, MouseButton::Middle)
+  expect_eq to.text, "abtwocd", "the middle button in a textbox"
+  expect_eq to.caret, 5, "the caret is after it"
+  expect_eq to.selected_text, "", "moving the middle button selects nothing"
+  expect_eq changes, ["abtwocd"], "on_change is told once"
+  expect ui.focused == to, "the field gets the focus"
+  expect_eq x11.selected, "two", "a paste selects nothing"
+  key(ui, Key::Z, primary: true)
+  expect_eq to.text, "abcd", "undo takes it back"
+  # In the field it was selected in, too, where the press drops the selection.
+  drag(ui, x, to_y, 0, 2)
+  drag(ui, x, to_y, 4, 4, MouseButton::Middle)
+  expect_eq to.text, "abcdab", "the middle button beside the selection"
+  drag(ui, x, to_y, 0, 2)
+  drag(ui, x, to_y, 1, 1, MouseButton::Middle)
+  expect_eq to.text, "aabbcdab", "the middle button on the selection"
+  x11.selected = "1\r\n2\t3"
+  drag(ui, x, to_y, 0, 0, MouseButton::Middle)
+  expect_eq to.text, "1 2 3aabbcdab", "line breaks and tabs are spaces, as with Ctrl+V"
+
+  # Where there is nothing to paste the press does nothing but give the focus.
+  x11.selected = ""
+  tb.select(0, 3)
+  drag(ui, x, y, 9, 9, MouseButton::Middle)
+  expect_eq tb.selected_text, "one", "with nothing to paste the selection stays"
+  expect ui.focused == tb, "with nothing to paste the field gets the focus"
+  x11.selected = "zz"
+  tb.disabled = true
+  drag(ui, x, y, 9, 9, MouseButton::Middle)
+  expect_eq tb.text, "one two three", "a disabled field takes nothing"
+
+  # A text area: lines stay lines, by key and by mouse.
+  drag(ui, x, ta_y, 6, 10)
+  expect_eq x11.selected, "beta", "a drag in a text area"
+  key(ui, Key::Down, shift: true)
+  expect_eq x11.selected, "beta\ngamma", "Shift+Down"
+  key(ui, Key::Home, shift: true)
+  expect_eq x11.selected, "beta\n", "Shift+Home"
+  key(ui, Key::A, primary: true)
+  expect_eq x11.selected, "alpha beta\ngamma", "Ctrl+A in a text area"
+  x11.selected = "1\r\n2"
+  drag(ui, x, ta_y, 5, 9, MouseButton::Middle)
+  expect_eq ta.text, "alpha1\n2 beta\ngamma", "the middle button in a text area"
+  expect_eq ta.selected_text, "", "moving the middle button selects nothing in a text area"
+  key(ui, Key::Left, shift: true)
+  expect_eq x11.selected, "2", "Shift+Left"
+
+  # A Markdown text has no place to paste into.
+  drag(ui, md.bounds.x + 8, md.bounds.y + 8 + 5, 0, 9)
+  expect_eq x11.selected, "some text", "a drag in a Markdown text"
+  drag(ui, md.bounds.x + 8, md.bounds.y + 8 + 5, 2, 9, MouseButton::Middle)
+  expect_eq md.selected_text, "some text", "the middle button in a Markdown text"
+  key(ui, Key::A, primary: true)
+  expect_eq x11.selected, "some text here", "Ctrl+A in a Markdown text"
+
+  # Windows and macOS have no such clipboard: the button does what it did.
+  t2 = Textbox.new("", "abc")
+  ui2 = Ui.new(Box.new(Axis::Column, [t2] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui2.resize(240_f32, 100_f32)
+  ui2.frame
+  drag(ui2, x, t2.bounds.y + 5, 0, 2)
+  drag(ui2, x, t2.bounds.y + 5, 3, 1, MouseButton::Middle)
+  expect_eq t2.text, "abc", "no second clipboard, nothing pasted"
+  expect_eq t2.selected_text, "ab", "no second clipboard, the selection stays"
+
+  # Text that is only read takes nothing, but what is selected in it can be pasted elsewhere.
+  still = Textbox.new("", "abcd")
+  still.read_only = true
+  area = TextArea.new("", "one\ntwo")
+  area.read_only = true
+  x11.selected = "XY"
+  ui3 = Ui.new(Box.new(Axis::Column, [still, area] of Widget), RecordCanvas.new, x11)
+  ui3.resize(240_f32, 200_f32)
+  ui3.frame
+  drag(ui3, x, still.bounds.y + 5, 1, 1, MouseButton::Middle)
+  drag(ui3, x, area.bounds.y + PADDING + 5, 1, 1, MouseButton::Middle)
+  expect_eq({still.text, area.text}, {"abcd", "one\ntwo"}, "nothing is pasted into text that is only read")
+  drag(ui3, x, still.bounds.y + 5, 0, 2)
+  expect_eq x11.selected, "ab", "a selection in it is handed over"
+  puts "middle button ok"
+  0
+end
+
+exit main

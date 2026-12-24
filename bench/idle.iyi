@@ -91,7 +91,12 @@ def main : Int32
   watch("nothing to do", todo_tree(100), FIRST_SETTLE_MS) { |_win| nil }
   watch("an inbox is open", todo_tree(100)) { |win| win.inbox(Int32) { |_n| nil }; nil }
   tb = Textbox.new("type here")
-  watch("a text field has the focus (its caret blinks)", Box.new(Axis::Column, [tb] of Widget)) { |win| win.ui.focus(tb); nil }
+  watch("a text field has the focus (its caret blinks)", Box.new(Axis::Column, [tb] of Widget)) do |win|
+    win.ui.focus(tb)
+    # Also where the system did not give the new window the keyboard.
+    win.ui.active = true
+    nil
+  end
   0
 end
 

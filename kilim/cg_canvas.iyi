@@ -16,10 +16,12 @@ import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/text_cache::{TextCache}
+import kilim/letters::{Letter, pieces}
 import kilim/clipboard::{Clipboard}
 import kilim/theme::*
 
-# shortcut: both caches are cleared whole when full (no LRU).
+# Texts whose size and whose line is kept, at most.
 MEASURE_CACHE_MAX = 4096
 LINE_CACHE_MAX    = 1024
 # Bold of a face without one is the regular filled and stroked: a negative stroke width (in percent of
@@ -63,8 +65,8 @@ pub class CgCanvas < Canvas
     @height = @ascent + LibMac.CTFontGetDescent(@font) + LibMac.CTFontGetLeading(@font)
     @space = LibMac.CGColorSpaceCreateWithName(LibMac.cg_color_space_srgb)
     @clips = [] of Rect
-    @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
-    @lines = {} of Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?) => Void*
+    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
+    @lines = TextCache(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), Void*).new(LINE_CACHE_MAX)
     @fonts = {} of Tuple(Float32, Bool, Face?) => CtFont
     @stroke = Pointer(Void).new(0_u64)
     @images = ImageCache.new
@@ -84,9 +86,12 @@ pub class CgCanvas < Canvas
     if d = @descs[file]?
       return d
     end
-    data = LibMac.CFDataCreate(null, file.data.to_unsafe, file.data.bytesize.to_i64)
-    d = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
-    LibMac.CFRelease(data)
+    d = null
+    if file.whole?
+      data = LibMac.CFDataCreate(null, file.data.to_unsafe, file.data.bytesize.to_i64)
+      d = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
+      LibMac.CFRelease(data)
+    end
     @descs[file] = d
     d
   end
@@ -222,13 +227,12 @@ pub class CgCanvas < Canvas
     return if s.empty?
     f = ct(font)
     key = {s, c.r, c.g, c.b, c.a, font.size, font.bold, font.face}
-    line = @lines[key]?
+    line = @lines[key]
     unless line
       color = LibMac.CGColorCreateSRGB(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0)
       line = make_line(s, color, f.font, f.stroke)
       LibMac.CGColorRelease(color)
-      drop_lines if @lines.size >= LINE_CACHE_MAX
-      @lines[key] = line
+      @lines.put(key, s.bytesize, line) { |l| LibMac.CFRelease(l) }
     end
     # The baseline on a whole device pixel keeps the glyphs sharp.
     d = @density.to_f64
@@ -256,7 +260,7 @@ pub class CgCanvas < Canvas
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold, font.face}
-    if m = @sizes[key]?
+    if m = @sizes[key]
       return m
     end
     f = ct(font)
@@ -265,8 +269,7 @@ pub class CgCanvas < Canvas
     w = LibMac.CTLineGetTypographicBounds(line, pointerof(a), pointerof(dsc), pointerof(lead))
     LibMac.CFRelease(line)
     m = Size.new(w.to_f32, f.height.to_f32)
-    @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
-    @sizes[key] = m
+    @sizes.put(key, s.bytesize, m) { |_| nil }
     m
   end
 
@@ -347,7 +350,8 @@ pub class CgCanvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    cg = cg_image(img)
+    w, h = copy_size(img, r)
+    cg = cg_image(img, w, h)
     return if cg.address == 0
     LibMac.CGContextSaveGState(@ctx)
     LibMac.CGContextTranslateCTM(@ctx, r.x.to_f64, (r.y + r.h).to_f64)
@@ -358,27 +362,28 @@ pub class CgCanvas < Canvas
     LibMac.CGContextRestoreGState(@ctx)
   end
 
-  # A CGImage of img, made on first use through a bitmap context that owns its
-  # memory (BGRA premultiplied, as Image keeps it); null if CoreGraphics refused.
-  def cg_image(img : Image) : Void*
-    if c = @images[img]
+  # A CGImage of img at w x h pixels, made on first use through a bitmap context that
+  # owns its memory (BGRA premultiplied, as Image keeps it); null if CoreGraphics refused.
+  def cg_image(img : Image, w : Int32, h : Int32) : Void*
+    if c = @images[img, w, h]
       return c
     end
-    ctx = LibMac.CGBitmapContextCreate(null, img.width.to_u64, img.height.to_u64, 8_u64, 0_u64, @space, BGRA)
+    ctx = LibMac.CGBitmapContextCreate(null, w.to_u64, h.to_u64, 8_u64, 0_u64, @space, BGRA)
     return null if ctx.address == 0
     data = LibMac.CGBitmapContextGetData(ctx)
     stride = LibMac.CGBitmapContextGetBytesPerRow(ctx)
-    row = img.width * 4
-    src = img.bgra.to_unsafe
+    copy = ImageCache.copy(img, w, h)
+    row = w * 4
+    src = copy.bgra.to_unsafe
     y = 0
-    while y < img.height
+    while y < h
       Pointer(UInt8).new(data.address + y.to_u64 * stride).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
       y += 1
     end
     cg = LibMac.CGBitmapContextCreateImage(ctx)
     LibMac.CGContextRelease(ctx)
     return null if cg.address == 0
-    @images.put(img, cg) { |v| LibMac.CGImageRelease(v) }
+    @images.put(img, cg, w, h) { |v| LibMac.CGImageRelease(v) }
     cg
   end
 
@@ -393,6 +398,41 @@ pub class CgCanvas < Canvas
     @stroke = null
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
     @ctx = null
+  end
+
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    # Core Text counts UTF-16 units.
+    at = [] of Int32
+    size = 0
+    s.each_char do |ch|
+      at << size
+      at << size if ch.ord > 0xffff
+      size += 1
+    end
+    line = make_line(s, null, ct(font.core).font, false)
+    runs = LibMac.CTLineGetGlyphRuns(line)
+    glyphs = [] of Letter
+    LibMac.CFArrayGetCount(runs).to_i32.times do |r|
+      run = LibMac.CFArrayGetValueAtIndex(runs, r.to_i64)
+      n = LibMac.CTRunGetGlyphCount(run)
+      next if n < 1
+      rtl = LibMac.CTRunGetStatus(run) & 1_u32 != 0_u32
+      units = Pointer(Int64).malloc(n.to_u64)
+      places = Pointer(LibMac::CGPoint).malloc(n.to_u64)
+      sizes = Pointer(LibMac::CGSize).malloc(n.to_u64)
+      LibMac.CTRunGetStringIndices(run, range(n), units)
+      LibMac.CTRunGetPositions(run, range(n), places)
+      LibMac.CTRunGetAdvances(run, range(n), sizes)
+      n.to_i32.times do |i|
+        next unless k = at[units[i].to_i32]?
+        glyphs << Letter.new(k, k, places[i].x.to_f32, sizes[i].w.to_f32, rtl)
+      end
+    end
+    LibMac.CFRelease(line)
+    # The runs come as they are drawn, from left to right.
+    pieces(glyphs.sorted_by { |g| g.start }, size)
   end
 
   # A CTLine of s in font, coloured with color unless it is null; bold strokes it too.
@@ -424,8 +464,7 @@ pub class CgCanvas < Canvas
   end
 
   def drop_lines : Nil
-    @lines.each_value { |l| LibMac.CFRelease(l) }
-    @lines.clear
+    @lines.clear { |l| LibMac.CFRelease(l) }
   end
 
   @font : Void*
@@ -435,8 +474,8 @@ pub class CgCanvas < Canvas
   @ctx : Void* = Pointer(Void).new(0_u64)
   @bits : UInt32* = Pointer(UInt32).new(0_u64)
   @clips : Array(Rect)
-  @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
-  @lines : Hash(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), Void*)
+  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
+  @lines : TextCache(Tuple(String, UInt8, UInt8, UInt8, UInt8, Float32, Bool, Face?), Void*)
   # Other faces and sizes than the default font's, and the bold stroke width (a CFNumber).
   @fonts : Hash(Tuple(Float32, Bool, Face?), CtFont)
   @descs : Hash(Face, Void*)

@@ -5,11 +5,12 @@ module kilim/text_area
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu
 import kilim/aloud::{read_aloud}
 import kilim/wrap::{Line, Words, wrap}
 
@@ -26,6 +27,26 @@ pub class TextArea < Widget
     @edit.set(lf(text))
     @seen = @edit.version
     @sizing = Sizing.fill
+  end
+
+  # Read, selected and copied, but not changed by the user.
+  getter read_only : Bool = false
+
+  pub def read_only=(on : Bool) : Nil
+    @read_only = on
+    # Its caret stops blinking.
+    @caret_visible = true
+    invalidate
+  end
+
+  # The most characters (code points) the user can bring the text to; nil: any number.
+  # Text set from code is not cut.
+  pub def max_length : Int32?
+    @edit.max
+  end
+
+  pub def max_length=(n : Int32?) : Nil
+    @edit.max = n
   end
 
   pub def text : String
@@ -59,6 +80,11 @@ pub class TextArea < Widget
     horizontal
   end
 
+  pub def placeholder=(s : String) : Nil
+    @placeholder = s
+    invalidate
+  end
+
   # The selected text; "" when nothing is selected.
   pub def selected_text : String
     @edit.selected_text
@@ -78,6 +104,32 @@ pub class TextArea < Widget
     horizontal
   end
 
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    Kilim::TextMenu.text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    return true unless c = @canvas
+    i = index_at(x, y)
+    s = @edit.selection
+    click(x, y, false, c) unless s && i >= s[0] && i <= s[1]
+    true
+  end
+
   # For a screen reader: the text with its caret, its lines as they are seen, and where
   # [from, upto) of it is, also where that is scrolled out of sight.
   pub def edit : TextEdit
@@ -92,11 +144,11 @@ pub class TextArea < Widget
     found = [] of Rect
     return found unless c = @canvas
     (line_of(from)..line_of(upto)).each do |k|
-      a = Math.max(from, @lines[k].start)
-      b = Math.min(upto, @lines[k].stop)
+      l = @lines[k]
+      a = Math.max(from, l.start)
+      b = Math.min(upto, l.stop)
       next if a >= b
-      x = x_in(k, a, c)
-      found << Rect.new(@bounds.x + style.padding.l + x, line_y(k), x_in(k, b, c) - x, @lh)
+      @edit.spans(c, l.start, l.stop, a, b).each { |s| found << Rect.new(@bounds.x + style.padding.l + s[0], line_y(k), s[1], @lh) }
     end
     found
   end
@@ -114,7 +166,7 @@ pub class TextArea < Widget
   end
 
   pub def wants_text_input? : Bool
-    true
+    !@read_only
   end
 
   pub def focus_changed : Nil
@@ -148,10 +200,18 @@ pub class TextArea < Widget
 
   # Rewraps only when the width changed; edits rewrap on their own.
   pub def layout(r : Rect, c : Canvas) : Nil
+    lh = @lh
+    h = view_h
+    first = @canvas.nil?
     @bounds = r
     @canvas = c
     @lh = c.line_height
-    rewrap(@edit.text) if text_w != @wrap_w
+    if first
+      rewrap(@edit.text)
+      reveal_caret if @caret_set
+    elsif text_w != @wrap_w
+      rewrap_in_view(lh, h)
+    end
     clamp
   end
 
@@ -172,6 +232,20 @@ pub class TextArea < Widget
     h > 0 ? h : 0_f32
   end
 
+  # Rewraps for a new width or font; until now a line was lh high and the view h. The first
+  # line in view stays at the top, and the caret in view if it was.
+  def rewrap_in_view(lh : Float32, h : Float32) : Nil
+    at = @offset / lh
+    k = Math.min(at.to_i, @lines.size - 1)
+    caret = caret_line - at
+    # Known by its first character, the same one until the next scroll: a window dragged by
+    # its edge would else move the text by a part of a line at every step.
+    top = @top ||= {@lines[k].start, at - k}
+    rewrap(@edit.text)
+    @offset = (line_of(top[0]) + top[1]) * @lh
+    reveal_caret if caret > -1 && caret * lh < h
+  end
+
   # Paragraphs are measured once (Words) and kept while the note holds them, so text=
   # measures only new paragraphs and a resize rewraps without measuring at all.
   def rewrap(t : String) : Nil
@@ -183,7 +257,7 @@ pub class TextArea < Widget
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      words = fresh[p]? || @memo[p]? || Words.new(c, p)
+      words = fresh[p]? || @memo[p]? || Words.new(c, p, Font.new)
       fresh[p] = words
       words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
@@ -236,7 +310,7 @@ pub class TextArea < Widget
     end
     s0 = @lines[ka].start
     delta = new_len - old_len
-    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w).map { |l| Line.new(l.start + s0, l.stop + s0) }
+    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, Font.new).map { |l| Line.new(l.start + s0, l.stop + s0) }
     @lines[ka, kb - ka + 1] = fresh
     k = ka + fresh.size
     while k < @lines.size
@@ -253,7 +327,7 @@ pub class TextArea < Widget
 
   # x of index i inside line k, from the text's left edge.
   def x_in(k : Int32, i : Int32, c : Canvas) : Float32
-    c.measure(@edit.join(@lines[k].start, i)).w
+    @edit.x_of(c, @lines[k].start, @lines[k].stop, i)
   end
 
   # Places the caret at i on line k (for the soft-break choice).
@@ -305,12 +379,14 @@ pub class TextArea < Widget
           a = s[0] > l.start ? s[0] : l.start
           b = s[1] < l.stop ? s[1] : l.stop
           if a <= b
-            xa = x0 + x_in(k, a, c)
-            xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
-            xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
+            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ").w : 0_f32
             sp = part_style("selection")
-            sp.faded(c) { c.fill_rect(Rect.new(xa, y, xb - xa, @lh), sp.background) } if xb > xa
+            spans = @edit.spans(c.as(Canvas), l.start, l.stop, a, b)
+            spans.each_with_index do |q, i|
+              w = i == spans.size - 1 ? q[1] + past : q[1]
+              sp.faded(c) { c.fill_rect(Rect.new(x0 + q[0], y, w, @lh), sp.background) } if w > 0
+            end
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)
@@ -331,14 +407,17 @@ pub class TextArea < Widget
     return false unless c
     case e
     when MouseDown
-      return false unless e.button.left?
+      return paste_selected(e, ui, c) unless e.button.left?
+      @drag = nil
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
         self.pressed = true
-      elsif e.clicks >= 2
-        double_click(e.x, e.y, c)
+      elsif e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x, e.y, c), e.clicks)
+        @upstream = false
+        horizontal
       else
-        click(e.x, e.y, false, c)
+        click(e.x, e.y, e.mods.shift, c)
       end
       true
     when MouseMove
@@ -346,59 +425,59 @@ pub class TextArea < Widget
       if pressed
         scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
       else
-        click(e.x, e.y, true, c)
+        @drag = {e.x, e.y}
+        drag_to(e.x, e.y, c)
       end
       true
     when MouseUp
+      offer(ui) unless pressed
       self.pressed = false
       true
     when Wheel
-      scroll_to(@offset - e.dy * WHEEL_STEP)
+      scroll_to(@offset - ui.wheel_by(e.dy, page_lines * @lh))
     when TextInput
+      return false if @read_only
       @edit.insert(lf(e.text))
       edited
       true
     when KeyDown
+      return false if @read_only && (e.key.enter? || @edit.changed_by?(e))
+      # Named in full: iyi looks it up again in the file of a subclass.
+      e = Kilim::TextEdit.as_home_end(e)
       shift = e.mods.shift
       case e.key
       when Key::Enter
         @edit.insert("\n")
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, @lines[caret_line].start)
       when Key::Up
         vertical(-1, shift, c)
-        return true
+        return offer(ui)
       when Key::Down
         vertical(1, shift, c)
-        return true
+        return offer(ui)
       when Key::PageUp
         vertical(-page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::PageDown
         vertical(page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::Home
-        k = caret_line
+        k = e.mods.primary ? 0 : caret_line
         place(@lines[k].start, k, shift)
         horizontal
-        return true
+        return offer(ui)
       when Key::End
-        k = caret_line
+        k = e.mods.primary ? @lines.size - 1 : caret_line
         place(@lines[k].stop, k, shift)
         horizontal
-        return true
-      when Key::Left
-        e.mods.word ? @edit.word_left(shift) : @edit.left(shift)
+        return offer(ui)
+      when Key::Left, Key::Right
+        l = @lines[caret_line]
+        @edit.arrow(@canvas, l.start, l.stop, e.key == Key::Right, e.mods.word, shift)
         @upstream = false
         horizontal
-        return true
-      when Key::Right
-        e.mods.word ? @edit.word_right(shift) : @edit.right(shift)
-        @upstream = false
-        horizontal
-        return true
+        return offer(ui)
       when Key::C
         return false unless e.mods.primary
         ui.clipboard.set(@edit.selected_text) if @edit.selection
@@ -412,7 +491,7 @@ pub class TextArea < Widget
       when Key::A
         return false unless e.mods.primary
         select_all
-        return true
+        return offer(ui)
       when Key::Z
         return false unless e.mods.primary
         e.mods.shift ? @edit.redo : @edit.undo
@@ -432,7 +511,45 @@ pub class TextArea < Widget
     end
   end
 
-  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
+  # Dragged above or below the text, a selection goes on while the pointer rests: to the line
+  # there, which scrolls into view, so that it is faster the further out the pointer is.
+  pub def held(n : Int32) : Bool
+    return false if pressed
+    if (at = @drag) && (c = @canvas)
+      y = at[1] - @bounds.y - style.padding.t
+      drag_to(at[0], at[1], c) if y < 0 || y >= view_h
+    end
+    true
+  end
+
+  # The selection goes on to x, y: by words or paragraphs if the press selected one.
+  def drag_to(x : Float32, y : Float32, c : Canvas) : Nil
+    if @edit.drag(char_at(x, y, c))
+      @upstream = false
+      horizontal
+    else
+      click(x, y, true, c)
+    end
+  end
+
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { @edit.selected_text } if @edit.selection
+    true
+  end
+
+  # A press of that button puts in what was selected last. False: it is not a press to hold,
+  # or the pointer's next moves would select.
+  def paste_selected(e : MouseDown, ui : Context, c : Canvas) : Bool
+    return false if @read_only || !e.button.middle?
+    s = lf(ui.clipboard.selected)
+    return false if s.empty?
+    click(e.x, e.y, false, c)
+    @edit.insert(s)
+    edited
+    false
+  end
+
   # The visual line under y, clamped to the text.
   def line_at(y : Float32) : Int32
     k = ((y - line_y(0)) / @lh).floor.to_i
@@ -441,6 +558,7 @@ pub class TextArea < Widget
     k
   end
 
+  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
   def click(x : Float32, y : Float32, grow : Bool, c : Canvas) : Nil
     k = line_at(y)
     old = @edit.cursor
@@ -451,18 +569,13 @@ pub class TextArea < Widget
     horizontal
   end
 
-  # Selects the word (or run of spaces, or punctuation) under the pointer.
-  def double_click(x : Float32, y : Float32, c : Canvas) : Nil
+  # The character under the pointer, not the nearest caret position; past the end of a
+  # line, its last one (an empty line: its line break).
+  def char_at(x : Float32, y : Float32, c : Canvas) : Int32
     k = line_at(y)
     l = @lines[k]
     tx = x - @bounds.x - style.padding.l
-    i = @edit.index_near(c, l.start, l.stop, tx)
-    # The character under the pointer, not the nearest caret position; past the end
-    # of a line, its last character (an empty line: its line break).
-    i -= 1 if i > l.start && (i == l.stop || x_in(k, i, c) > tx)
-    @edit.select_word(i)
-    @upstream = false
-    horizontal
+    @edit.char_at(c, l.start, l.stop, tx)
   end
 
   # Up/Down by n visual lines at the remembered x; past the first or last line, to the text's end.
@@ -496,6 +609,7 @@ pub class TextArea < Widget
 
   def moved : Nil
     @caret_visible = true
+    @top = nil
     reveal_caret
     invalidate
   end
@@ -525,7 +639,10 @@ pub class TextArea < Widget
 
   # Scrolls the least amount that shows the caret's whole line.
   def reveal_caret : Nil
-    return unless @canvas
+    unless @canvas
+      @caret_set = true
+      return
+    end
     top = caret_line * @lh
     @offset = top + @lh - view_h if top + @lh - @offset > view_h
     @offset = top if top < @offset
@@ -538,6 +655,7 @@ pub class TextArea < Widget
     @offset = y
     clamp
     return false if @offset == old
+    @top = nil
     invalidate
     true
   end
@@ -549,23 +667,9 @@ pub class TextArea < Widget
     @offset = 0_f32 if @offset < 0
   end
 
-  # "\r\n" and a lone "\r" become "\n".
+  # Every line break becomes "\n".
   def lf(s : String) : String
-    cs = [] of Char
-    s.each_char { |ch| cs << ch }
-    String.build do |b|
-      i = 0
-      while i < cs.size
-        ch = cs[i]
-        if ch == '\r'
-          b << '\n'
-          i += 1 if i + 1 < cs.size && cs[i + 1] == '\n'
-        else
-          b << ch
-        end
-        i += 1
-      end
-    end
+    Kilim::Wrap.lf(s, '\n')
   end
 
   @placeholder : String
@@ -577,8 +681,15 @@ pub class TextArea < Widget
   @wrap_w : Float32 = -1_f32
   @memo : Hash(String, Words) = {} of String => Words
   @lh : Float32 = 16_f32
+  # The app moved the caret before there was a view to scroll: the first layout shows it.
+  @caret_set : Bool = false
+  # The first character of the line at the view's top, and how much of that line is above it,
+  # as they were before the last rewrap; nil after a scroll.
+  @top : Tuple(Int32, Float32)? = nil
   @upstream : Bool = false
   @want_x : Float32? = nil
   # How far below the scroll thumb's top the pointer holds it.
   @held : Float32 = 0_f32
+  # Where the pointer is while it selects.
+  @drag : Tuple(Float32, Float32)? = nil
 end
