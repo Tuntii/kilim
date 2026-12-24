@@ -8,8 +8,6 @@ import std/static_array
 import kilim/x11::*
 import kilim/dbus::*
 
-pub BUS = "org.freedesktop.DBus"
-
 POLLIN = 1_i16
 AF_UNIX = 1
 SOCK_STREAM = 1
@@ -100,9 +98,14 @@ end
 
 # The call that asks the bus for the signals rule names.
 pub def match_call(serial : UInt32, rule : String) : Array(UInt8)
+  bus_call(serial, "AddMatch", rule)
+end
+
+# A call to the bus itself, with one string.
+pub def bus_call(serial : UInt32, member : String, arg : String) : Array(UInt8)
   b = DbusWriter.new
-  b.string(rule)
-  dbus_call(serial, BUS, "/org/freedesktop/DBus", BUS, "AddMatch", "s", b)
+  b.string(arg)
+  dbus_call(serial, BUS, "/org/freedesktop/DBus", BUS, member, "s", b)
 end
 
 # Adds what fd has to into, without waiting; true at its end.

@@ -270,6 +270,10 @@ def run(density : Float32) : Nil
 
   ui.show_modal(Box.new(Axis::Column, [Label.new("Sure?"), Button.new("OK")] of Widget))
   check(ui, pc, "modal shown")
+  ui.show_modal(Box.new(Axis::Column, [Button.new("One over it")] of Widget))
+  check(ui, pc, "a modal over the modal")
+  ui.close_modal
+  check(ui, pc, "back to the first")
   ui.close_modal
   check(ui, pc, "modal closed")
 
@@ -520,6 +524,8 @@ def widgets(d : Float32) : Nil
   b.step("focused") { b.ui.focus(field) }
   b.step("the caret goes out") { b.ui.blink }
   b.step("the caret comes back") { b.ui.blink }
+  b.step("another window gets the keyboard") { b.ui.active = false }
+  b.step("and gives it back") { b.ui.active = true }
   b.step("the caret elsewhere") { field.caret = 2 }
   b.step("all selected") { field.select_all }
   b.step("typed over") { b.type("x") }

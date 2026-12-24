@@ -155,8 +155,8 @@ Parts combine: `button.primary#save:hover:focus`.
 `:hover` and `:active` are on the widget under the pointer only, and `:focus`
 on the focused widget only, not on the containers around them: with the
 pointer on a button inside a row, `row:hover` does not match (the button is
-hovered, not the row). In a context menu the arrow keys move `:hover` too. A
-dropdown's open list is inside the dropdown for selectors, so
+hovered, not the row). In a context menu and in a dropdown's open list the arrow
+keys move `:hover` too. That list is inside the dropdown for selectors, so
 `#toolbar dropdown-option` reaches its rows, and a context menu is inside the
 widget it belongs to: `#tasks menu-item`.
 

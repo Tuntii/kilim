@@ -5,7 +5,7 @@ module test/linux_dialogs_test
 
 import kilim/dbus::*
 import kilim/file_dialog::{FileAsk, FileRequest, file_types}
-import kilim/linux_dialogs::{portal_call, portal_answer, zenity_args, kdialog_args}
+import kilim/linux_dialogs::{portal_call, portal_answer, from_portal?, zenity_args, kdialog_args}
 import kilim/testing::*
 
 # The body of OpenFile("x11:600001", "Resim seç", {handle_token, multiple, filters, current_folder}).
@@ -73,9 +73,11 @@ def bus_messages : Nil
   expect_eq portal_answer(m.body), {["/tmp/ş a.png", "/b"], "Tüm dosyalar"}, "the answer"
   expect !m.body.bad, "all of the answer is read"
 
+  # The same with the other codes.
   signal[signal.size - 268] = 1_u8
-  paths, _type = portal_answer(DbusMessage.new(signal).body)
-  expect paths.empty?, "cancelled"
+  expect_eq portal_answer(DbusMessage.new(signal).body), {[] of String, "Tüm dosyalar"}, "cancelled"
+  signal[signal.size - 268] = 2_u8
+  expect portal_answer(DbusMessage.new(signal).body).nil?, "a dialog that failed was not cancelled"
 
   m = DbusMessage.new(unhex(FAILED))
   expect_eq({m.type, m.reply_to, m.error}, {ERROR, 5_u32, "org.freedesktop.DBus.Error.ServiceUnknown"}, "an error")
@@ -88,6 +90,21 @@ def bus_messages : Nil
     portal_answer(DbusMessage.new(broken).body)
   end
   expect_eq message_size([66_u8] + signal[1, signal.size]), -1, "big-endian"
+end
+
+# A message with the sender that the bus writes into it.
+def message_from(sender : String) : DbusMessage
+  DbusMessage.new(dbus_message(SIGNAL, 1_u32, "", DbusWriter.new) { |w| w.field(7_u8, "s", sender) })
+end
+
+def senders : Nil
+  expect from_portal?(message_from(":1.4"), ":1.4"), "the portal answers"
+  expect !from_portal?(message_from(":1.44"), ":1.4"), "another program does not"
+  expect from_portal?(message_from(BUS), ":1.4"), "the bus answers for it"
+  # Before the bus has told the portal's name.
+  expect !from_portal?(message_from(":1.4"), nil), "a program that may be the portal"
+  expect !from_portal?(message_from(""), nil), "a message without a sender"
+  expect from_portal?(message_from(BUS), nil), "the bus, which tells the name"
 end
 
 def addresses : Nil
@@ -116,6 +133,7 @@ end
 
 def main : Int32
   bus_messages
+  senders
   addresses
   programs
   puts "linux dialogs ok"

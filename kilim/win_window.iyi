@@ -22,7 +22,7 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/win_file_dialog::{WinFileDialog, FileReply}
 import kilim/theme::*
@@ -62,6 +62,12 @@ CLASS_NAME = wide("kilim")
 # one takes up to 200 ms of CPU on a real card.
 ATTACH_RETRY_MS = 1000
 
+# The id of the window's own WM_TIMER (see `turn`), one no app is likely to use.
+TURN_TIMER = 0x6B696C696D_u64
+
+# How often it comes: the shortest time Windows takes.
+TURN_MS = 10_u32
+
 # The system cursor of each Cursor, in its order: arrow, hand, I-beam, cross, size-all, no, size-WE, size-NS.
 CURSOR_IDS = [32512_u64, 32649_u64, 32513_u64, 32515_u64, 32646_u64, 32648_u64, 32644_u64, 32645_u64]
 
@@ -88,7 +94,9 @@ pub class WinWindow
   # each frame starts fully transparent, and what is drawn blends with what is behind
   # it, anti-aliased edges and shadows included. The pointer passes through pixels
   # nothing painted.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  #
+  # app_id is for Linux: Windows tells apps apart by their program file.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     @transparent = transparent
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
@@ -97,16 +105,22 @@ pub class WinWindow
     @ui = Ui.new(root, @canvas, @clipboard)
     @ui.opener = ->(url : String) { browse(url) }
     @ui.transparent = transparent
+    # Until WM_SETFOCUS: the window may open hidden, or behind the one the user is in.
+    @ui.active = false
     @handle = null
     @msg = LibWin::Msg.new
     @quit = false
     @running = false
     @closed = false
+    @size = {0, 0}
     @attach_at = 0_i64
     @text_input = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
+    @loops = 0
+    @turning = false
     @file_replies = nil
     @file_dialog = nil
     @high_surrogate = 0_u16
@@ -170,7 +184,8 @@ pub class WinWindow
   # Shows the window (restored if it was minimized). Its first frame is drawn from the
   # WM_PAINT this sends.
   pub def show : Nil
-    LibWin.ShowWindow(@handle, SW_SHOWNORMAL)
+    # SW_SHOW, or SW_RESTORE for a minimized one. SW_SHOWNORMAL makes a maximized window small.
+    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? 5 : 9)
   end
 
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
@@ -216,22 +231,30 @@ pub class WinWindow
 
   # Waits for and handles messages until closed, then closes.
   pub def run : Nil
+    # Closed before: no message would come to end the loop.
+    return if @closed
     Report.notice_once
     present
     LibWinmm.timeBeginPeriod(1_u32)
     @running = true
+    # Another window's loop may have taken the wakes of what was sent before.
+    @more = true
     until @quit
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
+      wait = 0 if @more
       timeout = wait < 0 ? INFINITE : wait.to_u32
       idle = LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, idle)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
       @pacer.timers.fire(now)
       drain
       deliver
       present
       tell_reader
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
     @running = false
     LibWinmm.timeEndPeriod(1_u32)
     close
@@ -246,6 +269,25 @@ pub class WinWindow
     deliver
     present
     tell_reader
+  end
+
+  # A pass of the loop while Windows runs one of its own: timers, inboxes and a frame. The
+  # messages are left to that loop.
+  def turn : Nil
+    # A handler of the last pass is still busy, in a message box say.
+    return if @turning
+    @turning = true
+    unless @quit
+      now = clock_ms
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
+      @pacer.timers.fire(now)
+      deliver
+      present
+      tell_reader
+    end
+    @turning = false
+    # The window closes: Windows' loop has to end for `run` to go on.
+    LibWin.SendMessageW(@handle, WM_CANCELMODE, 0_u64, 0_i64) if @quit
   end
 
   # A screen reader hears where the user is now, and what changed there.
@@ -269,20 +311,23 @@ pub class WinWindow
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each wakes the loop, which hands it to the
-  # handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
+  # An inbox other threads send T values to; a send wakes the loop, which hands the value to
+  # the handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
   # Share values, so it cannot touch this window or its widgets; it captures the
   # (Share) inbox, and the handler, which never leaves this thread, may.
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     hwnd = @handle.address
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| LibWin.PostMessageW(Pointer(Void).new(hwnd), WM_APP, 0_u64, 0_i64); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
+  # After any handler the loop looks once more before it waits: a message box takes the wakes
+  # that come while it is open.
   def deliver : Nil
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -314,10 +359,12 @@ pub class WinWindow
   end
 
   # Redraws the whole window into a bitmap and saves it as a BMP; returns the pixels
-  # (0xFFRRGGBB, client size, rows top to bottom).
+  # (0xFFRRGGBB, client size, rows top to bottom). Of a minimized window it is the size it
+  # had; of one with nothing under its title bar there is no picture and no pixel.
   pub def screenshot(path : String) : Array(UInt32)
     relayout
     pw, ph = client_size
+    return [] of UInt32 if pw == 0 || ph == 0
     pixels = @canvas.capture(path, pw, ph) { @ui.frame; nil }
     relayout
     present
@@ -367,6 +414,23 @@ pub class WinWindow
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
   # frame, moving the window), which is why resizing redraws from here.
   def message(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int64
+    # While the user moves or sizes the window, or is in its menu, Windows runs a loop of its
+    # own, and a timer makes the passes `run` cannot. A handler may open a menu inside such a
+    # loop, hence the count. Not left to the hook: an app that handles the end of a move would
+    # keep the timer going for good.
+    case msg
+    when WM_ENTERSIZEMOVE, WM_ENTERMENULOOP
+      @loops += 1
+      LibWin.SetTimer(hwnd, TURN_TIMER, TURN_MS, null)
+    when WM_EXITSIZEMOVE, WM_EXITMENULOOP
+      @loops -= 1
+      LibWin.KillTimer(hwnd, TURN_TIMER) if @loops == 0
+    when WM_TIMER
+      if wp == TURN_TIMER
+        turn
+        return 0_i64
+      end
+    end
     if h = @hook
       return 0_i64 if h.call(msg, wp, lp)
     end
@@ -390,7 +454,12 @@ pub class WinWindow
       return 0_i64
     when WM_SIZE
       redraw unless wp == SIZE_MINIMIZED
+      # Windows sends its WM_TIMER only when no mouse move waits, and a quick mouse sizing the
+      # window leaves no such moment.
+      turn if @loops > 0
       return 0_i64
+    when WM_SETFOCUS, WM_KILLFOCUS
+      @ui.active = msg == WM_SETFOCUS
     when WM_SETTINGCHANGE
       if w = @dark_watch
         w.now(system_dark?)
@@ -404,7 +473,10 @@ pub class WinWindow
     when WM_DPICHANGED
       @canvas.set_density((wp & 0xFFFF_u64).to_f32 / 96_f32)
       r = Pointer(LibWin::RectI).new(lp.unsafe_to_u64).value
+      was = @size
       LibWin.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE)
+      # A window that keeps its size in pixels, a maximized one say, gets no WM_SIZE.
+      redraw if @size == was
       return 0_i64
     when WM_MOUSEMOVE
       track_leave unless @tracking
@@ -489,7 +561,7 @@ pub class WinWindow
     # Control characters (Backspace, Tab, Enter, Esc, Ctrl+letter) are keys, not text;
     # without a text field focused nothing is typed.
     return if u < 0x20_u16 || u == 0x7F_u16
-    return unless @ui.wants_text_input?
+    return unless @ui.types?
     return if primary_down?
     # IME commits arrive here without a WM_KEYDOWN of their own.
     @pacer.restart_blink(clock_ms)
@@ -626,17 +698,25 @@ pub class WinWindow
     @ui.resize(pw / d, ph / d)
   end
 
+  # The client area in pixels. A minimized window has none: the size it had.
   def client_size : Tuple(Int32, Int32)
-    r = LibWin::RectI.new
-    LibWin.GetClientRect(@handle, pointerof(r))
-    {r.right - r.left, r.bottom - r.top}
+    if LibWin.IsIconic(@handle) == 0
+      r = LibWin::RectI.new
+      LibWin.GetClientRect(@handle, pointerof(r))
+      @size = {r.right - r.left, r.bottom - r.top}
+    end
+    @size
   end
 
+  # Handles the messages that wait. While `run` runs, for SLICE_MS: a stream of them must not
+  # keep the loop from the rest of its pass.
   def drain : Nil
+    stop = clock_ms + SLICE_MS
     while !@quit && LibWin.PeekMessageW(pointerof(@msg), null, 0_u32, 0_u32, PM_REMOVE) != 0
       @quit = true if @msg.message == WM_QUIT
       LibWin.TranslateMessage(pointerof(@msg))
       LibWin.DispatchMessageW(pointerof(@msg))
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -692,13 +772,21 @@ pub class WinWindow
   @quit : Bool
   @running : Bool
   @closed : Bool
+  # The client area as client_size last saw it.
+  @size : Tuple(Int32, Int32)
   # No device is made before this (clock_ms); see attach_later.
   @attach_at : Int64
   @text_input : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
+  # How many loops of Windows' own the window is in, and whether it is in `turn`.
+  @loops : Int32
+  @turning : Bool
   # Made with the first file dialog.
   @file_replies : Inbox(FileReply)?
   @file_dialog : WinFileDialog?

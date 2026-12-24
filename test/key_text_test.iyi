@@ -1,0 +1,102 @@
+# A key and the text it types are two events. Once the key has put the focus into a text
+# field, its text is not for that field.
+
+module test/key_text_test
+
+import kilim/geom::{Size}
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/testing::*
+
+# Any letter pressed on it goes to a field, as in a list with a search box.
+class Finder < Widget
+  def initialize(@field : Textbox)
+    super()
+  end
+
+  pub def focusable? : Bool
+    true
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(50_f32, 20_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    ui.focus(@field) if e.is_a?(KeyDown)
+    false
+  end
+
+  @field : Textbox
+end
+
+# As a window does it.
+def press(ui : Ui, k : Key, text : String, again : Bool = false) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new, again)
+  ui.dispatch TextInput.new(text) if ui.types?
+end
+
+def main : Int32
+  name = Textbox.new
+  uis = [] of Ui
+  add = Button.new("New", -> { uis[0].focus(name); nil })
+  find = Finder.new(name)
+  ui = Ui.new(Box.new(Axis::Column, [add, name, find] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  uis << ui
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+
+  # test_button: Space presses it, held down as well
+  ui.focus(add)
+  press(ui, Key::Space, " ")
+  press(ui, Key::Space, " ", true)
+  expect ui.focused == name && name.text.empty?, "the space pressed the button (#{name.text.inspect})"
+  press(ui, Key::A, "a")
+  press(ui, Key::Space, " ")
+  press(ui, Key::A, "a", true)
+  expect_eq name.text, "a a", "the next keys type"
+
+  # test_shortcut
+  name.text = ""
+  ui.shortcut(Key::N, primary: false) { uis[0].focus(name); nil }
+  ui.focus(add)
+  press(ui, Key::N, "n")
+  press(ui, Key::N, "n", true)
+  expect ui.focused == name && name.text.empty?, "the n ran the shortcut (#{name.text.inspect})"
+  press(ui, Key::N, "n")
+  expect_eq name.text, "n", "in the field it is a letter"
+
+  # test_late_text: an input method sends the letter it had begun after the key that ends it
+  ui.shortcut(Key::F5, primary: false) { nil }
+  press(ui, Key::F5, "글")
+  expect_eq name.text, "n글", "a shortcut that types nothing leaves it to the field"
+
+  # test_left_alone: `handle` that answers false leaves the key to the field
+  name.text = ""
+  ui.focus(find)
+  press(ui, Key::K, "k")
+  expect_eq name.text, "k", "the first letter of a search is typed"
+
+  # test_dialog: the key opens a dialog with a text field
+  ask = Textbox.new
+  open = Button.new("Rename", -> { uis[0].show_modal(Box.new(Axis::Column, [ask] of Widget)); uis[0].focus(ask); nil })
+  ui = Ui.new(open, RecordCanvas.new, MemoryClipboard.new)
+  uis[0] = ui
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.focus(open)
+  press(ui, Key::Space, " ")
+  expect ui.focused == ask && ask.text.empty?, "nor is it typed into a dialog (#{ask.text.inspect})"
+  puts "key_text ok"
+  0
+end
+
+exit main

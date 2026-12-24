@@ -11,6 +11,9 @@ import kilim/testing::{expect}
 
 SOCK_NONBLOCK = 0x800
 
+# The name the bus has for the portal.
+pub PORTAL_NAME = ":1.4"
+
 # Listens where DBUS_SESSION_BUS_ADDRESS points from here on.
 pub def stand_in_socket : Int32
   server = LibX11.socket(1, 1 | SOCK_NONBLOCK, 0)
@@ -52,12 +55,13 @@ pub class StandInBus
     say("OK 0\r\n".bytes)
   end
 
-  pub def reply(to : UInt32, sig : String, body : DbusWriter) : Nil
+  pub def reply(to : UInt32, sig : String, body : DbusWriter, from : String = PORTAL_NAME) : Nil
     send(METHOD_RETURN, sig, body) do |w|
       w.align(8)
       w.byte(5_u8)
       w.signature("u")
       w.u32(to)
+      w.field(7_u8, "s", from)
     end
   end
 
@@ -72,10 +76,11 @@ pub class StandInBus
     end
   end
 
-  pub def signal(path : String, member : String, sig : String, body : DbusWriter) : Nil
+  pub def signal(path : String, member : String, sig : String, body : DbusWriter, from : String = PORTAL_NAME) : Nil
     send(SIGNAL, sig, body) do |w|
       w.field(1_u8, "o", path)
       w.field(3_u8, "s", member)
+      w.field(7_u8, "s", from)
     end
   end
 

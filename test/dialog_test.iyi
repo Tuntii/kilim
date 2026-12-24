@@ -14,6 +14,8 @@ import kilim/css::{Stylesheet}
 import kilim/textbox::{Textbox}
 import kilim/dropdown::{Dropdown}
 import kilim/list_view::*
+import kilim/number_field::{NumberField}
+import kilim/scroll::{Scroll}
 import kilim/testing::*
 
 class Log
@@ -84,6 +86,312 @@ def inside?(w : Widget?, root : Widget?) : Bool
     return w.attached_to?(root)
   end
   false
+end
+
+def column(kids : Array(Widget)) : Box
+  Box.new(Axis::Column, kids)
+end
+
+# As the window sends it: the key, then what it types.
+def type_space(ui : Ui) : Nil
+  key(ui, Key::Space)
+  ui.dispatch TextInput.new(" ") if ui.types?
+end
+
+# The app's own dialog with a question over it.
+def check_over_a_dialog : Nil
+  # test_cancel: the dialog is back as it was, and typing goes on where it stopped
+  f = Fixture.new
+  f.ui.focus(f.text)
+  name = Textbox.new("Name")
+  del = Button.new("Remove", -> { confirm(f.ui, "Remove?", "It is gone then.", "Yes") { f.ui.close_modal }; nil })
+  own = column([name, del] of Widget)
+  f.ui.show_modal(own)
+  f.ui.dispatch TextInput.new("hafl")
+  key(f.ui, Key::Left)
+  f.confirm
+  expect f.ui.modal != own, "the question is on top"
+  f.ui.dispatch TextInput.new("no")
+  key(f.ui, Key::Escape)
+  expect f.ui.modal == own, "Cancel goes back to the dialog"
+  expect f.ui.focused == name, "and to the field in it"
+  f.ui.dispatch TextInput.new("-")
+  expect_eq name.text, "haf-l", "with its text and its caret"
+  key(f.ui, Key::Escape)
+  expect f.ui.modal == own, "another Escape is the dialog's, which does nothing with it"
+  f.ui.frame
+  expect !f.ui.needs_frame?, "nothing moves then"
+
+  # test_a_button_that_asks: Cancel goes back to it, and the block of OK can close the dialog
+  click(f.ui, del)
+  key(f.ui, Key::Escape)
+  expect f.ui.modal == own && f.ui.focused == del, "the button has the focus"
+  key(f.ui, Key::Enter)
+  key(f.ui, Key::Enter)
+  expect f.ui.modal.nil?, "asked again and answered: both are closed"
+  expect f.ui.focused == f.text, "the focus is where it was before the first"
+
+  # test_input: only the one on top gets any
+  f = Fixture.new
+  hits = 0
+  low = Button.new("Low " * 12, -> { hits += 1; nil })
+  own = column([low, Label.new("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl")] of Widget)
+  f.ui.shortcut(Key::Delete, primary: false) { hits += 1 }
+  f.ui.show_modal(own)
+  f.ui.frame
+  x = low.bounds.x + 4
+  y = low.bounds.y + 4
+  f.ui.dispatch MouseMove.new(x, y)
+  expect low.hovered, "the pointer is over a button of the dialog"
+  d = f.confirm
+  expect !d.bounds.contains?(x, y), "which the question leaves in view"
+  expect !low.hovered && f.ui.hovered.nil?, "covered, it has no hover"
+  press(f.ui, x, y)
+  key(f.ui, Key::Delete)
+  f.ui.focus(low)
+  5.times do
+    key(f.ui, Key::Tab)
+    expect inside?(f.ui.focused, d), "Tab stays in the question"
+  end
+  expect_eq hits, 0, "neither a click nor a shortcut goes past it"
+  expect f.ui.modal == d, "a click beside it does not close it"
+  key(f.ui, Key::Escape)
+  f.ui.frame
+  expect low.hovered, "the pointer is over the button again"
+  press(f.ui, x, y)
+  expect_eq hits, 1, "it works again"
+
+  # test_drawing: the window and the dialog are dimmed once, under the question
+  cv = RecordCanvas.new
+  ui = Ui.new(column([Button.new("Root")] of Widget), cv, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.show_modal(column([Button.new("Own")] of Widget))
+  confirm(ui, "Sure?", "Really.", "Yes") { }
+  ui.frame
+  order = cv.calls.map { |c| c == "fill 0.0,0.0,400.0,300.0" ? "all" : c.starts_with?("text ") ? c.split(',', 3)[2] : "" }
+  expect_eq order.reject { |s| s.empty? }, ["all", "Root", "Own", "all", "Sure?", "Really.", "Cancel", "Yes"], "background, window, dialog, scrim, question"
+
+  # test_a_covered_one_keeps_up: a new size and a new sheet reach it
+  f = Fixture.new
+  own = column([Label.new("Name")] of Widget)
+  own.id = "own"
+  f.ui.show_modal(own)
+  f.confirm
+  f.ui.resize(300_f32, 200_f32)
+  f.ui.stylesheet = Stylesheet.parse("#own { padding: 30 }").as(Stylesheet)
+  f.ui.frame
+  b = own.bounds
+  expect_eq [b.x * 2 + b.w, b.y * 2 + b.h], [300_f32, 200_f32], "in the middle of the new window"
+  expect_eq b.h, 76_f32, "in the new style before it is back"
+end
+
+# More than two, and closing one that is not on top.
+def check_stack : Nil
+  # test_three: each goes back to the one below
+  f = Fixture.new
+  f.ui.focus(f.text)
+  fields = [] of Textbox
+  own = (0..2).map do |i|
+    fields << Textbox.new("#{i}")
+    column([Textbox.new("first"), fields[i]] of Widget)
+  end
+  open = -> {
+    own.each_with_index do |w, i|
+      f.ui.show_modal(w)
+      f.ui.focus(fields[i])
+    end
+    nil
+  }
+  open.call
+  expect_eq f.ui.modals, own.map { |w| w.as(Widget) }, "from the back"
+  f.ui.close_modal
+  expect f.ui.modal == own[1] && f.ui.focused == fields[1], "the second"
+  f.ui.close_modal
+  expect f.ui.modal == own[0] && f.ui.focused == fields[0], "the first"
+  f.ui.close_modal
+  expect f.ui.modal.nil? && f.ui.focused == f.text, "the window"
+  f.ui.close_modal
+  expect f.ui.modals.empty? && f.ui.focused == f.text, "nothing is left to close"
+
+  # test_close_a_covered_one: the one on top stays, and goes back to what is still there
+  open.call
+  f.ui.close_modal(own[1])
+  expect f.ui.modal == own[2] && f.ui.focused == fields[2], "the top one keeps the focus"
+  f.ui.close_modal
+  expect f.ui.modal == own[0] && f.ui.focused == fields[0], "it goes back past the closed one"
+  open.call
+  f.ui.close_modal(own[0])
+  f.ui.close_modal(own[1])
+  f.ui.close_modal
+  expect f.ui.modal.nil? && f.ui.focused == f.text, "to the window, when all below are closed"
+
+  # test_close_what_is_not_open
+  open.call
+  f.ui.close_modal(own[2])
+  f.ui.close_modal(own[2])
+  f.ui.close_modal(nil)
+  expect f.ui.modal == own[1], "does not close another in its place"
+
+  # test_show_again: it comes to the top and is there once
+  f.ui.show_modal(own[0])
+  expect_eq f.ui.modals, [own[1], own[0]] of Widget, "a covered one"
+  f.ui.show_modal(own[0])
+  expect_eq f.ui.modals, [own[1], own[0]] of Widget, "the one on top"
+  f.ui.close_modal
+  expect f.ui.modal == own[1] && f.ui.focused == fields[1], "and closes as any"
+
+  # test_a_covered_one_moves_into_the_window
+  open.call
+  f.box.add(own[0])
+  f.box.add(own[1])
+  f.ui.frame
+  expect_eq f.ui.modals, [own[2]] of Widget, "it is no dialog any more"
+  expect f.ui.focused == fields[2], "the one on top does not notice"
+  f.ui.close_modal
+  expect f.ui.modal.nil? && f.ui.focused == f.text, "and goes back to what had the focus before them all"
+
+  # test_the_field_below_is_gone
+  f.ui.show_modal(own[2])
+  f.ui.focus(fields[2])
+  f.confirm
+  own[2].remove(fields[2])
+  key(f.ui, Key::Escape)
+  expect f.ui.modal == own[2] && f.ui.focused.nil?, "then nothing has the focus"
+  key(f.ui, Key::Tab)
+  expect inside?(f.ui.focused, own[2]), "and Tab starts in the dialog"
+
+  # test_a_dropdown_below: its list closes, and opens again later
+  f = Fixture.new
+  dd = Dropdown.new(["a", "b"])
+  f.ui.show_modal(column([dd] of Widget))
+  f.ui.frame
+  click(f.ui, dd)
+  expect !f.ui.overlay.nil?, "open"
+  f.confirm
+  expect f.ui.overlay.nil?, "closed by the question"
+  dd.open(f.ui)
+  f.ui.frame
+  expect f.ui.overlay.nil?, "not over it"
+  key(f.ui, Key::Escape)
+  key(f.ui, Key::Down)
+  expect_eq dd.selected, 1, "the keys are the dropdown's again"
+end
+
+# The window's close button asks at each press.
+def check_same_question : Nil
+  # test_the_same_question_again: one is enough, and the last one's block runs
+  f = Fixture.new
+  ui = f.ui
+  ui.focus(f.text)
+  ran = [] of Int32
+  ask = ->(i : Int32, title : String) { confirm(ui, title, "Your changes will be lost.", "Close") { ran << i }; nil }
+  3.times { |i| ask.call(i, "Close?") }
+  expect_eq ui.modals.size, 1, "one dialog"
+  key(ui, Key::Enter)
+  expect_eq ran, [2], "one answer"
+  expect ui.modal.nil? && ui.focused == f.text, "for all"
+
+  # test_another_question_between: the same one comes to the top
+  ask.call(3, "Close?")
+  ask.call(4, "Discard?")
+  ask.call(5, "Close?")
+  expect_eq ui.modals.size, 2, "two questions, two dialogs"
+  key(ui, Key::Enter)
+  key(ui, Key::Enter)
+  expect_eq ran, [2, 5, 4], "the last asked is answered first"
+  expect ui.modal.nil? && ui.focused == f.text, "and nothing is left"
+end
+
+# Any key closes it.
+class Splash < Label
+  pub def handle(e : Event, ui : Context) : Bool
+    return false unless e.is_a?(KeyDown)
+    ui.close_modal(self)
+    true
+  end
+end
+
+# The key that opened or closed a dialog is nothing to what has the focus then.
+def check_keys_that_ask : Nil
+  # test_enter_in_a_number_field: it takes the value, whose handler asks
+  f = Fixture.new
+  ui = f.ui
+  oks = 0
+  size = NumberField.new(1.0, on_value: ->(v : Float64) { confirm(ui, "Large", "As large as that?", "Yes") { oks += 1 }; nil })
+  f.box.add(size)
+  ui.frame
+  ui.focus(size)
+  key(ui, Key::A, Mods.new(false, true))
+  ui.dispatch TextInput.new("99")
+  key(ui, Key::Enter)
+  expect !ui.modal.nil? && oks == 0, "the question waits for an answer"
+  key(ui, Key::Enter)
+  expect ui.modal.nil? && oks == 1, "the next Enter is one"
+  expect ui.focused == size, "back in the field"
+
+  # test_enter_that_closes_the_dialog: it is not the OK of the question below
+  f = Fixture.new
+  ui = f.ui
+  size = NumberField.new(1.0, on_value: ->(v : Float64) { ui.close_modal; nil })
+  f.confirm
+  ui.show_modal(column([size] of Widget))
+  key(ui, Key::A, Mods.new(false, true))
+  ui.dispatch TextInput.new("5")
+  key(ui, Key::Enter)
+  expect_eq [ui.modals.size, f.log.oks], [1, 0], "the question is open, not answered"
+
+  # test_closing_asks: the field in the closed dialog takes its value, whose handler asks
+  f = Fixture.new
+  ui = f.ui
+  ui.focus(f.text)
+  size = NumberField.new(1.0, on_value: ->(v : Float64) { confirm(ui, "Large", "As large as that?", "Yes") { }; nil })
+  ui.show_modal(column([size] of Widget))
+  key(ui, Key::A, Mods.new(false, true))
+  ui.dispatch TextInput.new("99")
+  ui.close_modal
+  expect_eq ui.modals.size, 1, "the question is open, the dialog closed"
+  key(ui, Key::Escape)
+  expect ui.modal.nil? && ui.focused == f.text, "then the focus is where it was before the dialog"
+
+  # test_space: a button takes the key, and the character that comes after it goes nowhere
+  f = Fixture.new
+  ui = f.ui
+  name = Textbox.new("Name")
+  edit = Button.new("Edit", -> { ui.show_modal(column([name] of Widget)); nil })
+  f.box.add(edit)
+  ui.frame
+  ui.focus(edit)
+  type_space(ui)
+  expect ui.focused == name && name.text == "", "not into the field of the dialog it opened"
+  type_space(ui)
+  expect_eq name.text, " ", "the next one does"
+  f.confirm
+  key(ui, Key::Tab)
+  type_space(ui)
+  expect ui.focused == name && name.text == " ", "nor into the one it goes back to"
+
+  # test_held_down: one press closes one dialog
+  f.confirm
+  confirm(ui, "Another", "One more.", "Yes") { }
+  key(ui, Key::Escape)
+  3.times { ui.dispatch KeyDown.new(Key::Escape, Mods.new, true) }
+  expect_eq ui.modals.size, 2, "the question below stays"
+  key(ui, Key::Escape)
+  expect_eq ui.modals.size, 1, "until Escape is pressed again"
+
+  # test_page_down: it closes a dialog that any key closes, and does not scroll what was behind
+  first = Button.new("First")
+  page = Scroll.new(column([first.as(Widget)] + (1..99).map { |i| Label.new("line #{i}").as(Widget) }))
+  ui = Ui.new(page, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.focus(first)
+  ui.show_modal(Splash.new("Hello"))
+  ui.frame
+  key(ui, Key::PageDown)
+  ui.frame
+  expect ui.modal.nil? && page.offset == 0_f32, "closed, and the page where it was"
+  key(ui, Key::PageDown)
+  expect page.offset > 0_f32, "the next one scrolls it"
 end
 
 def main : Int32
@@ -336,14 +644,17 @@ def main : Int32
   expect !ui.needs_frame?, "nothing moves after the first frame"
 
   # a short one keeps the dialog narrow, and a long word breaks
+  ui.close_modal
   confirm(ui, "T", "Short.", "OK") { }
   ui.frame
   expect ui.modal.as(Box).bounds.w < 200_f32, "a small dialog for a small text"
+  ui.close_modal
   confirm(ui, "T", "x" * 100, "OK") { }
   ui.frame
   expect_eq ui.modal.as(Box).bounds.w, 360_f32, "at most 360 wide"
 
   # a sheet can fade the message, also one that does not scroll
+  ui.close_modal
   ui.stylesheet = Stylesheet.parse("dialog label.muted { opacity: 0.5 }").as(Stylesheet)
   confirm(ui, "T", "Short.", "OK") { }
   cv.calls.clear
@@ -355,6 +666,7 @@ def main : Int32
 
   # in a low window the message scrolls and the buttons can still be reached
   oks = 0
+  ui.close_modal
   ui.resize(400_f32, 160_f32)
   confirm(ui, "Import failed", (1..12).map { |i| "line #{i}" }.join("\n"), "Retry") { oks += 1 }
   ui.frame
@@ -367,6 +679,11 @@ def main : Int32
   expect drawn(cv).includes?("line 12"), "the wheel reaches the last line"
   click(ui, button(d, "Retry").as(Button))
   expect_eq oks, 1, "the button works"
+
+  check_over_a_dialog
+  check_stack
+  check_same_question
+  check_keys_that_ask
 
   puts "dialog_test ok"
   0

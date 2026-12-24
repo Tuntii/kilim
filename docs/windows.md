@@ -16,10 +16,16 @@ when something changed, so an idle window uses no CPU.
 `win.ui` is the window's `Ui`, which the dialog API and focus calls take
 (`Kilim.confirm(win.ui, ...)`, `win.ui.focus(widget)`).
 
+A Linux desktop tells apps apart by a name that their windows carry (`WM_CLASS`), and
+finds an app's `.desktop` file, with its icon, by it. It is the program's file name: a
+program `notes` goes with `notes.desktop`. For another one, say
+`Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
+
 ## Closing
 
 `win.close` closes the window from code; called in a handler, say a Quit
-button's, it ends `run`. When the user closes the window, `on_close` can stop it:
+button's, it ends `run`, and after a `close` before it `run` returns at once.
+When the user closes the window, `on_close` can stop it:
 
 ```iyi
 win.on_close do
@@ -82,10 +88,30 @@ end
 ```
 
 `send` wakes the loop, which passes each value to the handler, in send order.
+Thousands of values do not hold up the window: after a few milliseconds of them
+it takes input, runs timers and draws, then goes on with the next.
 `send` is the only kilim call allowed from another thread: such a task cannot
 touch the window or its widgets (the compiler refuses it), only the inbox. Sent
 values must be `Share`: strings, numbers, `Share` structs, and kilim's `Image`.
-After the window closes, sends are dropped.
+
+After the window closes, `send` drops the value and answers `false`. `group` waits
+for its tasks, so one that goes on and on has to end then, or the program goes on
+without a window:
+
+```iyi
+group do |g|
+  g.spawn(unit: :new) do
+    while results.send(read_sensor)
+      sleep(1000)
+    end
+  end
+  win.run
+end
+```
+
+A task that waits long between two sends learns of it late. If nothing is lost when
+it stops half way, write `break` after `win.run`: that leaves the group and cancels
+its tasks, in the middle of a `sleep` too.
 
 On Intel Macs iyi 0.22.0 has no `group` or `spawn`, so there an app cannot send
 from another thread.

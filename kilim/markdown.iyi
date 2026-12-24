@@ -97,7 +97,12 @@ end
 pub def web_address?(s : String) : Bool
   t = [] of Char
   s.each_char { |ch| t << ch }
-  web_scheme(t, 0) > 0 && t.all? { |ch| ch.ord > 0x20 && ch.ord != 0x7f && !ch.whitespace? }
+  web_scheme(t, 0) > 0 && t.all? { |ch| address_char?(ch) }
+end
+
+# No address holds a space of any kind or a control character.
+def address_char?(ch : Char) : Bool
+  ch.ord > 0x20 && ch.ord != 0x7f && !ch.whitespace?
 end
 
 # The length of "http://" or "https://" at i with a host after it, else 0: nothing else
@@ -760,7 +765,7 @@ class Reader
     t = @buf
     while i < t.size
       ch = t[i]
-      break if space?(ch) || ch.ord < 0x20 || ch == '<' || ch == '>' || ch == '"' || ch == '`' || ch == ']'
+      break if !address_char?(ch) || ch == '<' || ch == '>' || ch == '"' || ch == '`' || ch == ']'
       i += 1
     end
     i
@@ -802,7 +807,7 @@ class Reader
     depth = 0
     while i < n
       ch = t[i]
-      break if ch.ord < 0x20 || (angle ? ch == '>' || ch == '<' : space?(ch))
+      break if ch.ord < 0x20 || (angle ? ch == '>' || ch == '<' : !address_char?(ch))
       if ch == '\\' && i + 1 < n && ascii_punctuation?(t[i + 1])
         i += 1
       elsif !angle && ch == '('
@@ -834,7 +839,13 @@ class Reader
       k = s
       while k < e
         k += 1 if t[k] == '\\' && k + 1 < e && ascii_punctuation?(t[k + 1])
-        o << t[k]
+        ch = t[k]
+        if address_char?(ch)
+          o << ch
+        else
+          # As a browser writes it: "%20" for a space between "<" and ">".
+          ch.each_byte { |b| o << "%" << b.to_s(16).upcase }
+        end
         k += 1
       end
     end

@@ -177,7 +177,7 @@ and on leaving the field, not while typing.
 | Page Up, Page Down | The hue. |
 | Shift with Page Up, Page Down | More and less solid, with `alpha: true`. |
 | Shift with an arrow | Ten steps. Held keys repeat and get faster. |
-| Enter | Closes it. |
+| Enter | Closes it, as a click outside it or going to another window does. |
 | Escape | Closes it and brings back the colour from before. |
 
 `#e5484d`, `E5484D` and `#e54` are read; the field writes `#e5484d`. With
@@ -204,9 +204,10 @@ status.selected = 2   # does not call on_change
 ```
 
 It shows the chosen option; a click, Space or Enter opens the list as an
-overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
-click outside closes (that click does not reach the widget under it). A
-dropdown inside a modal opens above it.
+overlay. Up, Down, Home and End change the choice. In the open list they and the
+pointer move one mark, and Enter or a click picks the option it is on. Escape or a
+click outside closes (that click does not reach the widget under it), and so does going
+to another window. A dropdown inside a modal opens above it.
 
 <!-- shot: dropdown | An open dropdown with three options -->
 
@@ -288,7 +289,9 @@ on the screen. Code is in the typeface of the rest, on a tint: kilim has no
 monospace typeface yet.
 
 **Links.** Only `http` and `https` addresses become links; any other, such as
-`file:` or `javascript:`, stays text. A click opens the system's browser. On Linux
+`file:` or `javascript:`, stays text. An address with spaces goes between `<` and `>`,
+as in `[plan](<https://example.com/the plan.pdf>)`; they become `%20`, as in a
+browser. A click opens the system's browser. On Linux
 that is `xdg-open`; without it nothing happens. Give `on_link:` to do something
 else with the address:
 
@@ -409,9 +412,9 @@ pointer, so the block can ask it for `selected`; its headers have no menu.
   or "⌘D" on macOS.
 - `style:` and `classes:` are for a row that stands out, say a red "Delete".
 
-Up, Down, Home and End move, Enter or Space picks, Escape or a click outside
-closes. The menu does not take the focus. It stays inside the window, and scrolls
-when it is too long for it.
+Up, Down, Home and End move, Enter or Space picks, Escape, a click outside or
+going to another window closes. The menu does not take the focus. It stays inside
+the window, and scrolls when it is too long for it.
 
 <!-- shot: menu | The menu of a list's row, with a ticked row, a disabled one and a red Delete -->
 
@@ -428,15 +431,20 @@ A modal confirmation, centred over a dimmed window, with Cancel and `ok_text`;
 Enter confirms (Enter on a focused Cancel cancels) and Escape cancels. Input
 behind it is ignored, Tab stays inside, window shortcuts do not fire, and focus
 goes back to the previous widget on close. The block runs after the dialog
-closes.
+closes. The same question asked again while it is open stays one dialog, with the
+new block.
 
 A long title or message wraps. In a window too low for all of the message, the
 message scrolls and the buttons stay in view.
 
 <!-- shot: dialog | A confirmation dialog over a dimmed window -->
 
-Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
-any widget as a modal.
+Underneath it is `Context#show_modal(widget)`, which shows any widget as a modal.
+One shown while another is open covers it, as a question asked from a dialog does.
+When it closes, the one below is back as it was, with its focus. `#close_modal`
+closes the one on top, `#close_modal(widget)` that one, also when another covers it:
+say the app's progress dialog when the job is done. To show one dialog instead of
+another, close the first.
 
 ## Messages
 

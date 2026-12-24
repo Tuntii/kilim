@@ -431,7 +431,7 @@ def check_typing : Nil
   ui.shortcut(Key::N) { log.hits << "new"; nil }
   type = ->(k : Key, s : String, again : Bool) do
     ui.dispatch KeyDown.new(k, Mods.new, again)
-    ui.dispatch TextInput.new(s)
+    ui.dispatch TextInput.new(s) if ui.types?
     nil
   end
   right(ui, name)

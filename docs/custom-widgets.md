@@ -65,6 +65,7 @@ it, in logical pixels.
 | `push_opacity(a)`, `pop_opacity` | Draw what is between them as one picture and fade it to a (0 to 1). Clip to its area first: the layer is as large as the clip. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
 | `palette` | The window's colours, with those that its stylesheet sets: see [Theming](theming.md). |
+| `active` | Whether the window has the keyboard: a caret you draw shows only then. |
 
 `draw` may return early: a clip or layer that is still open then ends with it.
 
@@ -116,7 +117,8 @@ Override what your widget needs; the defaults do nothing.
 |---|---|
 | `handle(e, ui) : Bool` | For an event aimed at the widget: mouse down, up and moves while it holds the mouse, wheel, keys and text while focused. Return `true` when handled; unhandled events go to the parent. |
 | `focusable? : Bool` | Whether Tab stops here and a click focuses it. |
-| `focus_changed` | Focus came or went (also on the caret blink timer). |
+| `focus_changed` | Focus came or went, or the window has the keyboard again: a caret starts lit. |
+| `blink` | About every half second while the widget has the focus and wants text input, in a window that has the keyboard: for a caret. |
 | `pointer_move(x, y) : Bool` | The pointer moved over the widget with no button held. Return `true` when what you mark under the pointer changed: Ui then paints a frame. |
 | `pointer_shape : Cursor` | The pointer's shape over the widget; its style's `cursor` unless you say otherwise. Override it when that depends on what `pointer_move` found under the pointer. |
 | `layout(r, c)` | Layout gave the widget its rect. Containers place their children here. They draw them with `child.paint(c)`, which is `draw` with the child's `opacity`. |
@@ -143,6 +145,11 @@ held while it turned: Shift to go sideways, `primary` to zoom), `KeyDown` (`key`
 `mods` with `shift`, `primary` and `word`, and `repeat` for a held key),
 `TextInput` (`text`) and `Resize`. `mods.primary` is Ctrl on Windows and Linux
 and Cmd on macOS.
+
+What a key types comes as a `TextInput` after its `KeyDown`. If `handle` took the
+key and moved the focus, there is none: the space bar on a button that opens a
+form writes no space into it. To start a search with the letter pressed, focus the
+field and return `false`.
 
 ## Testing widgets
 

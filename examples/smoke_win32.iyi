@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -342,6 +342,104 @@ def lose_twice(win : Window) : Nil
   fail("no frame was drawn after a device lost in attach") if win.ui.needs_frame?
 end
 
+# Move, from the window's own menu: the arrow keys move it.
+SC_MOVE = 0xF010_u64
+
+# While the user moves a window Windows runs a loop of its own: timers and inboxes go on in it,
+# and a handler that closes the window ends it. If they do not, the thread does.
+def moving_window : Nil
+  w = Window.new("smoke move", 200, 100, Label.new("move"))
+  moving = false
+  w.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { moving = true if m == WM_ENTERSIZEMOVE; false }
+  got = 0
+  box = w.inbox(Int32) do |_v|
+    got += 1
+    w.close if got == 3
+    nil
+  end
+  w.every(20) { box.send(1) if moving }
+  w.after(10) { post(w, WM_SYSCOMMAND, SC_MOVE, 0_i64) }
+  over = Atomic(Int32).new(0)
+  h = w.handle.address
+  group do |g|
+    g.spawn(unit: :new) do
+      100.times { sleep(20) if over.get == 0 }
+      [WM_CANCELMODE, WM_CLOSE].each { |m| LibWin.PostMessageW(Pointer(Void).new(h), m, 0_u64, 0_i64) } if over.get == 0
+      nil
+    end
+    w.run
+    over.set(1)
+  end
+  fail("Windows did not start to move the window") unless moving
+  fail("while the window was moved #{got} values of a timer arrived, expected 3") unless got == 3
+  puts "timers and inbox while the window moves: ok"
+end
+
+SW_MINIMIZE = 6
+
+# The picture of a minimized window is the one from before; a window dragged down to its title
+# bar has none.
+def small_pictures : Nil
+  w = Window.new("smoke small", 200, 100, Label.new("small"))
+  w.step
+  before = w.screenshot("smoke_win32_small.bmp")
+  LibWin.ShowWindow(w.handle, SW_MINIMIZE)
+  w.step
+  fail("a minimized window's picture is not the one from before") unless w.screenshot("smoke_win32_small.bmp") == before
+  w.show
+  LibWin.SetWindowPos(w.handle, null, 0, 0, 200, 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  n = w.screenshot("smoke_win32_small.bmp").size
+  fail("a window of no height gave #{n} pixels") unless n == 0
+  w.close
+  puts "picture of a minimized window: ok"
+end
+
+# A maximized window comes back maximized, whether it was hidden, minimized or both.
+def still_maximized : Nil
+  w = Window.new("smoke maximized", 200, 100, Label.new("maximized"))
+  LibWin.ShowWindow(w.handle, 3) # SW_MAXIMIZE
+  big = w.ui.surface
+  [[SW_HIDE], [SW_MINIMIZE], [SW_MINIMIZE, SW_HIDE]].each do |gone|
+    gone.each { |cmd| LibWin.ShowWindow(w.handle, cmd) }
+    w.show
+    s = w.ui.surface
+    fail("a maximized window came back at #{s.w} x #{s.h}, not #{big.w} x #{big.h}") unless w.visible? && s == big
+  end
+  w.close
+  puts "maximized window hidden and shown: ok"
+end
+
+# The display's scale changes and the window keeps its size in pixels, as a maximized one
+# does: its content is laid out for the new scale.
+def scale_alone : Nil
+  root = Label.new("scale")
+  # Without a frame the window is as large as its client area.
+  w = Window.new("smoke scale", 200, 100, root, transparent: true)
+  r = LibWin::RectI.new
+  LibWin.GetClientRect(w.handle, pointerof(r))
+  LibWin.SendMessageW(w.handle, WM_DPICHANGED, (192_u64 << 16) | 192_u64, pointerof(r).address.unsafe_to_i64)
+  w.step
+  wide = (root.bounds.w * w.density).round.to_i
+  fail("at #{w.density} pixels per unit the content is #{wide} pixels wide in a window of #{r.right}") unless w.density == 2 && wide == r.right
+  w.close
+  puts "new scale, same size: ok"
+end
+
+# The caret goes with the keyboard and comes back lit.
+def caret_with_keyboard : Nil
+  field = Textbox.new
+  w = Window.new("smoke caret", 200, 60, field)
+  w.ui.focus(field)
+  shown = [WM_SETFOCUS, WM_KILLFOCUS, WM_SETFOCUS].map do |m|
+    LibWin.SendMessageW(w.handle, m, 0_u64, 0_i64)
+    w.screenshot("smoke_win32_small.bmp")
+  end
+  fail("the caret stays in a window that lost the keyboard") if shown[0] == shown[1]
+  fail("the caret did not come back with the keyboard") unless shown[0] == shown[2]
+  w.close
+  puts "caret and keyboard: ok"
+end
+
 def main : Int32
   n = Counter.new
   button = Button.new("OK", -> { n.n += 1; nil })
@@ -427,6 +525,17 @@ def main : Int32
   [0x15F_u64, 0xD83D_u64, 0xDE00_u64, 0x03_u64, 0x41_u64].each { |u| post(win, WM_CHAR, u, 1_i64) }
   win.step
   fail("typed text is #{input.text.inspect}, expected \"ş😀A\"") unless input.text == "ş😀A"
+
+  # Windows makes a WM_CHAR of each posted J. The first one's is not for the field: that key
+  # was the shortcut which put the focus there.
+  input.text = ""
+  win.shortcut(Key::J, primary: false) { win.ui.focus(input); nil }
+  win.ui.focus(button)
+  2.times do
+    post(win, WM_KEYDOWN, 0x4A_u64, 0x0024_0001_i64)
+    win.step
+  end
+  fail("a shortcut on J, then J typed #{input.text.inspect}, expected \"j\"") unless input.focused && input.text.downcase == "j"
 
   # A real double-click (CS_DBLCLKS: the second press is WM_LBUTTONDBLCLK) past the end
   # of the text selects its last word; typed text replaces it.
@@ -913,6 +1022,12 @@ def main : Int32
     end
   end
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
+  # Values that wait take one message between them: Windows holds 10,000 for a thread, and
+  # what is typed after that is lost.
+  many = win.inbox(Int32) { |_v| nil }
+  12_000.times { |i| many.send(i) }
+  fail("12,000 values filled the message queue") if LibWin.PostMessageW(win.handle, WM_APP, 0_u64, 0_i64) == 0
+  win.step
   puts "inbox: ok"
 
   # File dialogs: the suggested name comes back with the folder, its Turkish letters and
@@ -967,9 +1082,8 @@ def main : Int32
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 200
   puts "inbox wake: #{took} ms"
 
-  # Closed: a send is accepted and dropped, so no handler can touch the closed window.
-  closer.send("late")
-  results.send("late")
+  # Closed: a send is refused, so no handler can touch the closed window.
+  fail("a closed window took a value") if closer.send("late") || results.send("late")
   fail("a send after close was queued") unless closer.take.size == 0 && results.take.size == 0
   fail("a handler ran after close") unless title.text == "done"
 
@@ -1002,7 +1116,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
 
@@ -1023,6 +1137,13 @@ def main : Int32
   cw.run
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
+  run_closed
+
+  moving_window
+  small_pictures
+  still_maximized
+  scale_alone
+  caret_with_keyboard
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).

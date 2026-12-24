@@ -324,6 +324,12 @@ def parts : Nil
   form = Form.new(["Name"], [Textbox.new] of Widget)
   ui.show_modal(Box.new(Axis::Column, [form] of Widget))
   expect_eq inside_said(ui), ["|Dialog"], "a field's label is not the dialog's name"
+  confirm(ui, "Discard it?", "It is gone then.") { }
+  ui.frame
+  expect_eq inside_said(ui), ["Discard it?|Dialog"], "a question over it hides it"
+  ui.close_modal
+  expect_eq inside_said(ui), ["|Dialog"], "until it is answered"
+  expect_eq said(focus(ui)), "Name|Edit|=", "the user is where they were in it"
   ui.close_modal
   own = Box.new(Axis::Column, [Label.new("Nothing to do")] of Widget)
   own.spoken_name = "Update"

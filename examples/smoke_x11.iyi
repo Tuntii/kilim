@@ -11,8 +11,8 @@ import examples/smoke_clipboard::{check_long_clipboard}
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
-import examples/smoke_files::{check_file_dialogs, check_links}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_files::{check_file_dialogs, check_links, send_focus}
+import examples/smoke_shared::{restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -23,7 +23,7 @@ import kilim/image::{Image}
 import examples/smoke_images::{images_off}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
-import kilim/x11_window::{X11Window, xft_density}
+import kilim/x11_window::{X11Window, xft_density, wm_class}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
@@ -97,17 +97,6 @@ def send_key(dpy : Void*, win : UInt64, press : Bool, keycode : UInt8, state : U
   LibX11.XSendEvent(dpy, win, 1, press ? 1_i64 : 2_i64, pointerof(ev))
 end
 
-# A synthetic FocusIn (9) / FocusOut (10), mode and detail 0 (XFocusChangeEvent: window w4).
-def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
-  ev = uninitialized LibX11::XEvent
-  w = pointerof(ev).as(UInt64*)
-  24.times { |i| w[i] = 0_u64 }
-  w[0] = (focus_in ? 9 : 10).to_u64
-  w[3] = dpy.address
-  w[4] = win
-  LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
-end
-
 # The keycode that types keysym `key`.
 def keycode(dpy : Void*, key : UInt64) : UInt8
   kc = LibX11.XKeysymToKeycode(dpy, key)
@@ -174,6 +163,20 @@ def cstr(p : UInt8*) : String
     len += 1
   end
   String.new(len) { |t| t.copy_from(p, len) }
+end
+
+# w's WM_CLASS (atom 67, type STRING 31).
+def class_of(w : X11Window) : String
+  type = 0_u64
+  fmt = 0
+  n = 0_u64
+  left = 0_u64
+  data = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(w.handle, w.window, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+  return "" if data.address == 0
+  s = String.new(n.to_i) { |t| t.copy_from(data, n.to_i) }
+  LibX11.XFree(data.as(Void*))
+  s
 end
 
 # The centre of w, in pixels.
@@ -516,13 +519,11 @@ def main : Int32
   LibX11.XFree(pdata.as(Void*))
   expect(ptype == utf8 && title == "smoke x11 çğ", "_NET_WM_NAME is #{title.inspect}")
 
-  # WM_CLASS (atom 67, type STRING 31): instance and class, each NUL-terminated.
-  pdata = Pointer(UInt8).new(0_u64)
-  LibX11.XGetWindowProperty(wdpy, wwin, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
-  expect(pdata.address != 0, "no WM_CLASS")
-  wm_class = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
-  LibX11.XFree(pdata.as(Void*))
-  expect(wm_class == "kilim\0Kilim\0", "WM_CLASS is #{wm_class.inspect}")
+  # WM_CLASS is the program's file name, so that two apps are not one for the desktop.
+  expect(class_of(w) == wm_class("", ARGV_UNSAFE[0]), "WM_CLASS is #{class_of(w).inspect}")
+  [{"/usr/bin/notes", "notes\0Notes\0"}, {"Notes 2", "Notes 2\0Notes 2\0"}, {"./é", "é\0é\0"}, {"", "kilim\0Kilim\0"}].each do |c|
+    expect(wm_class("", c[0].to_unsafe) == c[1], "WM_CLASS of #{c[0]} is #{wm_class("", c[0].to_unsafe).inspect}")
+  end
 
   # The input method needs LC_CTYPE only; LC_NUMERIC (decimal comma under tr_TR) stays C.
   num = cstr(LibX11.setlocale(1, Pointer(UInt8).new(0_u64)))
@@ -583,6 +584,15 @@ def main : Int32
   expect(kprobe.keys.all? { |k| k.key == Key::A }, "key a is #{kprobe.keys.map { |k| k.key }}")
   expect(reps == [false, true, false, false], "repeats are #{reps}, expected [false, true, false, false]")
 
+  # The window knows whether it has the keyboard. A hot key of another program takes it only
+  # for a moment (NotifyGrab, 1).
+  [{true, 0_u64, true}, {false, 1_u64, true}, {false, 0_u64, false}, {true, 0_u64, true}].each do |into, mode, active|
+    send_focus(wdpy, wwin, into, mode)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(w.ui.active == active, "after a Focus#{into ? "In" : "Out"} of mode #{mode} the window is#{active ? " not" : ""} active")
+  end
+
   # Shift+Tab is ISO_Left_Tab under XKB: still Key::Tab, with shift.
   back_tabs = 0
   w.shortcut(Key::Tab, primary: false, shift: true) { back_tabs += 1; nil }
@@ -618,6 +628,19 @@ def main : Int32
   w.step
   expect(picked == ["two", "one", "one"], "the menu ran #{picked}, expected [two, one, one]")
   kprobe.menu = nil
+
+  # The keypad with Num Lock off is the keys beside it. With Num Lock on (Mod2), Ctrl and
+  # its 7 is not Ctrl+Home, nor is Ctrl and its point Ctrl+Delete.
+  pad = (0xff95_u64..0xff9c_u64).to_a << 0xff9f_u64
+  kprobe.keys.clear
+  (pad.map { |ks| {ks, 0_u64} } << {0xff95_u64, 0x14_u64} << {0xff9f_u64, 0x14_u64}).each do |k|
+    send_key(wdpy, wwin, true, keycode(wdpy, k[0]), k[1])
+    send_key(wdpy, wwin, false, keycode(wdpy, k[0]), k[1])
+  end
+  LibX11.XSync(wdpy, 0)
+  w.step
+  pressed = kprobe.keys.map { |k| k.key }
+  expect(pressed == [Key::Home, Key::Left, Key::Up, Key::Right, Key::Down, Key::PageUp, Key::PageDown, Key::End, Key::Delete, Key::D7, Key::Other], "the keypad's keys are #{pressed}")
 
   # A second, non-Latin layout: the q key types Cyrillic es in group 2. Without Ctrl it is
   # text; with Ctrl it is the shortcut key of the key's first keysym (c), like Ctrl+C.
@@ -658,6 +681,25 @@ def main : Int32
   kprobe.text = false
   expect(alts == ["Alt+C", "F5", "Ctrl+Plus", "Ctrl+1"], "the shortcuts ran #{alts}")
   expect(kprobe.texts.empty?, "Alt with a letter typed #{kprobe.texts}")
+
+  # A dead acute and e: composed in a text field, two keys elsewhere (a shortcut's, say).
+  kq_was = remap(wdpy, kq, Array(UInt64).new(4, 0xfe51_u64))
+  w.step
+  ke = keycode(wdpy, 0x65_u64)
+  kprobe.texts.clear
+  typed = [false, true].map do |text|
+    kprobe.text = text
+    [kq, ke].each do |k|
+      send_key(wdpy, wwin, true, k)
+      send_key(wdpy, wwin, false, k)
+    end
+    LibX11.XSync(wdpy, 0)
+    w.step
+    {kprobe.keys.last.key, kprobe.texts.join}
+  end
+  remap(wdpy, kq, kq_was)
+  kprobe.text = false
+  expect(typed == [{Key::E, ""}, {Key::Other, "é"}], "a dead acute and e are #{typed}")
 
   # Partial present: hovering the button repaints only around it. A black mark drawn into
   # the window far from it survives (a whole-window blit would cover it), and around the
@@ -823,6 +865,7 @@ def main : Int32
     g.spawn(unit: :new) { sleep(30); closer.send("close"); nil }
     w4.run
   end
+  expect(!closer.send("late"), "a closed window took a value")
   puts "window ok"
 
   # on_close can keep the window open; close from a handler ends run and does not ask.
@@ -842,8 +885,9 @@ def main : Int32
   cw.run
   expect(asked == 2, "close asked on_close")
   puts "on_close, close from a handler: ok"
+  run_closed
 
-  why = restless_loop || wrong_number || sizes_off
+  why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
   expect(why.nil?, why.to_s)
 
   # Drag and drop with X events: the first row of a list dragged below the second.
@@ -873,7 +917,8 @@ def main : Int32
   check_long_clipboard
 
   # A window can start unmapped; show maps it and hide withdraws it.
-  w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
+  w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false, app_id: "org.example.smoke")
+  expect(class_of(w6) == "org.example.smoke\0org.example.smoke\0", "WM_CLASS with an app_id is #{class_of(w6).inspect}")
   expect(!w6.visible? && map_state(w6) == 0, "a window opened with show: false has map state #{map_state(w6)}")
   w6.step
   w6.show
