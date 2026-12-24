@@ -639,7 +639,8 @@ pub class X11Window
       # Still down since its last press, with no release between: auto-repeat. (Without
       # detectable auto-repeat the server sends a release before each repeat: all false.)
       kc = keycode(w)
-      repeat = @down[kc]
+      # 0: text from the input method, which no key holds down.
+      repeat = kc != 0 && @down[kc]
       @down[kc] = true
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
@@ -656,7 +657,7 @@ pub class X11Window
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) or Alt is down.
       unless text.empty? || mods.primary || mods.alt
-        @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
+        @ui.dispatch TextInput.new(text) if @ui.types?
       end
     when CLIENT_MESSAGE
       @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete && may_close?

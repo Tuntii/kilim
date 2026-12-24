@@ -139,6 +139,11 @@ held while it turned: Shift to go sideways, `primary` to zoom), `KeyDown` (`key`
 `TextInput` (`text`) and `Resize`. `mods.primary` is Ctrl on Windows and Linux
 and Cmd on macOS.
 
+What a key types comes as a `TextInput` after its `KeyDown`. If `handle` took the
+key and moved the focus, there is none: the space bar on a button that opens a
+form writes no space into it. To start a search with the letter pressed, focus the
+field and return `false`.
+
 ## Testing widgets
 
 `kilim/testing` has a `RecordCanvas` that records draw calls as strings and a

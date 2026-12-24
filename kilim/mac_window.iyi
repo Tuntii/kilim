@@ -736,7 +736,7 @@ pub class MacWindow
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
-      return if primary || flags & MOD_CONTROL != 0
+      return if primary || flags & MOD_CONTROL != 0 || !@ui.types?
     end
     return unless @ui.wants_text_input?
     send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))
