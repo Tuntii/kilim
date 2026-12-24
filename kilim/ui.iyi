@@ -1090,12 +1090,29 @@ pub class Ui < Context
           elsif e.key.escape? && (t = toast_of(@focused))
             close_toast(t)
           end
+          scroll_keys(e)
         end
       end
     when Resize
       resize(e.w, e.h)
     end
     sanitize
+  end
+
+  # A key that nobody took scrolls what is around the focus, or else under the pointer. In a
+  # text field only a page's keys do: the others are its own or type.
+  def scroll_keys(e : KeyDown) : Nil
+    return if @overlay || e.mods.primary || e.mods.word
+    return if wants_text_input? && !e.key.page_up? && !e.key.page_down?
+    [@focused, @mouse ? hit_at(@mx, @my) : nil].each do |start|
+      found = false
+      chain(start).each do |w|
+        next unless w.is_a?(Scroll)
+        return if w.scroll_key(e)
+        found = true
+      end
+      return if found
+    end
   end
 
   def in_overlay?(w : Widget?) : Bool

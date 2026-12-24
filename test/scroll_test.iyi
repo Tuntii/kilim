@@ -9,6 +9,7 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/scroll::{Scroll}
+import kilim/button::{Button}
 import kilim/textbox::{Textbox}
 import kilim/testing::*
 
@@ -177,7 +178,15 @@ def main : Int32
   # test_press_off_the_thumb
   col, scroll, ui, rc = setup
   ui.dispatch MouseDown.new(297_f32, 150_f32, MouseButton::Left)
-  expect ui.captured.nil?, "below the thumb there is nothing to hold"
+  expect_eq scroll.offset, 160_f32, "below the thumb: a page down, but for one step"
+  ui.dispatch MouseMove.new(297_f32, 190_f32)
+  expect_eq scroll.offset, 160_f32, "it does not hold the thumb"
+  ui.dispatch MouseUp.new(297_f32, 190_f32, MouseButton::Left)
+  ui.dispatch MouseDown.new(297_f32, 1_f32, MouseButton::Left)
+  ui.dispatch MouseUp.new(297_f32, 1_f32, MouseButton::Left)
+  expect_eq scroll.offset, 0_f32, "above it: a page up"
+  ui.dispatch MouseDown.new(100_f32, 150_f32, MouseButton::Left)
+  expect ui.captured.nil? && scroll.offset == 0, "beside the scrollbar nothing"
   ui.dispatch MouseDown.new(297_f32, 10_f32, MouseButton::Right)
   expect ui.captured.nil?, "nor with the right button"
   # A thumb as tall as its view has nowhere to go.
@@ -189,6 +198,53 @@ def main : Int32
   ui.dispatch MouseDown.new(297_f32, 5_f32, MouseButton::Left)
   ui.dispatch MouseMove.new(297_f32, 9_f32)
   expect_eq scroll.offset, 40_f32, "a thumb without room stays"
+
+  # test_keys_scroll_what_is_around_the_focus
+  col = Box.new(Axis::Column)
+  field = Textbox.new("")
+  go = Button.new("go")
+  [field, go].each { |w| col.add(w) }
+  30.times { col.add(tall) }
+  scroll = Scroll.new(col)
+  scroll.sizing = Sizing.fixed(200_f32)
+  beside = Button.new("beside")
+  ui = Ui.new(Box.new(Axis::Column, [scroll, beside] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 400_f32)
+  ui.frame
+  most = col.bounds.h - 200
+  ui.focus(go)
+  steps = [Key::Down, Key::Up, Key::PageDown, Key::PageUp, Key::End, Key::Home].map do |k|
+    ui.dispatch KeyDown.new(k, Mods.new)
+    scroll.offset
+  end
+  expect_eq steps, [40_f32, 0_f32, 160_f32, 0_f32, most, 0_f32], "the arrows, a page, the ends"
+  ui.dispatch KeyDown.new(Key::Space, Mods.new)
+  expect_eq scroll.offset, 0_f32, "Space is the button's"
+  ui.focus(field)
+  [Key::Space, Key::Down, Key::End].each { |k| ui.dispatch KeyDown.new(k, Mods.new) }
+  expect_eq scroll.offset, 0_f32, "a text field keeps the keys that are its own"
+  ui.dispatch KeyDown.new(Key::PageDown, Mods.new)
+  expect_eq scroll.offset, 160_f32, "but a page moves"
+  ui.dispatch KeyDown.new(Key::Home, Mods.new(primary: true))
+  expect_eq scroll.offset, 160_f32, "a key with Ctrl does not"
+
+  # test_keys_scroll_what_is_under_the_pointer
+  ui.focus(beside)
+  ui.dispatch KeyDown.new(Key::PageDown, Mods.new)
+  expect_eq scroll.offset, 160_f32, "the pointer has not been there"
+  ui.dispatch MouseMove.new(100_f32, 150_f32)
+  ui.dispatch KeyDown.new(Key::PageDown, Mods.new)
+  expect_eq scroll.offset, 320_f32, "with the focus outside, the scroll under the pointer"
+  ui.focus(nil)
+  ui.dispatch KeyDown.new(Key::Space, Mods.new)
+  ui.dispatch KeyDown.new(Key::Space, Mods.new(shift: true))
+  ui.dispatch KeyDown.new(Key::Space, Mods.new)
+  expect_eq scroll.offset, 480_f32, "Space is a page down, with Shift up"
+
+  # test_a_dialog_keeps_the_keys
+  ui.show_modal(Button.new("in front"))
+  ui.dispatch KeyDown.new(Key::PageDown, Mods.new)
+  expect_eq scroll.offset, 480_f32, "nothing moves behind a dialog"
 
   # test_drag_keeps_focus
   col = Box.new(Axis::Column)
