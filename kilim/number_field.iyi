@@ -192,7 +192,8 @@ class NumberFieldBody(T) < NumberField
   def step(k : Int32) : Nil
     n = read(text)
     n = @units if n.is_a?(Problem)
-    take((n + k * @by).clamp(@low, @high))
+    # @by first: it is the Int64.
+    take((n + @by * k).clamp(@low, @high))
   end
 
   pub def style_type : String

@@ -295,6 +295,9 @@ def parts : Nil
   expect_eq long, ["-0.25", "-12", "0.005", "3000000000"], "also below nought, by thousandths and past what an Int32 holds"
   expect Spot.new(s).set(ui, 0.5), "a reader sets it"
   expect_eq told.last, "slider 0.5", "and the app hears of it"
+  n = told.size
+  [0.0 / 0.0, 1.0 / 0.0].each { |v| expect !Spot.new(s).set(ui, v), "a reader's #{v} is refused" }
+  expect_eq told.size, n, "and the app does not hear of it"
   s.disabled = true
   expect !Spot.new(s).set(ui, 0.7), "not one that is off"
   expect !Spot.new(Button.new("x")).set(ui, 1.0), "nor a button"
@@ -416,6 +419,7 @@ def popups : Nil
   expect_eq said(focus(ui)), "Hue|Slider|=3°", "and so is the hue"
   key(ui, Key::PageDown, shift: true)
   expect_eq said(focus(ui)), "Opacity|Slider|=95 %", "and how solid it is"
+  (0..3).each { |i| expect !picker.part(i).set(ui, 0.0 / 0.0), "not to what is no number" }
   expect picker.part(2).set(ui, 120.0), "a reader sets one"
   expect_eq picker.part(2).range, {120.0, 0.0, 360.0}, "the hue"
   expect picker.part(0).set(ui, 100.0) && picker.part(1).set(ui, 100.0) && picker.part(3).set(ui, 100.0), "all of them"

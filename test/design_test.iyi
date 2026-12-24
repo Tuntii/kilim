@@ -53,6 +53,7 @@ def main : Int32
   white = Color.new(255_u8, 255_u8, 255_u8)
   expect_eq black.mix(white, 0.5_f32), Color.new(128_u8, 128_u8, 128_u8), "halfway"
   expect_eq black.mix(white, 7_f32), white, "mix clamps t"
+  expect_eq black.mix(white, 0_f32 / 0_f32), black, "a share that is no number is none"
   expect_eq Palette.light.with_radius(0_f32).radius, 0_f32, "with_radius"
   expect_eq Palette.light.with_radius(0_f32).accent, Palette.light.accent, "with_radius keeps the colours"
 
