@@ -238,7 +238,7 @@ PROG =
 PROG_RGB = ""
 
 # Made to overflow: every block adds -2047 to the DC prediction (1024x1024,
-# no scan data), and every AC coefficient is -32767 * 65535 (16-bit table).
+# its scan data all zero), and every AC coefficient is -32767 * 65535 (16-bit table).
 DC_RUN =
   "ffd8ffdb004300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" +
   "ffffffffffffffffffffffffffffffffffffffffffffffffc0000b080400040001011100ffc400140001000000000000" +
@@ -289,8 +289,21 @@ def main : Nil
     end
   end
   Image.from_jpeg(damaged)
-  expect(Image.from_jpeg(bytes(DC_RUN)).nil?, "a DC prediction past 11 bits")
+  expect(Image.from_jpeg(bytes(DC_RUN + "00" * 4096)).nil?, "a DC prediction past 11 bits")
   expect(Image.from_jpeg(bytes(AC_HUGE)).is_a?(Image), "coefficients past Int32 clamp")
+
+  # The time is in proportion to the file: a component is read once, and no picture is made
+  # that has more pixels than its file can hold.
+  expect(Image.from_jpeg(plain(1024, 1024, 4096)).is_a?(Image), "one colour, in two bits a block")
+  # Sampled 4x1 and 1x4, two components have half as many blocks as one alone.
+  odd = plain(1024, 1024, 2048, 1, "02014100021400", "0201000200")
+  expect(Image.from_jpeg(odd).is_a?(Image), "one colour, as few blocks as there can be")
+  expect(Image.from_jpeg(plain(4096, 4096, 4096)).nil?, "a file far too short for its size")
+  expect(Image.from_jpeg(plain(64, 64, 16, 2)).nil?, "a component in a second scan")
+  # Two components of the same id take turns, as libjpeg has it.
+  twins = S444.sub("011100021101031101", "011100011101011101").sub("010002110311003f00", "010001110111003f00")
+  same = Image.from_jpeg(bytes(twins))
+  expect(!a.nil? && !same.nil? && twins != S444 && all_same?(a, same), "components of the same id")
 
   # Random cuts, insertions and byte changes must never panic. A run of 100k
   # found reads past a cut segment, a second frame header and 3:2 sampling.
@@ -313,6 +326,15 @@ def main : Nil
   expect(got.is_a?(Image) && got.width == 17, "a jpeg read on another thread")
   {% end %}
   puts "jpeg_test ok"
+end
+
+# A grey JPEG of w x h, all of one colour: each block takes two bits of the n zero bytes in
+# each of its scans. *comps* and *header* are its components, in the frame and in a scan.
+def plain(w : Int32, h : Int32, n : Int32, scans : Int32 = 1, comps : String = "01011100", header : String = "010100") : String
+  bytes("ffd8ffdb004300" + "01" * 64 + "ffc0" + (comps.size // 2 + 7).to_s(16).rjust(4, '0') + "08" +
+        h.to_s(16).rjust(4, '0') + w.to_s(16).rjust(4, '0') + comps +
+        "ffc4001400" + "01" + "00" * 16 + "ffc4001410" + "01" + "00" * 16 +
+        ("ffda" + (header.size // 2 + 5).to_s(16).rjust(4, '0') + header + "003f00" + "00" * n) * scans + "ffd9")
 end
 
 # src with n FF bytes put before each restart marker of its scan, and the last cut bytes

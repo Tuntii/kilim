@@ -195,6 +195,8 @@ class Component
   property stride : Int32 = 0
   property bw : Int32 = 0
   property bh : Int32 = 0
+  # Whether a scan has had it.
+  property done : Bool = false
 
   def initialize(@id : Int32, @h : Int32, @v : Int32, @tq : Int32)
   end
@@ -288,6 +290,9 @@ class Decoder
     @width = word(at + 3)
     nc = byte(at + 5)
     return false if @width == 0 || @height == 0 || nc < 1 || nc > 4 || @width > 8192 || @height > 8192
+    # 64 pixels take a bit or more, however the components are sampled: a file too short for
+    # its picture is not worth the time and the memory of a whole one.
+    return false if @width * @height > @data.bytesize.to_i64 * 512
     nc.times do |i|
       p = at + 6 + i * 3
       hv = byte(p + 1)
@@ -356,8 +361,11 @@ class Decoder
     ns.times do |i|
       cid = byte(at + 1 + i * 2)
       t = byte(at + 2 + i * 2)
-      c = @comps.find { |x| x.id == cid }
+      # Each component comes in one scan. A second one would take the time of the whole
+      # picture again, for ten bytes in the file.
+      c = @comps.find { |x| x.id == cid && !x.done }
       return -1 if c.nil?
+      c.done = true
       c.td = t >> 4
       c.ta = t & 15
       return -1 if c.td > 3 || c.ta > 3 || @dc[c.td].nil? || @ac[c.ta].nil?
