@@ -150,10 +150,16 @@ pub class TextArea < Widget
   pub def layout(r : Rect, c : Canvas) : Nil
     lh = @lh
     h = view_h
+    first = @canvas.nil?
     @bounds = r
     @canvas = c
     @lh = c.line_height
-    rewrap_in_view(lh, h) if text_w != @wrap_w
+    if first
+      rewrap(@edit.text)
+      reveal_caret if @caret_set
+    elsif text_w != @wrap_w
+      rewrap_in_view(lh, h)
+    end
     clamp
   end
 
@@ -542,7 +548,10 @@ pub class TextArea < Widget
 
   # Scrolls the least amount that shows the caret's whole line.
   def reveal_caret : Nil
-    return unless @canvas
+    unless @canvas
+      @caret_set = true
+      return
+    end
     top = caret_line * @lh
     @offset = top + @lh - view_h if top + @lh - @offset > view_h
     @offset = top if top < @offset
@@ -595,6 +604,8 @@ pub class TextArea < Widget
   @wrap_w : Float32 = -1_f32
   @memo : Hash(String, Words) = {} of String => Words
   @lh : Float32 = 16_f32
+  # The app moved the caret before there was a view to scroll: the first layout shows it.
+  @caret_set : Bool = false
   # The first character of the line at the view's top, and how much of that line is above it,
   # as they were before the last rewrap; nil after a scroll.
   @top : Tuple(Int32, Float32)? = nil
