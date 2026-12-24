@@ -138,6 +138,27 @@ def main : Int32
   ui.dispatch MouseDown.new(a.bounds.x + 5, a.bounds.y + 5, MouseButton::Left)
   expect ui.focused == a, "a click reaches a field"
 
+  # test_rows_come_and_go
+  a = Textbox.new
+  b = Textbox.new
+  extra = Textbox.new
+  f = Form.new(["a", "b"], [a, b] of Widget)
+  ui = shown(f)
+  ui.focus(b)
+  below = b.bounds.y
+  l = f.insert(1, "extra", extra)
+  ui.frame
+  expect_eq f.children, [f.children[0], a, l, extra, f.children[4], b] of Widget, "a row between the two"
+  expect b.bounds.y > below && ui.focused == b, "b moves down and keeps the focus"
+  f.remove(extra)
+  ui.frame
+  expect_eq({f.children.size, b.bounds.y, extra.parent.nil?, l.parent.nil?}, {4, below, true, true}, "gone with its label")
+  f.remove(extra)
+  f.remove(f.children[0])
+  expect_eq f.children.size, 4, "neither what is not in it nor a label"
+  f.insert(9, "extra", extra)
+  expect_eq f.label_of(extra), "extra", "past the end is the end"
+
   # test_a_window_too_narrow
   a = Textbox.new
   shown(Form.new(["a long label"], [a] of Widget), RecordCanvas.new, 30_f32)

@@ -58,7 +58,8 @@ settings = Kilim.form(["Lines kept", "Line height", "Shell"],
 A field's sizing is its width here: a `textbox` fills what the labels leave, a number
 field is as wide as it needs. Beside a text area or a radio group the label stands at
 the first line. Several widgets for one label go into a `row`. `add(label, field)` puts
-a row at the end and returns its label, whose `text =` can change.
+a row at the end and returns its label, whose `text =` can change; `insert(i, label, field)`
+puts it at row `i`, and `remove(field)` takes a row out.
 
 ## Scrolling
 

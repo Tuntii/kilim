@@ -20,13 +20,27 @@ pub class Form < Widget
 
   # A row more; the label, to change its text later.
   pub def add(label : String, field : Widget) : Label
+    insert(@kids.size // 2, label, field)
+  end
+
+  # A row more, as number i from the top; past the end it is the last.
+  pub def insert(i : Int32, label : String, field : Widget) : Label
     l = Label.new(label)
-    [l, field].each do |w|
+    at = 2 * i.clamp(0, @kids.size // 2)
+    [field, l].each do |w|
       w.parent = self
-      @kids << w
+      @kids.insert(at, w)
     end
     invalidate
     l
+  end
+
+  # Takes the field's row out, with its label.
+  pub def remove(field : Widget) : Nil
+    i = @kids.index(field)
+    return unless i && i.odd?
+    2.times { @kids.delete_at(i - 1).parent = nil }
+    invalidate
   end
 
   # The label beside field, nil if that is empty.
