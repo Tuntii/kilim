@@ -17,6 +17,7 @@ import kilim/box::{Box}
 import kilim/scroll::{Scroll}
 import kilim/markdown::{web_address?}
 import kilim/menu::{MenuPopup}
+import kilim/dropdown::{Popup}
 import kilim/toast::{Toast}
 import kilim/wrap::{wrap}
 import kilim/theme::*
@@ -343,6 +344,7 @@ pub class Ui < Context
     # Not under a system dialog: the press that asks for w may have opened one first.
     return if @blocked
     @overlay = w
+    w.rest(@mx, @my) if w.is_a?(Popup)
     w.mark_style_moved
     @anchor = below
     @root.needs_frame = true

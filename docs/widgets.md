@@ -204,7 +204,8 @@ status.selected = 2   # does not call on_change
 ```
 
 It shows the chosen option; a click, Space or Enter opens the list as an
-overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
+overlay. Up, Down, Home and End change the choice. In the open list they and the
+pointer move one mark, and Enter or a click picks the option it is on. Escape or a
 click outside closes (that click does not reach the widget under it), and so does going
 to another window. A dropdown inside a modal opens above it.
 
