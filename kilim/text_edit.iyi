@@ -76,8 +76,7 @@ pub class TextEdit
     # An empty paste (nothing or no text on the clipboard) keeps the selection.
     return if s.empty?
     # One splice: inserting character by character is O(n²) for a large paste.
-    add = [] of Char
-    s.each_char { |ch| add << ch }
+    add = chars_of(s)
     # A letter typed over a selection begins a word as any other: what follows joins it.
     kind = add.size == 1 ? KIND_TYPE : KIND_OTHER
     if sel = selection

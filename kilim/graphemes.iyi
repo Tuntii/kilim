@@ -6,6 +6,8 @@ module kilim/graphemes
 import std/unicode::{Unicode}
 
 # The start of the grapheme that ends at i.
+# NoInline here and below: each of the many callers would have its own copy.
+@[NoInline]
 pub def grapheme_before(chars : Array(Char), i : Int32) : Int32
   return 0 if i <= 1
   s = i - 1
@@ -23,6 +25,7 @@ pub def grapheme_before(chars : Array(Char), i : Int32) : Int32
 end
 
 # The end of the grapheme that starts at i.
+@[NoInline]
 pub def grapheme_after(chars : Array(Char), i : Int32) : Int32
   n = chars.size
   return n if i + 1 >= n
@@ -61,6 +64,14 @@ pub def last_fit(chars : Array(Char), lo : Int32, hi : Int32, & : Int32 -> Bool)
   lo
 end
 
+@[NoInline]
+pub def chars_of(s : String) : Array(Char)
+  chars = [] of Char
+  s.each_char { |ch| chars << ch }
+  chars
+end
+
+@[NoInline]
 pub def chars_between(chars : Array(Char), from : Int32, upto : Int32) : String
   String.build do |b|
     i = from

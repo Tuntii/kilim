@@ -5,7 +5,7 @@ module kilim/text_area
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
@@ -205,7 +205,7 @@ pub class TextArea < Widget
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      words = fresh[p]? || @memo[p]? || Words.new(c, p)
+      words = fresh[p]? || @memo[p]? || Words.new(c, p, Font.new)
       fresh[p] = words
       words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
@@ -258,7 +258,7 @@ pub class TextArea < Widget
     end
     s0 = @lines[ka].start
     delta = new_len - old_len
-    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w).map { |l| Line.new(l.start + s0, l.stop + s0) }
+    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, Font.new).map { |l| Line.new(l.start + s0, l.stop + s0) }
     @lines[ka, kb - ka + 1] = fresh
     k = ka + fresh.size
     while k < @lines.size
@@ -591,7 +591,7 @@ pub class TextArea < Widget
 
   # Every line break becomes "\n".
   def lf(s : String) : String
-    Kilim::Wrap.lf(s)
+    Kilim::Wrap.lf(s, '\n')
   end
 
   @placeholder : String
