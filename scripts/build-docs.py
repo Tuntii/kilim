@@ -17,12 +17,15 @@ import shutil
 import struct
 import subprocess
 import sys
+import textwrap
 import zlib
 
 import markdown
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/Tuntii/kilim"
+SITE = "https://kilim.tuntii.com/"
+ABOUT = "kilim, a retained-mode GUI library for the iyi language: native on Windows, macOS and Linux."
 
 # (section, [(source relative to ROOT, output page, title)])
 NAV = [
@@ -234,9 +237,38 @@ def slug(module):
     return module.replace("/", "-")
 
 
-def page(title, body, current, prefix, api_modules, toc=""):
+def first_paragraph(body):
+    """The start of the page's first paragraph, for search results and link previews."""
+    m = re.search(r"<p>(.*?)</p>", body, flags=re.S)
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).split()) if m else ""
+    return textwrap.shorten(text, 160, placeholder="…") or ABOUT
+
+
+def page_url(out):
+    """The one address of a page: the overview is /, not /index.html."""
+    return SITE + ("" if out == "index.html" else out)
+
+
+def seo_html(title, description, current):
+    if not current:  # 404.html answers for every missing address
+        return '<meta name="robots" content="noindex">'
+    url, title, description = page_url(current), html.escape(title), html.escape(description)
+    return "\n".join([
+        '<link rel="canonical" href="%s">' % url,
+        '<meta property="og:type" content="website">',
+        '<meta property="og:site_name" content="kilim">',
+        '<meta property="og:title" content="%s">' % title,
+        '<meta property="og:description" content="%s">' % description,
+        '<meta property="og:url" content="%s">' % url,
+        '<meta name="twitter:card" content="summary">'])
+
+
+def page(title, body, current, prefix, api_modules, toc="", description=ABOUT):
     tpl = open(os.path.join(ROOT, "docs/site/template.html"), encoding="utf-8").read()
-    return (tpl.replace("{{title}}", html.escape(title))
+    head_title = "kilim: a GUI library for the iyi language" if current == "index.html" else title + " · kilim"
+    return (tpl.replace("{{head_title}}", html.escape(head_title))
+               .replace("{{description}}", html.escape(description))
+               .replace("{{seo}}", seo_html(head_title, description, current))
                .replace("{{prefix}}", prefix)
                .replace("{{version}}", version())
                .replace("{{nav}}", nav_html(current, prefix, api_modules))
@@ -277,20 +309,22 @@ def api_pages(out_dir, api, api_modules):
             first = ", ".join(t["name"] for t in mods[n]["types"] if t.get("visibility") == "pub")
             idx.append('<li><a href="%s.html"><code>%s</code></a> <span>%s</span></li>' % (slug(n), n, html.escape(first)))
         idx.append("</ul>")
-    write(out_dir, "api/index.html", page("API reference", "\n".join(idx), "api/index.html", "../", api_modules))
+    write(out_dir, "api/index.html", page("API reference", "\n".join(idx), "api/index.html", "../", api_modules,
+                                          description=first_paragraph(idx[1])))
 
     for n, a in mods.items():
+        names = [t["name"] for t in a["types"] if t.get("visibility") == "pub"] + [f["name"] for f in a["functions"]]
         parts = ['<h1><code>%s</code></h1>' % n,
                  '<p class="import"><code>import github.com/tuntii/kilim%s</code></p>' % ("" if n == "kilim" else "/" + n),
                  '<p><a href="%s/blob/master/%s.iyi">Source</a></p>' % (REPO, n)]
         toc = []
-        page_url = "api/%s.html" % slug(n)
-        INDEX.append({"t": n, "u": page_url, "x": "module"})
+        mod_url = "api/%s.html" % slug(n)
+        INDEX.append({"t": n, "u": mod_url, "x": "module"})
         if a["functions"]:
             parts.append('<h2 id="functions">Functions</h2>')
             toc.append(("functions", "Functions"))
             for f in sorted(a["functions"], key=lambda f: f["name"]):
-                parts.append(member(f, n, None, page_url))
+                parts.append(member(f, n, None, mod_url))
         for t in sorted(a["types"], key=lambda t: t["name"]):
             if t.get("visibility") != "pub":
                 continue
@@ -298,12 +332,13 @@ def api_pages(out_dir, api, api_modules):
             toc.append((tid, t["name"]))
             parts.append('<h2 id="%s"><span class="kind">%s</span> %s</h2>' % (tid, html.escape(t["kind"]), t["name"]))
             parts.append(doc_html(t.get("doc")))
-            INDEX.append({"t": t["name"], "u": "%s#%s" % (page_url, tid), "x": "%s in %s" % (t["kind"], n)})
+            INDEX.append({"t": t["name"], "u": "%s#%s" % (mod_url, tid), "x": "%s in %s" % (t["kind"], n)})
             for m in sorted(t.get("methods", []), key=lambda m: (m["name"] != "initialize", m["name"])):
-                parts.append(member(m, n, t["name"], page_url))
+                parts.append(member(m, n, t["name"], mod_url))
         toc_block = ('<nav class="toc"><p>On this page</p><ul>%s</ul></nav>' %
                      "".join('<li class="l2"><a href="#%s">%s</a></li>' % (i, html.escape(t)) for i, t in toc)) if len(toc) > 1 else ""
-        write(out_dir, "api/%s.html" % slug(n), page(n, "\n".join(parts), "api/%s.html" % slug(n), "../", api_modules, toc_block))
+        write(out_dir, "api/%s.html" % slug(n), page(n, "\n".join(parts), "api/%s.html" % slug(n), "../", api_modules, toc_block,
+                                                    textwrap.shorten("%s: %s" % (n, ", ".join(names) or "module"), 160, placeholder="…")))
 
 
 def member(m, module, owner, page_url):
@@ -343,7 +378,7 @@ def main():
         body, tokens = md(text)
         body = copy_pictures(rewrite_links(body, src, ""), src, args.out)
         index_page(title, out, body)
-        write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens)))
+        write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens), first_paragraph(body)))
 
     api_pages(args.out, api, api_modules)
 
@@ -353,6 +388,12 @@ def main():
     shutil.copy(os.path.join(ROOT, "assets/logo.svg"), os.path.join(args.out, "logo.svg"))
     write(args.out, "404.html", page("Not found", "<h1>Not found</h1><p>No page here. Start from the "
                                      '<a href="/">overview</a>.</p>', "", "/", api_modules))
+    pages = [out for out, _ in PAGES.values()] + ["api/index.html"] + sorted(
+        "api/%s.html" % slug(m) for m in api_modules if m.startswith("kilim"))
+    write(args.out, "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n' %
+          "".join("<url><loc>%s</loc></url>\n" % page_url(p) for p in pages))
+    write(args.out, "robots.txt", "User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n" % SITE)
     print("built %d pages into %s" % (len(PAGES) + len(api_modules), args.out))
 
 
