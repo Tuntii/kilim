@@ -78,10 +78,12 @@ pub class TextEdit
     # One splice: inserting character by character is O(n²) for a large paste.
     add = [] of Char
     s.each_char { |ch| add << ch }
+    # A letter typed over a selection begins a word as any other: what follows joins it.
+    kind = add.size == 1 ? KIND_TYPE : KIND_OTHER
     if sel = selection
-      replace(sel[0], sel[1], add, KIND_OTHER)
+      replace(sel[0], sel[1], add, kind)
     else
-      replace(@cursor, @cursor, add, add.size == 1 ? KIND_TYPE : KIND_OTHER)
+      replace(@cursor, @cursor, add, kind)
     end
   end
 
