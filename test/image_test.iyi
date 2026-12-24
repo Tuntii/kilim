@@ -173,6 +173,8 @@ def main : Nil
   v = 7_u32
   noise = Image.new(64, 48, String.build { |io| 12_288.times { v = v &* 1664525_u32 &+ 1013904223_u32; io.write_byte((v >> 24).to_u8) } })
   expect(ImageCache.copy(noise, 32, 24).bgra == noise.scaled(32, 24).bgra, "the same as scaled")
+  # A longer side than a backend takes ends where halving does not.
+  expect(ImageCache.copy(noise, 40, 24).bgra == noise.scaled(64, 24).scaled(40, 24).bgra, "one side halved, the other cut to 40")
   # Thin lines keep their ink: 60 of 3 pixels on a page of 3000, in a copy of 375.
   row = String.build do |io|
     3000.times { |x| 4.times { |c| io.write_byte(c < 3 && x % 50 >= x // 50 % 40 && x % 50 < x // 50 % 40 + 3 ? 0_u8 : 255_u8) } }
