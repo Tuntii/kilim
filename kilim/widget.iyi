@@ -564,6 +564,12 @@ pub abstract class Widget
     @bounds = r
   end
 
+  # It, or something in it, waits for a layout: right after one too, if that gave a
+  # wrapping label another height than it had asked for.
+  pub def layout_dirty? : Bool
+    @layout_dirty
+  end
+
   # How a container lays out a child: a subtree that keeps its rect and has not been
   # invalidated since its last layout is skipped. A widget overrides `layout`, not this.
   pub def place(r : Rect, c : Canvas) : Nil

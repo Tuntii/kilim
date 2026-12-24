@@ -44,6 +44,7 @@ pub class Label < Widget
   end
 
   pub def text=(s : String) : Nil
+    return if s == @text
     @text = s
     @wrap_w = -1_f32
     invalidate
@@ -60,23 +61,31 @@ pub class Label < Widget
     m = Size.new(c.measure(@text, f).w, c.line_height(f))
     return m unless @wrap
     w = m.w < TEXTBOX_MIN_W ? m.w : TEXTBOX_MIN_W
-    # Until the first layout says how wide it is, one line.
-    n = @wrap_w < 0 || f != @wrap_font ? 1 : @lines.size
-    Size.new(w, n * c.line_height(f))
+    # At the width it had last, so a new text asks for its height right away: a Scroll
+    # that got one line instead would lose its place. Before the first layout, one line.
+    break_lines(c, bounds.w, f) if bounds.w > 0
+    Size.new(w, rows * m.h)
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
     return unless @wrap
-    f = font
-    # A stylesheet can change the font too: the lines are for one width and one font.
-    return if r.w == @wrap_w && f == @wrap_font
-    @wrap_w = r.w
+    n = rows
+    break_lines(c, r.w, font)
+    # Not as many as it asked room for: the parent lays this out again with the new height.
+    invalidate if rows != n
+  end
+
+  # Once for a text, a width and a font (a stylesheet can change the font too).
+  def break_lines(c : Canvas, w : Float32, f : Font) : Nil
+    return if w == @wrap_w && f == @wrap_font
+    @wrap_w = w
     @wrap_font = f
-    n = @lines.size
-    @lines = Kilim::Wrap.wrap(c, @text, r.w, f)
-    # More or fewer lines: the parent lays this out again with the new height.
-    invalidate if @lines.size != n || r.h < @lines.size * c.line_height(f)
+    @lines = Kilim::Wrap.wrap(c, @text, w, f)
+  end
+
+  def rows : Int32
+    @lines.empty? ? 1 : @lines.size
   end
 
   pub def text_middle(c : Canvas) : Float32

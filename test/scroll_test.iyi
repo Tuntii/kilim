@@ -10,6 +10,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/scroll::{Scroll}
 import kilim/button::{Button}
+import kilim/label::{Label}
 import kilim/textbox::{Textbox}
 import kilim/testing::*
 
@@ -113,6 +114,52 @@ def main : Int32
   25.times { |k| col.remove(kids[k]) }
   ui.frame
   expect_eq scroll.offset, 0_f32, "offset drops when content shrinks"
+
+  # test_text_that_grows: an answer that comes word by word below 20 messages, read at its end.
+  answer = Label.new("word " * 60, wrap: true)
+  kids = [] of Widget
+  20.times { |i| kids << Label.new("message #{i}") }
+  chat = Box.new(Axis::Column, kids << answer)
+  scroll = Scroll.new(chat)
+  ui = Ui.new(scroll, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  wheel(ui, scroll, -100_f32)
+  expect_eq scroll.offset, 264_f32, "at the end"
+  answer.text = answer.text + "more "
+  ui.frame
+  expect_eq scroll.offset, 264_f32, "one more word leaves the view where it is"
+  answer.text = answer.text + "word " * 7
+  ui.frame
+  expect_eq chat.bounds.h - scroll.bounds.h, 280_f32, "a new line at the end"
+  expect_eq scroll.offset, 264_f32, "leaves it there too"
+  answer.text = "short"
+  ui.frame
+  expect_eq scroll.offset, 136_f32, "a shorter text: the new end"
+
+  # test_rows_made_anew: an app that builds its list again after each change.
+  list = Box.new(Axis::Column)
+  fill = ->(words : Int32) {
+    list.clear
+    20.times { list.add(Label.new("word " * words, wrap: true)) }
+    nil
+  }
+  scroll = Scroll.new(list)
+  ui = Ui.new(scroll, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  fill.call(60)
+  ui.frame
+  wheel(ui, scroll, -20_f32)
+  expect_eq scroll.offset, 800_f32, "in the middle"
+  fill.call(60)
+  ui.frame
+  expect_eq scroll.offset, 800_f32, "new rows as high as the old ones: the view stays"
+  expect_eq list.bounds.y, -800_f32, "and so do they"
+  fill.call(1)
+  ui.frame
+  expect_eq scroll.offset, 120_f32, "rows of one line: the new end"
+  expect_eq list.bounds.y, -120_f32, "and they are there"
+  expect !ui.needs_frame?, "settled"
 
   # test_hover_after_wheel
   col, scroll, ui, rc = setup
