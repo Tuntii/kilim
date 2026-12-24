@@ -112,19 +112,21 @@ CI runs without a visible display, so check these by hand on a real screen:
 - With a Japanese, Chinese or Korean IME on Windows, the composition and
   candidate windows open next to the caret and do not cover the text. On
   macOS the composition is drawn at the caret, underlined, and the candidate
-  window and the emoji picker (Ctrl+Cmd+Space) open there.
+  window and the emoji picker (Ctrl+Cmd+Space) open there. On Linux, with ibus and
+  with fcitx, a letter typed while a button has the focus starts no composition.
 - On macOS: text sharp on a Retina display, moving the window between a
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
 - File dialogs on Linux: under GNOME and KDE the desktop's own opens, in front of
-  the window, with its type menu. In CI, scripts stand in for the portal and zenity.
+  the window, with its type menu, and closed with Escape no other opens after it. In CI,
+  scripts stand in for the portal and zenity.
 - On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
   `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
-  ç, ğ, ı, İ, ö, ş and ü both with ibus running and with it stopped (`XMODIFIERS`
-  still set); a held key repeats in a text field while a held Enter confirms a
-  dialog once; Shift+Tab moves focus backwards; Ctrl+C/V work with a Russian or
-  Greek layout active.
+  ç, ğ, ı, İ, ö, ş and ü with ibus running, with it stopped (`XMODIFIERS` still
+  set) and after `ibus restart` with the window open; a held key repeats in a text
+  field while a held Enter confirms a dialog once; Shift+Tab moves focus backwards;
+  Ctrl+C/V work with a Russian or Greek layout active.
 
 ## This documentation
 

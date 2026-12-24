@@ -451,6 +451,17 @@ def main : Int32
   win.step
   fail("typed text is #{input.text.inspect}, expected \"ş😀A\"") unless input.text == "ş😀A"
 
+  # Windows makes a WM_CHAR of each posted J. The first one's is not for the field: that key
+  # was the shortcut which put the focus there.
+  input.text = ""
+  win.shortcut(Key::J, primary: false) { win.ui.focus(input); nil }
+  win.ui.focus(button)
+  2.times do
+    post(win, WM_KEYDOWN, 0x4A_u64, 0x0024_0001_i64)
+    win.step
+  end
+  fail("a shortcut on J, then J typed #{input.text.inspect}, expected \"j\"") unless input.focused && input.text.downcase == "j"
+
   # A real double-click (CS_DBLCLKS: the second press is WM_LBUTTONDBLCLK) past the end
   # of the text selects its last word; typed text replaces it.
   input.text = "çift tıklama"

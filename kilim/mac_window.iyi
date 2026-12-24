@@ -278,8 +278,9 @@ pub class MacWindow
   getter handle : Void*
   getter canvas : CgCanvas
 
-  # show false: the window starts hidden (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  # show false: the window starts hidden (see `show`). app_id is for Linux: macOS tells apps
+  # apart by their bundle.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -754,7 +755,7 @@ pub class MacWindow
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
-      return if primary || flags & MOD_CONTROL != 0
+      return if primary || flags & MOD_CONTROL != 0 || !@ui.types?
     end
     return unless @ui.wants_text_input?
     send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))

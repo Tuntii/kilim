@@ -5,7 +5,7 @@
 module examples/smoke_files
 
 import std/time::{Time}
-import examples/stand_in_bus::{StandInBus, stand_in_socket}
+import examples/stand_in_bus::{StandInBus, stand_in_socket, PORTAL_NAME}
 import kilim/x11::*
 import kilim/x11_window::{X11Window}
 import kilim/dbus::*
@@ -20,8 +20,9 @@ class StandInPortal
   # The dialog's call, once it has come.
   getter asked : DbusMessage? = nil
 
-  # uris: what it picks; none cancels, and nil leaves the dialog open.
-  def initialize(@uris : Array(String)?)
+  # uris: what it picks; none cancels, and nil leaves the dialog open. failed: the dialog
+  # ends in some other way.
+  def initialize(@uris : Array(String)?, @failed : Bool = false)
     @turn = 0
     @bus = StandInBus.new(stand_in_socket)
   end
@@ -44,15 +45,26 @@ class StandInPortal
       body.u32(4_u32)
       @bus.reply(4_u32, "v", body)
     when 3
-      @asked = DbusMessage.new(said)
+      # The question who the portal is comes with the dialog's call.
+      body.string(PORTAL_NAME)
+      @bus.reply(DbusMessage.new(said).serial, "s", body, from: BUS)
+      @asked = DbusMessage.new(said[message_size(said), said.size])
       uris = @uris
       return unless uris
-      body.u32(uris.empty? ? 1_u32 : 0_u32)
-      body.array(8) do
-        body.entry("uris", "as") { body.array(4) { uris.each { |u| body.string(u) } } }
-      end
-      @bus.signal("/org/freedesktop/portal/desktop/request/1_1/kilim", "Response", "ua{sv}", body)
+      # Another program on the bus is faster, and does not count.
+      respond(0_u32, ["file:///tmp/not-asked"], ":1.66")
+      respond(@failed ? 2_u32 : uris.empty? ? 1_u32 : 0_u32, uris, PORTAL_NAME)
     end
+  end
+
+  # Says that the dialog has ended; from is the sender's name.
+  def respond(code : UInt32, uris : Array(String), from : String) : Nil
+    body = DbusWriter.new
+    body.u32(code)
+    body.array(8) do
+      body.entry("uris", "as") { body.array(4) { uris.each { |u| body.string(u) } } }
+    end
+    @bus.signal("/org/freedesktop/portal/desktop/request/1_1/kilim", "Response", "ua{sv}", body, from)
   end
 
   def close : Nil
@@ -61,6 +73,17 @@ class StandInPortal
 
   @bus : StandInBus
   @turn : Int32
+end
+
+# A synthetic FocusIn (9) / FocusOut (10), mode and detail 0 (XFocusChangeEvent: window w4).
+pub def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = (focus_in ? 9 : 10).to_u64
+  w[3] = dpy.address
+  w[4] = win
+  LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
 end
 
 # Steps the window, 5 s at most, until the block is true.
@@ -142,6 +165,21 @@ pub def check_file_dialogs : Nil
   w.open_file { |p| picked << p }
   wait_for(w, "zenity's cancel") { !w.ui.blocked }
   expect(picked.size == 5, "a cancelled zenity picked #{picked[5]?}")
+
+  # A portal whose dialog fails before the window has lost the keyboard to it: zenity. After
+  # that the user has closed the dialog.
+  ENV["ZENITY_PICKS"] = "/tmp/b"
+  {false, true}.each do |shown|
+    bus = StandInPortal.new([] of String, failed: true)
+    w.open_file { |p| picked << p }
+    send_focus(w.handle, w.window, false) if shown
+    LibX11.XSync(w.handle, 0) # it has come before the portal's answer
+    wait_for(w, "the end of the portal's dialog") { bus.serve; !w.ui.blocked }
+    expect_eq picked[5]?, "/tmp/b", "what zenity picked after a portal that failed"
+    bus.close
+  end
+  expect(picked.size == 6, "a closed portal dialog opened zenity")
+  send_focus(w.handle, w.window, true)
   ENV["PATH"] = path
 
   # The portal closes a dialog when its caller goes: closing the window hangs up.
@@ -150,9 +188,11 @@ pub def check_file_dialogs : Nil
   wait_for(w, "the dialog's call") { bus.serve; !bus.asked.nil? }
   call = bus.asked
   expect_eq call ? call.member : "", "SaveFile", "the call"
+  # Reads who the portal is: a socket closed before that would end with an error here.
+  w.step
   w.close
   bus.serve
-  expect(bus.left && picked.size == 5, "a closed window's file dialog stayed open")
+  expect(bus.left && picked.size == 6, "a closed window's file dialog stayed open")
   bus.close
   puts "file dialogs: ok"
 end
