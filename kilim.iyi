@@ -181,8 +181,8 @@ pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = K
   s
 end
 
-pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::ListView::ListView
-  l = Kilim::ListView::ListView.new(on_select)
+pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, on_open : (Int32 -> Nil)? = nil) : Kilim::ListView::ListView
+  l = Kilim::ListView::ListView.new(on_select, on_open)
   l.sizing = sizing
   styled(l, id, classes, style, disabled)
   l
