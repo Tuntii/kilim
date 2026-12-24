@@ -62,9 +62,6 @@ PROPERTY_CHANGE_MASK  = 4194304_i64
 
 POLLIN = 1_i16
 
-# WM_CLASS: instance and class name, each NUL-terminated.
-WM_CLASS = "kilim\0Kilim\0"
-
 # The cursor font's shape of each Cursor, in its order: none for Default (the parent's
 # pointer, see sync_cursor), hand2, xterm, crosshair, fleur, circle, sb_h_double_arrow,
 # sb_v_double_arrow.
@@ -85,6 +82,21 @@ BUTTONS_MASK = 0x700_u64
 # method, e.g. Polish AltGr+C = ć): not a shortcut, so primary is false then.
 def primary_down?(state : UInt64) : Bool
   state & CONTROL_MASK != 0_u64 && state & MOD1_MASK == 0_u64
+end
+
+# WM_CLASS: instance and class name, each NUL-terminated. A desktop tells apps apart by it and
+# finds an app's .desktop file with it. Without an app_id it is the file name of the program
+# (argv[0]), as for GTK and Qt.
+pub def wm_class(app_id : String, program : UInt8*) : String
+  return "#{app_id}\0#{app_id}\0" unless app_id.empty?
+  from = 0
+  size = 0
+  while program[size] != 0_u8
+    size += 1
+    from = size if program[size - 1] == 0x2f_u8 # '/'
+  end
+  name = size > from ? String.new(size - from) { |t| t.copy_from(program + from, size - from) } : "kilim"
+  "#{name}\0#{name[0, 1].upcase}#{name[1, name.bytesize - 1]}\0"
 end
 
 # The density for a RESOURCE_MANAGER string: its integer Xft.dpi / 96, clamped to
@@ -129,7 +141,7 @@ pub class X11Window
   getter window : UInt64
 
   # show false: the window starts unmapped (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -155,8 +167,9 @@ pub class X11Window
     net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
     utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
     LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
-    # WM_CLASS (atom 67, type STRING 31): instance and class name, each NUL-terminated.
-    LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, WM_CLASS.to_unsafe, WM_CLASS.bytesize.to_i32)
+    # WM_CLASS is atom 67, its type STRING 31.
+    name = wm_class(app_id, ARGV_UNSAFE[0])
+    LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, name.to_unsafe, name.bytesize.to_i32)
     # A held key repeats as KeyPresses without KeyReleases between them: see @down.
     LibX11.XkbSetDetectableAutoRepeat(@dpy, 1, Pointer(Int32).new(0_u64))
     @down = Array(Bool).new(256, false)

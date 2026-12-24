@@ -88,7 +88,9 @@ pub class WinWindow
   # each frame starts fully transparent, and what is drawn blends with what is behind
   # it, anti-aliased edges and shadows included. The pointer passes through pixels
   # nothing painted.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false)
+  #
+  # app_id is for Linux: Windows tells apps apart by their program file.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
     @transparent = transparent
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)

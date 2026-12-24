@@ -16,6 +16,11 @@ when something changed, so an idle window uses no CPU.
 `win.ui` is the window's `Ui`, which the dialog API and focus calls take
 (`Kilim.confirm(win.ui, ...)`, `win.ui.focus(widget)`).
 
+A Linux desktop tells apps apart by a name that their windows carry (`WM_CLASS`), and
+finds an app's `.desktop` file, with its icon, by it. It is the program's file name: a
+program `notes` goes with `notes.desktop`. For another one, say
+`Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
+
 ## Closing
 
 `win.close` closes the window from code; called in a handler, say a Quit

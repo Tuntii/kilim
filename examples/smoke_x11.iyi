@@ -22,7 +22,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
-import kilim/x11_window::{X11Window, xft_density}
+import kilim/x11_window::{X11Window, xft_density, wm_class}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
@@ -173,6 +173,20 @@ def cstr(p : UInt8*) : String
     len += 1
   end
   String.new(len) { |t| t.copy_from(p, len) }
+end
+
+# w's WM_CLASS (atom 67, type STRING 31).
+def class_of(w : X11Window) : String
+  type = 0_u64
+  fmt = 0
+  n = 0_u64
+  left = 0_u64
+  data = Pointer(UInt8).new(0_u64)
+  LibX11.XGetWindowProperty(w.handle, w.window, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(type), pointerof(fmt), pointerof(n), pointerof(left), pointerof(data))
+  return "" if data.address == 0
+  s = String.new(n.to_i) { |t| t.copy_from(data, n.to_i) }
+  LibX11.XFree(data.as(Void*))
+  s
 end
 
 # The centre of w, in pixels.
@@ -512,13 +526,11 @@ def main : Int32
   LibX11.XFree(pdata.as(Void*))
   expect(ptype == utf8 && title == "smoke x11 çğ", "_NET_WM_NAME is #{title.inspect}")
 
-  # WM_CLASS (atom 67, type STRING 31): instance and class, each NUL-terminated.
-  pdata = Pointer(UInt8).new(0_u64)
-  LibX11.XGetWindowProperty(wdpy, wwin, 67_u64, 0_i64, 64_i64, 0, 31_u64, pointerof(ptype), pointerof(pfmt), pointerof(pn), pointerof(pleft), pointerof(pdata))
-  expect(pdata.address != 0, "no WM_CLASS")
-  wm_class = String.new(pn.to_i) { |t| t.copy_from(pdata, pn.to_i) }
-  LibX11.XFree(pdata.as(Void*))
-  expect(wm_class == "kilim\0Kilim\0", "WM_CLASS is #{wm_class.inspect}")
+  # WM_CLASS is the program's file name, so that two apps are not one for the desktop.
+  expect(class_of(w) == wm_class("", ARGV_UNSAFE[0]), "WM_CLASS is #{class_of(w).inspect}")
+  [{"/usr/bin/notes", "notes\0Notes\0"}, {"Notes 2", "Notes 2\0Notes 2\0"}, {"./é", "é\0é\0"}, {"", "kilim\0Kilim\0"}].each do |c|
+    expect(wm_class("", c[0].to_unsafe) == c[1], "WM_CLASS of #{c[0]} is #{wm_class("", c[0].to_unsafe).inspect}")
+  end
 
   # The input method needs LC_CTYPE only; LC_NUMERIC (decimal comma under tr_TR) stays C.
   num = cstr(LibX11.setlocale(1, Pointer(UInt8).new(0_u64)))
@@ -901,7 +913,8 @@ def main : Int32
   check_long_clipboard
 
   # A window can start unmapped; show maps it and hide withdraws it.
-  w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false)
+  w6 = X11Window.new("smoke x11 hidden", 200, 100, Box.new(Axis::Column, [Button.new("x")] of Widget), show: false, app_id: "org.example.smoke")
+  expect(class_of(w6) == "org.example.smoke\0org.example.smoke\0", "WM_CLASS with an app_id is #{class_of(w6).inspect}")
   expect(!w6.visible? && map_state(w6) == 0, "a window opened with show: false has map state #{map_state(w6)}")
   w6.step
   w6.show
