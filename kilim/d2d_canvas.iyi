@@ -708,6 +708,8 @@ pub class D2dCanvas < Canvas
     return if bmp.address == 0
     rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
     whole = Pointer(LibD2D::RectF).new(0_u64)
+    # An edge between two pixels is soft, as on the other platforms, whatever was drawn before.
+    smooth(true)
     if r.w * @density >= w * 0.75_f32 && r.h * @density >= h * 0.75_f32
       # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
       draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
