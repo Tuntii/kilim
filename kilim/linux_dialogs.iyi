@@ -10,6 +10,7 @@ pub PORTAL = "org.freedesktop.portal.Desktop"
 pub PORTAL_PATH = "/org/freedesktop/portal/desktop"
 pub FILE_CHOOSER = "org.freedesktop.portal.FileChooser"
 # The request's name on the bus; one is enough, each dialog has a connection of its own.
+# Others may know it: their answers do not count, see from_portal?.
 pub TOKEN = "kilim"
 
 # OpenFile or SaveFile, with r in its options.
@@ -55,6 +56,13 @@ def portal_title(ask : FileAsk) : String
   when FileAsk::Folder then "Select Folder"
   else                      "Open File"
   end
+end
+
+# Whether m counts as an answer: only from the portal, and from the bus, which answers for
+# one that is gone. Any program can send kilim the same, but the bus writes who sent it.
+# portal: the portal's name there, nil while the bus has not told it.
+pub def from_portal?(m : DbusMessage, portal : String?) : Bool
+  m.sender == BUS || m.sender == portal
 end
 
 # A Response's paths, none when the dialog was cancelled, and the name of the type picked;

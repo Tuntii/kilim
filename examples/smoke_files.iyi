@@ -5,7 +5,7 @@
 module examples/smoke_files
 
 import std/time::{Time}
-import examples/stand_in_bus::{StandInBus, stand_in_socket}
+import examples/stand_in_bus::{StandInBus, stand_in_socket, PORTAL_NAME}
 import kilim/x11::*
 import kilim/x11_window::{X11Window}
 import kilim/dbus::*
@@ -45,15 +45,26 @@ class StandInPortal
       body.u32(4_u32)
       @bus.reply(4_u32, "v", body)
     when 3
-      @asked = DbusMessage.new(said)
+      # The question who the portal is comes with the dialog's call.
+      body.string(PORTAL_NAME)
+      @bus.reply(DbusMessage.new(said).serial, "s", body, from: BUS)
+      @asked = DbusMessage.new(said[message_size(said), said.size])
       uris = @uris
       return unless uris
-      body.u32(@failed ? 2_u32 : uris.empty? ? 1_u32 : 0_u32)
-      body.array(8) do
-        body.entry("uris", "as") { body.array(4) { uris.each { |u| body.string(u) } } }
-      end
-      @bus.signal("/org/freedesktop/portal/desktop/request/1_1/kilim", "Response", "ua{sv}", body)
+      # Another program on the bus is faster, and does not count.
+      respond(0_u32, ["file:///tmp/not-asked"], ":1.66")
+      respond(@failed ? 2_u32 : uris.empty? ? 1_u32 : 0_u32, uris, PORTAL_NAME)
     end
+  end
+
+  # Says that the dialog has ended; from is the sender's name.
+  def respond(code : UInt32, uris : Array(String), from : String) : Nil
+    body = DbusWriter.new
+    body.u32(code)
+    body.array(8) do
+      body.entry("uris", "as") { body.array(4) { uris.each { |u| body.string(u) } } }
+    end
+    @bus.signal("/org/freedesktop/portal/desktop/request/1_1/kilim", "Response", "ua{sv}", body, from)
   end
 
   def close : Nil
@@ -177,6 +188,8 @@ pub def check_file_dialogs : Nil
   wait_for(w, "the dialog's call") { bus.serve; !bus.asked.nil? }
   call = bus.asked
   expect_eq call ? call.member : "", "SaveFile", "the call"
+  # Reads who the portal is: a socket closed before that would end with an error here.
+  w.step
   w.close
   bus.serve
   expect(bus.left && picked.size == 6, "a closed window's file dialog stayed open")

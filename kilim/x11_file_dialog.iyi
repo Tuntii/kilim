@@ -9,14 +9,15 @@ import std/static_array
 import kilim/x11::*
 import kilim/dbus::*
 import kilim/linux_dialogs::*
-import kilim/x11_bus::{SessionBus, BUS, match_call, read_ready}
+import kilim/x11_bus::{SessionBus, bus_call, match_call, read_ready}
 import kilim/file_dialog::{FileRequest, with_ext}
 
 # How long the portal has to say it is there: it may have to be started first.
 pub PORTAL_WAIT_MS = 5000
 
 VERSION_CALL = 4_u32
-DIALOG_CALL = 5_u32
+OWNER_CALL   = 5_u32
+DIALOG_CALL  = 6_u32
 
 O_CLOEXEC = 0x80000
 O_WRONLY = 1
@@ -43,6 +44,7 @@ pub class X11FileDialog
     @bus = nil
     @out = -1
     @in = [] of UInt8
+    @portal = nil
     @handle = ""
     @pid = 0
     kde = (ENV["XDG_CURRENT_DESKTOP"]? || "").includes?("KDE")
@@ -114,6 +116,8 @@ pub class X11FileDialog
   end
 
   def handle(b : SessionBus, m : DbusMessage) : Nil
+    # The version may be anyone's word: it only picks between the portal and the programs.
+    return unless @stage.version? || from_portal?(m, @portal)
     if @stage.version?
       return unless m.reply_to == VERSION_CALL
       m.body.signature # of the variant
@@ -121,7 +125,12 @@ pub class X11FileDialog
       # Folders came with version 3.
       return fall_back if version < (@r.ask.folder? ? 3_u32 : 1_u32)
       @stage = Stage::Portal
-      fall_back unless b.say(portal_call(DIALOG_CALL, @window, @r))
+      # The bus tells which program is the portal, before that can answer.
+      calls = bus_call(OWNER_CALL, "GetNameOwner", PORTAL)
+      fall_back unless b.say(calls.concat(portal_call(DIALOG_CALL, @window, @r)))
+    elsif m.reply_to == OWNER_CALL
+      return fall_back if m.type == ERROR
+      @portal = m.body.string
     elsif m.reply_to == DIALOG_CALL
       return fall_back if m.type == ERROR
       # Portals before 0.9 name the request themselves.
@@ -226,6 +235,8 @@ pub class X11FileDialog
   # The program's output, or -1, and what it has printed.
   @out : Int32
   @in : Array(UInt8)
+  # The portal's name on the bus, once that has told it.
+  @portal : String?
   @handle : String
   # The program running, or 0.
   @pid : Int32
