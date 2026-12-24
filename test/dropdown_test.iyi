@@ -320,6 +320,32 @@ def main : Int32
   ui.dispatch Resize.new(250_f32, 200_f32)
   expect ui.overlay.nil?, "Resize event hides the overlay"
 
+  # test_the_options_change_in_place while the list is open: the keys move among its rows.
+  found = ["Office", "Hall"]
+  log = Log.new
+  col, d, ui = setup(log, found)
+  click(ui, d)
+  found << "Kitchen"
+  2.times { key(ui, Key::Down); ui.frame }
+  expect_eq d.highlight, 1, "Down stays on the last row"
+  key(ui, Key::End)
+  ui.dispatch TextInput.new("k")
+  ui.frame
+  expect_eq d.highlight, 1, "End and a letter do as well"
+  key(ui, Key::Escape)
+  click(ui, d)
+  key(ui, Key::End)
+  ui.frame
+  expect_eq d.highlight, 2, "opened anew it has the new one"
+  found.clear
+  found << "Hall"
+  ui.dispatch TextInput.new("h")
+  key(ui, Key::Up)
+  key(ui, Key::Down)
+  ui.frame
+  key(ui, Key::Enter)
+  expect log.picks.empty?, "a row whose option is gone is not picked"
+
   puts "dropdown ok"
   0
 end

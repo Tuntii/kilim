@@ -35,6 +35,12 @@ pub class Popup < Scroll
     self.visible = !@dropdown.options.empty?
   end
 
+  # How many options it shows. The app may have changed its array since: only `options=`
+  # fills the list anew.
+  pub def rows : Int32
+    @child.children.size
+  end
+
   # Where option i is.
   pub def option_rect(i : Int32) : Rect
     @child.children[i].bounds
@@ -242,7 +248,7 @@ pub class Dropdown < Widget
       true
     when TextInput
       on = open?(ui)
-      if i = @typed.find(e.text, ui.now_ms, on ? @highlight : @selected, @options.size) { |k| @options[k] }
+      if i = @typed.find(e.text, ui.now_ms, on ? @highlight : @selected, on ? Math.min(rows, @options.size) : @options.size) { |k| @options[k] }
         on ? move_highlight(i - @highlight) : choose(i)
       end
       true
@@ -253,7 +259,7 @@ pub class Dropdown < Widget
         when Key::Up    then move_highlight(-1)
         when Key::Down  then move_highlight(1)
         when Key::Home  then move_highlight(-@highlight)
-        when Key::End   then move_highlight(@options.size - 1 - @highlight)
+        when Key::End   then move_highlight(rows - 1 - @highlight)
         when Key::Enter, Key::Space then pick(@highlight, ui) unless e.repeat
         else
           return false
@@ -299,13 +305,18 @@ pub class Dropdown < Widget
 
   def move_highlight(d : Int32) : Nil
     j = @highlight + d
-    return if j < 0 || j >= @options.size
+    return if j < 0 || j >= rows
     mark(j)
     # Only called while the list is open, so @popup is the one on screen.
     if p = @popup
       p.show_row = j
       p.invalidate
     end
+  end
+
+  # Those of the open list.
+  def rows : Int32
+    (p = @popup) ? p.rows : 0
   end
 
   # Marks option i of the open list; false if it is marked.
