@@ -3,12 +3,44 @@
 module test/wrap_test
 
 import kilim/wrap::*
+import kilim/geom::{Size}
 import kilim/canvas::{Font}
 import kilim/testing::*
+
+# Characters of 3 to 13 px; counts those it measures.
+class Varied < RecordCanvas
+  property seen : Int32 = 0
+
+  pub def measure(s : String) : Size
+    @seen += s.size
+    w = 0
+    s.each_char { |ch| w += 3 + ch.ord % 11 }
+    Size.new(w.to_f32, 16_f32)
+  end
+end
 
 # "start-stop" pairs, joined by spaces.
 def spans(ls : Array(Line)) : String
   ls.map { |l| "#{l.start}-#{l.stop}" }.join(" ")
+end
+
+# The lines of one word on a Varied, found by adding one character after the other.
+def one_by_one(word : String, width : Int32) : Array(Line)
+  lines = [] of Line
+  start = 0
+  i = 0
+  w = 0
+  word.each_char do |ch|
+    n = 3 + ch.ord % 11
+    if i > start && w + n > width
+      lines << Line.new(start, i)
+      start = i
+      w = 0
+    end
+    w += n
+    i += 1
+  end
+  lines << Line.new(start, i)
 end
 
 def main : Int32
@@ -41,6 +73,27 @@ def main : Int32
       end
     end
   end
+
+  # A word of thousands of characters, as a text in Chinese is, breaks where a short one
+  # would, and each of its characters takes about as long however many there are.
+  v = Varied.new
+  [1, 2, 33, 255, 256, 257, 3000].each do |n|
+    word = String.build { |b| n.times { |i| b << 'a' + i * i % 23 } }
+    [0, 10, 100, 333, 2050, 9000].each do |w|
+      expect_eq spans(wrap(v, word, w.to_f32)), spans(one_by_one(word, w)), "#{n} characters at #{w}"
+    end
+  end
+  v.seen = 0
+  wrap(v, "abcdefgh" * 2500, 400_f32)
+  expect v.seen < 100_000, "20,000 characters measured #{v.seen} times in all"
+
+  # Between others it stays whole where there is room for it, and one grapheme everywhere.
+  {2448 => "0-306", 2447 => "0-304 304-306", 2424 => "0-304 304-306", 2423 => "0-3 3-304 304-306",
+   2400 => "0-3 3-304 304-306", 2399 => "0-3 3-302 302-306", 2048 => "0-3 3-259 259-306"}.each do |w, lines|
+    expect_eq spans(wrap(rc, "ab #{"x" * 300} cd", w.to_f32)), lines, "300 characters between two words at #{w}"
+  end
+  accents = "ab a#{"\u0301" * 299} cd"
+  expect_eq spans(wrap(rc, accents, 2048_f32)), "0-3 3-304 304-306", "a letter with 299 accents between two words"
 
   puts "wrap ok"
   0

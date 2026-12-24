@@ -3,6 +3,7 @@
 module kilim/wrap
 
 import std/float
+import std/math::{Math}
 import kilim/canvas::{Canvas, Font}
 import kilim/graphemes::*
 
@@ -30,6 +31,10 @@ pub def wrap(c : Canvas, text : String, width : Float32, font : Font = Font.new)
   end
   lines
 end
+
+# Of a longer word only this many characters are measured at first: hardly a line is wider,
+# and a text without spaces is one word of thousands.
+LONG = 256
 
 # A paragraph (no "\n") cut into words, each a run of non-spaces with the spaces after
 # it, measured once (the canvas caches repeated words). Wrapping it to a width is then
@@ -59,7 +64,7 @@ pub struct Words
       while n < chars.size && chars[n] == ' '
         n += 1
       end
-      ink = e > s ? c.measure(chars_between(chars, s, e), @font).w : 0_f32
+      ink = e > s ? span(c, chars, s, e - s > LONG ? grapheme_floor(chars, s + LONG) : e) : 0_f32
       full = ink + (n - e) * space
       full += gap if e > s && n > e
       @words << Word.new(s, e, ink, full)
@@ -67,7 +72,8 @@ pub struct Words
     end
   end
 
-  # The width it fits on one line at.
+  # The width it fits on one line at. Of a word of more than 256 characters only the first
+  # 256 count.
   pub def width : Float32
     w = 0_f32
     @words.each_with_index { |word, i| w += i + 1 < @words.size ? word.full : word.ink }
@@ -82,6 +88,8 @@ pub struct Words
     n = @words.size
     # Built once, and only if a word is wider than the line.
     cs = [] of Char
+    # How many characters of a cut word the line before took: the next takes about as many.
+    near = 32
     j = 0
     # The line's first character: the start of word j, or inside it after a break.
     pos = 0
@@ -89,21 +97,29 @@ pub struct Words
       acc = 0_f32
       k = j
       w = @words[j]
-      if pos > w.start || w.ink > width
+      if pos > w.start || w.long? || w.ink > width
         cs = chars if cs.empty?
-        stop = longest_fit(c, cs, pos, w.stop, width)
+        stop = longest_fit(c, cs, pos, w.stop, width, near)
         if stop < w.stop
-          lens << stop - pos
+          near = stop - pos
+          lens << near
           pos = stop
           next
         end
         # The rest of a cut word fits: the line goes on after it.
-        acc = c.measure(chars_between(cs, pos, w.stop), @font).w + w.full - w.ink
+        acc = span(c, cs, pos, w.stop) + w.full - w.ink
         k = j + 1
       end
       while k < n
         w = @words[k]
         break if acc + w.ink > width
+        if w.long?
+          # Its first characters fit, so here all of them count.
+          cs = chars if cs.empty?
+          ink = span(c, cs, w.start, w.stop)
+          break if acc + ink > width
+          acc += ink - w.ink
+        end
         acc += w.full
         k += 1
       end
@@ -120,11 +136,31 @@ pub struct Words
   end
 
   # The end of the longest run from s, short of e, that fits; at least one grapheme, so
-  # a line always advances.
-  def longest_fit(c : Canvas, cs : Array(Char), s : Int32, e : Int32, width : Float32) : Int32
-    first = grapheme_after(cs, s)
-    first = e if first > e
-    last_fit(cs, first, e) { |i| c.measure(chars_between(cs, s, i), @font).w <= width }
+  # a line always advances. A line holds few of the thousands of characters there may be, so
+  # the search starts near characters from s, and goes twice as far from there each time.
+  def longest_fit(c : Canvas, cs : Array(Char), s : Int32, e : Int32, width : Float32, near : Int32) : Int32
+    lo = Math.min(grapheme_after(cs, s), e)
+    hi = e
+    i = s + near
+    step = 1
+    while lo < hi
+      i = grapheme_floor(cs, Math.min(i, hi))
+      i = grapheme_after(cs, lo) if i <= lo
+      if span(c, cs, s, i) <= width
+        lo = i
+        i = Math.min(lo + step, (lo + hi + 1) // 2)
+      else
+        hi = grapheme_before(cs, i)
+        i = Math.max(hi + 1 - step, (lo + hi + 1) // 2)
+      end
+      step *= 2 if step < hi - lo
+    end
+    lo
+  end
+
+  # The width of characters [s, e).
+  def span(c : Canvas, cs : Array(Char), s : Int32, e : Int32) : Float32
+    c.measure(chars_between(cs, s, e), @font).w
   end
 
   # Only a word wider than the line needs the characters again.
@@ -149,5 +185,9 @@ struct Word
   getter full : Float32
 
   def initialize(@start : Int32, @stop : Int32, @ink : Float32, @full : Float32)
+  end
+
+  def long? : Bool
+    @stop - @start > LONG
   end
 end
