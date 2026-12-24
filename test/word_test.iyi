@@ -62,6 +62,12 @@ def main : Int32
   ed.set("")
   ed.select_word(0)
   expect_eq ed.selected_text, "", "empty text: nothing to select"
+  ed.set("abc\n")
+  ed.select_word(3)
+  expect_eq ed.selected_text, "\n", "the line break itself"
+  ed.select_word(4)
+  expect_eq ed.selected_text, "", "past the end, in an empty last line: nothing"
+  expect_eq ed.cursor, 4, "the caret is there"
 
   # Textbox: Ctrl (Option on macOS) + arrows, and a double-click.
   tb = Textbox.new("", "one two three")
@@ -122,6 +128,15 @@ def main : Int32
   dbl(ui, x0 + 40, top + 16 + 4)
   mark(ui)
   expect_eq ta.text, "first line\n|third word", "an empty line: only its line break"
+  ta.text = "abc\n"
+  ui.frame
+  dbl(ui, x0 + 40, top + 16 + 4)
+  mark(ui)
+  expect_eq ta.text, "abc\n|", "an empty last line has none: what is typed goes there"
+  ta.text = "\n"
+  dbl(ui, x0 + 40, top + 16 + 4)
+  mark(ui)
+  expect_eq ta.text, "\n|", "also below another empty one"
 
   puts "word ok"
   0

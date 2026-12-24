@@ -294,10 +294,11 @@ pub class TextEdit
   end
 
   # Selects the run around index i whose characters are all of one kind: a word, spaces,
-  # one line break, or other characters (a double-click). Past the end: the last run.
+  # one line break, or other characters (a double-click). Past the end: the last run, or
+  # nothing in an empty last line.
   pub def select_word(i : Int32) : Nil
     n = @chars.size
-    return move_to(0, false) if n == 0
+    return move_to(n, false) if n == 0 || (i >= n && break_at?(n - 1))
     i = n - 1 if i >= n
     i = 0 if i < 0
     i = grapheme_floor(@chars, i)
