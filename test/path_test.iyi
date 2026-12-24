@@ -112,6 +112,19 @@ def main : Nil
   canvas.fill_path(Path.new, red)
   canvas.stroke_path(line, Float32::NAN, red)
   expect_eq canvas.calls.size, n, "an empty path or a bad width draws nothing"
+
+  # An angle that is no number, as 0 of 0 gives a progress ring: no arc, and no line to it either.
+  [Float32::NAN, Float32::INFINITY].each do |a|
+    p = Path.new.move_to(5, 5).line_to(9, 5)
+    p.arc(20, 20, 16, 0, a)
+    p.arc(20, 20, 16, a, 1)
+    canvas.calls.clear
+    canvas.stroke_path(p, 1_f32, red)
+    kept = canvas.calls.dup
+    canvas.calls.clear
+    canvas.stroke_path(Path.new.move_to(5, 5).line_to(9, 5), 1_f32, red)
+    expect_eq kept, canvas.calls, "an arc to #{a} is left out"
+  end
   puts "path_test: ok"
 end
 

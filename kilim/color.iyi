@@ -43,9 +43,10 @@ pub struct Color
     Color.new((v >> 24).to_u8, ((v >> 16) & 0xff_u32).to_u8, ((v >> 8) & 0xff_u32).to_u8, (v & 0xff_u32).to_u8)
   end
 
-  # t of the way from this colour to o (0 is this one, 1 is o).
+  # t of the way from this colour to o (0 is this one, 1 is o). A t that is no number, as
+  # 0 / 0 gives, is 0.
   pub def mix(o : Color, t : Float32) : Color
-    t = t.clamp(0_f32, 1_f32)
+    t = t == t ? t.clamp(0_f32, 1_f32) : 0_f32
     Color.new(channel(@r, o.r, t), channel(@g, o.g, t), channel(@b, o.b, t), channel(@a, o.a, t))
   end
 
