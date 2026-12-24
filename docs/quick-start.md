@@ -33,7 +33,8 @@ From nothing to a window with a working button, in four steps.
    ```
 4. Run it with `iyi run main.iyi`. To ship it, build an optimised binary:
    `iyi build --release main.iyi -o counter` (about five times faster;
-   numbers in [Platforms and performance](platforms.md)).
+   numbers, and how to do without the console window on Windows, in
+   [Platforms and performance](platforms.md#release-builds)).
 
 The first run prints one line: while you develop, kilim sends anonymous reports
 of errors inside it ([what and how to turn it off](telemetry.md)).
