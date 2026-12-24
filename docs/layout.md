@@ -19,7 +19,8 @@ form = Kilim.column([
 
 Children can change after the window is up: a `Box` (what `row` and `column`
 return) has `add`, `insert(i, w)`, `remove`, `clear` and `children`. A widget
-can be in one box at a time; adding it to another moves it.
+is in one container at a time: putting it into another moves it. A form loses the
+row with its field; a scroll, a pane of a split or a page of tabs is left empty.
 
 ## Sizing
 

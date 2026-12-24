@@ -35,6 +35,11 @@ pub class Scroll < Widget
     [@child] of Widget
   end
 
+  # Nothing is left to scroll.
+  pub def let_go(w : Widget) : Nil
+    @child = Widget.blank(self.as(Widget)) if w == @child
+  end
+
   # Always: in a disabled form it still scrolls, so what it holds can be read.
   pub def enabled? : Bool
     true

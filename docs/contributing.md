@@ -68,8 +68,10 @@ widget that not every app needs is two classes, as `SplitPane` is:
 `self.new` and the constructor function in `kilim.iyi` end in `forall T`, or iyi
 makes the class to check them. A default of a field in `Widget`, or in another
 class it is built on, names every type in full (`Kilim::Geom::Rect`): iyi 0.22.0
-looks these names up again in the new widget's file. A body that makes another
-one, as `SplitPaneBody` its divider, does so in `initialize`.
+looks these names up again in the new widget's file. A field that starts as nil
+has no default: `= nil` is one more store in every constructor, and with the
+collector's part in it about 600 bytes of a Linux program. A body that makes
+another one, as `SplitPaneBody` its divider, does so in `initialize`.
 
 Its default rules stay beside it too, and its constructor hands them to
 `more_rules`: a program without the widget does not read them at start-up.

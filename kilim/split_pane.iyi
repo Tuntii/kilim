@@ -153,6 +153,15 @@ class SplitPaneBody(T) < SplitPane
     [@first, @divider, @second] of Widget
   end
 
+  # The pane stays, empty.
+  pub def let_go(w : Widget) : Nil
+    if w == @first
+      @first = Widget.blank(self.as(Widget))
+    elsif w == @second
+      @second = Widget.blank(self.as(Widget))
+    end
+  end
+
   pub def fit(at : Float32, w : Float32, line : Float32) : Float32
     Math.max(Math.min(at, w - line - @min_second), Math.min(@min_first, Math.max(w - line, 0_f32)))
   end
