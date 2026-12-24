@@ -64,13 +64,35 @@ pub class Image
 
   # A PNG file's bytes, read with std/png; nil if it is not a PNG std/png can read.
   pub def self.from_png(data : String) : Image?
-    f = Png.decode(data)
+    f = Png.decode(without_large_gamma(data))
     return nil unless f.is_a?(PngFile)
     from_rgba(f.image.width, f.image.height, f.image.to_rgba8)
   end
 
+  # *data* without the gAMA chunks whose value does not fit an Int32: iyi 0.22's std/png
+  # panics at one. The pixels do not depend on it, so the picture is read all the same.
+  def self.without_large_gamma(data : String) : String
+    kept = [] of String
+    from = 0
+    at = 8
+    while data.bytesize - at >= 16
+      len = 0_i64
+      4.times { |i| len = len << 8 | data.byte_at(at + i) }
+      break if len > data.bytesize - at - 12
+      if len == 4 && data.byte_at(at + 8) > 127_u8 && data[at + 4, 4] == "gAMA"
+        kept << data[from, at - from]
+        from = at + 16
+      end
+      at += 12 + len.to_i
+    end
+    return data if kept.empty?
+    kept << data[from, data.bytesize - from]
+    kept.join
+  end
+
   # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
-  # sequential files; nil for progressive ones and anything it cannot read.
+  # sequential files, turned upright as their EXIF data says; nil for
+  # progressive ones and anything it cannot read.
   pub def self.from_jpeg(data : String) : Image?
     p = Kilim::Jpeg.decode(data)
     return nil if p.nil?
