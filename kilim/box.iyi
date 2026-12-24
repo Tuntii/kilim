@@ -108,7 +108,10 @@ pub class Box < Widget
   pub def preferred(c : Canvas) : Size
     main = 0_f32
     cross = 0_f32
+    shown = 0
     @kids.each do |w|
+      next unless w.visible
+      shown += 1
       s = w.cached_preferred(c)
       m = w.sizing.mode.fixed? ? w.sizing.value : (@axis.row? ? s.w : s.h)
       x = @axis.row? ? s.h : s.w
@@ -116,7 +119,7 @@ pub class Box < Widget
       cross = x if x > cross
     end
     p = pad
-    gaps = @kids.size > 1 ? gap * (@kids.size - 1) : 0_f32
+    gaps = shown > 1 ? gap * (shown - 1) : 0_f32
     main += gaps + (@axis.row? ? p.l + p.r : p.t + p.b)
     cross += @axis.row? ? p.t + p.b : p.l + p.r
     @axis.row? ? Size.new(main, cross) : Size.new(cross, main)
@@ -130,12 +133,16 @@ pub class Box < Widget
     row = @axis.row?
     inner_main = row ? inner.w : inner.h
     inner_cross = row ? inner.h : inner.w
-    n = @kids.size
+    n = @kids.count { |w| w.visible }
     used = 0_f32
     weights = 0_f32
     # Each child's main-axis size before Fill shares are known (Fill: 0); one preferred call per child.
-    sizes = Array(Float32).new(n)
+    sizes = Array(Float32).new(@kids.size)
     @kids.each do |w|
+      unless w.visible
+        sizes << 0_f32
+        next
+      end
       size = case w.sizing.mode
              when SizeMode::Fill  then 0_f32
              when SizeMode::Fixed then w.sizing.value
@@ -152,6 +159,10 @@ pub class Box < Widget
     free = 0_f32 if free < 0
     pos = row ? inner.x : inner.y
     @kids.each_with_index do |w, i|
+      unless w.visible
+        w.place(Rect.new(row ? pos : inner.x, row ? inner.y : pos, 0_f32, 0_f32), c)
+        next
+      end
       size = w.sizing.mode.fill? ? (weights > 0 ? free * w.sizing.value / weights : 0_f32) : sizes[i]
       size = 0_f32 if size < 0
       if row
@@ -164,7 +175,7 @@ pub class Box < Widget
   end
 
   pub def text_middle(c : Canvas) : Float32
-    (w = @kids[0]?) ? w.text_middle(c) : super
+    (w = @kids.find { |k| k.visible }) ? w.text_middle(c) : super
   end
 
   # Children sit in order along the main axis without overlap, so the one under the point

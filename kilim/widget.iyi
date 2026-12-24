@@ -83,6 +83,9 @@ pub abstract class Widget
   # Takes no clicks, keys, focus or hover, and is `:disabled` in a stylesheet. On a
   # container it holds for everything inside: `enabled?` says what it comes to.
   getter disabled : Bool = false
+  # false: it takes no room and no gap, is not drawn, and Tab, clicks and screen readers
+  # pass over it and what is in it.
+  getter visible : Bool = true
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
@@ -324,6 +327,14 @@ pub abstract class Widget
     state_changed
   end
 
+  pub def visible=(v : Bool) : Nil
+    return if v == @visible
+    @visible = v
+    # Nothing can hit it before the next layout either; it keeps its place among the others.
+    @bounds = Rect.new(@bounds.x, @bounds.y, 0_f32, 0_f32)
+    invalidate
+  end
+
   # Neither it nor a container around it is disabled.
   pub def enabled? : Bool
     return false if @disabled
@@ -516,6 +527,7 @@ pub abstract class Widget
   # Draws it as its opacity says; what a container calls for each child. At 0 nothing is
   # drawn, but it keeps its place and takes input.
   pub def paint(c : Canvas) : Nil
+    return unless @visible
     style.faded(c) { draw(c) }
   end
 
@@ -545,6 +557,7 @@ pub abstract class Widget
   # Containers call this on their children, never `preferred` directly.
   # shortcut: the cache assumes one canvas (one font) per tree; call drop_caches when that changes.
   pub def cached_preferred(c : Canvas) : Size
+    return Size.new(0_f32, 0_f32) unless @visible
     if s = @preferred_cache
       return s
     end
@@ -567,6 +580,10 @@ pub abstract class Widget
   # How a container lays out a child: a subtree that keeps its rect and has not been
   # invalidated since its last layout is skipped. A widget overrides `layout`, not this.
   pub def place(r : Rect, c : Canvas) : Nil
+    unless @visible
+      @bounds = Rect.new(r.x, r.y, 0_f32, 0_f32)
+      return
+    end
     return if !@layout_dirty && r == @bounds
     # Cleared first: a widget that invalidates itself during layout (a wrapping label)
     # stays dirty for the next pass.
@@ -732,8 +749,14 @@ pub abstract class Widget
     reveal(@bounds)
   end
 
+  # In r's tree, and not hidden there.
   pub def attached_to?(r : Widget) : Bool
-    root == r
+    w = self
+    while w.visible
+      return w == r unless p = w.parent
+      w = p
+    end
+    false
   end
 
   @style : Style = Kilim::Style::Style.base
@@ -757,6 +780,13 @@ pub abstract class Widget
   @preferred_cache : Size? = nil
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true
+end
+
+# Where the option chosen of old, number i there, is in the new ones; -1: it is gone.
+pub def moved_option(old : Array(String), i : Int32, new : Array(String)) : Int32
+  return -1 if i < 0 || i >= old.size
+  return i if new[i]? == old[i]
+  new.index(old[i]) || -1
 end
 
 # An exclamation mark on a disc that fills r: "look here", also without the colour.

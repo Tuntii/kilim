@@ -429,9 +429,14 @@ pub def inside(ui : Ui, s : Spot? = nil) : Array(Spot)
 end
 
 def gather(w : Widget, found : Array(Spot)) : Nil
+  return unless w.visible
   s = Spot.new(w)
   found << s if s.role
-  w.children.each { |k| gather(k, found) }
+  if w.is_a?(Form)
+    w.each_row { |l, f| [l, f].each { |k| gather(k, found) } }
+  else
+    w.children.each { |k| gather(k, found) }
+  end
 end
 
 # What it is in: a widget for a part, the dialog, or the window (nil).

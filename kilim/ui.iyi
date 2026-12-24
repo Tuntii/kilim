@@ -1193,6 +1193,7 @@ pub class Ui < Context
   end
 
   def collect(w : Widget, acc : Array(Widget)) : Nil
+    return unless w.visible
     acc << w if w.focusable?
     w.children.each { |k| collect(k, acc) }
   end
@@ -1303,7 +1304,9 @@ pub class Ui < Context
       end
     end
     if o = @overlay
-      if w = o.owner
+      if !o.visible
+        hide_overlay
+      elsif w = o.owner
         hide_overlay unless in_reach?(w) && w.enabled?
       end
     end

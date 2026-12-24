@@ -69,9 +69,9 @@ pub class Form < Widget
     @spacing || style.gap
   end
 
-  # Calls with each label and its field.
-  def each_row(& : Widget, Widget -> Nil) : Nil
-    (@kids.size // 2).times { |i| yield @kids[2 * i], @kids[2 * i + 1] }
+  # Calls with each label and its field, but for the fields that are hidden.
+  pub def each_row(& : Widget, Widget -> Nil) : Nil
+    (@kids.size // 2).times { |i| yield @kids[2 * i], @kids[2 * i + 1] if @kids[2 * i + 1].visible }
   end
 
   def label_w(c : Canvas) : Float32
@@ -84,12 +84,14 @@ pub class Form < Widget
     p = pad
     w = 0_f32
     h = 0_f32
+    n = 0
     each_row do |l, f|
+      n += 1
       s = f.cached_preferred(c)
       w = Math.max(w, f.sizing.mode.fixed? ? f.sizing.value : s.w)
       h += Math.max(l.cached_preferred(c).h, s.h)
     end
-    Size.new(p.l + label_w(c) + gap + w + p.r, p.t + h + gap * Math.max(@kids.size // 2 - 1, 0) + p.b)
+    Size.new(p.l + label_w(c) + gap + w + p.r, p.t + h + gap * Math.max(n - 1, 0) + p.b)
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
@@ -114,7 +116,7 @@ pub class Form < Widget
   end
 
   pub def draw(c : Canvas) : Nil
-    @kids.each { |w| w.paint(c) if c.visible?(w.bounds) }
+    each_row { |l, f| [l, f].each { |w| w.paint(c) if c.visible?(w.bounds) } }
   end
 
   # A label, its field, the next label, ...

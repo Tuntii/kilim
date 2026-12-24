@@ -177,11 +177,18 @@ class SplitPaneBody(T) < SplitPane
   pub def preferred(c : Canvas) : Size
     a = @first.cached_preferred(c)
     b = @second.cached_preferred(c)
+    return @first.visible ? a : b unless @first.visible && @second.visible
     Size.new(@position + @divider.cached_preferred(c).w + Math.max(b.w, @min_second), Math.max(a.h, b.h))
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
+    @divider.visible = @first.visible && @second.visible
+    unless @divider.visible
+      # The one pane that is left has all of the room.
+      [@first, @second].each { |w| w.place(r, c) }
+      return
+    end
     line = @divider.cached_preferred(c).w
     at = fit(@position, r.w, line)
     @first.place(Rect.new(r.x, r.y, at, r.h), c)

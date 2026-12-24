@@ -1,0 +1,166 @@
+# visible = false: no room, no gap, not drawn, and nothing reaches it.
+
+module test/visible_test
+
+import kilim/access::{inside}
+import kilim/event::*
+import kilim/geom::{Rect}
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/dropdown::{Dropdown}
+import kilim/form::{Form}
+import kilim/label::{Label}
+import kilim/scroll::{Scroll}
+import kilim/split_pane::{SplitPane}
+import kilim/textbox::{Textbox}
+import kilim/testing::*
+
+def shown(w : Widget, rc : RecordCanvas = RecordCanvas.new) : Ui
+  ui = Ui.new(w, rc, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  ui.frame
+  ui
+end
+
+def texts(rc : RecordCanvas, ui : Ui) : Array(String)
+  rc.calls.clear
+  ui.repaint_all
+  ui.frame
+  rc.calls.select { |s| s.starts_with?("text ") }.map { |s| s.split(',', 3)[2] }
+end
+
+def names(ui : Ui) : Array(String)
+  inside(ui).map { |s| s.name }
+end
+
+def main : Int32
+  # test_a_column_closes_up
+  a = Button.new("a")
+  b = Button.new("b")
+  c = Button.new("c")
+  col = Box.new(Axis::Column, [a, b, c] of Widget, 0_f32, 10_f32)
+  rc = RecordCanvas.new
+  ui = shown(col, rc)
+  second = b.bounds.y
+  full = col.preferred(rc).h
+  b.visible = false
+  expect_eq texts(rc, ui), ["a", "c"], "it is not drawn"
+  expect_eq c.bounds.y, second, "no room and no gap"
+  expect_eq col.preferred(rc).h, full - a.bounds.h - 10, "nor in what the column asks for"
+  expect_eq names(ui), ["a", "c"], "a screen reader passes over it"
+  b.visible = true
+  expect_eq texts(rc, ui), ["a", "b", "c"], "back at its place"
+  expect_eq b.bounds.y, second, "with its room"
+
+  # test_fill_and_fixed
+  l = Button.new("l")
+  l.sizing = Sizing.fixed(100_f32)
+  m = Button.new("m")
+  m.sizing = Sizing.fill
+  r = Button.new("r")
+  r.sizing = Sizing.fill
+  row = Box.new(Axis::Row, [l, m, r] of Widget, 0_f32, 10_f32)
+  ui = shown(row)
+  l.visible = false
+  m.visible = false
+  ui.frame
+  expect_eq r.bounds, Rect.new(0_f32, 0_f32, 400_f32, 300_f32), "the one left gets it all"
+  l.visible = true
+  ui.frame
+  expect_eq({r.bounds.x, r.bounds.w}, {110_f32, 290_f32}, "a hidden share is no share")
+
+  # test_clicks_before_and_after_the_next_frame
+  clicked = [] of String
+  kids = ["1", "2", "3", "4", "5"].map { |t| Button.new(t, -> { clicked << t; nil }).as(Widget) }
+  ui = shown(Box.new(Axis::Column, kids))
+  press = ->(y : Float32) do
+    ui.dispatch MouseDown.new(5_f32, y, MouseButton::Left)
+    ui.dispatch MouseUp.new(5_f32, y, MouseButton::Left)
+    nil
+  end
+  ys = kids.map { |k| k.bounds.y + 5 }
+  kids[2].visible = false
+  ui.frame
+  press.call(ys[1])
+  press.call(ys[2])
+  press.call(ys[0])
+  expect_eq clicked, ["2", "4", "1"], "clicks go to what is seen"
+  clicked.clear
+  kids[0].visible = false
+  press.call(ys[0])
+  expect !clicked.includes?("1"), "not to one hidden since the last frame"
+
+  # test_tab_and_focus
+  x = Textbox.new
+  y = Textbox.new
+  z = Textbox.new
+  inner = Box.new(Axis::Column, [y] of Widget)
+  ui = shown(Box.new(Axis::Column, [x, inner, z] of Widget))
+  ui.focus(y)
+  inner.visible = false
+  ui.frame
+  expect ui.focused.nil? && !y.focused, "a field in a hidden box loses the focus"
+  ui.focus(x)
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect ui.focused == z, "Tab passes over it"
+  ui.focus(y)
+  ui.frame
+  expect ui.focused != y, "and it does not keep it"
+
+  # test_an_open_list_closes
+  dd = Dropdown.new(["a", "b"])
+  ui = shown(Box.new(Axis::Column, [dd] of Widget))
+  dd.open(ui)
+  dd.visible = false
+  ui.frame
+  expect ui.overlay.nil?, "the list goes with its dropdown"
+
+  # test_form_row
+  name = Textbox.new
+  city = Textbox.new
+  tel = Textbox.new
+  f = Form.new(["Name", "City of birth", "Phone"], [name, city, tel] of Widget)
+  rc = RecordCanvas.new
+  ui = shown(f, rc)
+  at = city.bounds
+  city.visible = false
+  expect_eq texts(rc, ui), ["Name", "Phone"], "the label goes with its field"
+  expect_eq tel.bounds.y, at.y, "the row closes up"
+  expect tel.bounds.x < at.x, "the column is as wide as the labels seen"
+  expect_eq names(ui), ["Name", "Name", "Phone", "Phone"], "nor is the label read"
+
+  # test_split
+  side = Button.new("side")
+  main = Button.new("main")
+  sp = SplitPane.new(side, main, 120_f32)
+  rc = RecordCanvas.new
+  ui = shown(sp, rc)
+  was = main.bounds
+  side.visible = false
+  expect_eq texts(rc, ui), ["main"], "one pane"
+  expect_eq main.bounds, Rect.new(0_f32, 0_f32, 400_f32, 300_f32), "in all of the room"
+  ui.focus(nil)
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect ui.focused == main, "there is no line to stop at"
+  side.visible = true
+  ui.frame
+  expect_eq({main.bounds, sp.position}, {was, 120_f32}, "back as it was")
+
+  # test_scroll
+  inside = Label.new("x")
+  inside.sizing = Sizing.fixed(900_f32)
+  sc = Scroll.new(Box.new(Axis::Column, [inside] of Widget))
+  ui = shown(sc)
+  ui.dispatch Wheel.new(5_f32, 5_f32, -5_f32)
+  ui.frame
+  expect sc.offset > 0, "it scrolls"
+  inside.visible = false
+  ui.frame
+  expect_eq sc.offset, 0_f32, "nothing is left to scroll"
+  puts "visible_test OK"
+  0
+end
+
+exit main
