@@ -1,0 +1,66 @@
+# How every backend draws a picture that is much larger than its place: the thin lines of a
+# page shown small stay, a very long picture is drawn at all, and an edge between two
+# pixels is the same whatever was drawn before.
+
+module examples/smoke_images
+
+import kilim/canvas::{Canvas, Color}
+import kilim/geom::{Rect}
+import kilim/image::{Image}
+
+# Sixty lines of 6 pixels, black on a white page 7200 wide, which is drawn 240 wide: each
+# leaves a fifth of a pixel of grey. The first that lost more than half of it, or nil.
+def lines_gone(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  row = String.build do |io|
+    7200.times do |x|
+      line = x % 120 - x // 120 % 40
+      3.times { io.write_byte(line >= 0 && line < 6 ? 0_u8 : 255_u8) }
+      io.write_byte(255_u8)
+    end
+  end
+  page = Image.new(7200, 4, row * 4)
+  px = yield(-> { c.draw_image(page, Rect.new(0_f32, 0_f32, 240_f32, 4_f32)); nil })
+  60.times do |i|
+    at = (i * 120 + i % 40 + 3) // 30
+    grey = 0
+    [at - 1, at, at + 1].each { |x| grey += 255 - (px[2 * 240 + x] & 0xFF_u32).to_i if x >= 0 }
+    return "line #{i} of a page shown small is #{grey} grey of 51" if grey < 26
+  end
+  nil
+end
+
+# A picture longer than a graphics card or Cairo takes, half red and half blue, at its own
+# size. What is wrong with its start or its end, or nil.
+def end_gone(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  long = Image.new(40_000, 1, "\x00\x00\xff\xff" * 20_000 + "\xff\x00\x00\xff" * 20_000)
+  px = yield(-> do
+    c.draw_image(long, Rect.new(0_f32, 0_f32, 40_000_f32, 8_f32))
+    c.draw_image(long, Rect.new(-39_760_f32, 8_f32, 40_000_f32, 8_f32))
+    nil
+  end)
+  start = px[4 * 240 + 120] & 0xFFFFFF_u32
+  stop = px[12 * 240 + 120] & 0xFFFFFF_u32
+  return nil if start == 0xFF0000_u32 && stop == 0x0000FF_u32
+  "a picture 40000 wide starts #{start.to_s(16)} and ends #{stop.to_s(16)}, not ff0000 and ff"
+end
+
+# A picture that begins between two pixels, after a round box and after a square one: its
+# first pixels, when they differ, or nil.
+def edge_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  photo = Image.new(8, 8, "\x5a\x3c\x28\xff" * 64)
+  rows = [6_f32, 0_f32].map do |radius|
+    px = yield(-> do
+      c.fill_rect(Rect.new(0_f32, 0_f32, 60_f32, 16_f32), Color.new(255_u8, 255_u8, 255_u8))
+      c.fill_round_rect(Rect.new(40_f32, 0_f32, 16_f32, 16_f32), radius, Color.new(0_u8, 90_u8, 200_u8))
+      c.draw_image(photo, Rect.new(5.4_f32, 1.4_f32, 20_f32, 12_f32))
+      nil
+    end)
+    (4..7).map { |x| px[8 * 240 + x] & 0xFF_u32 }
+  end
+  rows[0] == rows[1] ? nil : "a picture's edge is #{rows[0]} after a round box and #{rows[1]} after a square one"
+end
+
+# What is wrong with such pictures on c, or nil.
+pub def images_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  lines_gone(c) { |paint| yield paint } || end_gone(c) { |paint| yield paint } || edge_off(c) { |paint| yield paint }
+end

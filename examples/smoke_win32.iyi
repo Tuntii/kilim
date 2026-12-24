@@ -33,9 +33,11 @@ import kilim/widget::{Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
+import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -373,6 +375,17 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{canvas.measure("Merhaba")}") unless broken == canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == canvas.measure("Merhaba")
+  # And one that DirectWrite opens but cannot set a text in: its third table, GSUB, is
+  # said to be shorter than it is.
+  sans = KILIM_SANS.data
+  damaged = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(sans[0, 58] + "\u0000" + sans[59, sans.bytesize - 59])))
+  fail("a damaged face measures #{damaged.w}, expected Kilim Sans's") unless damaged == canvas.measure("Merhaba")
+  # A size of 0, as a title has that grows in.
+  tiny = canvas.measure("Merhaba", Font.new(0_f32))
+  fail("text of size 0 is #{tiny.w} wide") unless tiny.w < 1
 
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not focus the button") unless button.focused
@@ -1085,6 +1098,7 @@ def main : Int32
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
   wrong = ink_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
+  wrong ||= images_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
   ink.close
   fail(wrong) if wrong
   puts "text ink, picker: ok"

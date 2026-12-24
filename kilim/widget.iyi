@@ -514,9 +514,12 @@ pub abstract class Widget
   end
 
   # Draws it as its opacity says; what a container calls for each child. At 0 nothing is
-  # drawn, but it keeps its place and takes input.
+  # drawn, but it keeps its place and takes input. What a draw that returned early left
+  # open, a clip or a layer, ends here.
   pub def paint(c : Canvas) : Nil
+    n = c.depth
     style.faded(c) { draw(c) }
+    c.unwind(n) if c.depth > n
   end
 
   # The style's shadow under r, a box with corners k, or ks where they differ.

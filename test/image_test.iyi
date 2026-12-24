@@ -43,6 +43,19 @@ def main : Nil
     expect_eq({p.width, p.height}, {3, 1}, "png size")
     expect_eq(p.pixel(0, 0), {10_u8, 20_u8, 30_u8, 255_u8}, "png pixel")
     expect_eq(p.pixel(2, 0), {14_u8, 16_u8, 18_u8, 51_u8}, "png pixel premultiplied")
+    # A gAMA value past Int32, at which std/png panics, changes nothing, wherever it stands.
+    large = "\0\0\0\x04gAMA\x80\0\0\0\x66\x7c\xd6\x76"
+    usual = "\0\0\0\x04gAMA\0\0\xb1\x8f\x0b\xfc\x61\x05"
+    last = png.bytesize - 12
+    [
+      png[0, 33] + large + png[33, png.bytesize],
+      png[0, 33] + large + usual + large + png[33, last - 33] + large + png[last, 12],
+    ].each do |data|
+      img = Image.from_png(data)
+      expect(!img.nil? && img.width == 3 && img.bgra == p.bgra, "a PNG with a large gAMA value")
+    end
+    expect(Image.from_png(png[0, 33] + large).nil?, "a PNG that ends after one")
+    expect(Image.from_png(png[0, 33] + large[0, 15]).nil?, "and in the middle of one")
   else
     expect(false, "from_png")
   end
@@ -76,7 +89,7 @@ def main : Nil
   rec = RecordCanvas.new
   dl = DisplayList.new(rec)
   photos = (1..6).map { |i| Image.from_rgba(2000 + i, 2000, "\u{0}" * ((2000 + i) * 2000 * 4)) || raise_none }
-  at = Rect.new(0_f32, 0_f32, 50_f32, 50_f32)
+  at = Rect.new(0_f32, 0_f32, 2000_f32, 2000_f32)
   photos.first(5).each do |p|
     dl.begin(surface)
     dl.draw_image(p, at)
@@ -90,6 +103,70 @@ def main : Nil
   dl.draw_image(photos[0], at)
   dl.begin(surface)
   expect_eq(rec.calls.size, 3, "and forgotten once they are not (#{rec.calls})")
+  # Drawn small, they take no more than their small copies; one drawn large as well counts so.
+  rec = RecordCanvas.new
+  dl = DisplayList.new(rec)
+  thumb = Rect.new(0_f32, 0_f32, 50_f32, 50_f32)
+  30.times do |i|
+    dl.begin(surface)
+    dl.draw_image(photos[i % 6], thumb)
+  end
+  dl.begin(surface)
+  expect_eq(rec.calls, [] of String, "thumbnails of large images are kept")
+  dl = DisplayList.new(rec)
+  photos.first(5).each do |p|
+    dl.begin(surface)
+    dl.draw_image(p, at)
+    dl.draw_image(p, thumb)
+  end
+  dl.begin(surface)
+  expect_eq(rec.calls, ["forget 2001x2000", "forget 2002x2000"], "but not the large ones shown small, too")
+
+  # The copy an image is drawn from: each side halved as long as it covers its place.
+  page = Image.new(3000, 100, "\u{0}" * 1_200_000)
+  {
+    {3000, 100} => {3000, 100},
+    {9000, 300} => {3000, 100},
+    {1501, 51}  => {3000, 100},
+    {1500, 50}  => {1500, 50},
+    {600, 200}  => {750, 100},
+    {3000, 3}   => {3000, 4},
+    {1, 0}      => {1, 1},
+  }.each do |place, copy|
+    expect_eq(rec.copy_size(page, Rect.new(5_f32, 5_f32, place[0].to_f32, place[1].to_f32)), copy, "the copy for #{place}")
+  end
+  none = Image.new(0, 7, "")
+  expect_eq(rec.copy_size(none, thumb), {0, 7}, "an image of no size")
+  expect_eq(rec.copy_size(page, Rect.new(0_f32, 0_f32, 0_f32 / 0_f32, 1_f32 / 0_f32)), {3000, 100}, "a place that is no number")
+
+  # Each pixel of a copy is the mean of those it covers, also at an edge with one left over.
+  px = Image.new(3, 3, raw([
+    0, 0, 0, 0, 10, 20, 30, 40, 100, 100, 100, 100,
+    10, 20, 30, 40, 22, 40, 60, 81, 101, 101, 101, 101,
+    7, 8, 9, 10, 9, 10, 11, 12, 200, 201, 202, 255,
+  ]))
+  half = ImageCache.copy(px, 2, 2)
+  expect_eq(half.bgra, raw([11, 20, 30, 40, 101, 101, 101, 101, 8, 9, 10, 11, 200, 201, 202, 255]), "both sides halved")
+  expect_eq(ImageCache.copy(px, 1, 3).bgra, ImageCache.copy(ImageCache.copy(px, 2, 3), 1, 3).bgra, "halved twice")
+  expect_eq(ImageCache.copy(px, 2, 3).bgra, raw([
+    5, 10, 15, 20, 100, 100, 100, 100, 16, 30, 45, 61, 101, 101, 101, 101, 8, 9, 10, 11, 200, 201, 202, 255,
+  ]), "the width halved")
+  expect(ImageCache.copy(px, 3, 3).object_id == px.object_id, "no copy at its own size")
+  # The same as `scaled`, where that has whole pixels to add up.
+  v = 7_u32
+  noise = Image.new(64, 48, String.build { |io| 12_288.times { v = v &* 1664525_u32 &+ 1013904223_u32; io.write_byte((v >> 24).to_u8) } })
+  expect(ImageCache.copy(noise, 32, 24).bgra == noise.scaled(32, 24).bgra, "the same as scaled")
+  # Thin lines keep their ink: 60 of 3 pixels on a page of 3000, in a copy of 375.
+  row = String.build do |io|
+    3000.times { |x| 4.times { |c| io.write_byte(c < 3 && x % 50 >= x // 50 % 40 && x % 50 < x // 50 % 40 + 3 ? 0_u8 : 255_u8) } }
+  end
+  small = ImageCache.copy(Image.new(3000, 100, row * 100), 375, 13)
+  60.times do |i|
+    at_ = (i * 50 + i % 40 + 1) // 8
+    ink = 0
+    [at_ - 1, at_, at_ + 1].each { |x| ink += 255 - small.pixel(x, 6)[0] if x >= 0 }
+    expect((ink - 255 * 3 / 8).abs < 4, "line #{i} has its ink in the copy (#{ink})")
+  end
 
   # Once full, the cache drops the image used least lately, through the
   # block: a was asked for after b was put, so b goes.
@@ -113,6 +190,25 @@ def main : Nil
   small.put(big, Pointer(Void).new(4_u64)) { |v| gone << v.address }
   small.put(b, Pointer(Void).new(2_u64)) { |v| gone << v.address }
   expect_eq(gone, [1_u64, 4_u64], "dropped by bytes, oldest first")
+  # An image has a native one for each size, and all of them go with it.
+  sizes = ImageCache.new(2, 30_000)
+  gone.clear
+  sizes.put(big, Pointer(Void).new(5_u64)) { |v| gone << v.address }
+  sizes.put(big, Pointer(Void).new(6_u64), 32, 32) { |v| gone << v.address }
+  sizes.put(a, Pointer(Void).new(7_u64)) { |v| gone << v.address }
+  got = sizes[big]
+  expect_eq(got ? got.address : 0_u64, 5_u64, "its own size")
+  got = sizes[big, 32, 32]
+  expect_eq(got ? got.address : 0_u64, 6_u64, "a smaller one")
+  expect(sizes[big, 32, 16].nil?, "not a size it was not put at")
+  expect_eq({gone.size, sizes.size, sizes.bytes}, {0, 2, 20_484_i64}, "two images, three natives")
+  sizes.put(b, Pointer(Void).new(8_u64)) { |v| gone << v.address }
+  expect_eq(gone, [7_u64], "a goes, as both of big were used after it")
+  sizes.delete(big) { |v| gone << v.address }
+  expect_eq({gone, sizes.size, sizes.bytes}, {[7_u64, 5_u64, 6_u64], 1, 4_i64}, "deleted with all its sizes")
+  sizes.put(big, Pointer(Void).new(9_u64), 16, 16) { |v| gone << v.address }
+  sizes.clear { |v| gone << v.address }
+  expect_eq({gone.last(2), sizes.size, sizes.bytes}, {[8_u64, 9_u64], 0, 0_i64}, "cleared")
 
   # ImageView: centred fit with the aspect kept; the image's size, or none.
   wide = Image.from_rgba(4, 2, "\u{0}" * 32) || raise_none

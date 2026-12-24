@@ -3,7 +3,7 @@
 # one to four components, any sampling factors, interleaved or one-component
 # scans, restart markers. Progressive, lossless and arithmetic-coded files answer
 # nil, as does anything damaged. Colours are YCbCr, RGB, CMYK or YCCK, told apart as
-# libjpeg does.
+# libjpeg does. The picture is turned as the file's EXIF data says.
 #
 # It follows libjpeg where that shows: the chroma is doubled with libjpeg's
 # "fancy" (triangle) filter and colours are converted with its fixed-point
@@ -39,6 +39,9 @@ COS = {
   -0.4619397663_f32, 0.2777851165_f32, 0.3535533906_f32, -0.4903926402_f32, 0.4619397663_f32,
   -0.4157348062_f32, 0.3535533906_f32, -0.2777851165_f32, 0.1913417162_f32, -0.0975451610_f32,
 }
+
+# The most pixels a picture may have, in any shape: as many as std/png reads.
+PIXELS_MAX = 89_478_485
 
 # A decoded picture: width * height * 4 bytes of R, G, B, A (always 255).
 pub struct Picture
@@ -195,6 +198,11 @@ class Component
   property stride : Int32 = 0
   property bw : Int32 = 0
   property bh : Int32 = 0
+  # The blocks the picture needs of it; bw x bh with those that fill up the last MCUs.
+  property across : Int32 = 0
+  property down : Int32 = 0
+  # Whether a scan has had it.
+  property done : Bool = false
 
   def initialize(@id : Int32, @h : Int32, @v : Int32, @tq : Int32)
   end
@@ -217,6 +225,8 @@ class Decoder
     # A JFIF header, and the colour transform an Adobe marker names; -1: no marker.
     @jfif = false
     @adobe = -1
+    # How the EXIF data says the picture is stored, 1 to 8: 1 is upright. 0: it does not say.
+    @orientation = 0
     @block = Array(Int32).new(64, 0)
     @tmp = Array(Float32).new(64, 0_f32)
   end
@@ -267,6 +277,8 @@ class Decoder
         @restart = word(body)
       when 0xE0
         @jfif = true if named?(body, "JFIF")
+      when 0xE1
+        exif(body + 6, stop) if @orientation == 0 && named?(body, "Exif\0\0")
       when 0xEE
         @adobe = byte(body + 11) if len >= 14 && named?(body, "Adobe")
       when 0xDA
@@ -281,13 +293,41 @@ class Decoder
     picture
   end
 
+  # The orientation in the EXIF data from *at* to *stop*, if it has one. The data is laid out
+  # as a TIFF file: the byte order, 42, and where the directory is, which has 12 bytes for
+  # each tag: its number, type, count and value.
+  def exif(at : Int32, stop : Int32) : Nil
+    little = named?(at, "II")
+    return unless number(at + 2, 2, little) == 42
+    dir = number(at + 4, 4, little)
+    return if dir > stop - at
+    e = at + dir.to_i + 2
+    number(e - 2, 2, little).to_i.times do
+      return if e + 12 > stop
+      # One SHORT, as the standard has it.
+      if number(e, 2, little) == 0x0112 && number(e + 2, 2, little) == 3 && number(e + 4, 4, little) == 1
+        v = number(e + 8, 2, little).to_i
+        @orientation = v if v >= 1 && v <= 8
+        return
+      end
+      e += 12
+    end
+  end
+
+  # The number in the n bytes at *at*, its lowest byte first if *little*.
+  def number(at : Int32, n : Int32, little : Bool) : Int64
+    v = 0_i64
+    n.times { |i| v = v << 8 | byte(at + (little ? n - 1 - i : i)) }
+    v
+  end
+
   def frame(at : Int32) : Bool
     # A second frame header would add components sized for another picture.
     return false unless @comps.empty? && byte(at) == 8
     @height = word(at + 1)
     @width = word(at + 3)
     nc = byte(at + 5)
-    return false if @width == 0 || @height == 0 || nc < 1 || nc > 4 || @width > 8192 || @height > 8192
+    return false if @width == 0 || @height == 0 || nc < 1 || nc > 4 || @width.to_i64 * @height > PIXELS_MAX
     nc.times do |i|
       p = at + 6 + i * 3
       hv = byte(p + 1)
@@ -302,6 +342,15 @@ class Decoder
     return false if @comps.any? { |c| @hmax % c.h != 0 || @vmax % c.v != 0 }
     @mcux = (@width + 8 * @hmax - 1) // (8 * @hmax)
     @mcuy = (@height + 8 * @vmax - 1) // (8 * @vmax)
+    blocks = 0_i64
+    @comps.each do |c|
+      c.across = ((@width * c.h + @hmax - 1) // @hmax + 7) // 8
+      c.down = ((@height * c.v + @vmax - 1) // @vmax + 7) // 8
+      blocks += c.across.to_i64 * c.down
+    end
+    # A block takes two bits or more: a file too short for its picture is not worth the time
+    # and the memory of a whole one.
+    return false if blocks > @data.bytesize.to_i64 * 4
     @comps.each do |c|
       c.bw = @mcux * c.h
       c.bh = @mcuy * c.v
@@ -356,8 +405,11 @@ class Decoder
     ns.times do |i|
       cid = byte(at + 1 + i * 2)
       t = byte(at + 2 + i * 2)
-      c = @comps.find { |x| x.id == cid }
+      # Each component comes in one scan. A second one would take the time of the whole
+      # picture again, for ten bytes in the file.
+      c = @comps.find { |x| x.id == cid && !x.done }
       return -1 if c.nil?
+      c.done = true
       c.td = t >> 4
       c.ta = t & 15
       return -1 if c.td > 3 || c.ta > 3 || @dc[c.td].nil? || @ac[c.ta].nil?
@@ -368,12 +420,10 @@ class Decoder
     if ns == 1
       c = sc[0]
       # One component alone: its blocks in raster order over its own size.
-      bx = ((@width * c.h + @hmax - 1) // @hmax + 7) // 8
-      by = ((@height * c.v + @vmax - 1) // @vmax + 7) // 8
-      total = bx * by
+      total = c.across * c.down
       i = 0
       while i < total
-        return -1 unless block(r, c, (i % bx) * 8, (i // bx) * 8)
+        return -1 unless block(r, c, (i % c.across) * 8, (i // c.across) * 8)
         i += 1
         restart(r, sc) if @restart > 0 && i % @restart == 0 && i < total
       end
@@ -481,21 +531,19 @@ class Decoder
     @comps.map(&.id) != [0x52, 0x47, 0x42] # R, G, B
   end
 
-  # Every component at full size, then RGB.
+  # Every component at full size, then RGB, the way up it is meant to be seen.
   def picture : Picture
     w = @width
     h = @height
     full = @comps.map { |c| upsample(c) }
     dst = String.build(w * h * 4) do |io|
-      i = 0
-      n = w * h
       if full.size >= 3
         y = full[0]
         cb = full[1]
         cr = full[2]
         ycc = ycc?
         black = full[3]?
-        while i < n
+        each_seen do |i|
           if ycc
             yy = y[i].to_i32
             bx = cb[i].to_i32 - 128
@@ -520,21 +568,46 @@ class Decoder
           io.write_byte(g)
           io.write_byte(b)
           io.write_byte(255_u8)
-          i += 1
         end
       else
         g = full[0]
-        while i < n
+        each_seen do |i|
           v = g[i]
           io.write_byte(v)
           io.write_byte(v)
           io.write_byte(v)
           io.write_byte(255_u8)
-          i += 1
         end
       end
     end
-    Picture.new(w, h, dst)
+    @orientation > 4 ? Picture.new(h, w, dst) : Picture.new(w, h, dst)
+  end
+
+  # Where each pixel is in the stored picture, in the order they are seen: a phone held
+  # upright stores the photo on its side, and notes the orientation.
+  def each_seen(& : Int32 -> Nil) : Nil
+    w = @width
+    h = @height
+    n = w * h
+    # The place of the top left pixel, and the way from one to the next one right and down.
+    first, right, down = case @orientation
+                         when 2 then {w - 1, -1, w}
+                         when 3 then {n - 1, -1, -w}
+                         when 4 then {n - w, 1, -w}
+                         when 5 then {0, w, 1}
+                         when 6 then {n - w, -w, 1}
+                         when 7 then {n - 1, -w, -1}
+                         when 8 then {w - 1, w, -1}
+                         else        {0, 1, w}
+                         end
+    w, h = h, w if @orientation > 4
+    h.times do |y|
+      i = first + y * down
+      w.times do
+        yield i
+        i += right
+      end
+    end
   end
 
   def clamp(v : Int32) : UInt8

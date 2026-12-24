@@ -238,7 +238,7 @@ PROG =
 PROG_RGB = ""
 
 # Made to overflow: every block adds -2047 to the DC prediction (1024x1024,
-# no scan data), and every AC coefficient is -32767 * 65535 (16-bit table).
+# its scan data all zero), and every AC coefficient is -32767 * 65535 (16-bit table).
 DC_RUN =
   "ffd8ffdb004300ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" +
   "ffffffffffffffffffffffffffffffffffffffffffffffffc0000b080400040001011100ffc400140001000000000000" +
@@ -249,6 +249,10 @@ AC_HUGE =
   "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0000b0800100010" +
   "01011100ffc40014000100000000000000000000000000000000ffc4001410010000000000000000000000000000000f" +
   "ffda0008010100003f00"
+
+# EXIF data, as it stands in a file: the maker's name and orientation V.
+EXIF_BIG    = "457869660000" + "4d4d002a00000008" + "0002" + "010f0002000000044b494c00" + "0112000300000001000V0000" + "00000000"
+EXIF_LITTLE = "457869660000" + "49492a0008000000" + "0200" + "0f010200040000004b494c00" + "12010300010000000V000000" + "00000000"
 
 def main : Nil
   check("s420", 17, 11, S420, S420_RGB)
@@ -289,8 +293,82 @@ def main : Nil
     end
   end
   Image.from_jpeg(damaged)
-  expect(Image.from_jpeg(bytes(DC_RUN)).nil?, "a DC prediction past 11 bits")
+  expect(Image.from_jpeg(bytes(DC_RUN + "00" * 4096)).nil?, "a DC prediction past 11 bits")
   expect(Image.from_jpeg(bytes(AC_HUGE)).is_a?(Image), "coefficients past Int32 clamp")
+
+  # The time is in proportion to the file: a component is read once, and no picture is made
+  # that has more pixels than its file can hold.
+  expect(Image.from_jpeg(plain(1024, 1024, 4096)).is_a?(Image), "one colour, in two bits a block")
+  # Sampled 4x1 and 1x4, two components have half as many blocks as one alone.
+  odd = plain(1024, 1024, 2048, 1, "02014100021400", "0201000200")
+  expect(Image.from_jpeg(odd).is_a?(Image), "one colour, as few blocks as there can be")
+  expect(Image.from_jpeg(plain(4096, 4096, 4096)).nil?, "a file far too short for its size")
+  # Sampled 4x4, a picture one pixel wide is filled up to 32.
+  expect(Image.from_jpeg(plain(1, 4096, 128, 1, "04014400024400034400044400", "040100020003000400")).nil?, "a narrow one, too")
+  expect(Image.from_jpeg(plain(64, 64, 16, 2)).nil?, "a component in a second scan")
+  # Two components of the same id take turns, as libjpeg has it.
+  twins = S444.sub("011100021101031101", "011100011101011101").sub("010002110311003f00", "010001110111003f00")
+  same = Image.from_jpeg(bytes(twins))
+  expect(!a.nil? && !same.nil? && twins != S444 && all_same?(a, same), "components of the same id")
+  # Panoramas and long screenshots: any shape will do, up to as many pixels as std/png reads.
+  [{65_535, 8}, {8, 65_535}].each do |w, h|
+    long = Image.from_jpeg(plain(w, h, 2048))
+    expect(long.is_a?(Image) && {long.width, long.height} == {w, h}, "a picture of #{w} x #{h}")
+  end
+  expect(Image.from_jpeg(plain(65_535, 1366, 0) + "\0" * 360_000).nil?, "a picture of more pixels than that")
+
+  # test_exif: a photo stored on its side or mirrored comes out as it is meant to be seen.
+  # For each orientation, which corner of the stored picture ({0, 0} is its top left,
+  # {1, 0} its top right) is seen at the top left, the top right and the bottom left.
+  [
+    { {0, 0}, {1, 0}, {0, 1} }, { {1, 0}, {0, 0}, {1, 1} }, { {1, 1}, {0, 1}, {1, 0} }, { {0, 1}, {1, 1}, {0, 0} },
+    { {0, 0}, {0, 1}, {1, 0} }, { {0, 1}, {0, 0}, {1, 1} }, { {1, 1}, {1, 0}, {0, 1} }, { {1, 0}, {1, 1}, {0, 0} },
+  ].each_with_index do |c, k|
+    tl, tr, bl = c
+    [S444, GRAY].each do |hex|
+      stored = Image.from_jpeg(bytes(hex))
+      [EXIF_BIG, EXIF_LITTLE].each do |exif|
+        seen = with_exif(hex, exif.sub("V", (k + 1).to_s))
+        next expect(false, "orientation #{k + 1}: read") if stored.nil? || seen.nil?
+        w = stored.width
+        h = stored.height
+        expect_eq({seen.width, seen.height}, k < 4 ? {w, h} : {h, w}, "orientation #{k + 1}: size")
+        seen.height.times do |y|
+          seen.width.times do |x|
+            at = {tl[0] * (w - 1) + x * (tr[0] - tl[0]) + y * (bl[0] - tl[0]), tl[1] * (h - 1) + x * (tr[1] - tl[1]) + y * (bl[1] - tl[1])}
+            expect_eq(seen.pixel(x, y), stored.pixel(at[0], at[1]), "orientation #{k + 1}: pixel #{x}, #{y}")
+          end
+        end
+      end
+    end
+  end
+  # EXIF data that is damaged, or says nothing of use, leaves the picture as it is stored.
+  exif = EXIF_BIG.sub("V", "6")
+  {
+    "no such orientation"      => exif.sub("00060000", "00090000"),
+    "orientation 0"            => exif.sub("00060000", "00000000"),
+    "a number of another type" => exif.sub("01120003", "01120004"),
+    "two numbers"              => exif.sub("0112000300000001", "0112000300000002"),
+    "no byte order"            => exif.sub("4d4d", "4d00").sub("002a", "2a00"),
+    "the other byte order"     => exif.sub("4d4d", "4949"),
+    "a directory far outside"  => exif.sub("00000008", "ffffffff"),
+    "a directory just outside" => exif.sub("00000008", "00000027"),
+    "a directory at the end"   => exif.sub("00000008", "00000026"),
+    "more tags than there are" => exif.sub("00080002", "0008ffff").sub("01120003", "01130003"),
+    "another name"             => exif.sub("45786966", "68747470"),
+  }.each do |what, segment|
+    seen = with_exif(S444, segment)
+    expect(segment != exif && !a.nil? && !seen.nil? && all_same?(a, seen), "EXIF data with #{what}")
+  end
+  # Cut before the end of the tag, whatever comes behind it.
+  45.times do |n|
+    seen = with_exif(S444, exif[0, n * 2])
+    expect(!a.nil? && !seen.nil? && (n < 40 ? all_same?(a, seen) : seen.width == 8), "EXIF data cut after #{n} bytes")
+  end
+  # The first data that has an orientation counts.
+  first = bytes("ffd8" + segment(exif.sub("01120003", "01130003")) + segment(exif) + segment(EXIF_BIG.sub("V", "1")) + S444[4, S444.size])
+  twice = Image.from_jpeg(first)
+  expect(!twice.nil? && twice.width == 8, "the first EXIF data with an orientation")
 
   # Random cuts, insertions and byte changes must never panic. A run of 100k
   # found reads past a cut segment, a second frame header and 3:2 sampling.
@@ -313,6 +391,24 @@ def main : Nil
   expect(got.is_a?(Image) && got.width == 17, "a jpeg read on another thread")
   {% end %}
   puts "jpeg_test ok"
+end
+
+# The JPEG with this EXIF data, read.
+def with_exif(jpeg_hex : String, exif_hex : String) : Image?
+  Image.from_jpeg(bytes("ffd8" + segment(exif_hex) + jpeg_hex[4, jpeg_hex.size]))
+end
+
+def segment(exif_hex : String) : String
+  "ffe1" + (exif_hex.size // 2 + 2).to_s(16).rjust(4, '0') + exif_hex
+end
+
+# A grey JPEG of w x h, all of one colour: each block takes two bits of the n zero bytes in
+# each of its scans. *comps* and *header* are its components, in the frame and in a scan.
+def plain(w : Int32, h : Int32, n : Int32, scans : Int32 = 1, comps : String = "01011100", header : String = "010100") : String
+  bytes("ffd8ffdb004300" + "01" * 64 + "ffc0" + (comps.size // 2 + 7).to_s(16).rjust(4, '0') + "08" +
+        h.to_s(16).rjust(4, '0') + w.to_s(16).rjust(4, '0') + comps +
+        "ffc4001400" + "01" + "00" * 16 + "ffc4001410" + "01" + "00" * 16 +
+        ("ffda" + (header.size // 2 + 5).to_s(16).rjust(4, '0') + header + "003f00" + "00" * n) * scans + "ffd9")
 end
 
 # src with n FF bytes put before each restart marker of its scan, and the last cut bytes

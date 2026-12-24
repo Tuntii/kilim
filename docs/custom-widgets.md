@@ -65,6 +65,8 @@ it, in logical pixels.
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
 | `palette` | The window's colours: see [Theming](theming.md). |
 
+`draw` may return early: a clip or layer that is still open then ends with it.
+
 `Color.new(r, g, b, a = 255)` makes a colour, but prefer the palette's, so the
 widget follows light and dark.
 
@@ -93,7 +95,9 @@ end
 - A path is rendered in software at the device's pixels and kept as an image, one
   per colour and quarter-pixel offset: build it once (a constant) and move it with
   x, y, and moving it by whole pixels renders nothing again. Paths change shape
-  freely too; each new shape is one more render.
+  freely too; each new shape is one more render. Past four million pixels, as a chart
+  across a 4K window has, only the parts that show are rendered. More than a million
+  pixels wide or high, a path is not drawn.
 
 ## Changing state
 

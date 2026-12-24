@@ -1,0 +1,39 @@
+# What a canvas keeps of the texts it measured and drew: bounded by how many there are and
+# by how long they are.
+
+module test/text_cache_test
+
+import kilim/testing::*
+import kilim/text_cache::{TextCache, TEXT_BYTES}
+
+def main : Nil
+  gone = [] of Int32
+  c = TextCache(Tuple(String, Int32), Int32).new(3)
+  3.times { |i| c.put({"t#{i}", 0}, 2, i) { |v| gone << v } }
+  expect_eq c[{"t0", 0}], 0, "a kept one is found"
+  c.put({"t3", 0}, 2, 3) { |v| gone << v }
+  expect_eq gone, [1], "past the count the one used least lately goes"
+  expect c[{"t1", 0}].nil?, "and is no longer found"
+
+  # A field with 20,000 characters: each letter typed measures another text as long.
+  c = TextCache(Tuple(String, Int32), Int32).new(4096)
+  gone.clear
+  600.times { |i| c.put({"long#{i}", 0}, 20_000, i) { |v| gone << v } }
+  expect c.bytes <= TEXT_BYTES, "#{c.bytes} bytes of text are kept"
+  expect_eq gone.size, 600 - TEXT_BYTES // 20_000, "the others were given back"
+  expect_eq c[{"long599", 0}], 599, "the last one is there"
+
+  # One longer than all that is kept, alone, until the next.
+  c.put({"huge", 0}, TEXT_BYTES * 2, 7) { |_| nil }
+  expect_eq c[{"huge", 0}], 7, "a very long one can be used"
+  c.put({"next", 0}, 4, 8) { |_| nil }
+  expect c[{"huge", 0}].nil?, "and goes with the next one"
+  expect_eq c.bytes, 4, "what is left is counted"
+
+  gone.clear
+  c.clear { |v| gone << v }
+  expect_eq({gone, c.bytes, c.size}, {[8], 0, 0}, "clear gives all back")
+  puts "text_cache_test: ok"
+end
+
+main

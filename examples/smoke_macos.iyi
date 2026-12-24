@@ -30,6 +30,7 @@ import kilim/canvas::{Color, Font, Face}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -186,6 +187,9 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == win.canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{win.canvas.measure("Merhaba")}") unless broken == win.canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == win.canvas.measure("Merhaba")
   fail("the hint is #{hint.bounds.h} high, expected two lines (#{2 * title.bounds.h})") unless hint.bounds.h >= 2 * title.bounds.h
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
 
@@ -645,6 +649,12 @@ def main : Int32
   ink = CgCanvas.new
   ink.resize(240, 120)
   wrong = ink_off(ink) do |paint|
+    ink.begin_frame
+    paint.call
+    ink.end_frame
+    ink.pixels
+  end
+  wrong ||= images_off(ink) do |paint|
     ink.begin_frame
     paint.call
     ink.end_frame

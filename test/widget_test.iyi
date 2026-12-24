@@ -1,10 +1,16 @@
-# Widget tree: invalidate reaches the root, hit finds the deepest child.
+# Widget tree: invalidate reaches the root, hit finds the deepest child, and what a draw that
+# returns early leaves open ends with its widget.
 
 module test/widget_test
 
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
+import kilim/box::*
+import kilim/label::{Label}
+import kilim/scroll::{Scroll}
+import kilim/ui::{Ui}
+import kilim/display_list::{DisplayList}
 import kilim/testing::*
 
 class DummyWidget < Widget
@@ -30,6 +36,32 @@ class DummyWidget < Widget
   end
 
   @kids = [] of Widget
+end
+
+# Opens clips (c) and layers (o), and ends them only if it does not leave early.
+class Leaver < DummyWidget
+  def initialize(@opens : String, @early : Bool)
+    super(40, 20)
+  end
+
+  def draw(c : Canvas) : Nil
+    @opens.each_char { |k| k == 'c' ? c.push_clip(bounds) : c.push_opacity(0.5_f32) }
+    super
+    return if @early
+    @opens.reverse.each_char { |k| k == 'c' ? c.pop_clip : c.pop_opacity }
+  end
+end
+
+# What a window draws of it, in a scroll and faded by its style too, and of what comes after.
+def drawn(opens : String, early : Bool) : Array(String)
+  inside = Leaver.new(opens, early)
+  faded = Leaver.new(opens, early)
+  faded.style = "opacity: 0.25"
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [Scroll.new(inside), faded, Label.new("after")] of Widget), rc, MemoryClipboard.new)
+  ui.resize(100_f32, 200_f32)
+  ui.frame
+  rc.calls
 end
 
 def main : Int32
@@ -59,6 +91,37 @@ def main : Int32
   expect_eq rc.calls[0], "fill 0.0,0.0,40.0,20.0", "call record"
   expect !Sizing.fit.mode.fixed?, "Sizing.fit"
   expect_eq Sizing.fill.value, 1_f32, "fill weight 1"
+
+  # test_draw_returns_early
+  ["c", "o", "co", "oc", "ccoo", "ococ"].each do |opens|
+    calls = drawn(opens, true)
+    expect_eq calls, drawn(opens, false), "a widget that leaves #{opens} open is drawn as one that ends them"
+    expect calls.last.ends_with?(",after"), "and what comes after it is in none of them (#{calls.last})"
+  end
+
+  # test_ends_in_another_order: a canvas needs each end to be the one of what was opened last.
+  dl = DisplayList.new(rc)
+  all = Rect.new(0, 0, 100, 100)
+  inner = Rect.new(10, 10, 20, 20)
+  black = Color.new(0_u8, 0_u8, 0_u8)
+  dl.begin(all)
+  dl.push_opacity(0.5_f32)
+  dl.push_clip(inner)
+  dl.fill_rect(inner, black)
+  dl.pop_opacity
+  dl.push_clip(inner)
+  dl.push_opacity(0.25_f32)
+  dl.fill_rect(inner, black)
+  dl.pop_clip
+  # Nothing is open any more.
+  dl.pop_opacity
+  dl.pop_clip
+  dl.fill_rect(all, black)
+  rc.calls.clear
+  dl.replay(rc, Rect.new(0, 0, 50, 50), true)
+  names = rc.calls.map { |s| s.split(' ').first }
+  expect_eq names, ["clip", "clip", "fade", "clip", "fill", "unclip", "unfade", "unclip",
+                    "clip", "clip", "fade", "fill", "unfade", "unclip", "unclip", "fill", "unclip"], "each ends what is open in it"
   puts "widget ok"
   0
 end

@@ -1,12 +1,30 @@
 # The native images (textures, bitmaps, surfaces) a backend made from Images.
 
-@[Unsafe("holds the native handles each backend made from an image")]
+@[Unsafe("holds the native handles each backend made from an image, and halves it by whole pixels")]
 module kilim/image_cache
 
 import kilim/image::{Image}
 
+# A native image and its size in pixels.
+struct Native
+  getter w : Int32
+  getter h : Int32
+  getter handle : Void*
+
+  def initialize(@w : Int32, @h : Int32, @handle : Void*)
+  end
+
+  def bytes : Int64
+    @w.to_i64 * @h * 4
+  end
+end
+
+# Every other byte of a pixel: two channels, each with room for the sum of four.
+PAIR = 0x00ff00ff_u32
+
 # Native images (textures, bitmaps, surfaces) a backend made, by the image
-# they were made from. An entry keeps its Image, so the object_id it is filed
+# they were made from, which has one for each size it is drawn from
+# (Canvas#copy_size). An entry keeps its Image, so the object_id it is filed
 # under cannot be reused by a new image while it is cached. Past size_max
 # images or bytes_max bytes, the images used least lately are dropped: a
 # screen that shows more than fits then reuploads only what scrolled back,
@@ -17,49 +35,49 @@ pub class ImageCache
   getter bytes : Int64 = 0_i64
 
   def initialize(@size_max : Int32 = 1024, @bytes_max : Int64 = 192_000_000_i64)
-    @entries = {} of UInt64 => Tuple(Image, Void*)
+    @entries = {} of UInt64 => Tuple(Image, Array(Native))
   end
 
-  # A hit moves the image to the end: the hash keeps insertion order, so its
-  # first entry is the one used least lately.
-  pub def [](img : Image) : Void*?
+  # img's native image of w x h pixels. A hit moves img to the end: the hash
+  # keeps insertion order, so its first entry is the one used least lately.
+  pub def [](img : Image, w : Int32 = img.width, h : Int32 = img.height) : Void*?
     if e = @entries.delete(img.object_id)
       @entries[img.object_id] = e
-      return e[1]
+      e[1].each { |n| return n.handle if n.w == w && n.h == h }
     end
     nil
   end
 
-  # Files *native* under *img*, first handing the least lately used to
-  # *drop*, which releases them, until it fits.
-  pub def put(img : Image, native : Void*, &drop : Void* -> Nil) : Nil
-    delete(img) { |v| drop.call(v) }
-    add = cost(img)
-    while !@entries.empty? && (@entries.size >= @size_max || @bytes + add > @bytes_max)
-      oldest = 0_u64
-      @entries.each_key do |key|
-        oldest = key
+  # Files *native*, w x h pixels, under *img*, first handing those of the
+  # images used least lately to *drop*, which releases them, until it fits.
+  pub def put(img : Image, native : Void*, w : Int32 = img.width, h : Int32 = img.height, &drop : Void* -> Nil) : Nil
+    n = Native.new(w, h, native)
+    e = @entries.delete(img.object_id) || {img, [] of Native}
+    while !@entries.empty? && (@entries.size >= @size_max || @bytes + n.bytes > @bytes_max)
+      oldest = img
+      @entries.each_value do |o|
+        oldest = o[0]
         break
       end
-      if e = @entries.delete(oldest)
-        @bytes -= cost(e[0])
-        drop.call(e[1])
-      end
+      delete(oldest) { |v| drop.call(v) }
     end
-    @entries[img.object_id] = {img, native}
-    @bytes += add
+    e[1] << n
+    @entries[img.object_id] = e
+    @bytes += n.bytes
   end
 
-  # Hands img's native image, if there is one, to *drop* and files it no more.
+  # Hands img's native images to *drop* and files them no more.
   pub def delete(img : Image, &drop : Void* -> Nil) : Nil
     if e = @entries.delete(img.object_id)
-      @bytes -= cost(e[0])
-      drop.call(e[1])
+      e[1].each do |n|
+        @bytes -= n.bytes
+        drop.call(n.handle)
+      end
     end
   end
 
   pub def clear(&drop : Void* -> Nil) : Nil
-    @entries.each_value { |e| drop.call(e[1]) }
+    @entries.each_value { |e| e[1].each { |n| drop.call(n.handle) } }
     @entries.clear
     @bytes = 0_i64
   end
@@ -68,9 +86,59 @@ pub class ImageCache
     @entries.size
   end
 
-  def cost(img : Image) : Int64
-    img.width.to_i64 * img.height.to_i64 * 4
+  # img at w x h pixels: halved as often as that goes, which is all that a size from
+  # Canvas#copy_size takes.
+  def self.copy(img : Image, w : Int32, h : Int32) : Image
+    loop do
+      wide = img.width > 1 && img.width - img.width // 2 >= w
+      high = img.height > 1 && img.height - img.height // 2 >= h
+      return img.scaled(w, h) unless wide || high
+      img = half(img, wide, high)
+    end
   end
 
-  @entries : Hash(UInt64, Tuple(Image, Void*))
+  # img with its width, its height or both halved, rounded up: each pixel is the mean of
+  # the two or four it covers. The first draw of a large photo waits for this, and
+  # `scaled` takes ten times as long.
+  def self.half(img : Image, wide : Bool, high : Bool) : Image
+    w = wide ? img.width - img.width // 2 : img.width
+    h = high ? img.height - img.height // 2 : img.height
+    from = img.bgra.to_unsafe.as(UInt32*)
+    bytes = String.new(w * h * 4) do |buf|
+      to = buf.as(UInt32*)
+      h.times do |y|
+        top = from + (high ? y * 2 : y).to_i64 * img.width
+        low = high && y * 2 + 1 < img.height ? top + img.width : top
+        # Without checks in these loops the compiler takes several pixels at a time.
+        x = 0
+        if wide
+          pairs = img.width // 2
+          while x < pairs
+            to[x] = mean(top[0], top[1], low[0], low[1])
+            top += 2
+            low += 2
+            x = x &+ 1
+          end
+          to[x] = mean(top[0], top[0], low[0], low[0]) if x < w
+        else
+          while x < w
+            to[x] = mean(top[x], top[x], low[x], low[x])
+            x = x &+ 1
+          end
+        end
+        to += w
+      end
+      nil
+    end
+    Image.new(w, h, bytes)
+  end
+
+  # The mean of four pixels: blue and red, then green and alpha.
+  def self.mean(a : UInt32, b : UInt32, c : UInt32, d : UInt32) : UInt32
+    br = (a & PAIR) &+ (b & PAIR) &+ (c & PAIR) &+ (d & PAIR) &+ 0x00020002_u32
+    ga = (a >> 8 & PAIR) &+ (b >> 8 & PAIR) &+ (c >> 8 & PAIR) &+ (d >> 8 & PAIR) &+ 0x00020002_u32
+    (br >> 2 & PAIR) | (ga >> 2 & PAIR) << 8
+  end
+
+  @entries : Hash(UInt64, Tuple(Image, Array(Native)))
 end
