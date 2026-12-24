@@ -44,6 +44,19 @@ PAD = 12_f32
 WM_SYSKEYUP   = 0x0105_u32
 WM_SYSCOMMAND = 0x0112_u32
 
+# As an app may declare it, with a GUID type of its own: kilim must not declare it as well.
+@[Link("ole32")]
+lib LibSmokeCom
+  struct Guid
+    a : UInt32
+    b : UInt16
+    c : UInt16
+    d : StaticArray(UInt8, 8)
+  end
+
+  fun CoCreateInstance(clsid : Guid*, outer : Void*, context : UInt32, iid : Guid*, obj : Void**) : Int32
+end
+
 class Counter
   property n = 0
 end
