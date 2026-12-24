@@ -428,6 +428,40 @@ def main : Int32
   ui.dispatch MouseDown.new(297_f32, scroll.bounds.y + 5, MouseButton::Left)
   expect ui.captured == scroll && ui.focused == field, "typing goes on after a scroll by its thumb"
 
+  # test_a_scroll_in_a_scroll: the page brings into view what the inner one shows of it.
+  first = Textbox.new("first")
+  second = Textbox.new("second")
+  inner_col = Box.new(Axis::Column, [first, tall, tall, tall, tall, second] of Widget)
+  inner = Scroll.new(inner_col)
+  inner.sizing = Sizing.fixed(100_f32)
+  search = Textbox.new("search")
+  body = Box.new(Axis::Column, [search] of Widget)
+  15.times { body.add(tall) }
+  body.add(inner)
+  5.times { body.add(tall) }
+  page = Scroll.new(body)
+  ui = Ui.new(page, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.focus(search)
+  seen = ->(w : Widget) { w.bounds.y >= 0 && w.bounds.y + w.bounds.h <= 200 && w.bounds.y >= inner.bounds.y && w.bounds.y + w.bounds.h <= inner.bounds.y + 100 }
+  [first, second].each do |w|
+    ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+    ui.frame
+    expect ui.focused == w && seen.call(w), "Tab shows it, at #{w.bounds.y}"
+  end
+  # One that has no place yet.
+  ui.focus(search)
+  page.reveal(search.bounds)
+  ui.frame
+  expect_eq page.offset, 0_f32, "back at the top"
+  added = tall
+  inner_col.add(added)
+  added.reveal
+  ui.frame
+  expect seen.call(added), "a new line shows as well, at #{added.bounds.y}"
+  expect !ui.frame, "and it is settled"
+
   puts "scroll_test OK"
   0
 end
