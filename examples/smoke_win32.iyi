@@ -376,6 +376,21 @@ def small_pictures : Nil
   puts "picture of a minimized window: ok"
 end
 
+# A maximized window comes back maximized, whether it was hidden, minimized or both.
+def still_maximized : Nil
+  w = Window.new("smoke maximized", 200, 100, Label.new("maximized"))
+  LibWin.ShowWindow(w.handle, 3) # SW_MAXIMIZE
+  big = w.ui.surface
+  [[SW_HIDE], [SW_MINIMIZE], [SW_MINIMIZE, SW_HIDE]].each do |gone|
+    gone.each { |cmd| LibWin.ShowWindow(w.handle, cmd) }
+    w.show
+    s = w.ui.surface
+    fail("a maximized window came back at #{s.w} x #{s.h}, not #{big.w} x #{big.h}") unless w.visible? && s == big
+  end
+  w.close
+  puts "maximized window hidden and shown: ok"
+end
+
 # The caret goes with the keyboard and comes back lit.
 def caret_with_keyboard : Nil
   field = Textbox.new
@@ -1064,6 +1079,7 @@ def main : Int32
 
   moving_window
   small_pictures
+  still_maximized
   caret_with_keyboard
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,

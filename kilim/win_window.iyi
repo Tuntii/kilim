@@ -184,7 +184,8 @@ pub class WinWindow
   # Shows the window (restored if it was minimized). Its first frame is drawn from the
   # WM_PAINT this sends.
   pub def show : Nil
-    LibWin.ShowWindow(@handle, SW_SHOWNORMAL)
+    # SW_SHOW, or SW_RESTORE for a minimized one. SW_SHOWNORMAL makes a maximized window small.
+    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? 5 : 9)
   end
 
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
