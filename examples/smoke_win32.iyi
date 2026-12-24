@@ -445,9 +445,21 @@ def main : Int32
 
   saved = win.ui.clipboard.get
   clip = "Merhaba şöğüt 😀"
-  win.ui.clipboard.set(clip)
+  # Another program has the clipboard open for a moment, as clipboard managers do.
+  copied = false
+  group do |g|
+    g.spawn(unit: :new) do
+      LibWin.OpenClipboard(null)
+      LibWin.Sleep(30_u32)
+      LibWin.CloseClipboard
+      nil
+    end
+    LibWin.Sleep(10_u32)
+    copied = win.ui.clipboard.set(clip)
+  end
   got = win.ui.clipboard.get
   win.ui.clipboard.set(saved) unless saved.empty?
+  fail("nothing was copied while another program had the clipboard open") unless copied
   fail("clipboard round trip gave #{got.inspect}") unless got == clip
 
   # Lost GPU device: the frame is dropped, the window target released, and the

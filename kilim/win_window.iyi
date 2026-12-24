@@ -711,9 +711,19 @@ pub class WinClipboard < Clipboard
   # The owner window: with no owner, SetClipboardData fails after EmptyClipboard.
   property hwnd : Void* = Pointer(Void).new(0_u64)
 
-  # Empty when the clipboard holds no text or another program has it open.
+  # One program at a time has the clipboard open, and clipboard managers and remote desktops
+  # open it for a moment after each change.
+  def open? : Bool
+    10.times do
+      return true if LibWin.OpenClipboard(@hwnd) != 0
+      LibWin.Sleep(10_u32)
+    end
+    false
+  end
+
+  # Empty when the clipboard holds no text or another program keeps it open.
   pub def get : String
-    return "" if LibWin.OpenClipboard(@hwnd) == 0
+    return "" unless open?
     s = ""
     mem = LibWin.GetClipboardData(CF_UNICODETEXT)
     if mem.address != 0
@@ -739,7 +749,7 @@ pub class WinClipboard < Clipboard
     dst = p.as(UInt16*)
     w.each_with_index { |u, i| dst[i] = u }
     LibWin.GlobalUnlock(mem)
-    if LibWin.OpenClipboard(@hwnd) == 0
+    unless open?
       LibWin.GlobalFree(mem)
       return false
     end
