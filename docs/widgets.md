@@ -322,12 +322,19 @@ scrollbar. See [Layout](layout.md#scrolling).
 settings = Kilim.tabs(["General", "Appearance"], [general_page, appearance_page] of Kilim::Widget::Widget,
   on_change: ->(i : Int32) { remember_tab(i); nil })
 settings.selected = 1   # does not call on_change
+settings.add("Keys", keys_page)
+settings.rename(0, "General (2)")
+settings.remove(1)
 ```
 
 A click on a tab shows its page; with the focus on the tab bar, Left and Right
 switch, Home and End go to the first and last. Only the page in view is in the
 widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
+
+`add(title, page)`, `insert(i, title, page)`, `remove(i)` and `rename(i, title)` change
+the pages later. The page in view stays; when it is the one removed, the next one comes.
+None of them calls `on_change`: read `selected` after a `remove`.
 
 <!-- shot: tabs | Settings in three tabs, the first one shown -->
 

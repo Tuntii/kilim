@@ -1,0 +1,73 @@
+# Tabs: pages added, removed and renamed while the window is open.
+
+module test/tabs_edit_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/tabs::{Tabs}
+import kilim/testing::*
+
+def shown(t : Tabs) : Ui
+  ui = Ui.new(t, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(400_f32, 200_f32)
+  ui.frame
+  ui
+end
+
+def main : Int32
+  told = [] of Int32
+  # test_add_and_insert_keep_the_page_in_view
+  names = ["One", "Two"]
+  one = Textbox.new
+  two = Textbox.new
+  t = Tabs.new(names, [one, two] of Widget, 1, ->(i : Int32) { told << i; nil })
+  ui = shown(t)
+  ui.focus(two)
+  t.add("Three", Button.new("3"))
+  t.insert(0, "Zero", Button.new("0"))
+  ui.frame
+  expect_eq t.titles, ["Zero", "One", "Two", "Three"], "in their places"
+  expect_eq({t.selected, t.children}, {2, [two] of Widget}, "the page in view stays")
+  expect ui.focused == two, "and its field keeps the focus"
+  expect_eq names, ["One", "Two"], "the app's own array is left alone"
+  expect t.tab_rect(3).x > t.tab_rect(2).x, "a new title has a place"
+
+  # test_remove
+  t.remove(0)
+  expect_eq({t.selected, t.children}, {1, [two] of Widget}, "one before it is taken out")
+  t.remove(1)
+  ui.frame
+  expect_eq({t.selected, t.titles[t.selected]}, {1, "Three"}, "the page in view: the next one comes")
+  expect two.parent.nil? && ui.focused.nil?, "it is let go, and the focus with it"
+  t.remove(1)
+  expect_eq({t.selected, t.children}, {0, [one] of Widget}, "the last one: the one before it")
+  [5, -1].each { |i| t.remove(i) }
+  expect_eq t.titles, ["One"], "no such page"
+  t.remove(0)
+  ui.frame
+  expect_eq({t.titles.size, t.children.size, t.selected}, {0, 0, 0}, "none is left")
+  t.add("New", two)
+  ui.frame
+  expect_eq t.children, [two] of Widget, "the first one is in view"
+  expect told.empty?, "on_change is for the user's changes"
+
+  # test_rename
+  w = t.tab_rect(0).w
+  t.rename(0, "New (3)")
+  t.rename(7, "x")
+  ui.frame
+  expect_eq({t.titles, t.tab_rect(0).w}, {["New (3)"], w + 32}, "the title and its width")
+
+  # test_a_click_before_the_next_frame
+  t.add("More", one)
+  t.remove(0)
+  ui.dispatch MouseDown.new(5_f32, 5_f32, MouseButton::Left)
+  expect_eq t.selected, 0, "finds the pages as they are"
+  puts "tabs_edit_test OK"
+  0
+end
+
+exit main
