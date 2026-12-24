@@ -54,6 +54,16 @@ def main : Int32
   expect_eq black.mix(white, 0.5_f32), Color.new(128_u8, 128_u8, 128_u8), "halfway"
   expect_eq black.mix(white, 7_f32), white, "mix clamps t"
   expect_eq black.mix(white, 0_f32 / 0_f32), black, "a share that is no number is none"
+  red = Color.new(255_u8, 0_u8, 0_u8)
+  clear = Color.new(0_u8, 0_u8, 0_u8, 0_u8)
+  expect_eq red.mix(clear, 0.8_f32), Color.new(255_u8, 0_u8, 0_u8, 51_u8), "to transparent: the colour, fainter"
+  expect_eq clear.mix(red, 0.2_f32), Color.new(255_u8, 0_u8, 0_u8, 51_u8), "and from it"
+  expect_eq red.mix(Color.new(0_u8, 0_u8, 255_u8, 85_u8), 0.5_f32), Color.new(191_u8, 0_u8, 64_u8, 170_u8), "one at a third of 255 counts a third"
+  expect_eq clear.mix(clear, 0.5_f32), clear, "nothing and nothing"
+  [clear, Color.new(9_u8, 8_u8, 7_u8, 0_u8), Color.new(9_u8, 8_u8, 7_u8, 1_u8)].each do |c|
+    expect_eq c.mix(red, 0_f32), c, "no way to go is the colour itself"
+    expect_eq red.mix(c, 1_f32), c, "all the way the other"
+  end
   expect_eq Palette.light.with_radius(0_f32).radius, 0_f32, "with_radius"
   expect_eq Palette.light.with_radius(0_f32).accent, Palette.light.accent, "with_radius keeps the colours"
 

@@ -61,6 +61,15 @@ def main : Int32
   expect_eq pad.values[3].number(Vars.new), 8_f32, "0 8 -> left is 8"
   expect s.rules.map { |r| r.order } == [0, 1, 2, 3, 4, 5], "rules in source order"
 
+  # test_byte_order_mark
+  mark = "\uFEFF"
+  expect_eq sheet(mark + SAMPLE).rules.size, 6, "a mark before a comment, a rule or a variable"
+  expect_eq sheet("#{mark}button { gap: 1 }").rules[0].selector.parts[0].type, "button", "is not in the type's name"
+  expect_eq sheet("#{mark}size = 1\nbutton\n  gap size\n").vars[0].name, "size", "nor in the variable's"
+  expect_eq sheet(mark).rules.size, 0, "nor a rule"
+  r = Stylesheet.parse("#{mark}buton { gap: 1 }")
+  expect r.is_a?(StyleError) && r.line == 1 && r.col == 1 && r.message == "unknown type 'buton'", "nor counted in a mistake's place"
+
   # test_vars
   expect_eq s.vars.size, 3, "three variables"
   expect_eq s.vars[0].name, "brand", "name without --"

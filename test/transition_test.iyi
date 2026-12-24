@@ -51,6 +51,23 @@ def main : Int32
   black = Color.new(0_u8, 0_u8, 0_u8)
   white = Color.new(255_u8, 255_u8, 255_u8)
 
+  # test_a_background_appears_in_its_own_colour
+  btn = Button.new("Go")
+  ui = make(btn, Box.new(Axis::Column, [btn] of Widget))
+  ui.stylesheet = sheet("button { background: transparent; transition: background 100ms } button:hover { background: #eef2ff }")
+  ui.frame
+  ui.dispatch(MouseMove.new(5_f32, 5_f32))
+  ui.frame
+  last = 0_u8
+  [5, 20, 50, 80].each do |ms|
+    ui.now_ms = ms.to_i64
+    ui.frame
+    b = btn.style.background
+    expect b.r == 0xee_u8 && b.g == 0xf2_u8 && b.b == 0xff_u8, "at #{ms} ms #{b.r}, #{b.g}, #{b.b}"
+    expect b.a > last && b.a < 255_u8, "at #{ms} ms more of it"
+    last = b.a
+  end
+
   # test_hover_eases_in
   btn = Button.new("Go")
   root = Box.new(Axis::Column, [btn] of Widget)

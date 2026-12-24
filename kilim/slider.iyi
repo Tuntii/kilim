@@ -82,18 +82,15 @@ pub class Slider < Widget
     h = part_size(tr.height, SLIDER_TRACK_H)
     k = part_radius(tr.radius, h / 2)
     track = Rect.new(bounds.x + tw / 2, bounds.y + (bounds.h - h) / 2, bounds.w - tw, h)
-    tr.faded(c) { tr.paint_background(c, track, k) }
+    tr.faded(c) { tr.paint_box(c, track, k) }
     fl = part_style("fill")
-    fl.faded(c) { fl.paint_background(c, Rect.new(track.x, track.y, track.w * fraction, track.h), part_radius(fl.radius, k)) }
+    fl.faded(c) { fl.paint_box(c, Rect.new(track.x, track.y, track.w * fraction, track.h), part_radius(fl.radius, k)) }
     th = part_style("thumb")
     t = thumb_rect
     # The radius rounds the thumb, up to a circle.
     r = part_radius(th.radius, t.w)
     r = t.w if r > t.w
-    th.faded(c) do
-      th.paint_background(c, t, r)
-      draw_border(c, t, r, th.border_color, th)
-    end
+    th.faded(c) { th.paint_box(c, t, r) }
   end
 
   pub def handle(e : Event, ui : Context) : Bool

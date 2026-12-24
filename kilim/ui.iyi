@@ -262,9 +262,14 @@ pub class Ui < Context
   def resolve_styles : Nil
     return unless styles_pending?
     changed = false
+    @styler.popup = @overlay
     layers { |w| changed = @styler.resolve(w) || changed }
     @paint_pending = true if changed
     start_transitions
+    {% unless flag?(:release) %}
+      # Once the window runs: the app may set the sheet that defines them after this.
+      after(1) { @styler.tell_unknown } if @styler.untold?
+    {% end %}
   end
 
   def styles_pending? : Bool
@@ -290,6 +295,8 @@ pub class Ui < Context
   def restyle_all : Nil
     stop_transitions
     layers { |w| @styler.stale_all(w) }
+    # The window itself and widgets that draw with `c.palette` follow the sheet too.
+    @list.palette = @canvas.palette = @styler.sheet_palette
     @paint_pending = true
   end
 
@@ -502,14 +509,13 @@ pub class Ui < Context
     true
   end
 
-  # The colours the window draws in (light unless set). Setting another repaints it all.
+  # The colours the window draws in (light unless set), as set: without what the app's
+  # sheet changes of them. Setting another repaints it all.
   pub def palette : Palette
-    @list.palette
+    @styler.palette
   end
 
   pub def palette=(p : Palette) : Nil
-    @list.palette = p
-    @canvas.palette = p
     @styler.palette = p
     restyle_all
     repaint_all

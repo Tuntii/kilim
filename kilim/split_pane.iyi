@@ -47,7 +47,7 @@ class DividerBody(T) < Divider
       p = part_style(part)
       h = Math.min(part_size(p.height, b.h), b.h)
       r = Rect.new(b.x + (b.w - p.width) / 2, b.y + (b.h - h) / 2, p.width, h)
-      p.faded(c) { p.paint_background(c, r, part_radius(p.radius, 0_f32)) }
+      p.faded(c) { p.paint_box(c, r, part_radius(p.radius, 0_f32)) }
     end
   end
 

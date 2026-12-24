@@ -170,7 +170,7 @@ pub abstract class Widget
     return unless t = scroll_thumb(offset, view, total)
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      sb.faded(c) { sb.paint_background(c, t, part_radius(sb.radius, t.w / 2)) }
+      sb.faded(c) { sb.paint_box(c, t, part_radius(sb.radius, t.w / 2)) }
     else
       c.fill_round_rect(t, t.w / 2, c.palette.scrollbar)
     end
@@ -362,7 +362,8 @@ pub abstract class Widget
   end
 
   # This widget's own declarations, as in CSS's style="...". A mistake in them is a
-  # mistake in the program: it prints where and exits (Kilim.css does the same).
+  # mistake in the program: it prints where and exits (Kilim.css does the same). Only a
+  # variable that nobody defines is told of when the window runs, and the program goes on.
   pub def style=(text : String) : Nil
     r = parse_inline(text)
     if r.is_a?(StyleError)

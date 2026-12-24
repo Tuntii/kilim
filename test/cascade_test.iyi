@@ -64,10 +64,21 @@ def sheet(text : String) : Stylesheet
   r
 end
 
+# How a button looks under an app's sheet, over a default one.
+def styled(app : String, base : String = "", palette : Palette = Palette.light) : Style
+  st = Styler.new(sheet(base))
+  st.sheet = sheet(app)
+  st.palette = palette
+  b = TButton.new("b")
+  st.resolve(TColumn.new([b] of Widget))
+  b.style
+end
+
 RED = Color.new(255_u8, 0_u8, 0_u8)
 GREEN = Color.new(0_u8, 255_u8, 0_u8)
 BLUE = Color.new(0_u8, 0_u8, 255_u8)
 WHITE = Color.new(255_u8, 255_u8, 255_u8)
+BLACK = Color.new(0_u8, 0_u8, 0_u8)
 
 def main : Int32
   # test_specificity
@@ -183,6 +194,32 @@ def main : Int32
   st.stale_all(root)
   st.resolve(root)
   expect_eq b.style.radius, 0_f32, "radius 0"
+
+  # test_variables_made_from_others
+  tint = "brand = #f00\nsoft = mix(brand, white, 50%)\n@dark\n  brand = #00f\nbutton\n  color soft\n"
+  expect_eq styled(tint).color, RED.mix(WHITE, 0.5_f32), "a tint of a colour"
+  expect_eq styled(tint, palette: Palette.dark).color, BLUE.mix(WHITE, 0.5_f32), "of the one @dark puts in its place"
+  expect_eq styled("a = b\nb = c\nc = d\nd = #0f0\nbutton\n  color a\n").color, GREEN, "each from one further down"
+  # Names that go round in a circle: no value of their own, and no endless loop.
+  round = styled("a = b\nb = a\nbrand = accent\naccent = brand\nbutton { color: #f00; color: a; background: brand }")
+  expect_eq round.color, RED, "a circle has no value"
+  expect_eq round.background, Palette.light.accent, "but the one the palette gives it"
+  # A long way round ends too: each name is made from the next of 3000.
+  names = String.build { |b| 3000.times { |i| b << "n" << i << " = calc(n" << i + 1 << " + 1)\n" }; b << "n3000 = 1\n" }
+  expect_eq styled(names + "button\n  gap n2900\n").gap, 101_f32, "a hundred names deep"
+
+  # test_a_name_in_its_own_value_is_the_one_below
+  expect_eq styled("radius = calc(radius * 2)\nbutton\n  radius radius\n").radius, 12_f32, "twice the palette's radius"
+  derived = ":root { --soft: mix(var(--accent), white, 0.5) }"
+  expect_eq styled("soft = soft darker 50%\naccent = #f00\nbutton\n  color soft\n", derived).color,
+    RED.mix(WHITE, 0.5_f32).mix(BLACK, 0.5_f32), "on the default sheet's, which follows the app"
+  shade = "brand = #f00\n@dark\n  brand = brand darker 50%\nbutton\n  color brand\n"
+  expect_eq styled(shade).color, RED, "one before it in the sheet"
+  expect_eq styled(shade, palette: Palette.dark).color, RED.mix(BLACK, 0.5_f32), "and @dark on it"
+  # What does not work out leaves the one below.
+  glow = "@dark\n  glow = #00f\nbrand = #f00\nbrand = glow\nbutton\n  color brand\n"
+  expect_eq styled(glow).color, RED, "a name only @dark has"
+  expect_eq styled(glow, palette: Palette.dark).color, BLUE, "in the dark"
 
   # test_bad_values_are_ignored
   st = Styler.new(sheet("button { background: var(--radius); radius: var(--accent); font-size: -4; padding: -3; gap: 1e999 }"))

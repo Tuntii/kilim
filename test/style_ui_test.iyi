@@ -11,6 +11,7 @@ import kilim/box::*
 import kilim/label::{Label}
 import kilim/ui::{Ui}
 import kilim/css::*
+import kilim/report::{Report}
 import kilim/testing::*
 
 class TButton < Label
@@ -127,6 +128,27 @@ def main : Int32
   expect !ui.needs_frame?, "settled"
   b.add_class("x")
   expect ui.needs_frame?, "a class change asks for a frame"
+
+  # test_a_widgets_own_style_with_a_variable_nobody_defines
+  Report.enabled = false
+  l = Label.new("text")
+  ui = ui_for(Box.new(Axis::Column, [l] of Widget))
+  waiting = [] of -> Nil
+  ui.later = ->(ms : Int32, fn : -> Nil) { waiting << fn; nil }
+  l.style = "color: accent; radius: pill; padding: var(--none, 3)"
+  ui.frame
+  expect waiting.empty?, "the palette's, the default sheet's and one with a fallback are fine"
+  l.style = "color: brand; background: night"
+  ui.frame
+  expect_eq waiting.size, 1, "one that holds nothing is looked at again when the window runs"
+  ui.stylesheet = sheet("brand = #f00\n@dark\n  night = #000\n")
+  expect_eq ui.styler.tell_unknown, [] of String, "the app's sheet may define it by then, if only for the dark"
+  l.style = "color: acent; border: 1 red"
+  ui.frame
+  expect_eq ui.styler.tell_unknown, ["acent", "red"], "the author is told of what nobody defines"
+  l.style = "background: mix(#fff, acent, 50%)"
+  ui.frame
+  expect !ui.styler.untold?, "once"
 
   puts "style_ui_test OK"
   0

@@ -60,10 +60,11 @@ it, in logical pixels.
 | `fill_gradient(r, radius, gradient)` | A `Kilim::Gradient::Gradient` (an angle and `Stop`s) over r; drawn once per size and kept. |
 | `fill_path(path, colour, x, y)`, `stroke_path(path, width, colour, x, y)` | A vector path (below), filled or outlined, moved by x, y; anti-aliased on every backend. |
 | `style.paint_background(c, r, radius)` | The style's background, gradient or colour, as kilim's own widgets paint it. |
+| `style.paint_box(c, r, radius)` | The same with the style's shadow and border. |
 | `push_clip(r)`, `pop_clip` | Clip what follows to r. |
 | `push_opacity(a)`, `pop_opacity` | Draw what is between them as one picture and fade it to a (0 to 1). Clip to its area first: the layer is as large as the clip. |
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
-| `palette` | The window's colours: see [Theming](theming.md). |
+| `palette` | The window's colours, with those that its stylesheet sets: see [Theming](theming.md). |
 
 `draw` may return early: a clip or layer that is still open then ends with it.
 

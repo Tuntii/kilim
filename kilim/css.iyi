@@ -9,6 +9,7 @@ import std/text
 import std/math::{Math}
 import kilim/canvas::{Color}
 import kilim/gradient::{Gradient, Stop}
+import kilim/style::{Style}
 
 # The largest number a value can hold; anything beyond is clamped to it.
 pub NUM_MAX = 100000_f32
@@ -20,6 +21,9 @@ MAX_TERMS = 1000
 # How many selectors one rule may have once nested lists are multiplied out
 # (`a, b` under `c, d` is four): each level would otherwise double them.
 MAX_SELECTORS = 1000
+# And how many all nested rules of a sheet may: a few bytes under a long list make a
+# thousand more.
+MAX_NESTED = 100000
 
 # A mistake in a stylesheet, where it starts.
 pub class StyleError
@@ -35,55 +39,71 @@ pub class StyleError
   end
 end
 
-# The variables a value is resolved against: numbers and colours by name (without "--").
+# What a variable can hold.
+pub alias VarValue = Float32 | Color | Gradient
+
+# A variable: its value, or a declaration not worked out yet over what it was before.
+class Var
+  getter value : VarValue?
+  getter expr : Expr?
+  getter below : Var?
+
+  def initialize(@value : VarValue?, @expr : Expr? = nil, @below : Var? = nil)
+  end
+end
+
+# The variables a value is resolved against, by name (without "--").
 pub class Vars
-  def initialize(@nums : Hash(String, Float32) = {} of String => Float32, @colors : Hash(String, Color) = {} of String => Color)
+  def initialize
   end
 
-  pub def num(name : String) : Float32?
-    @nums[name]?
+  def initialize(nums : Hash(String, Float32), colors : Hash(String, Color))
+    nums.each { |k, n| set(k, n) }
+    colors.each { |k, c| set(k, c) }
   end
 
-  pub def color(name : String) : Color?
-    @colors[name]?
+  pub def set(name : String, v : VarValue) : Nil
+    @vars[name] = Var.new(v)
   end
 
-  # A variable that holds a gradient (background takes it).
-  pub def gradient(name : String) : Gradient?
-    @gradients[name]?
+  # A declaration over what the name is so far. It is worked out when the name is first
+  # asked for, so it can use names declared later.
+  pub def declare(name : String, value : Expr) : Nil
+    @vars[name] = Var.new(nil, value, @vars[name]?)
   end
 
-  pub def set_num(name : String, v : Float32) : Nil
-    @colors.delete(name)
-    @gradients.delete(name)
-    @nums[name] = v
+  # What a name holds, nil for nothing: its last declaration, or the one below when that
+  # does not work out. Each is taken off before it is worked out: a name in its own value is
+  # then the one below, and names that go round in a circle come to an end.
+  # depth: how deep in other values the name was asked for.
+  pub def value(name : String, depth : Int32 = 0) : VarValue?
+    while v = @vars[name]?
+      return v.value unless e = v.expr
+      return nil if depth > MAX_TERMS
+      if b = v.below
+        @vars[name] = b
+      else
+        @vars.delete(name)
+      end
+      if x = e.value(self, depth + 1)
+        set(name, x)
+      end
+    end
+    nil
   end
 
-  pub def set_color(name : String, v : Color) : Nil
-    @nums.delete(name)
-    @gradients.delete(name)
-    @colors[name] = v
+  # Works out every declaration.
+  pub def settle : Nil
+    @vars.keys.each { |k| value(k) }
   end
 
-  pub def set_gradient(name : String, g : Gradient) : Nil
-    @nums.delete(name)
-    @colors.delete(name)
-    @gradients[name] = g
-  end
+  # What a part rule's widget(<property>) reads: the style of the part's widget.
+  property widget : Style? = nil
 
-  # A part rule's widget(<property>) reads these: the part's widget's resolved values.
-  pub def widget_value(p : Prop) : (Color | Float32)?
-    (w = @widget) ? w[p]? : nil
-  end
+  # The last name asked for that holds nothing and had no fallback.
+  property missing : String? = nil
 
-  pub def widget=(w : Hash(Prop, Color | Float32)?) : Nil
-    @widget = w
-  end
-
-  @nums : Hash(String, Float32)
-  @colors : Hash(String, Color)
-  @gradients = {} of String => Gradient
-  @widget : Hash(Prop, Color | Float32)? = nil
+  @vars = {} of String => Var
 end
 
 # The variables the palette defines (see Styler) and the ones the default sheet
@@ -107,10 +127,20 @@ pub KIND_NUM = 1
 pub KIND_COLOR = 2
 pub KIND_IDENT = 3
 
-# A parsed value. number/color give nil when it is the other kind or cannot be worked acc.
+# A parsed value. number/color/gradient give nil when it is another kind or cannot be
+# worked out.
 pub abstract class Expr
   pub abstract def number(v : Vars, depth : Int32 = 0) : Float32?
   pub abstract def color(v : Vars, depth : Int32 = 0) : Color?
+
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    nil
+  end
+
+  # Whatever it is, for a variable.
+  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
+    gradient(v, depth) || color(v, depth) || number(v, depth)
+  end
 
   pub def kind : Int32
     KIND_ANY
@@ -163,13 +193,33 @@ pub class WidgetExpr < Expr
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
-    x = v.widget_value(@property)
-    x.is_a?(Float32) ? x : nil
+    return nil unless s = v.widget
+    case @property
+    when Prop::Radius        then s.radius
+    when Prop::Gap           then s.gap
+    when Prop::FontSize      then s.font_size
+    when Prop::Height        then s.height
+    when Prop::MinWidth      then s.min_width
+    when Prop::BorderWidth   then s.border_width
+    when Prop::Width         then s.width
+    when Prop::LetterSpacing then s.letter_spacing
+    when Prop::LineHeight    then s.line_height
+    end
   end
 
   pub def color(v : Vars, depth : Int32 = 0) : Color?
-    x = v.widget_value(@property)
-    x.is_a?(Color) ? x : nil
+    return nil unless s = v.widget
+    case @property
+    when Prop::Background  then s.background
+    when Prop::Color       then s.color
+    when Prop::BorderColor then s.border_color
+    when Prop::AccentColor then s.accent
+    when Prop::MutedColor  then s.muted
+    end
+  end
+
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    (s = v.widget) && @property == Prop::Background ? s.gradient : nil
   end
 end
 
@@ -224,24 +274,27 @@ pub class VarExpr < Expr
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
-    if n = v.num(@name)
-      return n
-    end
-    return nil if v.color(@name)
-    if f = @fallback
-      return f.number(v, depth + 1)
-    end
-    nil
+    x = value(v, depth)
+    x.is_a?(Float32) ? x : nil
   end
 
   pub def color(v : Vars, depth : Int32 = 0) : Color?
-    if c = v.color(@name)
-      return c
-    end
-    return nil if v.num(@name)
+    x = value(v, depth)
+    x.is_a?(Color) ? x : nil
+  end
+
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    x = value(v, depth)
+    x.is_a?(Gradient) ? x : nil
+  end
+
+  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
+    x = v.value(@name, depth)
+    return x unless x.nil?
     if f = @fallback
-      return f.color(v, depth + 1)
+      return f.value(v, depth + 1)
     end
+    v.missing = @name
     nil
   end
 end
@@ -306,7 +359,7 @@ pub class GradientExpr < Expr
   # The gradient with every colour resolved; nil if one does not resolve. Stops with
   # no position are spread as CSS spreads them: the first at 0, the last at 1, the
   # ones between evenly between their placed neighbours.
-  pub def gradient(v : Vars) : Gradient?
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
     n = @stops.size
     pos = Array(Float32?).new(n) { |i| @stops[i][1] }
     pos[0] = 0_f32 if pos[0].nil?
@@ -332,7 +385,7 @@ pub class GradientExpr < Expr
     end
     out_stops = [] of Stop
     @stops.each_with_index do |s, idx|
-      c = s[0].color(v, 1)
+      c = s[0].color(v, depth + 1)
       return nil if c.nil?
       out_stops << Stop.new(c, pos[idx] || 0_f32)
     end
@@ -1215,7 +1268,8 @@ pub class Stylesheet
 
   # The sheet, or its first error. `types` names the app's own widget types.
   pub def self.parse(text : String, types : Array(String) = [] of String) : Stylesheet | StyleError
-    p = SheetParser.new(text, types)
+    # Some editors begin a file with a byte order mark.
+    p = SheetParser.new(text.lchop('\uFEFF'), types)
     p.sheet
     if e = p.error
       return e
@@ -1226,15 +1280,21 @@ pub class Stylesheet
     p.var_uses.each do |u|
       n = u[0]
       next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
-      hint = u[3] == n && CSS_COLOUR_NAMES.includes?(n.downcase) ? ": write colours as #rrggbb or rgb()" : ""
-      return StyleError.new(u[1], u[2], "unknown variable '#{u[3]}'#{hint}")
+      return StyleError.new(u[1], u[2], unknown_variable(u[3]))
     end
     Stylesheet.new(p.rules, p.vars)
   end
 end
 
+# What to say of a variable nobody defines, by its name as written.
+pub def unknown_variable(name : String) : String
+  hint = CSS_COLOUR_NAMES.includes?(name.downcase) ? ": write colours as #rrggbb or rgb()" : ""
+  "unknown variable '#{name}'#{hint}"
+end
+
 # Declarations without braces, as in a widget's `style:`: separated by ';' or lines,
-# the ':' optional. Variables are not checked (the app's sheet may define them).
+# the ':' optional. Variables are not checked (the app's sheet may define them): the
+# styler tells of those that nobody does.
 pub def parse_inline(text : String) : Array(Decl) | StyleError
   p = SheetParser.new(text, [] of String)
   p.easy = true
@@ -1441,7 +1501,8 @@ class SheetParser < Scanner
               end
             end
             return false if failed?
-            if sels.size > MAX_SELECTORS
+            @nested += ps.size
+            if sels.size > MAX_SELECTORS || @nested > MAX_NESTED
               fail(l, k, "too many selectors")
               return false
             end
@@ -2345,4 +2406,6 @@ class SheetParser < Scanner
   @indent_first : Char = '\0'
   @content_at : Int32 = 0
   @nesting : Int32 = 0
+  # The selectors of all nested rules so far.
+  @nested : Int32 = 0
 end

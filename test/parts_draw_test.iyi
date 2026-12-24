@@ -29,7 +29,12 @@ import kilim/css::*
 import kilim/testing::*
 
 RED = Color.new(255_u8, 0_u8, 0_u8)
+BLUE = Color.new(0_u8, 0_u8, 255_u8)
 GREY = Color.new(0xee_u8, 0xee_u8, 0xee_u8)
+
+# The parts that are no box of their own: they draw what the guide's table names.
+NO_BOX = ["mark", "selection", "caret", "header", "shortcut", "h1", "h2", "h3", "link", "marker",
+          "dropdown::arrow", "color-field::swatch", "color-picker::plane", "color-picker::bar", "color-picker::thumb"]
 
 def draw(w : Widget, css : String?) : RecordCanvas
   rc = RecordCanvas.new
@@ -115,6 +120,33 @@ def main : Int32
       expect none.none? { |x| x.starts_with?("fade") } && shapes.call(none).size < shapes.call(whole).size, "#{type}::#{part}: not drawn at 0"
     end
   end
+
+  # test_every_box_has_a_shadow_and_a_border
+  PARTS.each do |type, parts|
+    parts.each do |part|
+      at = "#{type}::#{part}"
+      next if NO_BOX.includes?(part) || NO_BOX.includes?(at)
+      plain = part_calls(type, "#{at} { background: #eee }")
+      shadow = part_calls(type, "#{at} { background: #eee; shadow: 0 0 0 5 #00f }")
+      expect shadow.size > plain.size, "#{at} has a shadow"
+      expect_eq shadow.select { |x| plain.includes?(x) }, plain, "#{at}: under what was there"
+      border = part_calls(type, "#{at} { background: #eee; border: 3 #00f }")
+      expect border.any? { |x| x.starts_with?("rstroke") && x.ends_with?(" w3.0") }, "#{at} has a border"
+    end
+  end
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { background: #eee; radius: 4; shadow: 0 0 0 5 #f00; border: 3 #00f }")
+  expect_eq rc.calls.last(3), ["rfill 137.0,2.0,26.0,26.0 r9.0", "rfill 142.0,7.0,16.0,16.0 r4.0", "rstroke 142.0,7.0,16.0,16.0 r4.0 w3.0"], "one over the other"
+  expect_eq rc.colors.last(3), [RED, GREY, BLUE], "in their colours"
+
+  # test_no_box_to_see
+  rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { background: transparent; shadow: 0 0 0 5 #f00; border-color: transparent }")
+  expect !rc.colors.includes?(RED), "no shadow without a background"
+  expect rc.calls.none? { |x| x.starts_with?("rstroke") }, "no border in no colour"
+  look = "::fill { shadow: 0 0 0 5 #f00; border: 3 #f00 }"
+  rc = draw(Slider.new(0_f32, 1_f32, 0_f32), "slider#{look}")
+  expect !rc.colors.includes?(RED), "nor of an empty fill"
+  rc = draw(ProgressBar.new(0_f32), "progress-bar#{look}")
+  expect !rc.colors.includes?(RED), "of a progress bar's either"
 
   # test_slider_thumb
   rc = draw(Slider.new(0_f32, 1_f32, 0.5_f32), "slider::thumb { width: 24; height: 24 }")
