@@ -104,6 +104,8 @@ def main : Int32
   expect_eq probe.keys, {false, false}, "no key is held"
   [{1_u32, {true, false}}, {4_u32, {false, true}}].each do |(mask, held)|
     LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, mask)
+    # Down before the wheel turns: the mouse does not wait for what Xlib still holds.
+    LibX11.XSync(w.handle, 0)
     mouse(w, WHEEL, -120)
     LibXkb.XkbLockModifiers(w.handle, 0x100_u32, mask, 0_u32)
     expect_eq({probe.turned, probe.keys}, {-1_f32, held}, "a notch with the modifiers #{mask}")
