@@ -805,11 +805,15 @@ pub abstract class Context
   # Nothing is shown while a file dialog is open.
   pub abstract def show_overlay(w : Widget, below : Rect) : Nil
   pub abstract def hide_overlay : Nil
-  # The modal currently shown (one at a time); it is centred over a dimmed window and owns input and Tab.
+  # The modal on top; it is centred over a dimmed window and owns input and Tab.
   # Escape and Enter that its focused widget does not handle go to the modal's own `handle`.
   # Window shortcuts do not fire. Focus goes back to the previously focused widget on close.
   # An overlay shown from inside the modal draws above it.
   pub abstract def modal : Widget?
+  # All that are open, the one on top last.
+  pub abstract def modals : Array(Widget)
+  # Covers a modal that is open. That one is back, as it was, when w closes.
   pub abstract def show_modal(w : Widget) : Nil
-  pub abstract def close_modal : Nil
+  # Closes the one on top, or w, also when another covers it. Does nothing when w is not open.
+  pub abstract def close_modal(w : Widget? = modal) : Nil
 end

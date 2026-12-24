@@ -270,6 +270,10 @@ def run(density : Float32) : Nil
 
   ui.show_modal(Box.new(Axis::Column, [Label.new("Sure?"), Button.new("OK")] of Widget))
   check(ui, pc, "modal shown")
+  ui.show_modal(Box.new(Axis::Column, [Button.new("One over it")] of Widget))
+  check(ui, pc, "a modal over the modal")
+  ui.close_modal
+  check(ui, pc, "back to the first")
   ui.close_modal
   check(ui, pc, "modal closed")
 

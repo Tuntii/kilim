@@ -59,6 +59,7 @@ pub class Ui < Context
   getter clipboard : Clipboard
   getter overlay : Widget? = nil
   getter modal : Widget? = nil
+  getter modals : Array(Widget) = [] of Widget
   # Text an input method is still composing (macOS marked text), drawn at the caret
   # until it is committed as TextInput. The window sets it; a focus change clears it.
   getter preedit : String = ""
@@ -233,15 +234,15 @@ pub class Ui < Context
     @styler.take_started
   end
 
-  # What the window shows, from the back: the root, the modal, the messages, the popup.
+  # What the window shows: the root, the messages, the popup, the modals.
   # One yield, as each is a copy of the block.
   def layers(& : Widget -> Nil) : Nil
-    4.times do |i|
+    (3 + @modals.size).times do |i|
       w = case i
           when 0 then @root
-          when 1 then @modal
-          when 2 then @toast_box
-          else        @overlay
+          when 1 then @toast_box
+          when 2 then @overlay
+          else        @modals[i - 3]?
           end
       yield w if w
     end
@@ -255,7 +256,8 @@ pub class Ui < Context
   # In the window: under one of its layers.
   pub def attached?(w : Widget) : Bool
     top = w.root
-    top == @root || top == @modal || top == @toast_box || top == @overlay
+    layers { |l| return true if l == top }
+    false
   end
 
   # Resolves the styles that went stale (a state, class, id or parent changed); a
@@ -300,12 +302,14 @@ pub class Ui < Context
     false
   end
 
-  # Replaces a modal already shown. Any popup goes: it belonged to the tree underneath.
+  # Covers a modal already shown. Any popup goes: it belonged to the tree underneath.
   pub def show_modal(w : Widget) : Nil
-    close_modal if @modal
+    # Shown again it opens anew, on top.
+    close_modal(w)
     hide_overlay
     cancel_drag
-    @modal_prev = @focused || @refocus
+    @modals << w
+    @modal_prevs << (@focused || @refocus)
     @modal = w
     # It may have been shown before, under another sheet or palette.
     w.mark_style_moved
@@ -321,20 +325,27 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
-  pub def close_modal : Nil
-    return unless m = @modal
-    @modal = nil
-    m.needs_frame = false
+  pub def close_modal(w : Widget? = modal) : Nil
+    return unless w && (i = @modals.index(w))
+    @modals.delete_at(i)
+    prev = @modal_prevs.delete_at(i)
+    @modal = @modals.last?
+    w.needs_frame = false
     if o = @overlay
-      if w = o.owner
-        hide_overlay if w.attached_to?(m)
+      if a = o.owner
+        hide_overlay if a.attached_to?(w)
       end
     end
-    prev = @modal_prev
-    @modal_prev = nil
-    # Back to where the user was: sanitize focuses it, unless it left the tree meanwhile.
-    focus(nil)
-    @refocus = prev
+    # The one on top had the focus. A field takes its value then, and the app may open the
+    # next for that.
+    focus(nil) if i == @modals.size
+    if i < @modals.size
+      # The one over it goes back to where this one would have.
+      @modal_prevs[i] = prev
+    else
+      # Back to where the user was: sanitize focuses it, unless it left the tree meanwhile.
+      @refocus = prev
+    end
     @root.needs_frame = true
     sanitize
   end
@@ -376,8 +387,7 @@ pub class Ui < Context
     @root.hit(x, y)
   end
 
-  def layout_modal : Nil
-    return unless m = @modal
+  def layout_modal(m : Widget) : Nil
     s = m.cached_preferred(@canvas)
     w = s.w < @w ? s.w : @w
     h = s.h < @h ? s.h : @h
@@ -428,7 +438,7 @@ pub class Ui < Context
       break unless needs_layout?
       layers { |w| w.needs_frame = false }
       @root.place(Rect.new(0_f32, 0_f32, @w, @h), @canvas)
-      layout_modal
+      @modals.each { |m| layout_modal(m) }
       layout_toasts
       layout_overlay
     end
@@ -674,8 +684,9 @@ pub class Ui < Context
       c.fill_rect(surface, c.palette.bg)
     end
     @root.paint(c)
-    if m = @modal
-      c.fill_rect(surface, c.palette.scrim)
+    @modals.each do |m|
+      # Once, under the top one: the window does not get darker with each.
+      c.fill_rect(surface, c.palette.scrim) if m == @modal
       m.paint(c)
     end
     if t = @toast_box
@@ -1130,18 +1141,24 @@ pub class Ui < Context
         move_focus(e.mods.shift ? -1 : 1)
       else
         handled = false
+        m = @modal
         if f = @focused
           handled = f.handle(e, self)
           @silent = true if handled && e.is_a?(KeyDown) && @focused != f
         end
         # Escape / Enter that the focused widget left alone belong to the modal.
-        if !handled && e.is_a?(KeyDown)
-          if m = @modal
-            m.handle(e, self) if m.enabled?
+        if !handled && e.is_a?(KeyDown) && @modal == m
+          if m
+            handled = m.handle(e, self) if m.enabled?
           elsif e.key.escape? && (t = toast_of(@focused))
             close_toast(t)
           end
-          scroll_keys(e)
+          scroll_keys(e) unless handled
+        end
+        # What opened or closed a modal is no key for what has the focus now.
+        if e.is_a?(KeyDown) && @modal != m
+          @spent = e.key
+          @silent = true
         end
       end
     when Resize
@@ -1347,8 +1364,8 @@ pub class Ui < Context
       hide_note unless live?(w)
     end
     # Added to a tree from outside: it is no longer a root of its own.
-    if m = @modal
-      close_modal if m.parent
+    while m = @modals.find { |x| !x.parent.nil? }
+      close_modal(m)
     end
     # The pointer goes to the dialog, and no event tells the window that it left.
     if @blocked
@@ -1357,7 +1374,8 @@ pub class Ui < Context
     end
   end
 
-  @modal_prev : Widget? = nil
+  # What had the focus before each modal opened.
+  @modal_prevs = [] of Widget?
   # Had the focus before a message got it.
   @toast_prev : Widget? = nil
   # Had the focus when it was disabled: gets it back when enabled, unless something else
@@ -1370,7 +1388,8 @@ pub class Ui < Context
   @press_y : Float32 = 0_f32
   @press_button : MouseButton = MouseButton::Left
   @drag_asked : Bool = true
-  # The last key an open menu took. With the menu gone it is for no one while it is held down.
+  # The last key an open menu took, or one that opened or closed a modal. After that it is for
+  # no one while it is held down.
   @spent : Key? = nil
   # The last key with Alt ran a shortcut.
   getter alt_ran : Bool = false

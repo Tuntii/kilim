@@ -431,15 +431,20 @@ A modal confirmation, centred over a dimmed window, with Cancel and `ok_text`;
 Enter confirms (Enter on a focused Cancel cancels) and Escape cancels. Input
 behind it is ignored, Tab stays inside, window shortcuts do not fire, and focus
 goes back to the previous widget on close. The block runs after the dialog
-closes.
+closes. The same question asked again while it is open stays one dialog, with the
+new block.
 
 A long title or message wraps. In a window too low for all of the message, the
 message scrolls and the buttons stay in view.
 
 <!-- shot: dialog | A confirmation dialog over a dimmed window -->
 
-Underneath it is `Context#show_modal(widget)` and `#close_modal`, which show
-any widget as a modal.
+Underneath it is `Context#show_modal(widget)`, which shows any widget as a modal.
+One shown while another is open covers it, as a question asked from a dialog does.
+When it closes, the one below is back as it was, with its focus. `#close_modal`
+closes the one on top, `#close_modal(widget)` that one, also when another covers it:
+say the app's progress dialog when the job is done. To show one dialog instead of
+another, close the first.
 
 ## Messages
 

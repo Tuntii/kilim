@@ -67,7 +67,7 @@ pub class Dialog < Box
   getter cancel : Button
 
   # `done` runs when the dialog is finished: true for OK. The caller closes the modal in it.
-  def initialize(title : String, message : String, ok_text : String, @done : Bool -> Nil, cancel_text : String = "Cancel")
+  def initialize(@title : String, @message : String, ok_text : String, @done : Bool -> Nil, cancel_text : String = "Cancel")
     done = @done
     @cancel = Button.new(cancel_text, -> { done.call(false) })
     @ok = Button.new(ok_text, -> { done.call(true) })
@@ -76,6 +76,11 @@ pub class Dialog < Box
     buttons = Box.new(Axis::Row, [spacer, @cancel, @ok] of Widget, spacing: PADDING)
     kids = [Text.new(title, false, inner), Message.new(message, inner), buttons] of Widget
     super(Axis::Column, kids)
+  end
+
+  # Is this what it asks?
+  def asks?(title : String, message : String) : Bool
+    @title == title && @message == message
   end
 
   # Its look is the `dialog` rule: background, border, radius, padding and gap.
@@ -108,6 +113,8 @@ pub def confirm(ui : Context, title : String, message : String, ok_text : String
     on_ok.call if ok
     nil
   }
+  # Asked again while it is open, as with each press of the window's close button: once is enough.
+  ui.close_modal(ui.modals.find { |m| m.is_a?(Dialog) && m.asks?(title, message) })
   d = Dialog.new(title, message, ok_text, done, cancel_text)
   ui.show_modal(d)
   ui.focus(d.ok)
