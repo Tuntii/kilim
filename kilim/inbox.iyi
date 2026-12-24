@@ -5,10 +5,16 @@
 
 module kilim/inbox
 
+import std/deque::{Deque}
 import std/indexable
 import std/list::{List}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
+import std/time::{Time}
+
+# How long a pass of the window's loop stays with one inbox, or with the events that wait,
+# before it goes on to the timers and the next frame.
+pub SLICE_MS = 8
 
 pub class Inbox(T)
   # wake: wakes the window's loop, from any thread. gone: the window's flag, set by
@@ -23,8 +29,10 @@ pub class Inbox(T)
   pub def send(value : T) : Nil
     @gone.lock do |gone|
       unless gone
-        @queue.lock { |q| q << value }
-        @wake.call(nil)
+        # The first one wakes the window, which then takes all there are. A wake for each would
+        # fill the window's message queue, and what the user types meanwhile would be lost.
+        first = @queue.get { |q| q << value; q.size == 1 }
+        @wake.call(nil) if first == true
       end
     end
     nil
@@ -35,6 +43,25 @@ pub class Inbox(T)
     taken = @queue.get { |q| l = List(T).new(q); q.clear; l }
     return taken if taken.is_a?(List(T))
     List(T).new([] of T)
+  end
+
+  # For the window, on the UI thread: a block that gives the handler what was sent, in send
+  # order, and answers whether there was any. Called with true it stops after SLICE_MS and
+  # keeps the rest for its next call, so that many values, or a slow handler, do not hold up
+  # the window.
+  pub def pump(&handler : T -> Nil) : Proc(Bool, Bool)
+    waiting = Deque(T).new
+    ->(sliced : Bool) do
+      take.each { |v| waiting << v }
+      return false if waiting.empty?
+      stop = Time.monotonic_nanoseconds + SLICE_MS.to_u64 * 1_000_000_u64
+      # The handler may get here again (`step`): that call goes on with the next value.
+      until waiting.empty?
+        handler.call(waiting.shift)
+        break if sliced && Time.monotonic_nanoseconds > stop
+      end
+      true
+    end
   end
 
   @wake : SharedProc(Nil, Nil)

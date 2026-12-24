@@ -19,7 +19,7 @@ import kilim/geom::{Rect}
 import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/x11_file_dialog::{X11FileDialog, PORTAL_WAIT_MS}
 import kilim/x11_dark::{DarkSetting}
@@ -217,7 +217,8 @@ pub class X11Window
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
     @file_dialog = nil
     # The wake pipe: an inbox sender writes one byte, the loop's poll() sees the read end.
     # Non-blocking (O_NONBLOCK | O_CLOEXEC): Inbox#send writes under the window's lock, so a
@@ -314,6 +315,7 @@ pub class X11Window
     @running = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = 0 if @more
       woke = block(wait)
       now = clock_ms
       @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)
@@ -322,6 +324,9 @@ pub class X11Window
       deliver
       present
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
     @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
@@ -355,21 +360,23 @@ pub class X11Window
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each writes a byte to the wake pipe, and the
+  # An inbox other threads send T values to; a send writes a byte to the wake pipe, and the
   # loop hands the value to the handler here on the UI thread (see WinWindow#inbox).
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     w = @wake_w
     # EAGAIN (pipe full) is ignored: unread bytes already guarantee a wake.
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| b = 1_u8; LibX11.write(w, pointerof(b), 1_u64); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers. The wake pipe is emptied
-  # first: a byte written after that is for a value the next pass takes.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them,
+  # and the loop does not wait after any. The wake pipe is emptied first: a byte written after
+  # that is for a value the next pass takes.
   def deliver : Nil
     drain_wake
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
     if d = @file_dialog
       d.pump
     end
@@ -528,11 +535,14 @@ pub class X11Window
     LibX11.poll(pointerof(fds).as(LibX11::Pollfd*), 5_u64, wait_ms) > 0
   end
 
-  # Handles every event already queued in Xlib (XPending never lets XNextEvent block).
+  # Handles the events already queued in Xlib (XPending never lets XNextEvent block). While
+  # `run` runs, for SLICE_MS: a stream of them must not keep the loop from the rest of its pass.
   def drain : Nil
+    stop = clock_ms + SLICE_MS
     while !@quit && LibX11.XPending(@dpy) > 0
       LibX11.XNextEvent(@dpy, pointerof(@event))
       handle_event
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -915,7 +925,10 @@ pub class X11Window
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
   # The one open, if any.
   @file_dialog : X11FileDialog?
   # From the first system_dark? on.

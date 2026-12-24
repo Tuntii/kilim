@@ -22,7 +22,7 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
@@ -294,7 +294,8 @@ pub class MacWindow
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
     @panel = null
     @request = nil
     @picked = nil
@@ -416,9 +417,12 @@ pub class MacWindow
     Report.notice_once
     present
     @running = true
+    # Another window's loop may have taken the wakes of what was sent before.
+    @more = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = 0 if @more
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
       idle = e.address == 0
@@ -431,6 +435,11 @@ pub class MacWindow
       present
       LibMac.objc_autoreleasePoolPop(pool)
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    pool = LibMac.objc_autoreleasePoolPush
+    deliver
+    LibMac.objc_autoreleasePoolPop(pool)
     @running = false
     close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
@@ -461,18 +470,21 @@ pub class MacWindow
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each wakes the loop, which hands it to the
-  # handler here on the UI thread (see WinWindow#inbox for the pattern).
+  # An inbox other threads send T values to; a send wakes the loop, which hands the value to
+  # the handler here on the UI thread (see WinWindow#inbox for the pattern).
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     number = @number
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| post_wake(number); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
+  # After any handler the loop looks once more before it waits: an alert takes the wakes that
+  # come while it is open.
   def deliver : Nil
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
     if paths = @picked
       @picked = nil
       file_dialog_done(paths)
@@ -644,12 +656,16 @@ pub class MacWindow
     @ui.resize(b.size.w.to_f32, b.size.h.to_f32)
   end
 
+  # Handles the events that wait. While `run` runs, for SLICE_MS: a stream of them must not
+  # keep the loop from the rest of its pass.
   def drain : Nil
     past = send(cls("NSDate"), "distantPast")
+    stop = clock_ms + SLICE_MS
     while !@quit
       e = next_event(past)
       break if e.address == 0
       handle_event(e)
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -868,7 +884,10 @@ pub class MacWindow
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
   # The open file panel, or null, and what it asks for.
   @panel : Void*
   @request : FileRequest?

@@ -1,11 +1,12 @@
 # Inbox: values sent from two parallel tasks all arrive, once each, in each sender's
-# order; every send wakes; nothing is queued or woken once the window is gone.
+# order; one wake is enough for all that wait; many values, or slow handlers, take turns
+# with the rest of the loop; nothing is queued or woken once the window is gone.
 
 module test/inbox_test
 
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/testing::*
 
 N = 500
@@ -20,7 +21,7 @@ def main : Int32
   end
   got = box.take
   expect_eq got.size, 2 * N, "values received"
-  expect_eq wakes.get, 2 * N, "one wake per send"
+  expect_eq wakes.get, 1, "one wake for all that wait"
   a = -1
   b = 999
   ok = true
@@ -38,12 +39,55 @@ def main : Int32
   expect_eq a, N - 1, "last value of the first sender"
   expect_eq b, 1000 + N - 1, "last value of the second sender"
   expect_eq box.take.size, 0, "take empties the queue"
+  box.send(1)
+  expect_eq wakes.get, 2, "the next send after a take wakes again"
+  box.take
+
+  # A handler that takes long gets a few values at a time, in order; the rest is not lost.
+  seen = [] of Int32
+  pump = box.pump { |v| seen << v; sleep(3); nil }
+  expect_eq pump.call(true), false, "nothing sent: nothing to hand over"
+  9.times { |i| box.send(i) }
+  expect_eq pump.call(true), true, "there were values"
+  expect seen.size >= 1 && seen.size <= SLICE_MS // 3 + 1, "#{seen.size} of 9 values of 3 ms each in a turn of #{SLICE_MS} ms"
+  box.send(9)
+  turns = 1
+  while pump.call(true)
+    turns += 1
+  end
+  expect turns >= 3, "ten values of 3 ms each in #{turns} turns of #{SLICE_MS} ms"
+  expect_eq seen, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "the values of every turn"
+
+  # Without a limit (`step`): all that was sent before, but not what comes meanwhile.
+  seen.clear
+  again = box.pump { |v| seen << v; box.send(v + 10) if v < 10; nil }
+  5.times { |i| box.send(i) }
+  expect_eq again.call(false), true, "all at once"
+  expect_eq seen, [0, 1, 2, 3, 4], "what was sent before"
+  again.call(false)
+  expect_eq seen.size, 10, "what the handler sent"
+
+  # A handler that steps the window: what is still there comes first, then the newer ones.
+  seen.clear
+  nested = [] of Bool -> Bool
+  nested << box.pump do |v|
+    seen << v
+    if v == 1
+      box.send(3)
+      nested[0].call(false)
+    end
+    nil
+  end
+  3.times { |i| box.send(i) }
+  nested[0].call(false)
+  expect_eq seen, [0, 1, 2, 3], "the order around a step from a handler"
 
   # After the window closed: accepted, dropped, no wake.
+  before = wakes.get
   gone.update { |_g| true }
   box.send(7)
   expect_eq box.take.size, 0, "a send after close is dropped"
-  expect_eq wakes.get, 2 * N, "a send after close does not wake"
+  expect_eq wakes.get, before, "a send after close does not wake"
 
   puts "inbox ok"
   0

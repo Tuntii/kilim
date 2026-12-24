@@ -1,6 +1,7 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, the list they drag a row of, a number field held on its arrow, that text which
-# changes leaves nothing behind, and the colours of a colour picker.
+# turns, that many inbox values do not hold it up, the list they drag a row of, a number
+# field held on its arrow, that text which changes leaves nothing behind, and the colours
+# of a colour picker.
 
 module examples/smoke_shared
 
@@ -46,6 +47,28 @@ pub def restless_loop : String?
   took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
   puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
+end
+
+# Many values at once, each a millisecond of work: a timer has its turn between them, and
+# those that wait as the window closes are still handed over. What is wrong, or nil.
+pub def held_up_loop : String?
+  got = [] of Int32
+  w = Window.new("smoke flood", 200, 100, Label.new("flood"), show: false)
+  box = w.inbox(Int32) do |v|
+    got << v
+    t0 = Time.monotonic_nanoseconds
+    while Time.monotonic_nanoseconds - t0 < 1_000_000_u64
+    end
+    nil
+  end
+  sent = Array(Int32).new(300) { |i| i }
+  sent.each { |i| box.send(i) }
+  early = 0
+  w.after(10) { early = got.size; w.close; nil }
+  w.run
+  puts "inbox flood: a timer of 10 ms ran after #{early} of #{sent.size} values"
+  return "a timer waited until #{early} values were handed over" if early == sent.size
+  got == sent ? nil : "of #{sent.size} values #{got.size} were handed over, the last #{got.last?}"
 end
 
 # A number field in a window: what is typed, an arrow held for 900 ms of the window's own

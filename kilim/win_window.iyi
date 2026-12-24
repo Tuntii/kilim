@@ -22,7 +22,7 @@ import kilim/ui::{Ui}
 import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
-import kilim/inbox::{Inbox}
+import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/win_file_dialog::{WinFileDialog, FileReply}
 import kilim/theme::*
@@ -106,7 +106,8 @@ pub class WinWindow
     @text_input = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
-    @inboxes = [] of -> Nil
+    @inboxes = [] of Bool -> Bool
+    @more = false
     @file_replies = nil
     @file_dialog = nil
     @high_surrogate = 0_u16
@@ -220,8 +221,11 @@ pub class WinWindow
     present
     LibWinmm.timeBeginPeriod(1_u32)
     @running = true
+    # Another window's loop may have taken the wakes of what was sent before.
+    @more = true
     until @quit
       wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = 0 if @more
       timeout = wait < 0 ? INFINITE : wait.to_u32
       idle = LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT
       now = clock_ms
@@ -232,6 +236,9 @@ pub class WinWindow
       present
       tell_reader
     end
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
     @running = false
     LibWinmm.timeEndPeriod(1_u32)
     close
@@ -269,20 +276,23 @@ pub class WinWindow
     @pacer.timers.cancel(id)
   end
 
-  # An inbox other threads send T values to; each wakes the loop, which hands it to the
-  # handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
+  # An inbox other threads send T values to; a send wakes the loop, which hands the value to
+  # the handler here on the UI thread. Pattern: a `spawn(unit: :new)` block may capture only
   # Share values, so it cannot touch this window or its widgets; it captures the
   # (Share) inbox, and the handler, which never leaves this thread, may.
   pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
     hwnd = @handle.address
     box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| LibWin.PostMessageW(Pointer(Void).new(hwnd), WM_APP, 0_u64, 0_i64); nil }, @gone)
-    @inboxes << -> { box.take.each { |v| handler.call(v) }; nil }
+    @inboxes << box.pump(&handler)
     box
   end
 
-  # Hands values sent since the last pass to their handlers.
+  # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
+  # After any handler the loop looks once more before it waits: a message box takes the wakes
+  # that come while it is open.
   def deliver : Nil
-    @inboxes.each { |d| d.call }
+    @more = false
+    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -632,11 +642,15 @@ pub class WinWindow
     {r.right - r.left, r.bottom - r.top}
   end
 
+  # Handles the messages that wait. While `run` runs, for SLICE_MS: a stream of them must not
+  # keep the loop from the rest of its pass.
   def drain : Nil
+    stop = clock_ms + SLICE_MS
     while !@quit && LibWin.PeekMessageW(pointerof(@msg), null, 0_u32, 0_u32, PM_REMOVE) != 0
       @quit = true if @msg.message == WM_QUIT
       LibWin.TranslateMessage(pointerof(@msg))
       LibWin.DispatchMessageW(pointerof(@msg))
+      break if @running && clock_ms >= stop
     end
   end
 
@@ -698,7 +712,10 @@ pub class WinWindow
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)
-  @inboxes : Array(-> Nil)
+  # Each hands over what was sent to one inbox (Inbox#pump).
+  @inboxes : Array(Bool -> Bool)
+  # An inbox may hold more: the loop does not wait.
+  @more : Bool
   # Made with the first file dialog.
   @file_replies : Inbox(FileReply)?
   @file_dialog : WinFileDialog?

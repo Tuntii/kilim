@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{restless_loop, held_up_loop, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -866,6 +866,12 @@ def main : Int32
     end
   end
   fail("label after the inbox send is #{title.text.inspect}, expected \"done\"") unless title.text == "done"
+  # Values that wait take one message between them: Windows holds 10,000 for a thread, and
+  # what is typed after that is lost.
+  many = win.inbox(Int32) { |_v| nil }
+  12_000.times { |i| many.send(i) }
+  fail("12,000 values filled the message queue") if LibWin.PostMessageW(win.handle, WM_APP, 0_u64, 0_i64) == 0
+  win.step
   puts "inbox: ok"
 
   # File dialogs: the suggested name comes back with the folder, its Turkish letters and
@@ -955,7 +961,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || wrong_number || sizes_off
     fail(why)
   end
 

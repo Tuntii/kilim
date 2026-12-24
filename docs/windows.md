@@ -82,6 +82,8 @@ end
 ```
 
 `send` wakes the loop, which passes each value to the handler, in send order.
+Thousands of values do not hold up the window: after a few milliseconds of them
+it takes input, runs timers and draws, then goes on with the next.
 `send` is the only kilim call allowed from another thread: such a task cannot
 touch the window or its widgets (the compiler refuses it), only the inbox. Sent
 values must be `Share`: strings, numbers, `Share` structs, and kilim's `Image`.
