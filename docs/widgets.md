@@ -289,7 +289,9 @@ on the screen. Code is in the typeface of the rest, on a tint: kilim has no
 monospace typeface yet.
 
 **Links.** Only `http` and `https` addresses become links; any other, such as
-`file:` or `javascript:`, stays text. A click opens the system's browser. On Linux
+`file:` or `javascript:`, stays text. An address with spaces goes between `<` and `>`,
+as in `[plan](<https://example.com/the plan.pdf>)`; they become `%20`, as in a
+browser. A click opens the system's browser. On Linux
 that is `xdg-open`; without it nothing happens. Give `on_link:` to do something
 else with the address:
 
