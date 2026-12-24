@@ -21,6 +21,9 @@ MAX_TERMS = 1000
 # How many selectors one rule may have once nested lists are multiplied out
 # (`a, b` under `c, d` is four): each level would otherwise double them.
 MAX_SELECTORS = 1000
+# And how many all nested rules of a sheet may: a few bytes under a long list make a
+# thousand more.
+MAX_NESTED = 100000
 
 # A mistake in a stylesheet, where it starts.
 pub class StyleError
@@ -1488,7 +1491,8 @@ class SheetParser < Scanner
               end
             end
             return false if failed?
-            if sels.size > MAX_SELECTORS
+            @nested += ps.size
+            if sels.size > MAX_SELECTORS || @nested > MAX_NESTED
               fail(l, k, "too many selectors")
               return false
             end
@@ -2392,4 +2396,6 @@ class SheetParser < Scanner
   @indent_first : Char = '\0'
   @content_at : Int32 = 0
   @nesting : Int32 = 0
+  # The selectors of all nested rules so far.
+  @nested : Int32 = 0
 end
