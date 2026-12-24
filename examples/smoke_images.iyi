@@ -7,6 +7,7 @@ module examples/smoke_images
 import kilim/canvas::{Canvas, Color}
 import kilim/geom::{Rect}
 import kilim/image::{Image}
+import kilim/path::{Path}
 
 # Sixty lines of 6 pixels, black on a white page 7200 wide, which is drawn 240 wide: each
 # leaves a fifth of a pixel of grey. The first that lost more than half of it, or nil.
@@ -60,7 +61,28 @@ def edge_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   rows[0] == rows[1] ? nil : "a picture's edge is #{rows[0]} after a round box and #{rows[1]} after a square one"
 end
 
+# A half clear shape, which is drawn in pieces, some of them images and some plain boxes:
+# where two of them meet nothing shows. The first pixel that differs, or nil.
+def seam_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  shape = Path.new.move_to(0, 0).line_to(236, 0).line_to(200, 118).line_to(0, 118).close
+  px = yield(-> do
+    c.fill_rect(Rect.new(0_f32, 0_f32, 240_f32, 120_f32), Color.new(255_u8, 255_u8, 255_u8))
+    c.fill_path(shape, Color.new(0_u8, 90_u8, 200_u8, 128_u8), 1_f32, 1_f32)
+    nil
+  end)
+  want = px[60 * 240 + 60]
+  return "a half clear shape is not drawn" if want & 0xFF0000_u32 == 0xFF0000_u32
+  (4...190).each do |x|
+    got = px[60 * 240 + x]
+    [0, 8, 16].each do |s|
+      off = (got >> s & 0xFF_u32).to_i - (want >> s & 0xFF_u32).to_i
+      return "a shape is #{got.to_s(16)} at #{x}, and #{want.to_s(16)} elsewhere" if off.abs > 2
+    end
+  end
+  nil
+end
+
 # What is wrong with such pictures on c, or nil.
 pub def images_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
-  lines_gone(c) { |paint| yield paint } || end_gone(c) { |paint| yield paint } || edge_off(c) { |paint| yield paint }
+  lines_gone(c) { |paint| yield paint } || end_gone(c) { |paint| yield paint } || edge_off(c) { |paint| yield paint } || seam_off(c) { |paint| yield paint }
 end

@@ -158,6 +158,19 @@ pub struct Palette
   end
 end
 
+# A part of a rendered path, with its place in it in pixels; without an image all of it is
+# in the path's colour.
+struct Piece
+  getter x : Int32
+  getter y : Int32
+  getter w : Int32
+  getter h : Int32
+  getter image : Image?
+
+  def initialize(@x : Int32, @y : Int32, @w : Int32, @h : Int32, @image : Image?)
+  end
+end
+
 pub abstract class Canvas
   # The colours to draw with; Ui sets it from the window's.
   property palette : Palette = Palette.light
@@ -436,14 +449,14 @@ pub abstract class Canvas
   GRADIENT_SIDE = 2048
   # Bytes of gradient renders and rounded copies kept; the least recently drawn go
   # first. What this frame and the last one drew stays past that, or each frame would make
-  # all of it again: up to FRAME_BYTES.
+  # all of it again: up to FRAME_BYTES, as many as an ImageCache keeps of its own.
   PAINT_BYTES = 67_108_864
-  FRAME_BYTES = 536_870_912
+  FRAME_BYTES = 192_000_000
 
   # What was rendered, by what it was made of.
   # The hash keeps insertion order and a hit is moved to the end, so its first
   # entry is the one drawn least lately. Each with the frame that drew it last.
-  @paint = {} of String => {Image, Int64}
+  @paint = {} of String => {Array(Piece), Int64}
   # Counted by a DisplayList; 0 where there are no frames.
   @paint_frame : Int64 = 0_i64
   getter paint_bytes : Int32 = 0
@@ -483,6 +496,8 @@ pub abstract class Canvas
   PATH_CAP = 4_194_304
   PATH_TILE = 2048
   PATH_SIDE = 1_000_000
+  # What was rendered is kept in pieces this wide and high at most, without the empty ones.
+  PIECE = 128
 
   # p filled with c, moved by (x, y): the nonzero rule, or even-odd.
   pub def fill_path(p : Path, c : Color, x : Float32 = 0_f32, y : Float32 = 0_f32, even_odd : Bool = false) : Nil
@@ -535,14 +550,18 @@ pub abstract class Canvas
         r = Rect.new((left + tx) / d, (top + ty) / d, pw / d, ph / d)
         if whole || visible?(r)
           k = whole ? key : "#{key}|#{tx},#{ty}"
-          img = recall(k)
-          unless img
+          pieces = recall_pieces(k)
+          unless pieces
             polys ||= yield d
-            img = tint(coverage(shift(polys, fx - gx0 - tx, fy - gy0 - ty), pw, ph, even_odd), pw, ph, c)
+            pieces = cut(coverage(shift(polys, fx - gx0 - tx, fy - gy0 - ty), pw, ph, even_odd), pw, ph, c)
             @path_renders += 1
-            remember(k, img)
+            remember(k, pieces)
           end
-          draw_image(img, r)
+          pieces.each do |q|
+            r = Rect.new((left + tx + q.x) / d, (top + ty + q.y) / d, q.w / d, q.h / d)
+            next unless pieces.size == 1 || visible?(r)
+            (img = q.image) ? draw_image(img, r) : fill_rect(r, c)
+          end
         end
         ty += ph
       end
@@ -575,7 +594,7 @@ pub abstract class Canvas
       ph = (h * d).round.to_i
       p = yield
       cov = coverage(p.fill_polygons(d), pw, ph, false)
-      img = level == side ? tint(cov, pw, ph, level) : mitre(cov, pw, ph, key, level, side)
+      img = level == side ? tint(cov, pw, 0, 0, pw, ph, level) : mitre(cov, pw, ph, key, level, side)
       @path_renders += 1
       @corner_images[k] = img
       @corner_bytes += img.bgra.bytesize
@@ -594,15 +613,61 @@ pub abstract class Canvas
     end
   end
 
-  # c at each pixel's coverage, as a premultiplied image.
-  def tint(cov : Array(Float32), w : Int32, h : Int32, c : Color) : Image
+  # c at each pixel's coverage, as premultiplied images: of a chart's line, which is as large
+  # as the chart, only where it is.
+  def cut(cov : Array(Float32), w : Int32, h : Int32, c : Color) : Array(Piece)
+    return [Piece.new(0, 0, w, h, tint(cov, w, 0, 0, w, h, c))] if w <= PIECE && h <= PIECE
+    pieces = [] of Piece
+    y = 0
+    while y < h
+      x = 0
+      while x < w
+        if q = piece(cov, w, x, y, Math.min(PIECE, w - x), Math.min(PIECE, h - y), c)
+          pieces << q
+        end
+        x += PIECE
+      end
+      y += PIECE
+    end
+    pieces
+  end
+
+  # The part of w x h pixels at x, y, no larger than what is in it; nil if that is nothing.
+  def piece(cov : Array(Float32), stride : Int32, x : Int32, y : Int32, w : Int32, h : Int32, c : Color) : Piece?
+    x0 = w
+    x1 = y1 = -1
+    y0 = h
+    full = true
+    h.times do |j|
+      at = (y + j) * stride + x
+      w.times do |i|
+        v = cov[at + i]
+        full = false if v < 1
+        next unless v > 0
+        x0 = i if i < x0
+        x1 = i if i > x1
+        y0 = j if j < y0
+        y1 = j
+      end
+    end
+    return nil if x1 < 0
+    return Piece.new(x, y, w, h, nil) if full
+    w = x1 - x0 + 1
+    h = y1 - y0 + 1
+    Piece.new(x + x0, y + y0, w, h, tint(cov, stride, x + x0, y + y0, w, h, c))
+  end
+
+  # The w x h pixels at x, y as an image.
+  def tint(cov : Array(Float32), stride : Int32, x : Int32, y : Int32, w : Int32, h : Int32, c : Color) : Image
     bytes = String.build(w * h * 4) do |io|
-      cov.each do |v|
-        a = v * c.a
-        io.write_byte((c.b * a / 255).round.to_u8)
-        io.write_byte((c.g * a / 255).round.to_u8)
-        io.write_byte((c.r * a / 255).round.to_u8)
-        io.write_byte(a.round.to_u8)
+      h.times do |j|
+        w.times do |i|
+          a = cov[(y + j) * stride + x + i] * c.a
+          io.write_byte((c.b * a / 255).round.to_u8)
+          io.write_byte((c.g * a / 255).round.to_u8)
+          io.write_byte((c.r * a / 255).round.to_u8)
+          io.write_byte(a.round.to_u8)
+        end
       end
     end
     Image.new(w, h, bytes)
@@ -665,18 +730,26 @@ pub abstract class Canvas
   end
 
   def recall(key : String) : Image?
+    (p = recall_pieces(key)) ? p[0].image : nil
+  end
+
+  def recall_pieces(key : String) : Array(Piece)?
     return nil unless e = @paint.delete(key)
     @paint[key] = {e[0], @paint_frame}
     e[0]
   end
 
   def remember(key : String, img : Image) : Nil
+    remember(key, [Piece.new(0, 0, img.width, img.height, img)])
+  end
+
+  def remember(key : String, pieces : Array(Piece)) : Nil
     if old = @paint.delete(key)
       @paint_bytes -= paint_cost(key, old[0])
-      forget_image(old[0])
+      forget_pieces(old[0])
     end
-    @paint[key] = {img, @paint_frame}
-    @paint_bytes += paint_cost(key, img)
+    @paint[key] = {pieces, @paint_frame}
+    @paint_bytes += paint_cost(key, pieces)
     trim_paint
   end
 
@@ -688,7 +761,7 @@ pub abstract class Canvas
       cost = paint_cost(e[0], e[1][0])
       @paint_bytes -= cost
       @paint_gone += cost
-      forget_image(e[1][0])
+      forget_pieces(e[1][0])
     end
     # A hash keeps what is deleted from it until it next grows.
     if @paint_gone > PAINT_BYTES // 8
@@ -697,9 +770,17 @@ pub abstract class Canvas
     end
   end
 
+  def forget_pieces(pieces : Array(Piece)) : Nil
+    pieces.each do |q|
+      if img = q.image
+        forget_image(img)
+      end
+    end
+  end
+
   # About what keeping it takes. Beside a dot of a few pixels the rest is most of it.
-  def paint_cost(key : String, img : Image) : Int32
-    img.width * img.height * 4 + key.bytesize + 200
+  def paint_cost(key : String, pieces : Array(Piece)) : Int32
+    key.bytesize + 200 + pieces.sum { |q| q.image ? q.w * q.h * 4 + 200 : 40 }
   end
 
 end

@@ -33,7 +33,7 @@ pub class ImageCache
   getter bytes_max : Int64
   getter bytes : Int64 = 0_i64
 
-  def initialize(@size_max : Int32 = 1024, @bytes_max : Int64 = 192_000_000_i64)
+  def initialize(@size_max : Int32 = 4096, @bytes_max : Int64 = 192_000_000_i64)
     @entries = {} of Int64 => Array(Native)
   end
 

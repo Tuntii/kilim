@@ -568,9 +568,14 @@ pub class D2dCanvas < Canvas
     # A bitmap belongs to the target that made it: the window's stay for later.
     window_images = @images
     @images = ImageCache.new
+    # What shows is what is in the picture, whatever the window's size.
+    window_size = {@w, @h}
+    @w = pw / @density
+    @h = ph / @density
     begin_frame
     yield
     end_frame
+    @w, @h = window_size
     drop_images
     @images = window_images
     save_bmp(path, bits.as(UInt32*), pw, ph)
