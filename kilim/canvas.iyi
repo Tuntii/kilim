@@ -398,13 +398,10 @@ pub abstract class Canvas
   # first. A frame that draws more than this makes some of them again each frame.
   PAINT_BYTES = 67_108_864
 
-  # key => {source image (nil for a gradient), what is drawn}. The source is kept so
-  # the object_id in the key is not reused while the entry lives.
-  # shortcut: a kept entry also keeps its source alive; fine while apps hold their
-  # images anyway, a weak reference if one day they do not.
+  # What was rendered, by what it was made of.
   # The hash keeps insertion order and a hit is moved to the end, so its first
   # entry is the one drawn least lately.
-  @paint = {} of String => Tuple(Image?, Image)
+  @paint = {} of String => Image
   getter paint_bytes : Int32 = 0
   getter gradient_renders : Int32 = 0
   getter rounded_renders : Int32 = 0
@@ -427,7 +424,7 @@ pub abstract class Canvas
     unless img
       img = g.render(pw, ph, rp)
       @gradient_renders += 1
-      remember(key, nil, img)
+      remember(key, img)
     end
     @last_gradient_size = {pw, ph}
     draw_image(img, r)
@@ -481,7 +478,7 @@ pub abstract class Canvas
       cov = yield d, fx - gx0, fy - gy0, wi, hi
       img = tint(cov, wi, hi, c)
       @path_renders += 1
-      remember(key, nil, img)
+      remember(key, img)
     end
     draw_image(img, Rect.new((ix + gx0) / d, (iy + gy0) / d, w / d, h / d))
   end
@@ -572,12 +569,12 @@ pub abstract class Canvas
     return draw_image(img, r) if rad <= 0
     pw, ph, f = paint_size(r, GRADIENT_CAP * 4, 8192)
     rp = rad * density * f
-    key = "#{img.object_id}|#{pw}x#{ph}|#{rp}"
+    key = "#{img.number}|#{pw}x#{ph}|#{rp}"
     cut = recall(key)
     unless cut
       cut = img.scaled(pw, ph).rounded(rp, rp)
       @rounded_renders += 1
-      remember(key, img, cut)
+      remember(key, cut)
     end
     draw_image(cut, r)
   end
@@ -596,30 +593,27 @@ pub abstract class Canvas
   end
 
   def recall(key : String) : Image?
-    e = @paint.delete(key)
-    return nil unless e
-    @paint[key] = e
-    e[1]
+    img = @paint.delete(key)
+    @paint[key] = img if img
+    img
   end
 
-  def remember(key : String, src : Image?, img : Image) : Nil
+  def remember(key : String, img : Image) : Nil
     if old = @paint.delete(key)
-      @paint_bytes -= old[1].width * old[1].height * 4
-      forget_image(old[1])
+      @paint_bytes -= paint_cost(key, old)
+      forget_image(old)
     end
-    @paint[key] = {src, img}
-    @paint_bytes += img.width * img.height * 4
-    while @paint_bytes > PAINT_BYTES && @paint.size > 1
-      oldest = ""
-      @paint.each_key do |k|
-        oldest = k
-        break
-      end
-      if e = @paint.delete(oldest)
-        @paint_bytes -= e[1].width * e[1].height * 4
-        forget_image(e[1])
-      end
+    @paint[key] = img
+    @paint_bytes += paint_cost(key, img)
+    while @paint_bytes > PAINT_BYTES && @paint.size > 1 && (e = @paint.shift?)
+      @paint_bytes -= paint_cost(e[0], e[1])
+      forget_image(e[1])
     end
+  end
+
+  # About what keeping it takes. Beside a dot of a few pixels the rest is most of it.
+  def paint_cost(key : String, img : Image) : Int32
+    img.width * img.height * 4 + key.bytesize + 200
   end
 
 end
