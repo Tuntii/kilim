@@ -20,10 +20,14 @@ import kilim/report::{Report}
 TAB_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | HOVER | FOCUS,
               SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | HOVER | FOCUS | FOCUS_VISIBLE]
 
+# An arrow's width.
+ARROW_W = 20_f32
+
 pub class Tabs < Widget
   getter titles : Array(String)
   getter selected : Int32
 
+  # More titles than fit: the row scrolls, with an arrow at each end that has more.
   def initialize(@titles : Array(String), pages : Array(Widget), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
     if @titles.size != pages.size
       Report.misuse("tabs.titles_pages", "tabs: the number of titles and pages differ")
@@ -47,6 +51,7 @@ pub class Tabs < Widget
     return if i < 0 || i >= @pages.size || i == @selected
     @pages[@selected].parent = nil
     @selected = i
+    @reveal = true
     @pages[i].parent = self
     invalidate
   end
@@ -69,6 +74,7 @@ pub class Tabs < Widget
     elsif i <= @selected
       @selected += 1
     end
+    @reveal = true
     invalidate
   end
 
@@ -87,6 +93,7 @@ pub class Tabs < Widget
     elsif i < @selected
       @selected -= 1
     end
+    @reveal = true
     invalidate
   end
 
@@ -127,13 +134,21 @@ pub class Tabs < Widget
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
     @tab_x.clear
-    x = r.x
+    x = 0_f32
     pad = tab_padding
     @titles.each do |t|
       @tab_x << x
       x += c.measure(t).w + pad.l + pad.r
     end
     @tab_x << x
+    # Half a pixel lost in the sums needs no arrows.
+    @over = x > r.w + 0.5
+    if (@reveal || r.w != @last_w) && @selected + 1 < @tab_x.size
+      @offset = Math.max(Math.min(@offset, @tab_x[@selected]), @tab_x[@selected + 1] - view.w)
+    end
+    @reveal = false
+    @last_w = r.w
+    @offset = @offset.clamp(0_f32, last_offset)
     return if @pages.empty?
     th = tab_h
     @pages[@selected].place(Rect.new(r.x, r.y + th, r.w, r.h - th), c)
@@ -152,6 +167,40 @@ pub class Tabs < Widget
     part_size(part_style("tab").height, TAB_H)
   end
 
+  # Where the titles show: between the arrows, if they need them.
+  def view : Rect
+    a = @over ? Math.min(ARROW_W, bounds.w / 2) : 0_f32
+    Rect.new(bounds.x + a, bounds.y, bounds.w - 2 * a, tab_h)
+  end
+
+  def last_offset : Float32
+    Math.max((@tab_x.empty? ? 0_f32 : @tab_x.last) - view.w, 0_f32)
+  end
+
+  def scroll_to(x : Float32) : Bool
+    x = x.clamp(0_f32, last_offset)
+    return false if x == @offset
+    @offset = x
+    invalidate
+    true
+  end
+
+  # The arrow at x: -1 the left one, 1 the right one, 0 none.
+  def arrow_at(x : Float32, y : Float32) : Int32
+    return 0 if !@over || y < bounds.y || y >= bounds.y + tab_h
+    x < view.x ? -1 : x >= view.x + view.w ? 1 : 0
+  end
+
+  # Only where there is more.
+  def draw_arrow(c : Canvas, way : Int32) : Nil
+    return if way < 0 ? @offset <= 0 : @offset >= last_offset
+    v = view
+    x = (way < 0 ? bounds.x + v.x : v.x + v.w + bounds.x + bounds.w) / 2
+    y = bounds.y + tab_h / 2
+    c.line(x - way * 2, y - 4, x + way * 2, y, style.color)
+    c.line(x + way * 2, y, x - way * 2, y + 4, style.color)
+  end
+
   pub def draw(c : Canvas) : Nil
     th = tab_h
     dv = part_style("divider")
@@ -159,9 +208,15 @@ pub class Tabs < Widget
     dv.faded(c) { c.fill_rect(Rect.new(bounds.x, bounds.y + th - dh, bounds.w, dh), dv.background) }
     ind = part_style("indicator")
     lh = part_size(ind.height, TAB_LINE)
+    if @over
+      draw_arrow(c, -1)
+      draw_arrow(c, 1)
+      c.push_clip(view)
+    end
     @titles.each_with_index do |t, i|
       break if i + 1 >= @tab_x.size
       tab = tab_rect(i)
+      next unless c.visible?(tab)
       on = i == @selected
       st = 0_u8
       st |= HOVER if hovered && i == @hover
@@ -179,6 +234,7 @@ pub class Tabs < Widget
         c.stroke_round_rect(tab.inset(2_f32), k, ts.border_color) if focused && ts.border_color.a > 0
       end
     end
+    c.pop_clip if @over
     return if @pages.empty?
     pg = @pages[@selected]
     pg.paint(c) if c.visible?(pg.bounds)
@@ -193,8 +249,17 @@ pub class Tabs < Widget
 
   pub def handle(e : Event, ui : Context) : Bool
     case e
+    when Wheel
+      # Over the page it is an outer scroll's.
+      return false if e.y >= bounds.y + tab_h
+      scroll_to(@offset - e.dy * WHEEL_STEP)
     when MouseDown
       return false unless e.button.left?
+      a = arrow_at(e.x, e.y)
+      if a != 0
+        scroll_to(@offset + a * view.w * 0.8_f32)
+        return true
+      end
       t = tab_at(e.x, e.y)
       return false if t < 0
       pick(t)
@@ -213,14 +278,15 @@ pub class Tabs < Widget
     end
   end
 
-  # Where title i is.
+  # Where title i is; outside the bounds while it is scrolled away.
   pub def tab_rect(i : Int32) : Rect
-    i + 1 < @tab_x.size ? Rect.new(@tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], tab_h) : bounds
+    i + 1 < @tab_x.size ? Rect.new(view.x - @offset + @tab_x[i], bounds.y, @tab_x[i + 1] - @tab_x[i], tab_h) : bounds
   end
 
   # The tab under x, y, or -1.
   def tab_at(x : Float32, y : Float32) : Int32
-    return -1 if y < bounds.y || y >= bounds.y + tab_h
+    return -1 if y < bounds.y || y >= bounds.y + tab_h || arrow_at(x, y) != 0
+    x += @offset - view.x
     i = 0
     while i + 1 < @tab_x.size
       return i if x >= @tab_x[i] && x < @tab_x[i + 1]
@@ -240,6 +306,13 @@ pub class Tabs < Widget
   end
 
   @pages : Array(Widget)
+  # Where each title starts in the row, and where the last one ends.
   @tab_x : Array(Float32) = [] of Float32
+  # How far the row is scrolled; over: the titles are wider than their place.
+  @offset : Float32 = 0_f32
+  @over : Bool = false
+  # The next layout brings the selected title into view.
+  @reveal : Bool = true
+  @last_w : Float32 = -1_f32
   @hover : Int32 = -1
 end

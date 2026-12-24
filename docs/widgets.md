@@ -49,7 +49,8 @@ note = Kilim.label("A long paragraph that wraps to the width it is given.", wrap
 title.text = "Inbox (3)"
 ```
 
-`text =` changes the text. With `wrap: true` it breaks at spaces (and `"\n"`)
+`text =` changes the text. One that is wider than its place ends in "…". With `wrap: true`
+it breaks at spaces (and `"\n"`)
 to fit its width and grows to as many lines as that takes; give it its width
 (a column, or `fill` in a row). `size` and `bold` set its font, and `font =`
 changes it later: see [Text and fonts](text.md#fonts).
@@ -351,6 +352,9 @@ A click on a tab shows its page; with the focus on the tab bar, Left and Right
 switch, Home and End go to the first and last. Only the page in view is in the
 widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
+
+Titles that do not fit scroll: the selected one comes into view by itself, the wheel over
+the titles moves them, and so do the arrows at the ends that have more.
 
 `add(title, page)`, `insert(i, title, page)`, `remove(i)` and `rename(i, title)` change
 the pages later. The page in view stays; when it is the one removed, the next one comes.

@@ -8,7 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
-import kilim/graphemes::{last_fit, chars_between}
+import kilim/wrap
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
@@ -29,11 +29,7 @@ end
 
 # s cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def ellipsize(c : Canvas, s : String, width : Float32) : String
-  return s if c.measure(s).w <= width
-  chars = [] of Char
-  s.each_char { |ch| chars << ch }
-  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…").w <= width }
-  chars_between(chars, 0, n) + "…"
+  Kilim::Wrap.shorten(c, s, width)
 end
 
 # The states a row is drawn in.

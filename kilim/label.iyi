@@ -1,4 +1,5 @@
-# Read-only text. With wrap: true it breaks into lines that fit the width it gets.
+# Read-only text. With wrap: true it breaks into lines that fit the width it gets; without,
+# a text wider than that ends in "…".
 
 module kilim/label
 
@@ -67,12 +68,16 @@ pub class Label < Widget
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
-    return unless @wrap
     f = font
     # A stylesheet can change the font too: the lines are for one width and one font.
     return if r.w == @wrap_w && f == @wrap_font
     @wrap_w = r.w
     @wrap_font = f
+    unless @wrap
+      # A place as wide as the text may have lost a part of a pixel in the sums.
+      @cut_text = Kilim::Wrap.shorten(c, @text, r.w + 0.5_f32, f)
+      return
+    end
     n = @lines.size
     @lines = Kilim::Wrap.wrap(c, @text, r.w, f)
     # More or fewer lines: the parent lays this out again with the new height.
@@ -114,7 +119,7 @@ pub class Label < Widget
   pub def draw(c : Canvas) : Nil
     f = font
     unless @wrap
-      line(c, bounds.y, @text, f)
+      line(c, bounds.y, @cut_text, f)
       return
     end
     lh = c.line_height(f)
@@ -136,5 +141,7 @@ pub class Label < Widget
   @font : Font?
   @wrap_font : Font = Kilim::Canvas::Font.new
   @wrap_w : Float32 = -1_f32
+  # Without wrap: the text, cut to the width.
+  @cut_text : String = ""
   @lines : Array(Line) = [] of Kilim::Wrap::Line
 end

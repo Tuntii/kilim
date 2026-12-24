@@ -31,6 +31,15 @@ pub def wrap(c : Canvas, text : String, width : Float32, font : Font = Font.new)
   lines
 end
 
+# s cut with a trailing "…" so that it fits width; unchanged if it already fits.
+pub def shorten(c : Canvas, s : String, width : Float32, font : Font = Font.new) : String
+  return s if c.measure(s, font).w <= width
+  chars = [] of Char
+  s.each_char { |ch| chars << ch }
+  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…", font).w <= width }
+  chars_between(chars, 0, n) + "…"
+end
+
 # A paragraph (no "\n") cut into words, each a run of non-spaces with the spaces after
 # it, measured once (the canvas caches repeated words). Wrapping it to a width is then
 # arithmetic: a TextArea keeps these and rewraps on a resize without measuring.
