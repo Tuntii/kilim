@@ -30,6 +30,7 @@ import kilim/canvas::{Color, Font, Face}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -648,6 +649,12 @@ def main : Int32
   ink = CgCanvas.new
   ink.resize(240, 120)
   wrong = ink_off(ink) do |paint|
+    ink.begin_frame
+    paint.call
+    ink.end_frame
+    ink.pixels
+  end
+  wrong ||= images_off(ink) do |paint|
     ink.begin_frame
     paint.call
     ink.end_frame

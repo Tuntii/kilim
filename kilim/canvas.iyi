@@ -389,6 +389,22 @@ pub abstract class Canvas
     1_f32
   end
 
+  # The size of the copy a backend draws over r for img: its own, each side halved as long
+  # as it still covers r's device pixels. A filter looks at the few pixels next to each
+  # point; in a much larger picture it would miss the rest, and thin lines come and go.
+  # One copy serves all sizes down to its half, so an animation makes a new one seldom.
+  def copy_size(img : Image, r : Rect) : Tuple(Int32, Int32)
+    d = density
+    {Canvas.halved(img.width, r.w * d), Canvas.halved(img.height, r.h * d)}
+  end
+
+  def self.halved(side : Int32, place : Float32) : Int32
+    while side > 1 && side - side // 2 >= place
+      side -= side // 2
+    end
+    side
+  end
+
   # Most pixels, and most pixels a side, one gradient is rendered at; a larger
   # area gets a smaller render, stretched by draw_image (a linear gradient
   # stretches without visible loss).

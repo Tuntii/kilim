@@ -350,7 +350,8 @@ pub class CgCanvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    cg = cg_image(img)
+    w, h = copy_size(img, r)
+    cg = cg_image(img, w, h)
     return if cg.address == 0
     LibMac.CGContextSaveGState(@ctx)
     LibMac.CGContextTranslateCTM(@ctx, r.x.to_f64, (r.y + r.h).to_f64)
@@ -361,27 +362,28 @@ pub class CgCanvas < Canvas
     LibMac.CGContextRestoreGState(@ctx)
   end
 
-  # A CGImage of img, made on first use through a bitmap context that owns its
-  # memory (BGRA premultiplied, as Image keeps it); null if CoreGraphics refused.
-  def cg_image(img : Image) : Void*
-    if c = @images[img]
+  # A CGImage of img at w x h pixels, made on first use through a bitmap context that
+  # owns its memory (BGRA premultiplied, as Image keeps it); null if CoreGraphics refused.
+  def cg_image(img : Image, w : Int32, h : Int32) : Void*
+    if c = @images[img, w, h]
       return c
     end
-    ctx = LibMac.CGBitmapContextCreate(null, img.width.to_u64, img.height.to_u64, 8_u64, 0_u64, @space, BGRA)
+    ctx = LibMac.CGBitmapContextCreate(null, w.to_u64, h.to_u64, 8_u64, 0_u64, @space, BGRA)
     return null if ctx.address == 0
     data = LibMac.CGBitmapContextGetData(ctx)
     stride = LibMac.CGBitmapContextGetBytesPerRow(ctx)
-    row = img.width * 4
-    src = img.bgra.to_unsafe
+    copy = ImageCache.copy(img, w, h)
+    row = w * 4
+    src = copy.bgra.to_unsafe
     y = 0
-    while y < img.height
+    while y < h
       Pointer(UInt8).new(data.address + y.to_u64 * stride).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
       y += 1
     end
     cg = LibMac.CGBitmapContextCreateImage(ctx)
     LibMac.CGContextRelease(ctx)
     return null if cg.address == 0
-    @images.put(img, cg) { |v| LibMac.CGImageRelease(v) }
+    @images.put(img, cg, w, h) { |v| LibMac.CGImageRelease(v) }
     cg
   end
 

@@ -68,7 +68,7 @@ pub class DisplayList < Canvas
     @was = [] of Cmd
     @parts = [] of Rect
     @clips = [] of Rect
-    @images = {} of UInt64 => Tuple(Image, Int64)
+    @images = {} of UInt64 => Tuple(Image, Int64, Int64)
     @inks = {} of Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?) => Rect
   end
 
@@ -210,7 +210,9 @@ pub class DisplayList < Canvas
   end
 
   pub def forget_image(img : Image) : Nil
-    @image_bytes -= image_cost(img) if @images.delete(img.object_id)
+    if e = @images.delete(img.object_id)
+      @image_bytes -= e[2]
+    end
     @real.forget_image(img)
   end
 
@@ -313,9 +315,15 @@ pub class DisplayList < Canvas
     ink = r.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0
     @cmds << Cmd.new(IMAGE, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, img)
+    w, h = copy_size(img, r)
+    bytes = w.to_i64 * h * 4
     # To the end of the hash: its first entry left the screen longest ago.
-    @image_bytes += image_cost(img) unless @images.delete(img.object_id)
-    @images[img.object_id] = {img, @frame}
+    if e = @images.delete(img.object_id)
+      @image_bytes -= e[2]
+      bytes = e[2] if e[2] > bytes
+    end
+    @image_bytes += bytes
+    @images[img.object_id] = {img, @frame, bytes}
   end
 
   pub def measure(s : String) : Size
@@ -427,10 +435,6 @@ pub class DisplayList < Canvas
     end
   end
 
-  def image_cost(img : Image) : Int64
-    img.width.to_i64 * img.height * 4
-  end
-
   # Adds r to the parts: joined to the one it fits best, or on its own.
   def changed(r : Rect) : Nil
     return unless r.w > 0 && r.h > 0
@@ -466,8 +470,9 @@ pub class DisplayList < Canvas
   @clips : Array(Rect)
   # Where in @cmds each open fade starts, and how many clips were open then.
   @fades = [] of {Int32, Int32}
-  # The images drawn and not forgotten, each with the last frame that drew it.
-  @images : Hash(UInt64, Tuple(Image, Int64))
+  # The images drawn and not forgotten, each with the last frame that drew it and the
+  # bytes of its largest copy.
+  @images : Hash(UInt64, Tuple(Image, Int64, Int64))
   @image_bytes : Int64 = 0_i64
   @inks : Hash(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect)
   @frame : Int64 = 0_i64

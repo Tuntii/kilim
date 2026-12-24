@@ -20,6 +20,7 @@ import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
+import examples/smoke_images::{images_off}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/x11_window::{X11Window, xft_density}
@@ -917,6 +918,12 @@ def main : Int32
   surf = LibX11.cairo_image_surface_create(0, 240, 120)
   ink = X11Canvas.new(surf, 1_f32)
   wrong = ink_off(ink) do |paint|
+    paint.call
+    LibX11.cairo_surface_flush(surf)
+    px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+    Array(UInt32).new(240 * 120) { |i| px[i] }
+  end
+  wrong ||= images_off(ink) do |paint|
     paint.call
     LibX11.cairo_surface_flush(surf)
     px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)

@@ -699,33 +699,45 @@ pub class D2dCanvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    bmp = bitmap(img)
+    w, h = copy_size(img, r)
+    bmp = bitmap(img, w, h)
     return if bmp.address == 0
     rf = rectf(r.x, r.y, r.x + r.w, r.y + r.h)
-    # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
-    # shortcut: linear, the best a DC render target has; an image much larger than r
-    # looks a little rough. ID2D1DeviceContext's cubic mode would need two paths.
-    draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
-    draw.call(@target, bmp, pointerof(rf), 1_f32, 1_u32, Pointer(LibD2D::RectF).new(0_u64))
+    whole = Pointer(LibD2D::RectF).new(0_u64)
+    if r.w * @density >= w * 0.75_f32 && r.h * @density >= h * 0.75_f32
+      # ID2D1RenderTarget::DrawBitmap(bitmap, dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, whole source)
+      draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Nil), slot(@target, 26))
+      draw.call(@target, bmp, pointerof(rf), 1_f32, 1_u32, whole)
+    else
+      # Shrunk by more, some pixels would hardly count. A device context can look at four
+      # places for each one it draws, which costs a graphics card nothing.
+      iid = guid(0xe8f7fe7a_u32, 0x191c_u16, 0x466d_u16, StaticArray[0xad_u8, 0x95_u8, 0x97_u8, 0x56_u8, 0x78_u8, 0xbd_u8, 0xa9_u8, 0x98_u8])
+      ctx = query(@target, iid, "ID2D1DeviceContext")
+      # ID2D1DeviceContext::DrawBitmap(bitmap, dest, opacity, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, whole source, no perspective)
+      draw = com(Proc(Void*, Void*, LibD2D::RectF*, Float32, UInt32, LibD2D::RectF*, Void*, Nil), slot(ctx, 85))
+      draw.call(ctx, bmp, pointerof(rf), 1_f32, 3_u32, whole, null)
+      release(ctx)
+    end
   end
 
-  # The target's bitmap of img, made on first use; null if Direct2D refused it
-  # (larger than the device allows, say): nothing is drawn then.
-  def bitmap(img : Image) : Void*
-    if b = @images[img]
+  # The target's bitmap of img at w x h pixels, made on first use; null if Direct2D
+  # refused it (larger than the device allows, say): nothing is drawn then.
+  def bitmap(img : Image, w : Int32, h : Int32) : Void*
+    if b = @images[img, w, h]
       return b
     end
+    copy = ImageCache.copy(img, w, h)
     props = LibD2D::BitmapProps.new
     props.format = 87_u32         # DXGI_FORMAT_B8G8R8A8_UNORM
     props.alpha_mode = 1_u32      # D2D1_ALPHA_MODE_PREMULTIPLIED
     props.dpi_x = 96_f32
     props.dpi_y = 96_f32
-    size = img.width.to_u32.to_u64 | (img.height.to_u32.to_u64 << 32)
+    size = w.to_u32.to_u64 | (h.to_u32.to_u64 << 32)
     made = null
     # ID2D1RenderTarget::CreateBitmap(D2D1_SIZE_U, data, pitch, props, out)
     create = com(Proc(Void*, UInt64, Void*, UInt32, LibD2D::BitmapProps*, Void**, Int32), slot(@target, 4))
-    return null if create.call(@target, size, img.bgra.to_unsafe.as(Void*), (img.width * 4).to_u32, pointerof(props), pointerof(made)) < 0
-    @images.put(img, made) { |v| release(v) }
+    return null if create.call(@target, size, copy.bgra.to_unsafe.as(Void*), (w * 4).to_u32, pointerof(props), pointerof(made)) < 0
+    @images.put(img, made, w, h) { |v| release(v) }
     made
   end
 

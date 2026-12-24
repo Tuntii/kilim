@@ -1,0 +1,34 @@
+# How every backend draws a picture that is much larger than its place: the thin lines of a
+# page shown small stay.
+
+module examples/smoke_images
+
+import kilim/canvas::{Canvas}
+import kilim/geom::{Rect}
+import kilim/image::{Image}
+
+# Sixty lines of 6 pixels, black on a white page 7200 wide, which is drawn 240 wide: each
+# leaves a fifth of a pixel of grey. The first that lost more than half of it, or nil.
+def lines_gone(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  row = String.build do |io|
+    7200.times do |x|
+      line = x % 120 - x // 120 % 40
+      3.times { io.write_byte(line >= 0 && line < 6 ? 0_u8 : 255_u8) }
+      io.write_byte(255_u8)
+    end
+  end
+  page = Image.new(7200, 4, row * 4)
+  px = yield(-> { c.draw_image(page, Rect.new(0_f32, 0_f32, 240_f32, 4_f32)); nil })
+  60.times do |i|
+    at = (i * 120 + i % 40 + 3) // 30
+    grey = 0
+    [at - 1, at, at + 1].each { |x| grey += 255 - (px[2 * 240 + x] & 0xFF_u32).to_i if x >= 0 }
+    return "line #{i} of a page shown small is #{grey} grey of 51" if grey < 26
+  end
+  nil
+end
+
+# What is wrong with such a picture on c, or nil.
+pub def images_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
+  lines_gone(c) { |paint| yield paint }
+end

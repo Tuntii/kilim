@@ -286,7 +286,8 @@ pub class X11Canvas < Canvas
   end
 
   pub def draw_image(img : Image, r : Rect) : Nil
-    surface = image_surface(img)
+    iw, ih = copy_size(img, r)
+    surface = image_surface(img, iw, ih)
     return if surface.address == 0
     d = @density.to_f64
     LibX11.cairo_save(@cr)
@@ -297,7 +298,7 @@ pub class X11Canvas < Canvas
     LibX11.cairo_rectangle(@cr, x, y, w, h)
     LibX11.cairo_clip(@cr)
     LibX11.cairo_translate(@cr, x, y)
-    LibX11.cairo_scale(@cr, w / img.width, h / img.height)
+    LibX11.cairo_scale(@cr, w / iw, h / ih)
     LibX11.cairo_set_source_surface(@cr, surface, 0.0, 0.0)
     pattern = LibX11.cairo_get_source(@cr)
     # CAIRO_FILTER_GOOD; CAIRO_EXTEND_PAD, so the edges do not fade into transparency.
@@ -308,12 +309,13 @@ pub class X11Canvas < Canvas
   end
 
   # A Cairo image surface (ARGB32: premultiplied B, G, R, A in memory on a
-  # little-endian machine, as Image keeps them) holding img, made on first use.
-  def image_surface(img : Image) : Void*
-    if s = @images[img]
+  # little-endian machine, as Image keeps them) holding img at w x h pixels, made
+  # on first use.
+  def image_surface(img : Image, w : Int32, h : Int32) : Void*
+    if s = @images[img, w, h]
       return s
     end
-    s = LibX11.cairo_image_surface_create(0, img.width, img.height)
+    s = LibX11.cairo_image_surface_create(0, w, h)
     data = LibX11.cairo_image_surface_get_data(s)
     # Out of memory, or too large: Cairo answers an error surface with no data.
     if data.address == 0
@@ -321,15 +323,16 @@ pub class X11Canvas < Canvas
       return Pointer(Void).new(0_u64)
     end
     stride = LibX11.cairo_image_surface_get_stride(s)
-    row = img.width * 4
-    src = img.bgra.to_unsafe
+    copy = ImageCache.copy(img, w, h)
+    row = w * 4
+    src = copy.bgra.to_unsafe
     y = 0
-    while y < img.height
+    while y < h
       Pointer(UInt8).new(data.address + (y * stride).to_u64).copy_from(Pointer(UInt8).new(src.address + (y * row).to_u64), row)
       y += 1
     end
     LibX11.cairo_surface_mark_dirty(s)
-    @images.put(img, s) { |v| LibX11.cairo_surface_destroy(v) }
+    @images.put(img, s, w, h) { |v| LibX11.cairo_surface_destroy(v) }
     s
   end
 
