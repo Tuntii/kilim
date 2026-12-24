@@ -43,11 +43,16 @@ pub struct Color
     Color.new((v >> 24).to_u8, ((v >> 16) & 0xff_u32).to_u8, ((v >> 8) & 0xff_u32).to_u8, (v & 0xff_u32).to_u8)
   end
 
-  # t of the way from this colour to o (0 is this one, 1 is o). A t that is no number, as
-  # 0 / 0 gives, is 0.
+  # t of the way from this colour to o (0 is this one, 1 is o), each counting as much as it
+  # shows: a fade to transparent keeps its colour. A t that is no number, as 0 / 0 gives, is 0.
+  # NoInline for the program's size.
+  @[NoInline]
   pub def mix(o : Color, t : Float32) : Color
     t = t == t ? t.clamp(0_f32, 1_f32) : 0_f32
-    Color.new(channel(@r, o.r, t), channel(@g, o.g, t), channel(@b, o.b, t), channel(@a, o.a, t))
+    a = @a + (o.a.to_f32 - @a) * t
+    # o's share of what shows; it is t for two that show alike.
+    k = @a == o.a || a <= 0 ? t : o.a * t / a
+    Color.new(channel(@r, o.r, k), channel(@g, o.g, k), channel(@b, o.b, k), a.round.to_u8)
   end
 
   def channel(a : UInt8, b : UInt8, t : Float32) : UInt8

@@ -496,7 +496,9 @@ Colours are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`,
 - `darker 15%` and `lighter 15%` after a colour move it towards black or
   white, and chain: `brand lighter 30% darker 5%`.
 - `mix(a, b, t)` is the colour `t` of the way from `a` to `b`, with `t` a
-  fraction or a percentage: `mix(accent, white, 85%)`.
+  fraction or a percentage: `mix(accent, white, 85%)`. As in CSS, a translucent
+  colour counts for less: `mix(accent, transparent, 80%)` is the accent at a fifth
+  of its strength.
 - `calc()` does `+ - * /` and brackets; `min()` and `max()` take any number
   of values: `radius calc(radius * 2)`.
 
