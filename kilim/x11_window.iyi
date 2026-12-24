@@ -686,7 +686,9 @@ pub class X11Window
       text = lookup(ev, pointerof(ks))
       k = key(ks)
       mods = mods_of(state)
-      if k.other? && (mods.primary || mods.alt)
+      # The keypad's characters (0xffaa to 0xffb9) stay what they are: the first keysym of its
+      # point is Delete.
+      if k.other? && (mods.primary || mods.alt) && (ks < 0xffaa_u64 || ks > 0xffb9_u64)
         # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
         k = key(LibX11.XLookupKeysym(ev, 0))
         # What Shift types on it: the plus, and a French keyboard's digits.
@@ -853,21 +855,21 @@ pub class X11Window
 
   def key(ks : UInt64) : Key
     case ks
-    # Shift+Tab is ISO_Left_Tab (0xfe20) under XKB.
+    # Shift+Tab is ISO_Left_Tab (0xfe20) under XKB; 0xff8d to 0xff9f are the keypad's.
     when 0xff09_u64, 0xfe20_u64  then Key::Tab
     when 0xff0d_u64, 0xff8d_u64  then Key::Enter
     when 0x0020_u64              then Key::Space
     when 0xff08_u64              then Key::Backspace
-    when 0xffff_u64              then Key::Delete
-    when 0xff51_u64              then Key::Left
-    when 0xff53_u64              then Key::Right
-    when 0xff50_u64              then Key::Home
-    when 0xff57_u64              then Key::End
+    when 0xffff_u64, 0xff9f_u64  then Key::Delete
+    when 0xff51_u64, 0xff96_u64  then Key::Left
+    when 0xff53_u64, 0xff98_u64  then Key::Right
+    when 0xff50_u64, 0xff95_u64  then Key::Home
+    when 0xff57_u64, 0xff9c_u64  then Key::End
     when 0xff1b_u64              then Key::Escape
-    when 0xff52_u64              then Key::Up
-    when 0xff54_u64              then Key::Down
-    when 0xff55_u64              then Key::PageUp
-    when 0xff56_u64              then Key::PageDown
+    when 0xff52_u64, 0xff97_u64  then Key::Up
+    when 0xff54_u64, 0xff99_u64  then Key::Down
+    when 0xff55_u64, 0xff9a_u64  then Key::PageUp
+    when 0xff56_u64, 0xff9b_u64  then Key::PageDown
     when 0xffbe_u64..0xffc9_u64  then function_key((ks - 0xffbe_u64).to_i32 + 1)
     when 0x30_u64..0x39_u64      then digit_key((ks - 0x30_u64).to_i32)
     when 0xffb0_u64..0xffb9_u64  then digit_key((ks - 0xffb0_u64).to_i32)

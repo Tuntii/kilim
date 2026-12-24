@@ -615,6 +615,19 @@ def main : Int32
   expect(picked == ["two", "one", "one"], "the menu ran #{picked}, expected [two, one, one]")
   kprobe.menu = nil
 
+  # The keypad with Num Lock off is the keys beside it. With Num Lock on (Mod2), Ctrl and
+  # its 7 is not Ctrl+Home, nor is Ctrl and its point Ctrl+Delete.
+  pad = (0xff95_u64..0xff9c_u64).to_a << 0xff9f_u64
+  kprobe.keys.clear
+  (pad.map { |ks| {ks, 0_u64} } << {0xff95_u64, 0x14_u64} << {0xff9f_u64, 0x14_u64}).each do |k|
+    send_key(wdpy, wwin, true, keycode(wdpy, k[0]), k[1])
+    send_key(wdpy, wwin, false, keycode(wdpy, k[0]), k[1])
+  end
+  LibX11.XSync(wdpy, 0)
+  w.step
+  pressed = kprobe.keys.map { |k| k.key }
+  expect(pressed == [Key::Home, Key::Left, Key::Up, Key::Right, Key::Down, Key::PageUp, Key::PageDown, Key::End, Key::Delete, Key::D7, Key::Other], "the keypad's keys are #{pressed}")
+
   # A second, non-Latin layout: the q key types Cyrillic es in group 2. Without Ctrl it is
   # text; with Ctrl it is the shortcut key of the key's first keysym (c), like Ctrl+C.
   kq = keycode(wdpy, 0x71_u64)
