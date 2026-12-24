@@ -11,6 +11,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/text_area::{TextArea}
+import kilim/timers::{Timers}
 import kilim/theme::*
 import kilim/testing::*
 
@@ -313,6 +314,76 @@ def main : Int32
   book.text = "new\n" + book.text
   at.call(300)
   expect_eq book.offset, 0_f32, "another text shows its start"
+
+  # A drag past the edge goes on while the pointer rests there. Lines "1" to "100", ten in view.
+  rows = TextArea.new("", (1..100).map(&.to_s).join("\n"))
+  col = Box.new(Axis::Column, [rows] of Widget)
+  ui = Ui.new(col, RecordCanvas.new, mem)
+  ui.resize(200_f32, 160 + 2 * PADDING)
+  ui.frame
+  t = Timers.new
+  ui.now_ms = 0_i64
+  ui.later = ->(ms : Int32, fn : -> Nil) { t.add(ms, false, ui.now_ms, &fn); nil }
+  at = ->(ms : Int64) { ui.now_ms = ms; t.fire(ms); ui.frame; rows.offset }
+  move = ->(y : Float32) { ui.dispatch MouseMove.new(100_f32, y); ui.frame; nil }
+  bottom = 160 + PADDING
+  ui.dispatch MouseDown.new(9_f32, PADDING + 5, MouseButton::Left)
+  move.call(bottom + 5)
+  expect_eq rows.offset, 16_f32, "a line below the view: it scrolls by one"
+  expect_eq at.call(399_i64), 16_f32, "not at once"
+  expect_eq at.call(400_i64), 32_f32, "then by itself"
+  expect_eq at.call(450_i64), 48_f32, "line by line"
+  move.call(bottom + 40)
+  expect_eq rows.offset, 96_f32, "further out"
+  expect_eq at.call(500_i64), 144_f32, "it is faster"
+  expect_eq rows.selected_text, (1..19).map(&.to_s).join("\n"), "and selects what it passes"
+  move.call(bottom - 1)
+  expect_eq at.call(550_i64), 144_f32, "back in the view it rests"
+  expect !ui.needs_frame?, "and draws nothing"
+  move.call(-1_f32)
+  ms = 550_i64
+  20.times { ms += 50_i64; at.call(ms) }
+  expect_eq rows.offset, 0_f32, "up to the start"
+  expect_eq rows.selected_text, "1", "the selection is back where it began"
+  move.call(9999_f32)
+  2.times { ms += 50_i64; at.call(ms) }
+  expect_eq rows.selected_text, rows.text, "down to the end"
+  ms += 50_i64
+  ui.now_ms = ms
+  t.fire(ms)
+  expect !ui.needs_frame?, "which is the end of it"
+  move.call(-20_f32)
+  offset = rows.offset
+  ui.dispatch MouseUp.new(100_f32, -20_f32, MouseButton::Left)
+  expect_eq at.call(ms + 1000), offset, "the release ends it"
+  expect t.next_in(ms + 1000).nil?, "and no timer stays"
+  # A press that is held where it is selects nothing, not even next to the edge.
+  ms += 2000
+  ui.now_ms = ms
+  rows.caret = 0
+  ui.dispatch MouseDown.new(100_f32, bottom + 2, MouseButton::Left)
+  at.call(ms + 400)
+  at.call(ms + 450)
+  expect_eq rows.selected_text, "", "a slow click is no drag"
+  ui.dispatch MouseUp.new(100_f32, bottom + 2, MouseButton::Left)
+  # Nor does the scroll thumb, and a drag ends with its area.
+  ms += 2000
+  at.call(ms)
+  ui.dispatch MouseDown.new(198_f32, rows.offset * 176 / 1600 + 4, MouseButton::Left)
+  ui.dispatch MouseMove.new(198_f32, 500_f32)
+  at.call(ms + 400)
+  expect_eq rows.selected_text, "", "the thumb is only a thumb"
+  expect t.next_in(ms + 400).nil?, "and asks for no more"
+  ui.dispatch MouseUp.new(198_f32, 500_f32, MouseButton::Left)
+  ms += 2000
+  at.call(ms)
+  ui.dispatch MouseDown.new(9_f32, PADDING + 5, MouseButton::Left)
+  move.call(-20_f32)
+  col.remove(rows)
+  ui.frame
+  offset = rows.offset
+  expect_eq at.call(ms + 400), offset, "an area taken out scrolls no more"
+  expect t.next_in(ms + 400).nil?, "and leaves no timer"
 
   puts "text area ok"
   0

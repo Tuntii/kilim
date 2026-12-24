@@ -354,6 +354,7 @@ pub class TextArea < Widget
     case e
     when MouseDown
       return false unless e.button.left?
+      @drag = nil
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
         self.pressed = true
@@ -368,6 +369,7 @@ pub class TextArea < Widget
       if pressed
         scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
       else
+        @drag = {e.x, e.y}
         click(e.x, e.y, true, c)
       end
       true
@@ -454,7 +456,17 @@ pub class TextArea < Widget
     end
   end
 
-  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
+  # Dragged above or below the text, a selection goes on while the pointer rests: to the line
+  # there, which scrolls into view, so that it is faster the further out the pointer is.
+  pub def held(n : Int32) : Bool
+    return false if pressed
+    if (at = @drag) && (c = @canvas)
+      y = at[1] - @bounds.y - style.padding.t
+      click(at[0], at[1], true, c) if y < 0 || y >= view_h
+    end
+    true
+  end
+
   # The visual line under y, clamped to the text.
   def line_at(y : Float32) : Int32
     k = ((y - line_y(0)) / @lh).floor.to_i
@@ -463,6 +475,7 @@ pub class TextArea < Widget
     k
   end
 
+  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
   def click(x : Float32, y : Float32, grow : Bool, c : Canvas) : Nil
     k = line_at(y)
     old = @edit.cursor
@@ -613,4 +626,6 @@ pub class TextArea < Widget
   @want_x : Float32? = nil
   # How far below the scroll thumb's top the pointer holds it.
   @held : Float32 = 0_f32
+  # Where the pointer is while it selects.
+  @drag : Tuple(Float32, Float32)? = nil
 end

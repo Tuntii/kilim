@@ -13,7 +13,7 @@ In a textbox and a text area:
 | Keys | Does |
 |---|---|
 | Arrows, Home, End | Move the caret. In a text area Up, Down, Home and End move by visual line. |
-| Shift + those keys, or click and drag | Select. |
+| Shift + those keys, or click and drag | Select. Held above or below a text area, the pointer scrolls it on. |
 | Ctrl+Left/Right (Option on macOS) | Move by word; with Shift, select by word. |
 | Double-click | Selects the word under the pointer. |
 | Ctrl/Cmd+A | Selects all. |
