@@ -262,6 +262,7 @@ pub class Ui < Context
   def resolve_styles : Nil
     return unless styles_pending?
     changed = false
+    @styler.popup = @overlay
     layers { |w| changed = @styler.resolve(w) || changed }
     @paint_pending = true if changed
     start_transitions

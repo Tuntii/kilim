@@ -105,6 +105,9 @@ pub class Styler
     s
   end
 
+  # The open popup: rules see it below its owner, which does not list it as a child.
+  property popup : Widget? = nil
+
   # How many widgets the resolver looked at (resolved or passed through).
   getter visits : Int32 = 0
 
@@ -142,7 +145,12 @@ pub class Styler
     queued = w.take_style_kids
     return unless redo_kids || w.style_below?
     w.style_below = false
-    w.children.each { |k| walk(k, true, quiet) } if redo_kids
+    if redo_kids
+      w.children.each { |k| walk(k, true, quiet) }
+      if (o = @popup) && o.owner == w
+        walk(o, true, quiet)
+      end
+    end
     return unless q = queued
     # The queue may hold widgets that moved away since, children already walked above,
     # and overlays this widget opened (their parent is nil, their owner is w).
