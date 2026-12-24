@@ -46,6 +46,7 @@ pub class Label < Widget
 
   pub def text=(s : String) : Nil
     @text = s
+    @text_w = -1_f32
     @wrap_w = -1_f32
     invalidate
   end
@@ -59,6 +60,8 @@ pub class Label < Widget
   pub def preferred(c : Canvas) : Size
     f = font
     m = Size.new(c.measure(@text, f).w, c.line_height(f))
+    @text_w = m.w
+    @text_font = f
     return m unless @wrap
     w = m.w < TEXTBOX_MIN_W ? m.w : TEXTBOX_MIN_W
     # Until the first layout says how wide it is, one line.
@@ -75,7 +78,10 @@ pub class Label < Widget
     @wrap_font = f
     unless @wrap
       # A place as wide as the text may have lost a part of a pixel in the sums.
-      @cut_text = Kilim::Wrap.shorten(c, @text, r.w + 0.5_f32, f)
+      room = r.w + 0.5_f32
+      # Mostly it fits, and `preferred` has measured it.
+      fits = @text_w >= 0 && @text_w <= room && f == @text_font
+      @cut_text = fits ? @text : Kilim::Wrap.shorten(c, @text, room, f)
       return
     end
     n = @lines.size
@@ -92,6 +98,7 @@ pub class Label < Widget
   pub def drop_caches : Nil
     super
     @wrap_w = -1_f32
+    @text_w = -1_f32
   end
 
   # Where a line starts: the style's text-align (0 left, 1 centre, 2 right), never left of the bounds.
@@ -141,6 +148,9 @@ pub class Label < Widget
   @font : Font?
   @wrap_font : Font = Kilim::Canvas::Font.new
   @wrap_w : Float32 = -1_f32
+  # The text's own width, in this font; -1: not measured.
+  @text_w : Float32 = -1_f32
+  @text_font : Font = Kilim::Canvas::Font.new
   # Without wrap: the text, cut to the width.
   @cut_text : String = ""
   @lines : Array(Line) = [] of Kilim::Wrap::Line
