@@ -9,6 +9,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/scroll::{Scroll}
 import kilim/list_view::*
+import kilim/css::{Stylesheet}
 import kilim/testing::*
 
 def sample : Array(ListRow)
@@ -227,6 +228,46 @@ def main : Int32
   ui.frame
   # Rows are 24 high: row 20 ends at 504.
   expect_eq view.offset, 264_f32, "the new rows are measured to show it"
+
+  # test_home_and_end
+  lv, ui, picked = build(sample)
+  key(ui, Key::End)
+  expect_eq lv.selected, 4, "End: the last row"
+  key(ui, Key::End)
+  key(ui, Key::Home)
+  expect_eq lv.selected, 1, "Home: the first one that is no header"
+  expect_eq picked, [4, 1], "on_select once for each"
+
+  # test_open
+  lv, ui, picked = build(sample)
+  opened = [] of Int32
+  ui.dispatch KeyDown.new(Key::Down, Mods.new)
+  expect !lv.handle(KeyDown.new(Key::Enter, Mods.new), ui), "without on_open Enter is left to others"
+  lv.on_open = ->(i : Int32) { opened << i; nil }
+  key(ui, Key::Enter)
+  ui.dispatch KeyDown.new(Key::Enter, Mods.new, true)
+  expect_eq opened, [1], "Enter opens the selected row, held down only once"
+  [1, 2, 3].each do |n|
+    ui.dispatch MouseDown.new(10_f32, 70_f32, MouseButton::Left, n)
+    ui.dispatch MouseUp.new(10_f32, 70_f32, MouseButton::Left)
+  end
+  expect_eq opened, [1, 2], "a double click opens the row under it"
+  opened.clear
+  ui.dispatch MouseDown.new(10_f32, 10_f32, MouseButton::Left, 2)
+  expect opened.empty?, "but not a header"
+
+  # test_round_row_round_ring
+  lv = ListView.new
+  lv.rows = sample
+  lv.selected = 1
+  round = RecordCanvas.new
+  ui = Ui.new(lv, round, MemoryClipboard.new)
+  s = Stylesheet.parse("list-view::row { radius: 8 }")
+  ui.stylesheet = s if s.is_a?(Stylesheet)
+  ui.resize(300_f32, 400_f32)
+  ui.focus(lv)
+  ui.frame
+  expect round.calls.includes?("rstroke 0.0,24.0,300.0,40.0 r8.0"), "the ring is as round as its row"
 
   # test_ellipsize_unicode
   expect_eq ellipsize(rc, "İstanbul çğıöşü 😀😀", 96_f32), "İstanbul çğ…", "cut inside Turkish letters"

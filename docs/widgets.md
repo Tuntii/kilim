@@ -204,7 +204,7 @@ status.selected = 2   # does not call on_change
 ```
 
 It shows the chosen option; a click, Space or Enter opens the list as an
-overlay. Up and Down change the choice, Enter or a click picks, Escape or a
+overlay. Up, Down, Home and End change the choice, Enter or a click picks, Escape or a
 click outside closes (that click does not reach the widget under it). A
 dropdown inside a modal opens above it.
 
@@ -246,9 +246,12 @@ scroller = Kilim.scroll(list)
 ```
 
 Rows have a title, an optional detail line and a `key` (your id). Header rows
-group the others and cannot be selected. Up, Down, PageUp and PageDown move the
-selection; long text ends in an ellipsis; the row under the pointer is marked
+group the others and cannot be selected. Up, Down, PageUp, PageDown, Home and End
+move the selection; long text ends in an ellipsis; the row under the pointer is marked
 in the palette's `row_hover`.
+
+`on_open: ->(i : Int32) { ... }` runs for a double click on a row and for Enter with one
+selected, as for opening a file. `on_select` has run for the first of the two clicks.
 
 Put it inside `scroll(...)`: on its own it neither scrolls nor keeps the
 selection in view. `rows =` keeps the selection on the row with the same `key`,

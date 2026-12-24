@@ -47,6 +47,8 @@ pub class ListView < Widget
   @selected_key : String = ""
   @hover_row : Int32? = nil
   property on_select : (Int32 -> Nil)?
+  # A double click on a row, or Enter with one selected.
+  property on_open : (Int32 -> Nil)?
   # Rows can be dragged when set: the payload is DragData.new(drag_kind, [row.key], row.title).
   property drag_kind : String? = nil
   # Takes drags of this kind. on_drop gets the data and the insertion index, 0..rows.size,
@@ -55,7 +57,7 @@ pub class ListView < Widget
   property drop_kind : String? = nil
   property on_drop : (DragData, Int32 -> Nil)? = nil
 
-  def initialize(@on_select : (Int32 -> Nil)? = nil)
+  def initialize(@on_select : (Int32 -> Nil)? = nil, @on_open : (Int32 -> Nil)? = nil)
     self.sizing = Sizing.fill
   end
 
@@ -318,7 +320,10 @@ pub class ListView < Widget
           rs.paint_background(c, rr, rs.radius)
         end
       end
-      c.stroke_rect(rr, rs.border_color) if on && focused && rs.border_color.a > 0
+      if on && focused && rs.border_color.a > 0
+        # Below 0: no radius is set.
+        rs.radius > 0 ? c.stroke_round_rect(rr, rs.radius, rs.border_color) : c.stroke_rect(rr, rs.border_color)
+      end
       c.text(rr.x + p.l, rr.y + p.t, ellipsize(c, r.title, w), rs.color)
       c.text(rr.x + p.l, rr.y + p.t + c.line_height, ellipsize(c, r.detail, w), rs.muted) unless r.detail.empty?
     end
@@ -345,7 +350,12 @@ pub class ListView < Widget
       return false unless e.button.left?
       measure_now
       if i = row_at(e.y - @bounds.y)
-        choose(i) unless @rows[i].header
+        # The first click of the two has selected it.
+        if e.clicks == 2 && i == @selected && (f = @on_open)
+          f.call(i)
+        else
+          choose(i)
+        end
       end
       true
     when KeyDown
@@ -360,6 +370,13 @@ pub class ListView < Widget
         page(1)
       when .page_up?
         page(-1)
+      when .home?
+        go(selectable(0, 1))
+      when .end?
+        go(selectable(@rows.size - 1, -1))
+      when .enter?
+        return false unless (f = @on_open) && (i = @selected)
+        f.call(i) unless e.repeat
       else
         return false
       end
@@ -382,6 +399,15 @@ pub class ListView < Widget
     cur = @selected || (dir > 0 ? -1 : @rows.size)
     if j = selectable(cur + dir, dir)
       choose(j)
+    end
+  end
+
+  # To row i, which is only shown when it is selected already.
+  def go(i : Int32?) : Nil
+    if i == @selected
+      reveal
+    elsif i
+      choose(i)
     end
   end
 
