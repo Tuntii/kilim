@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/Tuntii/kilim/compare/v0.23.0...v0.24.0) (2026-12-24)
+
+### Features
+
+* **form:** rows can be inserted and removed ([437c6da](https://github.com/Tuntii/kilim/commit/437c6da5ed06f17cf2215e30e1c79ff9f324a2e1)), closes [#148](https://github.com/Tuntii/kilim/issues/148)
+* **input:** shortcuts with F1 to F12, digits, plus, minus, comma and Alt ([91e9b86](https://github.com/Tuntii/kilim/commit/91e9b860f8a762108c90ebea68e8634860242105)), closes [#166](https://github.com/Tuntii/kilim/issues/166) [#216](https://github.com/Tuntii/kilim/issues/216) [#208](https://github.com/Tuntii/kilim/issues/208)
+* **scroll:** the keyboard scrolls, and a click beside the thumb moves by a page ([976c519](https://github.com/Tuntii/kilim/commit/976c5196e4ad6de357b251f48027564c06505698)), closes [#163](https://github.com/Tuntii/kilim/issues/163)
+* **tabs:** pages can be added, removed and renamed ([284c88c](https://github.com/Tuntii/kilim/commit/284c88c1538f52732fff0e25df2ebb4fea4be5a8)), closes [#167](https://github.com/Tuntii/kilim/issues/167)
+
 ## [0.23.0](https://github.com/Tuntii/kilim/compare/v0.22.1...v0.23.0) (2026-12-24)
 
 ### Features
