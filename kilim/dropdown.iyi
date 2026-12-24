@@ -11,6 +11,7 @@ import kilim/box::*
 import kilim/css::{SELECTED}
 import kilim/scroll::{Scroll}
 import kilim/theme::*
+import kilim/type_ahead::{TypeAhead}
 
 # The open list: a column of rows on a white card; it scrolls when the window cuts it.
 pub class Popup < Scroll
@@ -122,6 +123,10 @@ pub class Dropdown < Widget
     true
   end
 
+  pub def wants_letters? : Bool
+    true
+  end
+
   pub def style_type : String
     "dropdown"
   end
@@ -168,6 +173,12 @@ pub class Dropdown < Widget
     when MouseDown
       return false unless e.button.left?
       open(ui)
+      true
+    when TextInput
+      on = open?(ui)
+      if i = @typed.find(e.text, ui.now_ms, on ? @highlight : @selected, @options.size) { |k| @options[k] }
+        on ? move_highlight(i - @highlight) : choose(i)
+      end
       true
     when KeyDown
       return false if @options.empty?
@@ -246,4 +257,5 @@ pub class Dropdown < Widget
   end
 
   @popup : Popup? = nil
+  @typed : TypeAhead = Kilim::TypeAhead::TypeAhead.new
 end

@@ -738,7 +738,12 @@ pub class MacWindow
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
       return if primary || flags & MOD_CONTROL != 0
     end
-    return unless @ui.wants_text_input?
+    unless @ui.wants_text_input?
+      # A list: the letters as they are, without an input method.
+      s = @ui.wants_letters? ? typed(from_nsstring(send(e, "characters"))) : ""
+      @ui.dispatch TextInput.new(s) unless s.empty?
+      return
+    end
     send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))
   end
 

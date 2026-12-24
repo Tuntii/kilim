@@ -838,6 +838,13 @@ pub class Ui < Context
     old.settle(self) if old
   end
 
+  # Does typed text go to a widget (the window sends it then)? Also to a list, which has no
+  # caret and no input method.
+  pub def wants_letters? : Bool
+    return false if open_menu
+    (f = @focused) ? f.wants_letters? : false
+  end
+
   # Is there a widget with text input focus (the window turns the input method on and off).
   pub def wants_text_input? : Bool
     # An open menu has the keys.
@@ -1077,6 +1084,8 @@ pub class Ui < Context
       # App code may have changed the tree since the last frame (ListView#rows=): keys act on it as it is now.
       layout_pending
       @spent = nil if e.is_a?(KeyDown) && !e.repeat
+      ran = @ran
+      @ran = false
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
@@ -1088,7 +1097,10 @@ pub class Ui < Context
       elsif m = open_menu
         menu_input(m, e) if e.is_a?(KeyDown)
       elsif (k = @spent) && (e.is_a?(KeyDown) ? e.key == k : k.space? && e.text == " ")
+      elsif e.is_a?(TextInput) && ran && !wants_text_input?
+        # The letter of a shortcut finds no row as well.
       elsif e.is_a?(KeyDown) && run_shortcut(e)
+        @ran = true
       elsif e.is_a?(KeyDown) && menu_key?(e) && !@dragging
         menu_from_keys(e)
       elsif e.is_a?(KeyDown) && e.key.tab?
@@ -1337,6 +1349,8 @@ pub class Ui < Context
   # The last key an open menu took. With the menu gone it is for no one while it is held
   # down, nor is the space it types.
   @spent : Key? = nil
+  # The last key was a shortcut's.
+  @ran : Bool = false
   # The last key with Alt ran a shortcut.
   getter alt_ran : Bool = false
   # Where the note is, and which one it is: an older one's time does not end it.

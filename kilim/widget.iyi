@@ -594,6 +594,11 @@ pub abstract class Widget
     false
   end
 
+  # Does it take typed letters without being a text field, as a list does to find a row?
+  pub def wants_letters? : Bool
+    wants_text_input?
+  end
+
   # Where text is inserted, in logical units (the IME places its windows there).
   pub def caret_rect : Rect?
     nil
@@ -793,6 +798,8 @@ pub abstract class Context
   pub def close_toast(w : Widget) : Nil
   end
 
+  # The clock, in ms.
+  pub abstract def now_ms : Int64
   pub abstract def focused : Widget?
   pub abstract def focus(w : Widget?) : Nil
   # The popup currently shown above the root, if any (one at a time).

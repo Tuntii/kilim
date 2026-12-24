@@ -489,7 +489,7 @@ pub class WinWindow
     # Control characters (Backspace, Tab, Enter, Esc, Ctrl+letter) are keys, not text;
     # without a text field focused nothing is typed.
     return if u < 0x20_u16 || u == 0x7F_u16
-    return unless @ui.wants_text_input?
+    return unless @ui.wants_letters?
     return if primary_down?
     # IME commits arrive here without a WM_KEYDOWN of their own.
     @pacer.restart_blink(clock_ms)

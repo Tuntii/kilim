@@ -12,6 +12,7 @@ import kilim/graphemes::{last_fit, chars_between}
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
+import kilim/type_ahead::{TypeAhead}
 import kilim/css::{HOVER, FOCUS, SELECTED}
 import kilim/style::{Insets}
 
@@ -62,6 +63,10 @@ pub class ListView < Widget
   end
 
   pub def focusable? : Bool
+    true
+  end
+
+  pub def wants_letters? : Bool
     true
   end
 
@@ -358,6 +363,9 @@ pub class ListView < Widget
         end
       end
       true
+    when TextInput
+      go(@typed.find(e.text, ui.now_ms, @selected || -1, @rows.size) { |i| @rows[i].header ? nil : @rows[i].title })
+      true
     when KeyDown
       return false if @rows.empty?
       measure_now
@@ -433,6 +441,7 @@ pub class ListView < Widget
     end
   end
 
+  @typed : TypeAhead = Kilim::TypeAhead::TypeAhead.new
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
   # What row heights were measured with: row and header padding, row and header minimums.

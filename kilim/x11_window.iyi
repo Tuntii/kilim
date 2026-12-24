@@ -656,7 +656,7 @@ pub class X11Window
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
       # while Ctrl (not AltGr) or Alt is down.
       unless text.empty? || mods.primary || mods.alt
-        @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
+        @ui.dispatch TextInput.new(text) if @ui.wants_letters?
       end
     when CLIENT_MESSAGE
       @quit = true if w[5] == @wm_protocols && w[7] == @wm_delete && may_close?
