@@ -734,11 +734,12 @@ pub class WinClipboard < Clipboard
       end
     end
     LibWin.CloseClipboard
-    s
+    s.gsub("\r\n", "\n")
   end
 
+  # A line ends in "\r\n" there: with "\n" alone, Windows' own fields show several as one.
   pub def set(s : String) : Bool
-    w = wide(s)
+    w = wide(s.gsub("\r\n", "\n").gsub("\n", "\r\n"))
     mem = LibWin.GlobalAlloc(GMEM_MOVEABLE, (w.size * 2).to_u64)
     return false if mem.address == 0
     p = LibWin.GlobalLock(mem)
