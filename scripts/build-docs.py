@@ -371,6 +371,7 @@ def main():
     if args.shots:
         convert_shots(args.shots, args.out)
 
+    about = {}
     for src, (out, title) in PAGES.items():
         text = open(os.path.join(ROOT, src), encoding="utf-8").read()
         if src in CODE_FROM:
@@ -379,6 +380,7 @@ def main():
         body = copy_pictures(rewrite_links(body, src, ""), src, args.out)
         index_page(title, out, body)
         write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens), first_paragraph(body)))
+        about[out] = first_paragraph(body)
 
     api_pages(args.out, api, api_modules)
 
@@ -394,6 +396,10 @@ def main():
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n' %
           "".join("<url><loc>%s</loc></url>\n" % page_url(p) for p in pages))
     write(args.out, "robots.txt", "User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n" % SITE)
+    # The guides for language models: llmstxt.org.
+    write(args.out, "llms.txt", "# kilim\n\n> %s\n\nSource: %s\n" % (ABOUT, REPO) + "".join(
+        "\n## %s\n\n%s" % (section, "".join("- [%s](%s): %s\n" % (t, page_url(o), about[o]) for _, o, t in items))
+        for section, items in NAV) + "\n## API\n\n- [API reference](%s): Every public module, type and method.\n" % page_url("api/index.html"))
     print("built %d pages into %s" % (len(PAGES) + len(api_modules), args.out))
 
 
