@@ -1,0 +1,64 @@
+# The app changes the array it gave to `rows=`, or the one `rows` answers: nothing may read
+# rows or row tops that are no longer there.
+
+module test/list_rows_in_place_test
+
+import kilim/event::*
+import kilim/ui::{Ui}
+import kilim/scroll::{Scroll}
+import kilim/list_view::*
+import kilim/testing::*
+
+def shown(list : ListView) : Ui
+  ui = Ui.new(Scroll.new(list), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui
+end
+
+def main : Int32
+  # test_the_apps_array_is_its_own
+  items = ["a", "b", "c"].map { |s| ListRow.new(s, key: s) }
+  list = ListView.new
+  list.rows = items
+  list.selected = 2
+  items.delete_at(2)
+  expect_eq list.rows.size, 3, "the list changes with rows=, not before"
+  list.rows = items
+  expect_eq({list.rows.size, list.selected}, {2, nil}, "the selected row is gone")
+
+  # test_a_row_added_in_place
+  list = ListView.new
+  list.rows = [ListRow.new("a"), ListRow.new("b")]
+  ui = shown(list)
+  list.rows << ListRow.new("c")
+  # Before the next layout: the pointer, a key and a click find only measured rows.
+  ui.dispatch MouseMove.new(10_f32, 40_f32)
+  ui.focus(list)
+  ui.dispatch KeyDown.new(Key::PageDown, Mods.new)
+  expect_eq list.selected, 2, "a page down goes to it"
+  list.invalidate
+  ui.frame
+  expect !list.row_bounds(2).nil?, "it is laid out"
+
+  # test_a_click_before_the_next_layout
+  list.rows << ListRow.new("d")
+  # Rows are 24 high.
+  ui.dispatch MouseDown.new(10_f32, 30_f32, MouseButton::Left)
+  ui.dispatch MouseUp.new(10_f32, 30_f32, MouseButton::Left)
+  expect_eq list.selected, 1, "a click on a row in view is not lost"
+  list.selected = 3
+
+  # test_the_selected_row_removed_in_place
+  list.rows.delete_at(3)
+  list.invalidate
+  ui.frame
+  expect list.selected.nil?, "it is no longer selected"
+  list.reveal
+  list.rows = [ListRow.new("x")]
+
+  puts "list_rows_in_place_test OK"
+  0
+end
+
+exit main

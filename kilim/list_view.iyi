@@ -40,6 +40,7 @@ end
 ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
 
 pub class ListView < Widget
+  # The list's own copy of what `rows=` got. After a change to it in place call `invalidate`.
   getter rows : Array(ListRow) = [] of ListRow
   getter selected : Int32? = nil
   @hover_row : Int32? = nil
@@ -62,16 +63,12 @@ pub class ListView < Widget
 
   pub def rows=(rows : Array(ListRow)) : Nil
     key = ""
-    if i = @selected
-      key = @rows[i].key
+    if (i = @selected) && (r = @rows[i]?)
+      key = r.key
     end
-    @rows = rows
+    @rows = rows.dup
     # Found again by the next frame (Ui#prepare calls pointer_move).
     @hover_row = nil
-    # A drag over the list may point past the new end until the pointer moves again.
-    if (a = @drop_at) && a > rows.size
-      @drop_at = rows.size
-    end
     @selected = nil
     unless key.empty?
       j = rows.index { |r| !r.header && r.key == key }
@@ -128,7 +125,7 @@ pub class ListView < Widget
     hp = part_padding("header")
     # A row or header is at least its part's height.
     key = {rp.t + rp.b, hp.t + hp.b, part_style("row").height, part_style("header").height}
-    return unless @dirty || c.line_height != @lh || key != @row_key
+    return unless stale? || c.line_height != @lh || key != @row_key
     @lh = c.line_height
     @row_key = key
     @tops = [0_f32]
@@ -143,6 +140,26 @@ pub class ListView < Widget
       @tops << y
     end
     @dirty = false
+    # A drag over the list may point past the new end until the pointer moves again.
+    if (a = @drop_at) && a > @rows.size
+      @drop_at = @rows.size
+    end
+    # Rows taken out of `rows` in place may have had the selected one among them.
+    if (i = @selected) && i >= @rows.size
+      @selected = nil
+    end
+  end
+
+  # For what cannot wait for the next layout: a click, a key, a row to show.
+  def measure_now : Nil
+    if c = @canvas
+      measure_rows(c)
+    end
+  end
+
+  # The rows are not those that were measured: set again, or changed in place.
+  def stale? : Bool
+    @dirty || @tops.size != @rows.size + 1
   end
 
   # The row under the pointer while it is over the list (headers are not
@@ -161,17 +178,17 @@ pub class ListView < Widget
 
   # The row at y of the window. nil: none, or the rows were replaced since the last layout.
   pub def row_under(y : Float32) : Int32?
-    @dirty ? nil : row_at(y - @bounds.y)
+    row_at(y - @bounds.y)
   end
 
   # Where row i is, nil as for `row_under`.
   pub def row_bounds(i : Int32) : Rect?
-    @dirty || i >= @rows.size ? nil : row_rect(i)
+    stale? || i >= @rows.size ? nil : row_rect(i)
   end
 
   # The row containing content-y y (0 = top of the list), or nil outside.
   def row_at(y : Float32) : Int32?
-    return nil if @rows.empty? || y < 0 || y >= @tops.last
+    return nil if stale? || @rows.empty? || y < 0 || y >= @tops.last
     lo = 0
     hi = @rows.size - 1
     while lo < hi
@@ -204,7 +221,7 @@ pub class ListView < Widget
   # Tab into the list shows the selected row; revealing the whole list would scroll it to its top.
   pub def reveal : Nil
     # Rows replaced since the last layout: the row tops are stale.
-    return if @dirty
+    return if stale?
     if i = @selected
       reveal(row_rect(i))
     end
@@ -231,7 +248,7 @@ pub class ListView < Widget
   # A 2 px line where a drop would land, kept inside the list.
   def draw_drop_mark(c : Canvas) : Nil
     return unless at = @drop_at
-    return if @dirty
+    return if stale?
     y = @bounds.y + @tops[at] - 1
     y = @bounds.y if y < @bounds.y
     y = @bounds.y + @bounds.h - 2 if y + 2 > @bounds.y + @bounds.h && @bounds.h >= 2
@@ -240,7 +257,7 @@ pub class ListView < Widget
 
   # Where a drop at screen-y y goes: before the row whose top half it is in.
   def drop_index(y : Float32) : Int32
-    return @rows.size if @dirty
+    return @rows.size if stale?
     cy = y - @bounds.y
     i = row_at(cy)
     return (cy < 0 ? 0 : @rows.size) unless i
@@ -252,7 +269,6 @@ pub class ListView < Widget
 
   pub def drag_start(x : Float32, y : Float32) : DragData?
     return nil unless k = @drag_kind
-    return nil if @dirty
     return nil unless i = row_at(y - @bounds.y)
     r = @rows[i]
     return nil if r.header
@@ -311,6 +327,7 @@ pub class ListView < Widget
   # The menu is for the selected row, so a right click selects the one under it. A header
   # and the space below the rows have none.
   pub def menu_press(x : Float32, y : Float32) : Bool
+    measure_now
     i = row_at(y - @bounds.y)
     return false if i.nil? || @rows[i].header
     choose(i) unless i == @selected
@@ -318,7 +335,7 @@ pub class ListView < Widget
   end
 
   pub def menu_anchor : Rect?
-    i = @dirty ? nil : @selected
+    i = stale? ? nil : @selected
     i ? row_rect(i) : nil
   end
 
@@ -326,12 +343,14 @@ pub class ListView < Widget
     case e
     when MouseDown
       return false unless e.button.left?
+      measure_now
       if i = row_at(e.y - @bounds.y)
         choose(i) unless @rows[i].header
       end
       true
     when KeyDown
       return false if @rows.empty?
+      measure_now
       case e.key
       when .down?
         step(1)
@@ -376,11 +395,13 @@ pub class ListView < Widget
     choose(j) if dir > 0 ? j > cur : j < cur
   end
 
-  # Selects row i, shows it and tells the app.
+  # Selects row i, shows it and tells the app. Out-of-range indexes and headers are ignored.
   pub def choose(i : Int32) : Nil
+    return if i < 0 || i >= @rows.size || @rows[i].header
     @selected = i
     invalidate
-    reveal(row_rect(i))
+    measure_now
+    reveal
     if f = @on_select
       f.call(i)
     end

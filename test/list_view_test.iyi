@@ -203,6 +203,31 @@ def main : Int32
   expect_eq lv.selected, 0, "rows= after selected= keeps the key and does not raise"
   expect_eq picked.size, 0, "selected= never calls back"
 
+  # test_choose_checks_as_selected_does
+  lv, ui, picked = build(sample)
+  [99, -1, 0].each { |i| lv.choose(i) }
+  expect_eq({lv.selected, picked.size}, {nil, 0}, "no such row, or a header: nothing is chosen")
+
+  # test_choose_before_the_first_layout
+  lv = ListView.new(->(i : Int32) { picked << i; nil })
+  lv.rows = sample
+  lv.choose(2)
+  expect_eq({lv.selected, picked}, {2, [2]}, "an app opens its first item as it starts")
+
+  # test_choose_right_after_rows_shows_the_row
+  lv = ListView.new
+  many = (0...50).map { |i| ListRow.new("Row #{i}") }
+  lv.rows = many
+  view = Scroll.new(lv)
+  ui = Ui.new(view, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 240_f32)
+  ui.frame
+  lv.rows = many
+  lv.choose(20)
+  ui.frame
+  # Rows are 24 high: row 20 ends at 504.
+  expect_eq view.offset, 264_f32, "the new rows are measured to show it"
+
   # test_ellipsize_unicode
   expect_eq ellipsize(rc, "İstanbul çğıöşü 😀😀", 96_f32), "İstanbul çğ…", "cut inside Turkish letters"
   expect_eq ellipsize(rc, "ab😀😀cd", 40_f32), "ab😀😀…", "cut right after an emoji"
