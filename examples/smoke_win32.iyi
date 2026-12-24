@@ -357,6 +357,25 @@ def moving_window : Nil
   puts "timers and inbox while the window moves: ok"
 end
 
+SW_MINIMIZE = 6
+
+# The picture of a minimized window is the one from before; a window dragged down to its title
+# bar has none.
+def small_pictures : Nil
+  w = Window.new("smoke small", 200, 100, Label.new("small"))
+  w.step
+  before = w.screenshot("smoke_win32_small.bmp")
+  LibWin.ShowWindow(w.handle, SW_MINIMIZE)
+  w.step
+  fail("a minimized window's picture is not the one from before") unless w.screenshot("smoke_win32_small.bmp") == before
+  w.show
+  LibWin.SetWindowPos(w.handle, null, 0, 0, 200, 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  n = w.screenshot("smoke_win32_small.bmp").size
+  fail("a window of no height gave #{n} pixels") unless n == 0
+  w.close
+  puts "picture of a minimized window: ok"
+end
+
 def main : Int32
   n = Counter.new
   button = Button.new("OK", -> { n.n += 1; nil })
@@ -1018,6 +1037,7 @@ def main : Int32
   run_closed
 
   moving_window
+  small_pictures
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).

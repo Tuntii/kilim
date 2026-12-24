@@ -102,6 +102,7 @@ lib ::LibWin
   fun DestroyWindow(hwnd : Void*) : Int32
   fun ShowWindow(hwnd : Void*, cmd : Int32) : Int32
   fun IsWindowVisible(hwnd : Void*) : Int32
+  fun IsIconic(hwnd : Void*) : Int32
   fun UpdateWindow(hwnd : Void*) : Int32
   fun SetWindowPos(hwnd : Void*, after : Void*, x : Int32, y : Int32, w : Int32, h : Int32, flags : UInt32) : Int32
   fun GetClientRect(hwnd : Void*, r : RectI*) : Int32

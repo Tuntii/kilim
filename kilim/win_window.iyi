@@ -108,6 +108,7 @@ pub class WinWindow
     @quit = false
     @running = false
     @closed = false
+    @size = {0, 0}
     @attach_at = 0_i64
     @text_input = false
     @pacer = Pacer.new
@@ -353,10 +354,12 @@ pub class WinWindow
   end
 
   # Redraws the whole window into a bitmap and saves it as a BMP; returns the pixels
-  # (0xFFRRGGBB, client size, rows top to bottom).
+  # (0xFFRRGGBB, client size, rows top to bottom). Of a minimized window it is the size it
+  # had; of one with nothing under its title bar there is no picture and no pixel.
   pub def screenshot(path : String) : Array(UInt32)
     relayout
     pw, ph = client_size
+    return [] of UInt32 if pw == 0 || ph == 0
     pixels = @canvas.capture(path, pw, ph) { @ui.frame; nil }
     relayout
     present
@@ -685,10 +688,14 @@ pub class WinWindow
     @ui.resize(pw / d, ph / d)
   end
 
+  # The client area in pixels. A minimized window has none: the size it had.
   def client_size : Tuple(Int32, Int32)
-    r = LibWin::RectI.new
-    LibWin.GetClientRect(@handle, pointerof(r))
-    {r.right - r.left, r.bottom - r.top}
+    if LibWin.IsIconic(@handle) == 0
+      r = LibWin::RectI.new
+      LibWin.GetClientRect(@handle, pointerof(r))
+      @size = {r.right - r.left, r.bottom - r.top}
+    end
+    @size
   end
 
   # Handles the messages that wait. While `run` runs, for SLICE_MS: a stream of them must not
@@ -755,6 +762,8 @@ pub class WinWindow
   @quit : Bool
   @running : Bool
   @closed : Bool
+  # The client area as client_size last saw it.
+  @size : Tuple(Int32, Int32)
   # No device is made before this (clock_ms); see attach_later.
   @attach_at : Int64
   @text_input : Bool
