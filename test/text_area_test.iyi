@@ -4,6 +4,7 @@ module test/text_area_test
 
 import std/float
 import std/math::{Math}
+import kilim/geom::{Size}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
@@ -15,6 +16,20 @@ import kilim/testing::*
 
 class Log
   property changes : Int32 = 0
+end
+
+# A canvas whose font can change.
+class Fonts < RecordCanvas
+  property char_w : Float32 = 8_f32
+  property char_h : Float32 = 16_f32
+
+  pub def measure(s : String) : Size
+    Size.new(s.size * @char_w, @char_h)
+  end
+
+  pub def line_height : Float32
+    @char_h
+  end
 end
 
 def key(ui : Ui, k : Key, shift : Bool = false, primary : Bool = false) : Nil
@@ -237,6 +252,67 @@ def main : Int32
   ui.focus(ta)
   ui.dispatch TextInput.new("c\r\nd")
   expect_eq ta.text, "c\nd", "line ends of Windows are one line break here, too"
+
+  # Another width or font: the line at the top stays there, by its first character, and
+  # so does the caret if it was in view. Paragraphs of 0 to 199 words.
+  canvas = Fonts.new
+  book = TextArea.new("", (0..120).map { |i| "#{i}: #{"word " * (i * 57 % 200)}" }.join("\n"))
+  shelf = Ui.new(book, canvas, MemoryClipboard.new)
+  at = ->(w : Int32) {
+    shelf.resize(w.to_f32, 200_f32)
+    shelf.frame
+    book.lines[Math.min((book.offset / canvas.char_h).to_i, book.lines.size - 1)]
+  }
+  widths = (0..70).map { |i| 900 - i * 11 } + [0, 10, 30, 1500, 640]
+  at.call(640)
+  expect_eq book.offset, 0_f32, "a text opens at its start, its caret at the end"
+  widths.each { |w| at.call(w) }
+  expect_eq book.offset, 0_f32, "and stays there"
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -51.3_f32)
+  offset = book.offset
+  first = at.call(640).start
+  expect first > 3000 && book.text[first - 1, 1] == " ", "far down, inside a paragraph"
+  widths.each do |w|
+    l = at.call(w)
+    expect l.start <= first && first < l.stop, "#{w} wide: the line at the top has character #{first} (#{l.start} to #{l.stop})"
+  end
+  expect_eq book.offset, offset, "back at the width it had, nothing has moved"
+  canvas.char_w = 11_f32
+  canvas.char_h = 23_f32
+  shelf.drop_caches
+  l = at.call(640)
+  expect l.start <= first && first < l.stop, "in a larger font"
+  canvas.char_w = 8_f32
+  canvas.char_h = 16_f32
+  shelf.drop_caches
+  at.call(640)
+  expect (book.offset - offset).abs < 0.01_f32, "and in the one it had"
+  # After a scroll or a move of the caret it is what is at the top then.
+  at.call(300)
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -4_f32)
+  first = at.call(300).start
+  l = at.call(777)
+  expect l.start <= first && first < l.stop, "scrolled in between"
+  # At the text's end too, where a wider view has nothing more to show below.
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -9999_f32)
+  offset = book.offset
+  [1500, 5000, 777].each { |w| at.call(w) }
+  expect_eq book.offset, offset, "at the end"
+  # The caret in the last line of the view.
+  book.caret = 0
+  book.caret = 4000
+  first = at.call(777).start
+  l = at.call(770)
+  expect l.start <= first && first < l.stop, "the caret moved in between"
+  widths.each do |w|
+    at.call(w)
+    if r = book.caret_rect
+      expect r.y >= PADDING && r.y + 16 <= 200 - PADDING, "#{w} wide: the caret at #{r.y} is in view"
+    end
+  end
+  book.text = "new\n" + book.text
+  at.call(300)
+  expect_eq book.offset, 0_f32, "another text shows its start"
 
   puts "text area ok"
   0

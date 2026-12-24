@@ -148,10 +148,12 @@ pub class TextArea < Widget
 
   # Rewraps only when the width changed; edits rewrap on their own.
   pub def layout(r : Rect, c : Canvas) : Nil
+    lh = @lh
+    h = view_h
     @bounds = r
     @canvas = c
     @lh = c.line_height
-    rewrap(@edit.text) if text_w != @wrap_w
+    rewrap_in_view(lh, h) if text_w != @wrap_w
     clamp
   end
 
@@ -170,6 +172,20 @@ pub class TextArea < Widget
   def view_h : Float32
     h = @bounds.h - style.padding.t - style.padding.b
     h > 0 ? h : 0_f32
+  end
+
+  # Rewraps for a new width or font; until now a line was lh high and the view h. The first
+  # line in view stays at the top, and the caret in view if it was.
+  def rewrap_in_view(lh : Float32, h : Float32) : Nil
+    at = @offset / lh
+    k = Math.min(at.to_i, @lines.size - 1)
+    caret = caret_line - at
+    # Known by its first character, the same one until the next scroll: a window dragged by
+    # its edge would else move the text by a part of a line at every step.
+    top = @top ||= {@lines[k].start, at - k}
+    rewrap(@edit.text)
+    @offset = (line_of(top[0]) + top[1]) * @lh
+    reveal_caret if caret > -1 && caret * lh < h
   end
 
   # Paragraphs are measured once (Words) and kept while the note holds them, so text=
@@ -496,6 +512,7 @@ pub class TextArea < Widget
 
   def moved : Nil
     @caret_visible = true
+    @top = nil
     reveal_caret
     invalidate
   end
@@ -538,6 +555,7 @@ pub class TextArea < Widget
     @offset = y
     clamp
     return false if @offset == old
+    @top = nil
     invalidate
     true
   end
@@ -577,6 +595,9 @@ pub class TextArea < Widget
   @wrap_w : Float32 = -1_f32
   @memo : Hash(String, Words) = {} of String => Words
   @lh : Float32 = 16_f32
+  # The first character of the line at the view's top, and how much of that line is above it,
+  # as they were before the last rewrap; nil after a scroll.
+  @top : Tuple(Int32, Float32)? = nil
   @upstream : Bool = false
   @want_x : Float32? = nil
   # How far below the scroll thumb's top the pointer holds it.
