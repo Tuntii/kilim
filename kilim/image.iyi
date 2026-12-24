@@ -43,6 +43,11 @@ pub class Image
     @number
   end
 
+  # Stands for an image: its size and its number, and no pixels.
+  def initialize(@width : Int32, @height : Int32, @number : Int64)
+    @bgra = ""
+  end
+
   # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
   # nil if *rgba* is not width * height * 4 bytes.
   pub def self.from_rgba(width : Int32, height : Int32, rgba : String) : Image?

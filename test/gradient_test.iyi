@@ -8,6 +8,7 @@ import std/weak_ref::{WeakRef}
 import kilim/path::{Path}
 import kilim/geom::{Rect}
 import kilim/canvas::{Color}
+import kilim/display_list::{DisplayList}
 import kilim/image::{Image}
 import kilim/gradient::{Gradient, Stop}
 import kilim/style::{Style}
@@ -25,6 +26,15 @@ def shown_once(c : RecordCanvas, i : Int32) : WeakRef(Image)
   photo = solid(60, 60, Color.new(i.to_u8, 0_u8, 0_u8))
   c.draw_image(photo, Rect.new(0_f32, 0_f32, 20_f32, 20_f32), 6_f32)
   WeakRef.new(photo)
+end
+
+# A frame that renders 4 MB, and keeps none of it itself.
+def frame_with_render(list : DisplayList, i : Int32) : WeakRef(Image)
+  img = Image.new(1000, 1000, "\0" * 4_000_000)
+  list.begin(Rect.new(0_f32, 0_f32, 1000_f32, 1000_f32))
+  list.remember("render #{i}", img)
+  list.draw_image(img, Rect.new(0_f32, 0_f32, 1000_f32, 1000_f32))
+  WeakRef.new(img)
 end
 
 def red_of(img : Image, x : Int32, y : Int32) : Int32
@@ -108,6 +118,15 @@ def main : Nil
   kept = gone.count { |w| !w.value.nil? }
   expect kept < 10, "#{kept} of 40 photos drawn once with a radius are still in memory"
   expect covers.map(&.number).uniq.size == 40 && solid(1, 1, white).number > covers.last.number, "no two images have the same number"
+
+  # test_old_renders_leave_memory: a hash keeps what is deleted from it until it next grows,
+  # and one that has had many small renders does not soon.
+  list = DisplayList.new(RecordCanvas.new)
+  500.times { |i| list.remember("dot #{i}", solid(1, 1, white)) }
+  gone = Array(WeakRef(Image)).new(40) { |i| frame_with_render(list, i) }
+  GC.collect
+  kept = gone.count { |w| !w.value.nil? }
+  expect kept < 25, "#{kept} of 40 renders of 4 MB are in memory, 64 MB may be"
 
   # test_small_renders_count_whole: a dot in ever new colours, whose key is larger than its pixels.
   c = RecordCanvas.new
