@@ -340,20 +340,31 @@ pub class DisplayList < Canvas
     @cmds << Cmd.new(CLIP, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
   end
 
+  # Clips and fades are nested on every canvas: the end of one ends what is still open
+  # in it.
   pub def pop_clip : Nil
-    @clips.pop if @clips.size > 1
+    return if @clips.size == 1
+    while (f = @fades.last?) && f[1] == @clips.size
+      pop_opacity
+    end
+    @clips.pop
     @cmds << Cmd.new(UNCLIP, 0_f32, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
   end
 
   @[NoInline]
   pub def push_opacity(a : Float32) : Nil
-    @fades << @cmds.size
+    @fades << {@cmds.size, @clips.size}
     @cmds << Cmd.new(FADE, a, 0_f32, 0_f32, 0_f32, Color.new(0_u8, 0_u8, 0_u8), "", NO_INK)
   end
 
   # Both ends get the ink of what is between them: a change of opacity repaints that.
   pub def pop_opacity : Nil
-    return unless start = @fades.pop?
+    return unless f = @fades.last?
+    start, clips = f
+    while @clips.size > clips
+      pop_clip
+    end
+    @fades.pop
     all : Rect? = nil
     i = start + 1
     while i < @cmds.size
@@ -368,6 +379,16 @@ pub class DisplayList < Canvas
     black = Color.new(0_u8, 0_u8, 0_u8)
     @cmds[start] = Cmd.new(FADE, @cmds[start].a, 0_f32, 0_f32, 0_f32, black, "", ink)
     @cmds << Cmd.new(UNFADE, 0_f32, 0_f32, 0_f32, 0_f32, black, "", ink)
+  end
+
+  def depth : Int32
+    @clips.size + @fades.size
+  end
+
+  def unwind(n : Int32) : Nil
+    while depth > n
+      (f = @fades.last?) && f[1] == @clips.size ? pop_opacity : pop_clip
+    end
   end
 
   pub def visible?(r : Rect) : Bool
@@ -443,8 +464,8 @@ pub class DisplayList < Canvas
   @was : Array(Cmd)
   @parts : Array(Rect)
   @clips : Array(Rect)
-  # Where in @cmds each open fade starts.
-  @fades = [] of Int32
+  # Where in @cmds each open fade starts, and how many clips were open then.
+  @fades = [] of {Int32, Int32}
   # The images drawn and not forgotten, each with the last frame that drew it.
   @images : Hash(UInt64, Tuple(Image, Int64))
   @image_bytes : Int64 = 0_i64

@@ -362,6 +362,15 @@ pub abstract class Canvas
   pub def pop_opacity : Nil
   end
 
+  # How many clips and layers are open, on the canvas that a window's widgets draw on.
+  def depth : Int32
+    0
+  end
+
+  # Ends all but the first n of them.
+  def unwind(n : Int32) : Nil
+  end
+
   # Could anything drawn inside r show: does it meet the current clip (the whole surface without one)?
   pub abstract def visible?(r : Rect) : Bool
 

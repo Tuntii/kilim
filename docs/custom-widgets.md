@@ -65,6 +65,8 @@ it, in logical pixels.
 | `visible?(r)` | Whether anything drawn in r could show; skip work outside the clip. |
 | `palette` | The window's colours: see [Theming](theming.md). |
 
+`draw` may return early: a clip or layer that is still open then ends with it.
+
 `Color.new(r, g, b, a = 255)` makes a colour, but prefer the palette's, so the
 widget follows light and dark.
 
