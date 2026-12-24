@@ -236,6 +236,7 @@ pub class Textbox < Widget
     case e
     when MouseDown
       return paste_selected(e, ui) unless e.button.left?
+      @drag_x = nil
       if e.clicks >= 2 && !e.mods.shift
         @edit.press(char_at(e.x), e.clicks)
       else
@@ -244,8 +245,8 @@ pub class Textbox < Widget
       changed
       true
     when MouseMove
-      @edit.move_to(index_at(e.x), true) unless @edit.drag(char_at(e.x))
-      changed
+      @drag_x = e.x
+      drag_to(e.x)
       true
     when MouseUp
       offer(ui)
@@ -302,6 +303,23 @@ pub class Textbox < Widget
     else
       false
     end
+  end
+
+  # The selection goes on to x: by words if the press selected one.
+  def drag_to(x : Float32) : Nil
+    @edit.move_to(index_at(x), true) unless @edit.drag(char_at(x))
+    changed
+  end
+
+  # Dragged past an end of the field, a selection goes on while the pointer rests: to the
+  # letters there, which scroll into view, so that it is faster the further out it is.
+  pub def held(n : Int32) : Bool
+    if x = @drag_x
+      old = @edit.cursor
+      out = x < bounds.x || x >= bounds.x + bounds.w - tail
+      drag_to(x) if out && index_at(x) != old
+    end
+    true
   end
 
   # What the user has selected is there for X11's middle button. True, for handle.
@@ -372,5 +390,7 @@ pub class Textbox < Widget
   @on_submit : (String -> Nil)?
   @edit : TextEdit
   @canvas : Canvas?
+  # Where a drag has the pointer.
+  @drag_x : Float32?
   @last : String
 end
