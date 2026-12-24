@@ -121,10 +121,10 @@ CI runs without a visible display, so check these by hand on a real screen:
   the window, with its type menu. In CI, scripts stand in for the portal and zenity.
 - On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
   `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
-  ç, ğ, ı, İ, ö, ş and ü both with ibus running and with it stopped (`XMODIFIERS`
-  still set); a held key repeats in a text field while a held Enter confirms a
-  dialog once; Shift+Tab moves focus backwards; Ctrl+C/V work with a Russian or
-  Greek layout active.
+  ç, ğ, ı, İ, ö, ş and ü with ibus running, with it stopped (`XMODIFIERS` still
+  set) and after `ibus restart` with the window open; a held key repeats in a text
+  field while a held Enter confirms a dialog once; Shift+Tab moves focus backwards;
+  Ctrl+C/V work with a Russian or Greek layout active.
 
 ## This documentation
 

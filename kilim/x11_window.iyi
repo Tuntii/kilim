@@ -161,34 +161,14 @@ pub class X11Window
     LibX11.XkbSetDetectableAutoRepeat(@dpy, 1, Pointer(Int32).new(0_u64))
     @down = Array(Bool).new(256, false)
 
-    # Input method for committed text and keysyms. Best-effort: with no IM available key
-    # handling falls back to XLookupString. LC_CTYPE only (0): the rest (LC_NUMERIC's
-    # decimal comma under tr_TR) would change float parsing process-wide.
+    # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density, and
+    # XIM_SERVERS for an input method that starts later.
+    LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
+    # LC_CTYPE only (0): the rest (LC_NUMERIC's decimal comma under tr_TR) would change
+    # float parsing process-wide.
     LibX11.setlocale(0, "".to_unsafe)
     @utf8_locale = utf8_codeset?
-    LibX11.XSetLocaleModifiers("".to_unsafe)
-    @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
-    if @xim.address == 0
-      # XMODIFIERS names an input method that is not running (ibus or fcitx set up but
-      # dead): Xlib's built-in one still gives UTF-8 text and dead keys.
-      LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
-      @xim = LibX11.XOpenIM(@dpy, Pointer(Void).new(0_u64), Pointer(UInt8).new(0_u64), Pointer(UInt8).new(0_u64))
-    end
-    @xic = Pointer(Void).new(0_u64)
-    im_events = 0_i64
-    if @xim.address != 0
-      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
-      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, Pointer(Void).new(0_u64))
-      if @xic.address != 0
-        # The events the input method needs to see on top of kilim's own (it filters them).
-        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), Pointer(Void).new(0_u64))
-        LibX11.XSetICFocus(@xic)
-      end
-    end
-
-    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
-    # Watch the root's RESOURCE_MANAGER so a live Xft.dpi change re-derives the density.
-    LibX11.XSelectInput(@dpy, @root_win, PROPERTY_CHANGE_MASK)
+    open_input_method
     del = @wm_delete
     LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
     LibX11.XMapWindow(@dpy, @window) if show
@@ -470,8 +450,7 @@ pub class X11Window
     @ui.close
     LibX11.XFree(@image) if @image.address != 0
     LibX11.cairo_surface_destroy(@surface)
-    LibX11.XDestroyIC(@xic) if @xic.address != 0
-    LibX11.XCloseIM(@xim) if @xim.address != 0
+    close_input_method
     LibX11.XDestroyWindow(@dpy, @window)
     @cursors.each { |c| LibX11.XFreeCursor(@dpy, c) if c != 0 }
     LibX11.XCloseDisplay(@dpy)
@@ -564,6 +543,51 @@ pub class X11Window
     LibX11.XPutImage(@dpy, @window, @gc, @image, x0, y0, x0, y0, (x1 - x0).to_u32, (y1 - y0).to_u32)
   end
 
+  # The input method, for committed text and keysyms: opened at the start, once it has ended
+  # (an update, `ibus restart`) and when it is back. Best-effort: without one key handling
+  # falls back to XLookupString.
+  def open_input_method : Nil
+    null = Pointer(Void).new(0_u64)
+    LibX11.XSetLocaleModifiers("".to_unsafe)
+    im = LibX11.XOpenIM(@dpy, null, null.as(UInt8*), null.as(UInt8*))
+    @im_missing = im.address == 0
+    if @im_missing
+      # XMODIFIERS names an input method that is not running (ibus or fcitx set up but
+      # dead): Xlib's built-in one still gives UTF-8 text and dead keys.
+      LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
+      im = LibX11.XOpenIM(@dpy, null, null.as(UInt8*), null.as(UInt8*))
+    end
+    close_input_method
+    @xim = im
+    im_events = 0_i64
+    if @xim.address != 0
+      # Not a closure: it gets the address of @im_ended.
+      ended = LibX11::XIMCallback.new
+      ended.client_data = pointerof(@im_ended).as(Void*)
+      ended.callback = ->(_im : Void*, flag : Void*, _data : Void*) { flag.as(Bool*).value = true; nil }
+      LibX11.XSetIMValues(@xim, "destroyCallback".to_unsafe, pointerof(ended), null)
+      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, null)
+      if @xic.address != 0
+        # The events the input method needs to see on top of kilim's own (it filters them).
+        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null)
+        LibX11.XSetICFocus(@xic) if @keyboard
+      end
+    end
+    LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
+  end
+
+  def close_input_method : Nil
+    # Xlib has closed one that has ended, and freed it with its context.
+    unless @im_ended
+      LibX11.XDestroyIC(@xic) if @xic.address != 0
+      LibX11.XCloseIM(@xim) if @xim.address != 0
+    end
+    @im_ended = false
+    @xic = Pointer(Void).new(0_u64)
+    @xim = Pointer(Void).new(0_u64)
+  end
+
   # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.
   def sync_cursor : Nil
     c = @ui.cursor
@@ -591,11 +615,15 @@ pub class X11Window
     @down[keycode(w)] = false if t == KEY_RELEASE
     @down.fill(false) if t == FOCUS_OUT
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
-    return if @xic.address != 0 && LibX11.XFilterEvent(ev, 0_u64) != 0
+    taken = LibX11.XFilterEvent(ev, 0_u64) != 0
+    open_input_method if @im_ended
+    return if taken
     case t
     when FOCUS_IN
+      @keyboard = true
       LibX11.XSetICFocus(@xic) if @xic.address != 0
     when FOCUS_OUT
+      @keyboard = false
       LibX11.XUnsetICFocus(@xic) if @xic.address != 0
     when EXPOSE
       @ui.repaint_all
@@ -669,6 +697,8 @@ pub class X11Window
           @ui.drop_caches
           relayout
         end
+      elsif @im_missing && w[5] == LibX11.XInternAtom(@dpy, "XIM_SERVERS", 0)
+        open_input_method
       else
         c = @ui.clipboard
         c.send_next(ev) if c.is_a?(X11Clipboard)
@@ -925,8 +955,14 @@ pub class X11Window
   @dark_watch : DarkWatch? = nil
   @wake_r : Int32
   @wake_w : Int32
-  @xim : Void*
-  @xic : Void*
+  @xim : Void* = Pointer(Void).new(0_u64)
+  @xic : Void* = Pointer(Void).new(0_u64)
+  # XMODIFIERS names an input method that is not running.
+  @im_missing : Bool = false
+  # Set by Xlib when the input method has ended.
+  @im_ended : Bool = false
+  # The window has the keyboard. Without a window manager no FocusIn says so at the start.
+  @keyboard : Bool = true
   # XLookupString's text is UTF-8 (the fallback without an input method).
   @utf8_locale : Bool
   # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.
