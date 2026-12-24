@@ -13,13 +13,14 @@ import kilim/face::{Face, KILIM_SANS}
 import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/text_cache::{TextCache}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
 import kilim/report::{Report}
 
-# shortcut: both caches are cleared whole when full (no LRU); a frame
-# needs far fewer entries. Shaping was about a third of a full repaint.
+# Texts whose size and whose shaped glyphs are kept, at most; a frame needs far
+# fewer. Shaping was about a third of a full repaint.
 MEASURE_CACHE_MAX = 4096
 RUN_CACHE_MAX     = 1024
 # The longest side of a picture Cairo is given: it counts a picture's pixels, and the few
@@ -119,8 +120,8 @@ pub class X11Canvas < Canvas
     @clips = [] of Rect
     @saved = [] of FtFont
     @fades = [] of Float32
-    @sizes = {} of Tuple(String, Float32, Bool, Face?) => Size
-    @runs = {} of Tuple(String, UInt64) => Array(Float64)
+    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
+    @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
     @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
@@ -263,7 +264,7 @@ pub class X11Canvas < Canvas
   # and its offset from the start of the baseline in pixels.
   def shaped(s : String, f : FtFont) : Array(Float64)
     key = {s, f.object_id}
-    if run = @runs[key]?
+    if run = @runs[key]
       return run
     end
     n = shape(s, f)
@@ -279,8 +280,7 @@ pub class X11Canvas < Canvas
       run << -pos[i * 5 + 3] / 64.0
       pen += (pos[i * 5] + f.extra) / 64.0
     end
-    @runs.clear if @runs.size >= RUN_CACHE_MAX
-    @runs[key] = run
+    @runs.put(key, s.bytesize, run) { |_| nil }
     run
   end
 
@@ -348,7 +348,7 @@ pub class X11Canvas < Canvas
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold, font.face}
-    if m = @sizes[key]?
+    if m = @sizes[key]
       return m
     end
     f = ft(font)
@@ -363,8 +363,7 @@ pub class X11Canvas < Canvas
       end
     end
     m = Size.new((w.ceil / @density).to_f32, (f.line_h / @density).to_f32)
-    @sizes.clear if @sizes.size >= MEASURE_CACHE_MAX
-    @sizes[key] = m
+    @sizes.put(key, s.bytesize, m) { |_| nil }
     m
   end
 
@@ -538,8 +537,8 @@ pub class X11Canvas < Canvas
   @clips : Array(Rect)
   # The font set on the context at each push_clip, for pop_clip.
   @saved : Array(FtFont)
-  @sizes : Hash(Tuple(String, Float32, Bool, Face?), Size)
-  @runs : Hash(Tuple(String, UInt64), Array(Float64))
+  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
+  @runs : TextCache(Tuple(String, UInt64), Array(Float64))
   # Cairo surfaces of images, by image.
   @images : ImageCache
   # The default font, the others by size and boldness, and the one set on the context.

@@ -8,6 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font, Face, SLANT}
 import kilim/image::{Image}
+import kilim/text_cache::{TextCache}
 
 FILL   = 0_u8
 STROKE = 1_u8
@@ -31,7 +32,7 @@ PART_WASTE = 4096_f32
 # Past this many bytes of images, those no longer on screen are forgotten: a canvas
 # keeps its own copy of each it drew. About two 4K screens.
 IMAGES_MAX = 64_000_000_i64
-# How many texts' inks are kept; the oldest goes first.
+# How many texts' inks are kept, at most.
 INKS_MAX = 4096
 # How far `parts` looks for the next command two frames share.
 RESYNC = 8
@@ -69,7 +70,7 @@ pub class DisplayList < Canvas
     @parts = [] of Rect
     @clips = [] of Rect
     @images = {} of UInt64 => Tuple(Image, Int64, Int64)
-    @inks = {} of Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?) => Rect
+    @inks = TextCache(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect).new(INKS_MAX)
   end
 
   # Starts a new frame on a surface of that size; the last one is kept for `damage`.
@@ -271,7 +272,7 @@ pub class DisplayList < Canvas
   # asks again for all the text it shows.
   def ink_of(s : String, font : Font) : Rect
     key = {s, font.size, font.bold, font.italic, font.spacing, font.leading, font.face}
-    if r = @inks[key]?
+    if r = @inks[key]
       return r
     end
     # A leading below the face's own draws glyphs above and below the line (spaced_text
@@ -296,8 +297,7 @@ pub class DisplayList < Canvas
     r = r.inset(font.bold ? -3_f32 : -2_f32)
     # Italic leans out at the top, and below the baseline to the left.
     r = Rect.new(r.x - r.h * SLANT, r.y, r.w + 2 * r.h * SLANT, r.h) if font.italic
-    @inks.shift? if @inks.size >= INKS_MAX
-    @inks[key] = r
+    @inks.put(key, s.bytesize, r) { |_| nil }
     r
   end
 
@@ -474,6 +474,6 @@ pub class DisplayList < Canvas
   # bytes of its largest copy.
   @images : Hash(UInt64, Tuple(Image, Int64, Int64))
   @image_bytes : Int64 = 0_i64
-  @inks : Hash(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect)
+  @inks : TextCache(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect)
   @frame : Int64 = 0_i64
 end

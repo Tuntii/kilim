@@ -19,6 +19,7 @@ import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
+import kilim/text_cache::{TextCache}
 import kilim/theme::*
 import kilim/report::{Report}
 
@@ -45,7 +46,7 @@ struct TextLayout
   end
 end
 
-# Text layouts kept, the least lately used dropped first.
+# Text layouts kept, at most.
 LAYOUT_CACHE_MAX = 4096
 # The width and height a layout is made with: text does not wrap.
 LAYOUT_BOX = 100000_f32
@@ -85,7 +86,7 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
-    @layouts = {} of Tuple(String, Float32, Bool, Face?) => TextLayout
+    @layouts = TextCache(Tuple(String, Float32, Bool, Face?), TextLayout).new(LAYOUT_CACHE_MAX)
     @formats = {} of Tuple(Float32, Bool, Face?) => Void*
     @heights = {} of Tuple(Float32, Bool, Face?) => Float32
     @images = ImageCache.new
@@ -818,8 +819,7 @@ pub class D2dCanvas < Canvas
   end
 
   pub def close : Nil
-    @layouts.each_value { |t| release(t.layout) }
-    @layouts.clear
+    @layouts.clear { |t| release(t.layout) }
     drop_layered
     drop_target
     release(@format)
@@ -880,17 +880,8 @@ pub class D2dCanvas < Canvas
 
   def layout(s : String, font : Font = Font.new) : TextLayout
     key = {s, font.size, font.bold, font.face}
-    # A hit moves to the end; the first entry is the one used least lately.
-    if t = @layouts.delete(key)
-      @layouts[key] = t
+    if t = @layouts[key]
       return t
-    end
-    if @layouts.size >= LAYOUT_CACHE_MAX
-      @layouts.each do |k, o|
-        release(o.layout)
-        @layouts.delete(k)
-        break
-      end
     end
     ws = wide(s)
     tl = new_layout(ws, font)
@@ -906,7 +897,7 @@ pub class D2dCanvas < Canvas
     end
     # Trailing spaces count (the caret sits after them).
     t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
-    @layouts[key] = t
+    @layouts.put(key, s.bytesize, t) { |o| release(o.layout) }
     t
   end
 
@@ -983,7 +974,7 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @smooth : Bool = false
-  @layouts : Hash(Tuple(String, Float32, Bool, Face?), TextLayout)
+  @layouts : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout)
   # Formats of fonts other than the default, and their line heights.
   @formats : Hash(Tuple(Float32, Bool, Face?), Void*)
   @heights : Hash(Tuple(Float32, Bool, Face?), Float32)
