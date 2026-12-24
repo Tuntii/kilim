@@ -17,6 +17,13 @@ import kilim/wrap::{wrap}
 import kilim/theme::*
 import kilim/testing::*
 
+# Numbers as a typeface file has them: four bytes each, the highest first.
+def words(numbers : Array(Int32)) : String
+  String.build do |io|
+    numbers.each { |v| [24, 16, 8, 0].each { |s| io.write_byte(((v >> s) & 255).to_u8) } }
+  end
+end
+
 def main : Int32
   plain = Font.new
   expect plain.default?, "Font.new is the default font"
@@ -40,6 +47,23 @@ def main : Int32
   Face.default = other
   expect_eq Face.default, other, "the app can choose another default"
   Face.default = KILIM_SANS
+
+  # test_file_cut_short: every table that the file lists must be in it.
+  data = KILIM_SANS.data
+  n = data.bytesize
+  expect KILIM_SANS.whole? && KILIM_SANS.cut(true).whole?, "Kilim Sans has all its tables"
+  # It ends in two bytes that belong to none.
+  [n - 3, n * 9 // 10, n // 2, 300, 40, 12, 5, 4].each do |size|
+    expect !Face.new(data[0, size]).whole?, "a file of #{n} bytes cut to #{size} has not"
+  end
+  # A collection: version, count, where each one's tables are listed; the first one's list.
+  two = "ttcf" + words([0x10000, 2, 20, 0x7fffffff, 0x10000, 0x10000, 0, 0x686d7478, 0, 48, 4, 1])
+  expect Face.new(two).whole?, "a collection whose first typeface is all there"
+  expect !Face.new(two[0, 51]).whole?, "one that ends in that one's table"
+  expect !Face.new(two[0, 20]).whole?, "one that ends before the list"
+  ["", "OT", "wOFF" + words([0x10000, 99, 0x10000, 99, 99])].each do |s|
+    expect Face.new(s).whole?, "another kind of file is the platform's to judge"
+  end
 
   # RecordCanvas: 8 px a character and 16 px a line, scaled by the size.
   rc = RecordCanvas.new

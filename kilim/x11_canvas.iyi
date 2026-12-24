@@ -83,6 +83,7 @@ class FtFont
       @@ft = ft
     end
     face = Pointer(Void).new(0_u64)
+    return face unless file.whole?
     LibX11.FT_New_Memory_Face(@@ft, file.data.to_unsafe, file.data.bytesize.to_i64, 0_i64, pointerof(face)) == 0 ? face : Pointer(Void).new(0_u64)
   end
 

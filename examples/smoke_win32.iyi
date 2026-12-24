@@ -33,6 +33,7 @@ import kilim/widget::{Sizing}
 import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
+import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -357,6 +358,14 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{canvas.measure("Merhaba")}") unless broken == canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == canvas.measure("Merhaba")
+  # And one that DirectWrite opens but cannot set a text in: its third table, GSUB, is
+  # said to be shorter than it is.
+  sans = KILIM_SANS.data
+  damaged = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(sans[0, 58] + "\u0000" + sans[59, sans.bytesize - 59])))
+  fail("a damaged face measures #{damaged.w}, expected Kilim Sans's") unless damaged == canvas.measure("Merhaba")
 
   win.inject KeyDown.new(Key::Tab, Mods.new)
   fail("Tab did not focus the button") unless button.focused

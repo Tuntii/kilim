@@ -84,9 +84,12 @@ pub class CgCanvas < Canvas
     if d = @descs[file]?
       return d
     end
-    data = LibMac.CFDataCreate(null, file.data.to_unsafe, file.data.bytesize.to_i64)
-    d = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
-    LibMac.CFRelease(data)
+    d = null
+    if file.whole?
+      data = LibMac.CFDataCreate(null, file.data.to_unsafe, file.data.bytesize.to_i64)
+      d = LibMac.CTFontManagerCreateFontDescriptorFromData(data)
+      LibMac.CFRelease(data)
+    end
     @descs[file] = d
     d
   end

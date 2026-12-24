@@ -442,6 +442,9 @@ def main : Int32
   expect(canvas.measure("Merhaba", Font.new(FONT_SIZE, true, face: none)) == canvas.measure("Merhaba", bold), "a broken face's bold is not Kilim Sans's")
   broken = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   expect(broken == m, "a broken face measures #{broken}, expected #{m}")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  expect(cut == m, "a face cut short measures #{cut.w}, expected #{m}")
   after = ink_after_clip("Merhaba")
   expect(after == regular, "regular text after a clip has ink #{after}, want #{regular} (a bold face left set)")
   puts "fonts: ok (ink #{regular}, bold #{heavy}, twice the size #{large})"

@@ -186,6 +186,9 @@ def main : Int32
   fail("a broken face's bold measures #{heavy}, expected Kilim Sans's") unless heavy == win.canvas.measure("Merhaba", Font.new(FONT_SIZE, true))
   broken = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: none))
   fail("a broken face measures #{broken}, expected Kilim Sans's #{win.canvas.measure("Merhaba")}") unless broken == win.canvas.measure("Merhaba")
+  # So is one that is cut short: opened, it could lack letters.
+  cut = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: Face.new(NOTO_SANS.data[0, NOTO_SANS.data.bytesize - 100])))
+  fail("a face cut short measures #{cut.w}, expected Kilim Sans's") unless cut == win.canvas.measure("Merhaba")
   fail("the hint is #{hint.bounds.h} high, expected two lines (#{2 * title.bounds.h})") unless hint.bounds.h >= 2 * title.bounds.h
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
 

@@ -167,7 +167,7 @@ pub class D2dCanvas < Canvas
   end
 
   def load(face : Face) : DwFace?
-    return nil if @font_loader.address == 0
+    return nil if @font_loader.address == 0 || !face.whole?
     file = builder = set = coll = null
     # IDWriteInMemoryFontFileLoader::CreateInMemoryFontFileReference(factory, data, size, owner, out);
     # a null owner makes the loader keep its own copy of the data.
@@ -875,17 +875,29 @@ pub class D2dCanvas < Canvas
       end
     end
     ws = wide(s)
-    tl = null
-    # IDWriteFactory::CreateTextLayout(text, length, format, max_w, max_h, out)
-    create = com(Proc(Void*, UInt16*, UInt32, Void*, Float32, Float32, Void**, Int32), slot(@dwrite, 18))
-    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), LAYOUT_BOX, LAYOUT_BOX, pointerof(tl)), "CreateTextLayout")
+    tl = new_layout(ws, font)
     m = LibDWrite::TextMetrics.new
     # IDWriteTextLayout::GetMetrics
-    com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60)).call(tl, pointerof(m))
+    metrics = com(Proc(Void*, LibDWrite::TextMetrics*, Int32), slot(tl, 60))
+    if metrics.call(tl, pointerof(m)) < 0
+      # Damage inside a typeface's file shows only here, and drawing the layout would fail
+      # the frame.
+      release(tl)
+      tl = new_layout(ws, Font.new(font.size, font.bold, face: KILIM_SANS))
+      metrics.call(tl, pointerof(m))
+    end
     # Trailing spaces count (the caret sits after them).
     t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
     @layouts[key] = t
     t
+  end
+
+  def new_layout(ws : Array(UInt16), font : Font) : Void*
+    tl = null
+    # IDWriteFactory::CreateTextLayout(text, length, format, max_w, max_h, out)
+    create = com(Proc(Void*, UInt16*, UInt32, Void*, Float32, Float32, Void**, Int32), slot(@dwrite, 18))
+    hr_fatal(create.call(@dwrite, ws.to_unsafe, (ws.size - 1).to_u32, format(font), LAYOUT_BOX, LAYOUT_BOX, pointerof(tl)), "CreateTextLayout")
+    tl
   end
 
   # Makes *target*'s brush and sets how the target draws; returns CreateSolidColorBrush's result.
