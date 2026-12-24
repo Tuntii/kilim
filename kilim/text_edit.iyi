@@ -5,7 +5,8 @@ module kilim/text_edit
 
 import std/indexable
 import kilim/canvas::{Canvas}
-import kilim/event::{Key, KeyDown}
+import std/math::{Math}
+import kilim/event::{Key, KeyDown, Mods}
 import kilim/graphemes::*
 
 # One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
@@ -20,6 +21,18 @@ class EditStep
 
   def initialize(@at : Int32, @removed : Array(Char), @added : Array(Char), @cursor : Int32, @anchor : Int32?, @kind : Int32)
   end
+end
+
+# Cmd with an arrow, which macOS has, as the key that does the same elsewhere: Home, End, or
+# those with Ctrl.
+pub def as_home_end(e : KeyDown) : KeyDown
+  return e unless e.mods.primary && !e.mods.word
+  key = case e.key
+        when Key::Left, Key::Up    then Key::Home
+        when Key::Right, Key::Down then Key::End
+        else                            return e
+        end
+  KeyDown.new(key, Mods.new(shift: e.mods.shift, primary: e.key.up? || e.key.down?), e.repeat)
 end
 
 pub class TextEdit
@@ -68,6 +81,7 @@ pub class TextEdit
     s.each_char { |ch| @chars << ch }
     @cursor = @chars.size
     @anchor = nil
+    @held = nil
     @version += 1
     @last_change = nil
     # The steps refer to the old text.
@@ -112,6 +126,25 @@ pub class TextEdit
     from = grapheme_before(@chars, @cursor)
     from = @cursor - 1 if sign_by_sign?(@chars[from])
     replace(from, @cursor, Array(Char).new, KIND_BACK)
+  end
+
+  # Backspace and Delete with the keys held: a word with Ctrl (Option on macOS), with Cmd
+  # all from line, where the caret's line starts.
+  pub def erase(e : KeyDown, line : Int32) : Nil
+    if e.key.delete?
+      e.mods.word ? erase_to(next_word) : delete
+    elsif e.mods.word
+      erase_to(previous_word)
+    elsif e.mods.primary && line < @cursor
+      erase_to(line)
+    else
+      backspace
+    end
+  end
+
+  # What is selected, or else all between the caret and i.
+  def erase_to(i : Int32) : Nil
+    replace(Math.min(i, @cursor), Math.max(i, @cursor), Array(Char).new, KIND_OTHER) unless delete_selection
   end
 
   # Scripts that type a syllable as a letter and its signs (Hebrew to Khmer, Hangul from
@@ -185,6 +218,7 @@ pub class TextEdit
 
   def changed(from : Int32, old_len : Int32, new_len : Int32) : Nil
     @version += 1
+    @held = nil
     @last_change = {from, old_len, new_len}
   end
 
@@ -226,6 +260,7 @@ pub class TextEdit
   # Moves the cursor; with `grow` the selection grows from where it started.
   pub def move_to(i : Int32, grow : Bool) : Nil
     @merge = false
+    @held = nil
     i = 0 if i < 0
     i = @chars.size if i > @chars.size
     i = grapheme_floor(@chars, i)
@@ -285,14 +320,22 @@ pub class TextEdit
 
   # To the start of the word before the cursor (spaces and punctuation in between are skipped).
   pub def word_left(grow : Bool = false) : Nil
+    move_to(previous_word, grow)
+  end
+
+  def previous_word : Int32
     i = skip_left(@cursor) { |ch| !word_char?(ch) }
-    move_to(skip_left(i) { |ch| word_char?(ch) }, grow)
+    skip_left(i) { |ch| word_char?(ch) }
   end
 
   # To the end of the word after the cursor.
   pub def word_right(grow : Bool = false) : Nil
+    move_to(next_word, grow)
+  end
+
+  def next_word : Int32
     i = skip_right(@cursor) { |ch| !word_char?(ch) }
-    move_to(skip_right(i) { |ch| word_char?(ch) }, grow)
+    skip_right(i) { |ch| word_char?(ch) }
   end
 
   # Left from i over the graphemes whose first character passes.
@@ -312,11 +355,49 @@ pub class TextEdit
     i
   end
 
-  # Selects the run around index i whose characters are all of one kind: a word, spaces,
-  # one line break, or other characters (a double-click). Past the end: the last run.
-  pub def select_word(i : Int32) : Nil
+  # A press on character i: the second one in a row (clicks) selects its word, the third its
+  # paragraph.
+  pub def press(i : Int32, clicks : Int32) : Nil
+    @merge = false
+    @lines = clicks > 2
+    r = around(i)
+    @held = r
+    @anchor, @cursor = r
+  end
+
+  # A drag from such a press reached character i: selects from what was pressed to the word
+  # or paragraph there. False: the press selected none.
+  pub def drag(i : Int32) : Bool
+    return false unless h = @held
+    r = around(i)
+    if r[0] < h[0]
+      @anchor = h[1]
+      @cursor = r[0]
+    else
+      @anchor = h[0]
+      @cursor = Math.max(r[1], h[1])
+    end
+    true
+  end
+
+  def around(i : Int32) : Tuple(Int32, Int32)
+    return run_at(i) unless @lines
+    a = i.clamp(0, @chars.size)
+    b = a
+    while a > 0 && !break_at?(a - 1)
+      a -= 1
+    end
+    while b < @chars.size && !break_at?(b)
+      b += 1
+    end
+    {a, b}
+  end
+
+  # The run around index i whose characters are all of one kind: a word, spaces, one line
+  # break, or other characters. Past the end: the last run.
+  def run_at(i : Int32) : Tuple(Int32, Int32)
     n = @chars.size
-    return move_to(0, false) if n == 0
+    return {0, 0} if n == 0
     i = n - 1 if i >= n
     i = 0 if i < 0
     i = grapheme_floor(@chars, i)
@@ -328,9 +409,12 @@ pub class TextEdit
       a = skip_left(a) { |ch| char_kind(ch) == kind }
       b = skip_right(b) { |ch| char_kind(ch) == kind }
     end
-    @anchor = a
-    @cursor = b
-    @merge = false
+    {a, b}
+  end
+
+  # Selects that run.
+  pub def select_word(i : Int32) : Nil
+    press(i, 2)
   end
 
   # What a screen reader reads as one letter: where the one at i starts, and the next one.
@@ -411,4 +495,7 @@ pub class TextEdit
   @undo : Array(EditStep)
   @redo : Array(EditStep)
   @merge : Bool
+  # What the last press selected, by paragraphs or by words; nil once the caret moved otherwise.
+  @held : Tuple(Int32, Int32)? = nil
+  @lines : Bool = false
 end

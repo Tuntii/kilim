@@ -9,7 +9,8 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
-import kilim/text_edit::{TextEdit}
+import kilim/text_edit::{TextEdit, as_home_end}
+import kilim/text_menu::{text_menu}
 import kilim/aloud::{read_aloud}
 import kilim/wrap::{Line, Words, wrap}
 
@@ -96,6 +97,32 @@ pub class TextArea < Widget
     @edit.select(from, upto)
     @upstream = false
     horizontal
+  end
+
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    return true unless c = @canvas
+    i = index_at(x, y)
+    s = @edit.selection
+    click(x, y, false, c) unless s && i >= s[0] && i <= s[1]
+    true
   end
 
   # For a screen reader: the text with its caret, its lines as they are seen, and where
@@ -355,16 +382,21 @@ pub class TextArea < Widget
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
         self.pressed = true
-      elsif e.clicks >= 2
-        double_click(e.x, e.y, c)
+      elsif e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x, e.y, c), e.clicks)
+        @upstream = false
+        horizontal
       else
-        click(e.x, e.y, false, c)
+        click(e.x, e.y, e.mods.shift, c)
       end
       true
     when MouseMove
       # Pressed only while the thumb is held.
       if pressed
         scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
+      elsif @edit.drag(char_at(e.x, e.y, c))
+        @upstream = false
+        horizontal
       else
         click(e.x, e.y, true, c)
       end
@@ -381,14 +413,13 @@ pub class TextArea < Widget
       true
     when KeyDown
       return false if @read_only && (e.key.enter? || @edit.changed_by?(e))
+      e = as_home_end(e)
       shift = e.mods.shift
       case e.key
       when Key::Enter
         @edit.insert("\n")
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, @lines[caret_line].start)
       when Key::Up
         vertical(-1, shift, c)
         return true
@@ -402,12 +433,12 @@ pub class TextArea < Widget
         vertical(page_lines, shift, c)
         return true
       when Key::Home
-        k = caret_line
+        k = e.mods.primary ? 0 : caret_line
         place(@lines[k].start, k, shift)
         horizontal
         return true
       when Key::End
-        k = caret_line
+        k = e.mods.primary ? @lines.size - 1 : caret_line
         place(@lines[k].stop, k, shift)
         horizontal
         return true
@@ -473,18 +504,15 @@ pub class TextArea < Widget
     horizontal
   end
 
-  # Selects the word (or run of spaces, or punctuation) under the pointer.
-  def double_click(x : Float32, y : Float32, c : Canvas) : Nil
+  # The character under the pointer, not the nearest caret position; past the end of a
+  # line, its last one (an empty line: its line break).
+  def char_at(x : Float32, y : Float32, c : Canvas) : Int32
     k = line_at(y)
     l = @lines[k]
     tx = x - @bounds.x - style.padding.l
     i = @edit.index_near(c, l.start, l.stop, tx)
-    # The character under the pointer, not the nearest caret position; past the end
-    # of a line, its last character (an empty line: its line break).
     i -= 1 if i > l.start && (i == l.stop || x_in(k, i, c) > tx)
-    @edit.select_word(i)
-    @upstream = false
-    horizontal
+    i
   end
 
   # Up/Down by n visual lines at the remembered x; past the first or last line, to the text's end.

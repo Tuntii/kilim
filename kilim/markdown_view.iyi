@@ -16,6 +16,7 @@ import kilim/graphemes::*
 import kilim/markdown::*
 import kilim/style::{Cursor, Insets, Style}
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu::{text_menu}
 import kilim/widget::*
 
 # How long one layout measures new text before it leaves the rest to the next frame.
@@ -762,6 +763,10 @@ class MarkdownViewBody(T) < MarkdownView
 
   pub def pointer_shape : Cursor
     hovered && @hover >= 0 && enabled? ? part_style("link").cursor : style.cursor
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    text_menu(self, ui, !@doc.chars.empty?, @anchor != @caret, nil)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

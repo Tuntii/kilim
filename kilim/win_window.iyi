@@ -114,6 +114,11 @@ pub class WinWindow
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
     @cursor = Cursor::Default
     @tracking = false
+    @clicks = 0
+    @press_with = MouseButton::Left
+    @press_time = 0
+    @press_px = 0
+    @press_py = 0
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the window's only other copy is GWLP_USERDATA, invisible to the GC.
     @box = null
@@ -356,12 +361,40 @@ pub class WinWindow
     LibWin.DestroyWindow(@handle)
   end
 
-  def press(hwnd : Void*, e : MouseDown) : Nil
+  # again: Windows calls it a second click.
+  def press(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64, again : Bool) : Nil
+    e = MouseDown.new(lx(lp), ly(lp), button(msg), count_click(msg, lp, again), mouse_mods(wp))
     # Captured so the release arrives even outside the window.
     LibWin.SetCapture(hwnd)
     @ui.dispatch e
     # The handler itself may have given the mouse away (a native menu), before Ui held the press.
     @ui.mouse_lost unless LibWin.GetCapture.address == hwnd.address
+  end
+
+  # Which click in a row it is. Windows tells only every second one apart: the third comes as
+  # a first, the fourth as a second.
+  def count_click(msg : UInt32, lp : Int64, again : Bool) : Int32
+    x = lo16(lp)
+    y = hi16(lp)
+    b = button(msg)
+    now = LibWin.GetMessageTime
+    # &-: the clock starts over after 49 days.
+    d = now &- @press_time
+    soon = d >= 0 && d <= LibWin.GetDoubleClickTime.to_i
+    near = (x - @press_px).abs <= LibWin.GetSystemMetrics(SM_CXDOUBLECLK) // 2 && (y - @press_py).abs <= LibWin.GetSystemMetrics(SM_CYDOUBLECLK) // 2
+    on = b == @press_with && soon && near
+    @clicks = on && (again || @clicks > 1) ? @clicks + 1 : again ? 2 : 1
+    @press_with = b
+    @press_time = now
+    @press_px = x
+    @press_py = y
+    @clicks
+  end
+
+  # The keys held, as a mouse message tells them: MK_SHIFT 4 and MK_CONTROL 8.
+  def mouse_mods(wp : UInt64) : Mods
+    prim = wp & 8_u64 != 0
+    Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
   end
 
   # Every message for this window. Runs inside Windows' modal loops too (dragging the
@@ -415,11 +448,11 @@ pub class WinWindow
       @ui.dispatch MouseLeave.new
       return 0_i64
     when WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN
-      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg)))
+      press(hwnd, msg, wp, lp, false)
       return 0_i64
     when WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK
       # CS_DBLCLKS: the second press of a double-click, in place of its BUTTONDOWN.
-      press(hwnd, MouseDown.new(lx(lp), ly(lp), button(msg), 2))
+      press(hwnd, msg, wp, lp, true)
       return 0_i64
     when WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP
       # Release after the dispatch: ReleaseCapture sends WM_CAPTURECHANGED, which would cancel the drop.
@@ -437,10 +470,7 @@ pub class WinWindow
       p.x = lo16(lp)
       p.y = hi16(lp)
       LibWin.ScreenToClient(hwnd, pointerof(p))
-      # MK_SHIFT 4 and MK_CONTROL 8: the keys when it turned.
-      prim = wp & 8_u64 != 0
-      mods = Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
-      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mods)
+      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mouse_mods(wp))
       return 0_i64
     when WM_KEYDOWN, WM_SYSKEYDOWN
       shift = LibWin.GetKeyState(VK_SHIFT) < 0

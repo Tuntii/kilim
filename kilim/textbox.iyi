@@ -9,6 +9,7 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
+import kilim/text_menu
 import kilim/aloud::{read_aloud}
 
 pub class Textbox < Widget
@@ -84,6 +85,38 @@ pub class Textbox < Widget
   pub def select(from : Int32, upto : Int32) : Nil
     @edit.select(from, upto)
     changed
+  end
+
+  # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
+  pub def cut(ui : Context) : Nil
+    handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
+  end
+
+  pub def copy(ui : Context) : Nil
+    handle(KeyDown.new(Key::C, Mods.new(primary: true)), ui)
+  end
+
+  pub def paste(ui : Context) : Nil
+    handle(KeyDown.new(Key::V, Mods.new(primary: true)), ui)
+  end
+
+  pub def own_menu(ui : Context) : MenuSource?
+    Kilim::TextMenu.text_menu(self, ui, @edit.size > 0, !@edit.selection.nil?, !@read_only)
+  end
+
+  # The caret goes to a right press, unless that is on the selection.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    i = index_at(x)
+    s = @edit.selection
+    unless s && i >= s[0] && i <= s[1]
+      @edit.move_to(i, false)
+      changed
+    end
+    true
+  end
+
+  pub def tabbed_to : Nil
+    select_all
   end
 
   # For a screen reader: the text with its caret, and where [from, upto) of it is, also
@@ -200,15 +233,15 @@ pub class Textbox < Widget
     case e
     when MouseDown
       return false unless e.button.left?
-      if e.clicks >= 2
-        @edit.select_word(char_at(e.x))
+      if e.clicks >= 2 && !e.mods.shift
+        @edit.press(char_at(e.x), e.clicks)
       else
-        @edit.move_to(index_at(e.x), false)
+        @edit.move_to(index_at(e.x), e.mods.shift)
       end
       changed
       true
     when MouseMove
-      @edit.move_to(index_at(e.x), true)
+      @edit.move_to(index_at(e.x), true) unless @edit.drag(char_at(e.x))
       changed
       true
     when MouseUp
@@ -220,11 +253,11 @@ pub class Textbox < Widget
       true
     when KeyDown
       return false if @read_only && @edit.changed_by?(e)
+      # Named in full: iyi looks it up again in the file of a number field.
+      e = Kilim::TextEdit.as_home_end(e)
       case e.key
-      when Key::Backspace
-        @edit.backspace
-      when Key::Delete
-        @edit.delete
+      when Key::Backspace, Key::Delete
+        @edit.erase(e, 0)
       when Key::Left
         e.mods.word ? @edit.word_left(e.mods.shift) : @edit.left(e.mods.shift)
       when Key::Right

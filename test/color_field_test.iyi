@@ -5,6 +5,7 @@ module test/color_field_test
 import kilim/color::{Color}
 import kilim/geom::{Rect}
 import kilim/event::*
+import kilim/menu::{MenuPopup}
 import kilim/widget::*
 import kilim/style::{Cursor}
 import kilim/box::*
@@ -255,7 +256,8 @@ def main : Int32
   b = k.f.bounds
   k.ui.dispatch MouseDown.new(b.x + b.w - 10, b.y + b.h / 2, MouseButton::Right)
   k.ui.dispatch MouseUp.new(b.x + b.w - 10, b.y + b.h / 2, MouseButton::Right)
-  expect !k.open?, "a right press opens nothing"
+  expect k.ui.overlay.is_a?(MenuPopup), "a right press opens the text's menu, not the picker"
+  k.ui.hide_overlay
   p = k.open
   k.ui.dispatch MouseDown.new(p.plane.x + 20, p.plane.y + 20, MouseButton::Right)
   expect_eq k.took, [] of String, "and picks nothing"

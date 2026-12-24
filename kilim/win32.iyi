@@ -118,6 +118,9 @@ lib ::LibWin
   fun GetWindowLongPtrW(hwnd : Void*, index : Int32) : Int64
   fun LoadCursorW(inst : Void*, name : UInt64) : Void*
   fun SetCursor(cursor : Void*) : Void*
+  fun GetMessageTime : Int32
+  fun GetDoubleClickTime : UInt32
+  fun GetSystemMetrics(index : Int32) : Int32
   fun SetProcessDpiAwarenessContext(ctx : Int64) : Int32
   fun GetDpiForWindow(hwnd : Void*) : UInt32
   fun PeekMessageW(msg : Msg*, hwnd : Void*, min : UInt32, max : UInt32, remove : UInt32) : Int32
@@ -359,6 +362,8 @@ pub WM_MBUTTONUP     = 0x0208_u32
 pub WM_LBUTTONDBLCLK = 0x0203_u32
 pub WM_RBUTTONDBLCLK = 0x0206_u32
 pub WM_MBUTTONDBLCLK = 0x0209_u32
+pub SM_CXDOUBLECLK   = 36
+pub SM_CYDOUBLECLK   = 37
 # Window class style: the second click of a double-click arrives as WM_*BUTTONDBLCLK.
 pub CS_DBLCLKS = 0x0008_u32
 pub WM_MOUSEWHEEL    = 0x020A_u32

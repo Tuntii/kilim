@@ -1,0 +1,265 @@
+# Text fields as people know them from their system: words and lines by mouse and by key,
+# Tab into a field, and the menu of a right click.
+
+module test/text_habits_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/menu::{MenuPopup}
+import kilim/markdown_view::{MarkdownView}
+import kilim/number_field::{NumberField}
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/testing::*
+
+# What the windows send: Ctrl on Windows and Linux, Cmd and Option on macOS.
+CTRL   = Mods.new(primary: true, word: true)
+CMD    = Mods.new(primary: true)
+OPTION = Mods.new(word: true)
+SHIFT  = Mods.new(shift: true)
+
+def shown(w : Widget, clip : MemoryClipboard = MemoryClipboard.new) : Ui
+  ui = Ui.new(Box.new(Axis::Column, [w] of Widget), RecordCanvas.new, clip)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.focus(w)
+  ui
+end
+
+# The text with | at the caret and [] around what is selected.
+def seen(w : Textbox | TextArea) : String
+  t = w.text
+  s = w.edit.selection
+  return t[0, w.caret] + "|" + t[w.caret, t.size] unless s
+  "#{t[0, s[0]]}[#{t[s[0], s[1] - s[0]]}]#{t[s[1], t.size]}"
+end
+
+def box_key(k : Key, m : Mods, at : Int32 = 9) : String
+  t = Textbox.new("", "one two three")
+  ui = shown(t)
+  t.caret = at
+  ui.dispatch KeyDown.new(k, m)
+  seen(t)
+end
+
+def area_key(k : Key, m : Mods, at : Int32 = 9) : String
+  t = TextArea.new("", "first\nsecond\nthird")
+  ui = shown(t)
+  t.caret = at
+  ui.dispatch KeyDown.new(k, m)
+  seen(t).split('\n').join('/')
+end
+
+# 8 px a character, 8 px of padding; line is counted from 0.
+def press(ui : Ui, at : Int32, clicks : Int32 = 1, mods : Mods = Mods.new, line : Int32 = 0) : Nil
+  ui.dispatch MouseDown.new(8_f32 + 8 * at, 15_f32 + 16 * line, MouseButton::Left, clicks, mods)
+end
+
+def drag(ui : Ui, at : Int32, line : Int32 = 0) : Nil
+  ui.dispatch MouseMove.new(8_f32 + 8 * at, 15_f32 + 16 * line)
+end
+
+def release(ui : Ui) : Nil
+  ui.dispatch MouseUp.new(0_f32, 0_f32, MouseButton::Left)
+end
+
+def right(ui : Ui, w : Widget, at : Int32) : Nil
+  x = w.bounds.x + 8 + 8 * at
+  ui.dispatch MouseDown.new(x, w.bounds.y + 15, MouseButton::Right)
+  ui.dispatch MouseUp.new(x, w.bounds.y + 15, MouseButton::Right)
+  ui.frame
+end
+
+# The open menu's rows, those that can be picked without brackets.
+def rows(ui : Ui) : Array(String)
+  o = ui.overlay
+  return ["no menu"] unless o.is_a?(MenuPopup)
+  o.items.reject { |i| i.separator }.map { |i| i.live? ? i.text : "(#{i.text})" }
+end
+
+def pick(ui : Ui, row : String) : Nil
+  o = ui.overlay
+  if o.is_a?(MenuPopup)
+    o.items.each { |i| i.pick(ui) if i.text == row }
+  end
+  ui.frame
+end
+
+def main : Int32
+  # test_word_and_line_keys
+  expect_eq box_key(Key::Backspace, CTRL), "one two |hree", "Ctrl+Backspace: back to the word's start"
+  expect_eq box_key(Key::Backspace, CTRL, 8), "one |three", "from there the word before"
+  expect_eq box_key(Key::Delete, CTRL), "one two t|", "Ctrl+Delete: to the word's end"
+  expect_eq box_key(Key::Backspace, OPTION), "one two |hree", "Option on macOS"
+  expect_eq box_key(Key::Left, CMD), "|one two three", "Cmd+Left: the start"
+  expect_eq box_key(Key::Right, CMD), "one two three|", "Cmd+Right: the end"
+  expect_eq box_key(Key::Left, Mods.new(primary: true, shift: true)), "[one two t]hree", "with Shift it selects"
+  expect_eq box_key(Key::Backspace, CMD), "|hree", "Cmd+Backspace: all before"
+  expect_eq area_key(Key::Home, CTRL), "|first/second/third", "Ctrl+Home: the text's start"
+  expect_eq area_key(Key::End, CTRL), "first/second/third|", "Ctrl+End: its end"
+  expect_eq area_key(Key::Home, Mods.new), "first/|second/third", "Home alone: the line's"
+  expect_eq area_key(Key::Left, CMD), "first/|second/third", "Cmd+Left: the line's start"
+  expect_eq area_key(Key::Right, CMD), "first/second|/third", "Cmd+Right: its end"
+  expect_eq area_key(Key::Up, CMD), "|first/second/third", "Cmd+Up: the text's start"
+  expect_eq area_key(Key::Down, CMD), "first/second/third|", "Cmd+Down: its end"
+  expect_eq area_key(Key::Backspace, CMD), "first/|ond/third", "Cmd+Backspace: the line before the caret"
+  expect_eq area_key(Key::Backspace, CMD, 6), "first|second/third", "at its start the line break"
+  expect_eq area_key(Key::Backspace, CTRL), "first/|ond/third", "a word in a text area"
+
+  # test_undo_brings_the_word_back
+  t = Textbox.new("", "one two")
+  ui = shown(t)
+  t.caret = 7
+  ui.dispatch KeyDown.new(Key::Backspace, CTRL)
+  ui.dispatch KeyDown.new(Key::Z, CTRL)
+  expect_eq seen(t), "one two|", "one step"
+  t.select(0, 3)
+  ui.dispatch KeyDown.new(Key::Backspace, CTRL)
+  expect_eq seen(t), "| two", "a selection goes, and only that"
+
+  # test_shift_click
+  t = Textbox.new("", "hello brave world")
+  ui = shown(t)
+  press ui, 6
+  release ui
+  press ui, 11, 1, SHIFT
+  expect_eq seen(t), "hello [brave] world", "Shift and a click select up to there"
+  drag ui, 2
+  expect_eq seen(t), "he[llo ]brave world", "a drag goes on from where it began"
+  release ui
+
+  # test_drag_by_words
+  press ui, 7, 1
+  release ui
+  press ui, 7, 2
+  expect_eq seen(t), "hello [brave] world", "a double click: the word"
+  drag ui, 14
+  expect_eq seen(t), "hello [brave world]", "on by words"
+  drag ui, 2
+  expect_eq seen(t), "[hello brave] world", "back over it: the word stays"
+  release ui
+  press ui, 7, 3
+  expect_eq seen(t), "[hello brave world]", "the third click: the line"
+  drag ui, 2
+  expect_eq seen(t), "[hello brave world]", "and it stays"
+  release ui
+  press ui, 7
+  drag ui, 9
+  expect_eq seen(t), "hello b[ra]ve world", "after a single click by letters again"
+  release ui
+
+  # test_text_area_lines
+  a = TextArea.new("", "one two\nthree four\nfive")
+  a.sizing = Sizing.fixed(100_f32)
+  ui = shown(a)
+  press ui, 1, 3, Mods.new, 1
+  expect_eq seen(a), "one two\n[three four]\nfive", "the third click: the paragraph"
+  drag ui, 1, 2
+  expect_eq seen(a), "one two\n[three four\nfive]", "on by paragraphs"
+  drag ui, 1, 0
+  expect_eq seen(a), "[one two\nthree four]\nfive", "and back"
+  release ui
+  press ui, 1, 2
+  drag ui, 1, 1
+  expect_eq seen(a), "[one two\nthree] four\nfive", "by words over lines"
+  release ui
+  press ui, 0, 1, SHIFT, 2
+  expect_eq seen(a), "[one two\nthree four\n]five", "Shift and a click"
+  release ui
+
+  # test_tab_selects
+  name = Textbox.new("", "Istanbul")
+  n = NumberField.new(12.0, 1.0, 720.0)
+  area = TextArea.new("", "some text")
+  ui = Ui.new(Box.new(Axis::Column, [name, n, area] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect_eq seen(name), "[Istanbul]", "Tab into a field selects its text"
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  ui.dispatch TextInput.new("5")
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect_eq n.value, 5.0, "so typing replaces it"
+  expect_eq area.selected_text, "", "a text area keeps its caret"
+  ui.dispatch KeyDown.new(Key::Tab, SHIFT)
+  expect_eq n.selected_text, "5", "back with Shift+Tab, too"
+  name.caret = 3
+  ui.focus(name)
+  expect_eq seen(name), "Ist|anbul", "the app's own focus moves nothing"
+
+  # test_the_menu
+  clip = MemoryClipboard.new
+  clip.set("new")
+  t = Textbox.new("", "hello world")
+  ui = shown(t, clip)
+  right ui, t, 3
+  expect_eq rows(ui), ["(Cut)", "(Copy)", "Paste", "(Delete)", "Select all"], "nothing is selected"
+  expect_eq t.caret, 3, "the caret goes to the press"
+  pick ui, "Paste"
+  expect_eq seen(t), "helnew|lo world", "Paste"
+  t.select(0, 3)
+  right ui, t, 1
+  expect_eq({t.selected_text, rows(ui)}, {"hel", ["Cut", "Copy", "Paste", "Delete", "Select all"]}, "a press on the selection keeps it")
+  pick ui, "Cut"
+  expect_eq({t.text, clip.get}, {"newlo world", "hel"}, "Cut")
+  t.select(0, 3)
+  right ui, t, 1
+  pick ui, "Delete"
+  expect_eq({t.text, clip.get}, {"lo world", "hel"}, "Delete leaves the clipboard alone")
+  right ui, t, 6
+  pick ui, "Select all"
+  expect_eq t.selected_text, "lo world", "Select all"
+  ui.dispatch KeyDown.new(Key::Menu, Mods.new)
+  ui.frame
+  expect rows(ui).includes?("Copy"), "from the keyboard, too"
+  pick ui, "Copy"
+  expect_eq clip.get, "lo world", "Copy"
+  t.read_only = true
+  right ui, t, 1
+  expect_eq rows(ui), ["(Cut)", "Copy", "(Paste)", "(Delete)", "Select all"], "a field that is only read"
+  ui.hide_overlay
+  t.text = ""
+  right ui, t, 0
+  expect_eq rows(ui), ["(Cut)", "(Copy)", "(Paste)", "(Delete)", "(Select all)"], "an empty one"
+  ui.hide_overlay
+
+  # test_menus_of_the_others
+  a = TextArea.new("", "one\ntwo")
+  ui = shown(a, clip)
+  a.select(0, 3)
+  right ui, a, 1
+  pick ui, "Cut"
+  expect_eq({a.text, clip.get}, {"\ntwo", "one"}, "a text area")
+  md = MarkdownView.new("some text")
+  ui = shown(md, clip)
+  md.select_all
+  right ui, md, 1
+  expect_eq rows(ui), ["Copy", "Select all"], "a Markdown view has nothing to change"
+  pick ui, "Copy"
+  expect_eq clip.get, "some text", "and copies"
+  t = Textbox.new("", "x")
+  t.disabled = true
+  ui = shown(t)
+  right ui, t, 0
+  expect_eq rows(ui), ["no menu"], "a disabled field has none"
+
+  # test_an_apps_own_edit_menu
+  t = Textbox.new("", "abc")
+  ui = shown(t, clip)
+  t.select_all
+  t.cut(ui)
+  expect_eq({t.text, clip.get}, {"", "abc"}, "cut")
+  t.paste(ui)
+  t.select(0, 1)
+  t.copy(ui)
+  expect_eq({t.text, clip.get}, {"abc", "a"}, "paste and copy")
+  t.read_only = true
+  t.cut(ui)
+  expect_eq t.text, "abc", "not in a field that is only read"
+  puts "text_habits_test OK"
+  0
+end
+
+exit main

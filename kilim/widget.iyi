@@ -603,6 +603,10 @@ pub abstract class Widget
   pub def focus_changed : Nil
   end
 
+  # The focus came with Tab: a one-line field selects its text.
+  pub def tabbed_to : Nil
+  end
+
   pub def blink : Nil
   end
 
@@ -639,6 +643,11 @@ pub abstract class Widget
   # for (a list, the row there). false: none for that place, the click goes on up.
   pub def menu_press(x : Float32, y : Float32) : Bool
     true
+  end
+
+  # The menu it has when the app gave it none, as a text field has.
+  pub def own_menu(ui : Context) : MenuSource?
+    nil
   end
 
   # The menu opens under this from the keyboard. nil: none now, as for a list with no
