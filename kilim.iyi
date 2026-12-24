@@ -166,9 +166,11 @@ pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil,
 end
 
 # A Markdown text to read; put a long one in a `scroll`. on_link gets the address of a link
-# the user opens (http and https only); without it the system's browser opens it.
-pub def markdown(text : String = "", on_link : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::MarkdownView::MarkdownView forall T
+# the user opens (http and https only); without it the system's browser opens it. on_over gets the address of the link the
+# pointer or the keys are on, nil when they leave it.
+pub def markdown(text : String = "", on_link : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, on_over : (String? -> Nil)? = nil) : Kilim::MarkdownView::MarkdownView forall T
   m = Kilim::MarkdownView::MarkdownView.new(text, on_link)
+  m.on_over = on_over
   m.sizing = sizing
   styled(m, id, classes, style, disabled)
   m
