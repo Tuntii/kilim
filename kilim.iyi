@@ -287,8 +287,8 @@ end
 
 # A shortcut as this platform writes it, from what `window.shortcut` takes: "Ctrl+D" on
 # Windows and Linux, "⌘D" on macOS.
-pub def keys(key : Kilim::Event::Key, primary : Bool = true, shift : Bool = false) : String
-  Kilim::Menu.keys_text(key, primary, shift)
+pub def keys(key : Kilim::Event::Key, primary : Bool = true, shift : Bool = false, alt : Bool = false) : String
+  Kilim::Menu.keys_text(key, primary, shift, alt: alt)
 end
 
 # A colour from 0-255 channels; out-of-range values are clamped.

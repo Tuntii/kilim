@@ -406,9 +406,9 @@ pub class X11Window
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With
-  # primary: false it applies only while no text field is focused.
-  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
-    @ui.shortcut(key, primary, shift, &fn)
+  # primary: false one that types applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, alt, &fn)
   end
 
   pub def inject(e : Event) : Nil
@@ -644,13 +644,18 @@ pub class X11Window
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
       k = key(ks)
-      # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
-      k = key(LibX11.XLookupKeysym(ev, 0)) if k.other? && primary_down?(state)
-      @ui.dispatch KeyDown.new(k, mods_of(state), repeat)
+      mods = mods_of(state)
+      if k.other? && (mods.primary || mods.alt)
+        # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
+        k = key(LibX11.XLookupKeysym(ev, 0))
+        # What Shift types on it: the plus, and a French keyboard's digits.
+        k = key(LibX11.XLookupKeysym(ev, 1)) if k.other?
+      end
+      @ui.dispatch KeyDown.new(k, mods, repeat)
       return if @quit
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
-      # while Ctrl (not AltGr) is down.
-      unless text.empty? || primary_down?(state)
+      # while Ctrl (not AltGr) or Alt is down.
+      unless text.empty? || mods.primary || mods.alt
         @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
       end
     when CLIENT_MESSAGE
@@ -696,7 +701,8 @@ pub class X11Window
   # From a core event's state.
   def mods_of(state : UInt64) : Mods
     primary = primary_down?(state)
-    Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary, word: primary)
+    alt = state & MOD1_MASK != 0_u64 && state & CONTROL_MASK == 0_u64
+    Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary, word: primary, alt: alt)
   end
 
   # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image
@@ -819,7 +825,12 @@ pub class X11Window
     when 0xff54_u64              then Key::Down
     when 0xff55_u64              then Key::PageUp
     when 0xff56_u64              then Key::PageDown
-    when 0xffc7_u64              then Key::F10
+    when 0xffbe_u64..0xffc9_u64  then function_key((ks - 0xffbe_u64).to_i32 + 1)
+    when 0x30_u64..0x39_u64      then digit_key((ks - 0x30_u64).to_i32)
+    when 0xffb0_u64..0xffb9_u64  then digit_key((ks - 0xffb0_u64).to_i32)
+    when 0x2b_u64, 0xffab_u64    then Key::Plus
+    when 0x2d_u64, 0xffad_u64    then Key::Minus
+    when 0x2c_u64                then Key::Comma
     when 0xff67_u64              then Key::Menu
     when 0x61_u64..0x7a_u64      then letter_key((ks - 0x61_u64).to_i32)
     when 0x41_u64..0x5a_u64      then letter_key((ks - 0x41_u64).to_i32)

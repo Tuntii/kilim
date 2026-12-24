@@ -28,9 +28,15 @@ class Shortcut
   getter key : Key
   getter primary : Bool
   getter shift : Bool
+  getter alt : Bool
   getter fn : -> Nil
 
-  def initialize(@key : Key, @primary : Bool, @shift : Bool, @fn : -> Nil)
+  def initialize(@key : Key, @primary : Bool, @shift : Bool, @alt : Bool, @fn : -> Nil)
+  end
+
+  def for?(e : KeyDown) : Bool
+    # Shift types the plus on most keyboards.
+    @key == e.key && @primary == e.mods.primary && @alt == e.mods.alt && (@shift == e.mods.shift || @key.plus?)
   end
 end
 
@@ -858,15 +864,21 @@ pub class Ui < Context
   end
 
   # Runs the block on a matching KeyDown, which then never reaches the focused
-  # widget. With primary: false it applies only while no text field is focused.
-  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
-    @shortcuts << Shortcut.new(key, primary, shift, fn)
+  # widget. With primary: false one that types applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @shortcuts << Shortcut.new(key, primary, shift, alt, fn)
+  end
+
+  # Is it a text field's? F1 to F12 type nothing, nor does Alt; Option on macOS (`word`) does.
+  def typing?(e : KeyDown) : Bool
+    return false if e.mods.primary || (e.key >= Key::F1 && e.key <= Key::F12) || (e.mods.alt && !e.mods.word)
+    wants_text_input?
   end
 
   def run_shortcut(e : KeyDown) : Bool
     return false if @modal
-    return false if !e.mods.primary && wants_text_input?
-    s = @shortcuts.find { |c| c.key == e.key && c.primary == e.mods.primary && c.shift == e.mods.shift }
+    return false if typing?(e)
+    s = @shortcuts.find { |c| c.for?(e) }
     return false unless s
     # What is typed counts for it: a Ctrl+S saves the number in the field.
     if f = @focused
@@ -1065,7 +1077,10 @@ pub class Ui < Context
       # App code may have changed the tree since the last frame (ListView#rows=): keys act on it as it is now.
       layout_pending
       @spent = nil if e.is_a?(KeyDown) && !e.repeat
-      if e.is_a?(KeyDown) && e.key.escape? && @dragging
+      if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
+        # A shortcut's or the system's, never the key alone. (Option moves by words.)
+        @alt_ran = open_menu.nil? && run_shortcut(e)
+      elsif e.is_a?(KeyDown) && e.key.escape? && @dragging
         cancel_drag
       elsif e.is_a?(KeyDown) && e.key.escape? && (o = @overlay)
         o.escaped
@@ -1305,6 +1320,8 @@ pub class Ui < Context
   # The last key an open menu took. With the menu gone it is for no one while it is held
   # down, nor is the space it types.
   @spent : Key? = nil
+  # The last key with Alt ran a shortcut.
+  getter alt_ran : Bool = false
   # Where the note is, and which one it is: an older one's time does not end it.
   @told_at : Widget? = nil
   @told_no : Int32 = 0

@@ -24,7 +24,7 @@ import kilim/theme::*
 {% end %}
 
 # A shortcut as the platform writes it: "Ctrl+Shift+Del", or "⇧⌘⌦" where primary is ⌘.
-pub def keys_text(key : Key, primary : Bool, shift : Bool, mod : String = PRIMARY) : String
+pub def keys_text(key : Key, primary : Bool, shift : Bool, mod : String = PRIMARY, alt : Bool = false) : String
   mac = mod == "⌘"
   name = case key
          when Key::Escape    then mac ? "⎋" : "Esc"
@@ -40,10 +40,14 @@ pub def keys_text(key : Key, primary : Bool, shift : Bool, mod : String = PRIMAR
          when Key::End       then mac ? "↘" : "End"
          when Key::PageUp    then mac ? "⇞" : "PgUp"
          when Key::PageDown  then mac ? "⇟" : "PgDn"
+         when Key::Plus      then "+"
+         when Key::Minus     then "-"
+         when Key::Comma     then ","
+         when Key::D0..Key::D9 then (key.value - Key::D0.value).to_s
          else                     key.to_s
          end
-  return "#{shift ? "⇧" : ""}#{primary ? mod : ""}#{name}" if mac
-  "#{primary ? mod + "+" : ""}#{shift ? "Shift+" : ""}#{name}"
+  return "#{alt ? "⌥" : ""}#{shift ? "⇧" : ""}#{primary ? mod : ""}#{name}" if mac
+  "#{primary ? mod + "+" : ""}#{alt ? "Alt+" : ""}#{shift ? "Shift+" : ""}#{name}"
 end
 
 # A widget's menu. The block makes the rows each time it opens, so a tick or a grey row

@@ -49,7 +49,32 @@ pub enum Key
   X
   Y
   Z
+  # The digits, of the keypad too.
+  D0
+  D1
+  D2
+  D3
+  D4
+  D5
+  D6
+  D7
+  D8
+  D9
+  Plus
+  Minus
+  Comma
+  F1
+  F2
+  F3
+  F4
+  F5
+  F6
+  F7
+  F8
+  F9
   F10
+  F11
+  F12
   # The key that opens a context menu, on keyboards that have one.
   Menu
   Other
@@ -60,14 +85,26 @@ pub def letter_key(i : Int32) : Key
   Key.new(Key::A.value + i)
 end
 
+# The digit key for 0 to 9.
+pub def digit_key(i : Int32) : Key
+  Key.new(Key::D0.value + i)
+end
+
+# The function key for 1 (F1) to 12 (F12).
+pub def function_key(i : Int32) : Key
+  Key.new(Key::F1.value + i - 1)
+end
+
 # primary: Ctrl (Windows/Linux) or Cmd (macOS).
 pub struct Mods
   getter shift : Bool
   getter primary : Bool
   # The platform's word-wise modifier for arrows: Ctrl on Windows and Linux, Option on macOS.
   getter word : Bool
+  # Alt, or Option on macOS. Not with Ctrl: that is AltGr, which types.
+  getter alt : Bool
 
-  def initialize(@shift : Bool = false, @primary : Bool = false, @word : Bool = false)
+  def initialize(@shift : Bool = false, @primary : Bool = false, @word : Bool = false, @alt : Bool = false)
   end
 end
 
