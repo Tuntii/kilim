@@ -98,6 +98,7 @@ rather than fixed colours, so it follows the window's palette. A `Label` given
 its own colour keeps it. The old constants (`FG`, `BG`, ...) in `kilim/theme`
 are the light palette's colours.
 
-Metrics (padding, control height, scrollbar width) are constants in
-`kilim/theme` for now; moving them into the theme and per-widget styles are on
-the [roadmap](../ROADMAP.md).
+Metrics (padding, control height, scrollbar width) are not in the palette: a
+[stylesheet](styling.md) sets them, for a type of widget, a class or one widget.
+The constants in `kilim/theme` (`PADDING`, `CONTROL_H`, `SCROLLBAR_W`) are the
+defaults, for widgets of your own.

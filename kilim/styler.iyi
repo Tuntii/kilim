@@ -12,6 +12,7 @@ import kilim/css::*
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors}
 import kilim/widget::{Widget}
+import kilim/report::{Report}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
 class Entry
@@ -192,7 +193,15 @@ pub class Styler
     s = parent.inherit
     matched.each { |m| m.rule.decls.each { |d| apply(s, d) } }
     # A widget's own declarations make its style its own: not shared, not kept.
-    w.inline_decls.each { |d| apply(s, d) }
+    w.inline_decls.each do |d|
+      @vars.missing = nil
+      apply(s, d)
+      {% unless flag?(:release) %}
+        if (n = @vars.missing) && !@unknown.includes?(n)
+          @unknown << n
+        end
+      {% end %}
+    end
     # One object per distinct style, so equal styles are shared.
     ck = s.content_key
     if c = @interned[ck]?
@@ -202,6 +211,27 @@ pub class Styler
     end
     @cache[key] = {parent, s} unless own
     s
+  end
+
+  # Has a widget's own style read a variable that held nothing? Not known in a release build.
+  pub def untold? : Bool
+    @told < @unknown.size
+  end
+
+  # Tells the app's author of these, each once, but for those that the app's sheet defines
+  # (for the other palette, or by now). Returns the ones it told of.
+  pub def tell_unknown : Array(String)
+    names = @unknown[@told..]
+    @told = @unknown.size
+    if a = @app
+      names = names.reject { |n| a.vars.any? { |d| d.name == n } }
+    end
+    names.each do |n|
+      text = unknown_variable(n)
+      Report.style_error(text)
+      STDERR.puts "kilim: style: #{text}"
+    end
+    names
   end
 
   # The styles of w's parts, from the part rules and w's own style ws. A plain part's
@@ -725,6 +755,9 @@ pub class Styler
   # How many of the default sheet's rules are in.
   @base_rules : Int32 = 0
   @changed : Bool = false
+  # The variables of widgets' own styles that held nothing, and how many were told of.
+  @unknown = [] of String
+  @told : Int32 = 0
   @top : Style = Style.new
   @started = [] of {Widget, Style}
 end

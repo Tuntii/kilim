@@ -266,6 +266,10 @@ pub class Ui < Context
     layers { |w| changed = @styler.resolve(w) || changed }
     @paint_pending = true if changed
     start_transitions
+    {% unless flag?(:release) %}
+      # Once the window runs: the app may set the sheet that defines them after this.
+      after(1) { @styler.tell_unknown } if @styler.untold?
+    {% end %}
   end
 
   def styles_pending? : Bool

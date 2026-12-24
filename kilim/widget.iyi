@@ -362,7 +362,8 @@ pub abstract class Widget
   end
 
   # This widget's own declarations, as in CSS's style="...". A mistake in them is a
-  # mistake in the program: it prints where and exits (Kilim.css does the same).
+  # mistake in the program: it prints where and exits (Kilim.css does the same). Only a
+  # variable that nobody defines is told of when the window runs, and the program goes on.
   pub def style=(text : String) : Nil
     r = parse_inline(text)
     if r.is_a?(StyleError)

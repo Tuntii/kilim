@@ -254,10 +254,11 @@ button
 - `cursor` is the pointer's shape over a widget. `textbox` and `text-area` already ask
   for `text`; the pointer takes the cursor of the widget under it.
 
-These do not reach everything: a text box, a text area and a list row draw in the
-default font, so `letter-spacing` and `line-height` skip them (like `font-size`), and
-text fields and list rows are not aligned. Letter spacing is drawn one character at a
-time, so there is no kerning across characters and joined scripts such as Arabic come apart.
+These do not reach everything: a text box, a text area, a list row and the titles of
+`tabs` draw in the default font, so `letter-spacing` and `line-height` skip them (like
+`font-size`), and text fields and list rows are not aligned. Letter spacing is drawn one
+character at a time, so there is no kerning across characters and joined scripts such as
+Arabic come apart.
 
 ### Uneven boxes and opacity
 
@@ -287,9 +288,9 @@ slider::track
 - Two values are top and bottom, then left and right, for `border-width` and
   `border-color`; for `radius` they are the two opposite corners, as in CSS.
 - The background, the gradient, the shadow, the outline and an `image` follow uneven
-  corners. Sides of two colours meet on the corner's diagonal. A one-pixel focus ring
-  (a toggle's, a tab's, a list row's) has one colour, the first that shows. A `radius:`
-  given in code rounds every corner alike.
+  corners. Sides of two colours meet on the corner's diagonal. A toggle's one-pixel
+  focus ring has one colour, the first that shows. A `radius:` given in code rounds
+  every corner alike.
 - `opacity` fades a widget with everything inside it as one picture: a button on a faded
   card does not show the card through it. A faded widget in a faded one fades twice. At 0
   it is not drawn but keeps its place and takes input; to take it out, remove it.
@@ -365,8 +366,8 @@ slider::fill
 - A gradient does not animate: a state that changes it switches at once, while
   `transition` still eases plain colours.
 - A gradient is drawn into an image once per size, at the screen's pixels, and
-  kept. Very large areas (over about four million pixels) are drawn smaller
-  and stretched.
+  kept. Large areas (over about a million pixels, or 2048 along a side) are
+  drawn smaller and stretched.
 
 ### What each widget reads
 
@@ -394,7 +395,7 @@ slider::fill
 | `dialog` | padding, gap, background, border-color, radius |
 | `toast` | padding, gap, background, border-color, radius, color (the mark); its text is a `label` inside it, its buttons `button`s, the × with the class `close` |
 | `scroll` | its `scrollbar` part (see Parts) |
-| `image` | nothing yet: it can be matched (`image` inside a `row`, ...) |
+| `image` | radius, and opacity as every widget |
 
 Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
@@ -566,6 +567,14 @@ people meet most can be made clearer.
 
 ```
 kilim: stylesheet line 3, col 3: unknown property 'colour'
+```
+
+A variable that nobody defines is found later in `w.style =`, when the window runs, as
+the window's sheet may define it. The program then prints its name, once, and goes on
+without that value. A `--release` build prints nothing.
+
+```
+kilim: style: unknown variable 'acent'
 ```
 
 To check a sheet that comes from elsewhere (a user's theme), parse it

@@ -100,6 +100,9 @@ pub class Vars
   # What a part rule's widget(<property>) reads: the style of the part's widget.
   property widget : Style? = nil
 
+  # The last name asked for that holds nothing and had no fallback.
+  property missing : String? = nil
+
   @vars = {} of String => Var
 end
 
@@ -271,27 +274,28 @@ pub class VarExpr < Expr
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
-    x = v.value(@name, depth)
-    if x.nil? && (f = @fallback)
-      return f.number(v, depth + 1)
-    end
+    x = value(v, depth)
     x.is_a?(Float32) ? x : nil
   end
 
   pub def color(v : Vars, depth : Int32 = 0) : Color?
-    x = v.value(@name, depth)
-    if x.nil? && (f = @fallback)
-      return f.color(v, depth + 1)
-    end
+    x = value(v, depth)
     x.is_a?(Color) ? x : nil
   end
 
   pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
-    x = v.value(@name, depth)
-    if x.nil? && (f = @fallback)
-      return f.gradient(v, depth + 1)
-    end
+    x = value(v, depth)
     x.is_a?(Gradient) ? x : nil
+  end
+
+  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
+    x = v.value(@name, depth)
+    return x unless x.nil?
+    if f = @fallback
+      return f.value(v, depth + 1)
+    end
+    v.missing = @name
+    nil
   end
 end
 
@@ -1276,15 +1280,21 @@ pub class Stylesheet
     p.var_uses.each do |u|
       n = u[0]
       next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
-      hint = u[3] == n && CSS_COLOUR_NAMES.includes?(n.downcase) ? ": write colours as #rrggbb or rgb()" : ""
-      return StyleError.new(u[1], u[2], "unknown variable '#{u[3]}'#{hint}")
+      return StyleError.new(u[1], u[2], unknown_variable(u[3]))
     end
     Stylesheet.new(p.rules, p.vars)
   end
 end
 
+# What to say of a variable nobody defines, by its name as written.
+pub def unknown_variable(name : String) : String
+  hint = CSS_COLOUR_NAMES.includes?(name.downcase) ? ": write colours as #rrggbb or rgb()" : ""
+  "unknown variable '#{name}'#{hint}"
+end
+
 # Declarations without braces, as in a widget's `style:`: separated by ';' or lines,
-# the ':' optional. Variables are not checked (the app's sheet may define them).
+# the ':' optional. Variables are not checked (the app's sheet may define them): the
+# styler tells of those that nobody does.
 pub def parse_inline(text : String) : Array(Decl) | StyleError
   p = SheetParser.new(text, [] of String)
   p.easy = true
