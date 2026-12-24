@@ -497,6 +497,10 @@ pub class Styler
       if (e = v[0]).is_a?(IdentExpr)
         s.text_align = (TEXT_ALIGNS.index(e.name) || 0).to_u8
       end
+    when Prop::TextDecoration
+      if (e = v[0]).is_a?(IdentExpr)
+        s.struck = e.name == "line-through"
+      end
     when Prop::Opacity
       if n = v[0].number(@vars)
         s.opacity = n.clamp(0_f32, 1_f32)

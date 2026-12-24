@@ -7,7 +7,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/theme::{PADDING, SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
-import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, CHECKED, DISABLED}
+import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, FOCUS_VISIBLE, CHECKED, DISABLED}
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners}
 import kilim/report::{Report}
@@ -80,6 +80,7 @@ pub abstract class Widget
   getter hovered : Bool = false
   getter pressed : Bool = false
   getter focused : Bool = false
+  @by_keys : Bool = true
   # Takes no clicks, keys, focus or hover, and is `:disabled` in a stylesheet. On a
   # container it holds for everything inside: `enabled?` says what it comes to.
   getter disabled : Bool = false
@@ -262,11 +263,25 @@ pub abstract class Widget
     @parent || @owner
   end
 
+  # `:focus`, and `:focus-visible` where the focus should be seen; what a part with the
+  # focus has as well.
+  pub def focus_bits : UInt8
+    return 0_u8 unless @focused
+    @by_keys || wants_text_input? ? FOCUS | FOCUS_VISIBLE : FOCUS
+  end
+
+  # Ui says whether the user is at the keyboard rather than the mouse.
+  pub def by_keys=(v : Bool) : Nil
+    return if v == @by_keys
+    @by_keys = v
+    state_changed if @focused
+  end
+
   pub def state_bits : UInt8
     b = 0_u8
     b |= HOVER if @hovered
     b |= ACTIVE if @pressed
-    b |= FOCUS if @focused
+    b |= focus_bits
     b |= CHECKED if checked_state?
     b |= DISABLED if @style_disabled
     b
@@ -511,6 +526,13 @@ pub abstract class Widget
 
   pub def children : Array(Widget)
     [] of Widget
+  end
+
+  # The line through a text drawn at x, y, where the style's text-decoration asks for it.
+  pub def strike(c : Canvas, x : Float32, y : Float32, s : String, color : Kilim::Canvas::Color, f : Kilim::Canvas::Font) : Nil
+    return unless style.struck
+    m = y + c.line_height(f) / 2
+    c.line(x, m, x + c.measure(s, f).w, m, color)
   end
 
   # Draws it as its opacity says; what a container calls for each child. At 0 nothing is

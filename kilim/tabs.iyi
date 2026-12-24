@@ -10,14 +10,15 @@ import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
 import kilim/style::{Insets}
-import kilim/css::{HOVER, FOCUS, SELECTED}
+import kilim/css::{HOVER, FOCUS, FOCUS_VISIBLE, SELECTED}
 import kilim/report::{Report}
 
 # Only the shown page is attached (its parent is the Tabs): a widget on a hidden
 # page loses the focus, and Ui does not lay it out, draw it or send it events.
 # The states a title is drawn in.
 @[SafeReach("set before the first parallel task starts, then only read")]
-TAB_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | HOVER | FOCUS]
+TAB_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | HOVER | FOCUS,
+              SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | HOVER | FOCUS | FOCUS_VISIBLE]
 
 pub class Tabs < Widget
   getter titles : Array(String)
@@ -165,7 +166,7 @@ pub class Tabs < Widget
       st = 0_u8
       st |= HOVER if hovered && i == @hover
       st |= SELECTED if on
-      st |= FOCUS if focused && on
+      st |= focus_bits if on
       ts = part_style("tab", st)
       k = part_radius(ts.radius, 0_f32)
       ts.faded(c) do
@@ -175,7 +176,7 @@ pub class Tabs < Widget
       if on
         iw = part_size(ind.width, Math.max(tab.w - 8, 0_f32)).clamp(0_f32, tab.w)
         ind.faded(c) { ind.paint_background(c, Rect.new(tab.x + (tab.w - iw) / 2, tab.y + th - lh, iw, lh), part_radius(ind.radius, lh / 2)) }
-        c.stroke_round_rect(tab.inset(2_f32), k, ts.border_color) if focused
+        c.stroke_round_rect(tab.inset(2_f32), k, ts.border_color) if focused && ts.border_color.a > 0
       end
     end
     return if @pages.empty?

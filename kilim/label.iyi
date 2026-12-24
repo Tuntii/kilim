@@ -105,10 +105,16 @@ pub class Label < Widget
     bounds.x + (k == 1_u8 ? d / 2_f32 : d)
   end
 
+  def line(c : Canvas, y : Float32, s : String, f : Font) : Nil
+    x = line_x(c, s, f)
+    c.text(x, y, s, ink(c), f)
+    strike(c, x, y, s.rstrip, ink(c), f)
+  end
+
   pub def draw(c : Canvas) : Nil
     f = font
     unless @wrap
-      c.text(line_x(c, @text, f), bounds.y, @text, ink(c), f)
+      line(c, bounds.y, @text, f)
       return
     end
     lh = c.line_height(f)
@@ -119,7 +125,7 @@ pub class Label < Widget
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
         t = String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }
-        c.text(line_x(c, t, f), y, t, ink(c), f)
+        line(c, y, t, f)
       end
       y += lh
     end

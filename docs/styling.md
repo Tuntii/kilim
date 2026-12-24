@@ -146,7 +146,7 @@ braces can also sit inside an indented block (`label { color: muted }` under
 | `.primary` | a widget with that class |
 | `#sidebar` | the widget with that id |
 | `*` | every widget |
-| `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:invalid` | a widget under the pointer, pressed, focused, a checked checkbox or toggle, a [disabled](widgets.md#disabled-widgets) widget, or a [number](widgets.md#number-field) or [colour field](widgets.md#colour-field) with a text it does not take |
+| `:hover`, `:active`, `:focus`, `:focus-visible`, `:checked`, `:disabled`, `:invalid` | a widget under the pointer, pressed, focused, focused by a user of the keyboard, a checked checkbox or toggle, a [disabled](widgets.md#disabled-widgets) widget, or a [number](widgets.md#number-field) or [colour field](widgets.md#colour-field) with a text it does not take |
 | `column#sidebar button` | a button anywhere inside `#sidebar` |
 | `row > button` | a button that is a direct child of a row |
 
@@ -162,6 +162,11 @@ widget it belongs to: `#tasks menu-item`.
 
 `:disabled` is on a disabled widget and on everything inside a disabled
 container. Such a widget is never `:hover`, `:active` or `:focus`.
+
+`:focus-visible` is for the focus ring: a focused widget has it after a key press, and not
+after a click, when the user knows where they are. Text fields always have it with the
+focus. kilim's own rings are on `:focus-visible`; a ring that a sheet puts on `:focus`
+shows after a click too.
 
 ### Which rule wins
 
@@ -228,6 +233,7 @@ A colour, font, padding or spacing given to a builder directly
 | `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
 | `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
 | `text-align` | `left`, `center` or `right` (a `label` only) | yes |
+| `text-decoration` | `none` or `line-through` (a `label`, a checkbox) | no |
 | `opacity` | a number from 0 to 1 (the widget with all it holds) | no |
 | `cursor` | `default`, `pointer`, `text`, `crosshair`, `move`, `not-allowed`, `ew-resize` or `ns-resize` | yes |
 
@@ -455,7 +461,7 @@ part inherits text colour, font and accent from its widget.
 **States.** States written before `::` are the widget's (`slider:hover::thumb`);
 after it they are the part's (`list-view::row:hover`). For a slider thumb or a
 toggle knob the two are the same. A list row and a tab have their own `:hover`,
-`:selected` and `:focus` (the selected one, while the widget has focus); a radio
+`:selected`, `:focus` and `:focus-visible` (the selected one, while the widget has focus); a radio
 option has `:hover`, `:active`, `:checked` and `:focus`; a number field's arrow
 `:hover`, `:active` and, at that end of the range, `:disabled`; the chosen
 `dropdown-option` is `:selected`. The rows, tabs and options of a disabled

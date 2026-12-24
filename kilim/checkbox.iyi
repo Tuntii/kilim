@@ -66,10 +66,7 @@ pub class Checkbox < Widget
     tx = box.x + bw + PADDING
     ty = bounds.y + (bounds.h - c.line_height(f)) / 2
     c.text(tx, ty, @text, s.color, f)
-    if @checked
-      sy = ty + c.line_height(f) / 2
-      c.line(tx, sy, tx + c.measure(@text, f).w, sy, s.color)
-    end
+    strike(c, tx, ty, @text, s.color, f)
   end
 
   pub def handle(e : Event, ui : Context) : Bool

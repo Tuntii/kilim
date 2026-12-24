@@ -813,6 +813,15 @@ pub class Ui < Context
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
+  # `:focus-visible` follows it.
+  def at_keys(v : Bool) : Nil
+    return if v == @by_keys
+    @by_keys = v
+    if f = @focused
+      f.by_keys = v
+    end
+  end
+
   # A disabled widget cannot take the focus: enable it first.
   pub def focus(w : Widget?) : Nil
     w = nil if w && !w.focusable?
@@ -830,6 +839,7 @@ pub class Ui < Context
     end
     @focused = w
     if n = w
+      n.by_keys = @by_keys
       n.focused = true
       n.focus_changed
     end
@@ -1010,6 +1020,7 @@ pub class Ui < Context
         set_hover(nil)
       end
     when MouseDown
+      at_keys(false)
       # Another button while dragging or while a press is held: the first button owns the mouse.
       return if @dragging
       if c = @captured
@@ -1086,6 +1097,8 @@ pub class Ui < Context
       @spent = nil if e.is_a?(KeyDown) && !e.repeat
       ran = @ran
       @ran = false
+      # Not for a shortcut: who works with the mouse uses those as well.
+      at_keys(true) if e.is_a?(KeyDown) && !e.mods.primary && !e.mods.alt
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
@@ -1351,6 +1364,8 @@ pub class Ui < Context
   @spent : Key? = nil
   # The last key was a shortcut's.
   @ran : Bool = false
+  # The user pressed a key last, not a mouse button.
+  @by_keys : Bool = true
   # The last key with Alt ran a shortcut.
   getter alt_ran : Bool = false
   # Where the note is, and which one it is: an older one's time does not end it.

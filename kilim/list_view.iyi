@@ -13,7 +13,7 @@ import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
 import kilim/type_ahead::{TypeAhead}
-import kilim/css::{HOVER, FOCUS, SELECTED}
+import kilim/css::{HOVER, FOCUS, FOCUS_VISIBLE, SELECTED}
 import kilim/style::{Insets}
 
 pub struct ListRow
@@ -38,7 +38,8 @@ end
 
 # The states a row is drawn in.
 @[SafeReach("set before the first parallel task starts, then only read")]
-ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
+ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER,
+              SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | FOCUS | FOCUS_VISIBLE | HOVER]
 
 pub class ListView < Widget
   # The array `rows=` got, not a copy. After a change to it in place call `invalidate`.
@@ -315,7 +316,7 @@ pub class ListView < Widget
     st = 0_u8
     st |= SELECTED if on
     st |= HOVER if hover_row == i
-    st |= FOCUS if on && focused
+    st |= focus_bits if on
     rs = part_style("row", st)
     rs.faded(c) do
       if rs.background.a > 0

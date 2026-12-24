@@ -1043,11 +1043,12 @@ pub enum Prop
   TextAlign
   Cursor
   Opacity
+  TextDecoration
 end
 
 # The properties whose values are bare words.
 @[SafeReach("set before the first parallel task starts, then only read")]
-pub WORD_PROPS = ["transition", "text-align", "cursor"]
+pub WORD_PROPS = ["transition", "text-align", "cursor", "text-decoration"]
 
 # The words text-align and cursor take, in the order of their values.
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -1076,6 +1077,7 @@ pub PROPS = {
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
   "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
   "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor, "opacity" => Prop::Opacity,
+  "text-decoration" => Prop::TextDecoration,
 }
 
 # The parts each widget type has (`slider::thumb`); the rest have none.
@@ -1115,6 +1117,8 @@ pub CHECKED = 8_u8
 pub SELECTED = 16_u8
 pub DISABLED = 32_u8
 pub INVALID = 64_u8
+# Focused, and the user is at the keyboard (or it is a text field).
+pub FOCUS_VISIBLE = 128_u8
 
 # One declaration. Padding always holds four values (top right bottom left), and so do
 # border-width, border-color and radius (top-left top-right bottom-right bottom-left) unless they give
@@ -2085,6 +2089,7 @@ class SheetParser < Scanner
               when "selected" then SELECTED
               when "disabled" then DISABLED
               when "invalid"  then INVALID
+              when "focus-visible" then FOCUS_VISIBLE
               else                 0_u8
               end
         if bit != 0_u8
@@ -2306,6 +2311,13 @@ class SheetParser < Scanner
       words = prop == Prop::TextAlign ? TEXT_ALIGNS : CURSORS
       unless values.size == 1 && v.is_a?(IdentExpr) && words.includes?(v.name)
         fail(l, k, prop == Prop::TextAlign ? "text-align takes left, center or right" : "cursor takes #{words[0, words.size - 1].join(", ")} or #{words[words.size - 1]}")
+        return nil
+      end
+      Decl.new(prop, values)
+    when Prop::TextDecoration
+      v = values[0]
+      unless values.size == 1 && v.is_a?(IdentExpr) && (v.name == "none" || v.name == "line-through")
+        fail(l, k, "text-decoration takes none or line-through")
         return nil
       end
       Decl.new(prop, values)

@@ -103,8 +103,12 @@ done = Kilim.checkbox("Water the plants", on_change: ->(on : Bool) { mark(on); n
 done.checked = true   # does not call on_change
 ```
 
-A checked item is drawn struck through. Space toggles it; a held key does not
-toggle it again and again.
+Space toggles it; a held key does not toggle it again and again. For a list of tasks, a
+stylesheet can strike a checked one through:
+
+```css
+checkbox:checked { text-decoration: line-through }
+```
 
 ## Textbox and text area
 

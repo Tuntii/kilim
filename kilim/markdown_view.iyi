@@ -108,7 +108,7 @@ end
 
 MARKDOWN_RULES = <<-CSS
   markdown { padding: 8; gap: 12; min-width: 120; cursor: text; radius: var(--radius); }
-  markdown:focus { border-color: var(--focus-ring); }
+  markdown:focus-visible { border-color: var(--focus-ring); }
   /* A heading's padding is more space above it. */
   markdown::h1 { font-size: calc(widget(font-size) * 1.6); font-weight: bold; padding: 8 0 0 0; }
   markdown::h2 { font-size: calc(widget(font-size) * 1.3); font-weight: bold; padding: 6 0 0 0; }

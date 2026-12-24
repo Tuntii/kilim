@@ -70,11 +70,11 @@ def main : Int32
   expect !b.checked, "Space -> unchecked"
   expect lg.last == false && lg.n == 2, "on_change(false)"
 
-  # drawing: box + (when checked) check mark and strikethrough text
+  # drawing: box + (when checked) check mark
   b.checked = true
   rc.calls.clear
   ui.frame
-  expect rc.calls.count(&.starts_with?("line")) == 3, "check mark (2) + strike (1) lines"
+  expect rc.calls.count(&.starts_with?("line")) == 2, "check mark (2 lines)"
 
   # Tab reveals the focused widget inside a Scroll.
   btns = [] of Button
