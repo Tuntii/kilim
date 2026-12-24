@@ -116,6 +116,15 @@ its inboxes and drawing go on. Only one can be open: another call does nothing.
 On Linux kilim asks xdg-desktop-portal, which most desktops have, then zenity or
 kdialog. Without any of them the block does not run and stderr says why.
 
+## The clipboard
+
+Text fields copy and paste by themselves. For a "Copy link" button:
+
+```iyi
+win.ui.clipboard.set(link)      # false if the system did not take it
+text = win.ui.clipboard.get     # "" when there is no text on it
+```
+
 ## Hidden windows and tray apps
 
 ```iyi

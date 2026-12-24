@@ -14,9 +14,10 @@ and the docs build checks that it still is.
 
 ## 1. A project
 
-Start as in the [quick start](quick-start.md): a folder with an `iyi.yml` that
-requires kilim, and a `src/main.iyi`. Put the app in its own file,
-`src/notes_app.iyi`, so that a test can use it without opening a window. Inside
+Start as in the [quick start](quick-start.md): a folder with an `iyi.mod` that
+requires kilim, and a `main.iyi` beside it. Put the app in its own file there,
+`notes_app.iyi`, so that a test can use it without opening a window. It starts
+with `module notes_app`, and `main.iyi` has `import notes_app::{NotesApp}`. Inside
 the kilim repository the imports are `kilim` and `kilim/...`; in your own
 project they start with `github.com/tuntii/kilim`:
 
