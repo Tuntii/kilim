@@ -69,6 +69,42 @@ def main : Int32
   e.undo
   expect_eq e.text, "şXt", "paste and cut undone"
 
+  # a word typed over a selection is one step, too: the letters after the first belong to it
+  e.set("an old text")
+  e.select(3, 6)
+  type(e, "new")
+  expect_eq e.text, "an new text", "typed over"
+  e.undo
+  expect_eq e.text, "an old text", "one undo for the word"
+  expect_eq e.selected_text, "old", "with what was selected"
+  expect !e.undo, "that was all"
+  e.redo
+  expect_eq e.text, "an new text", "redo the word"
+  expect_eq e.cursor, 6, "the caret after it"
+  # but not a word typed before: selecting ends it
+  e.set("")
+  type(e, "ab")
+  e.move_to(1, true)
+  type(e, "cd")
+  expect_eq e.text, "acd", "the b replaced"
+  e.undo
+  expect_eq e.text, "ab", "only what was typed over it"
+  e.undo
+  expect_eq e.text, "", "and then the word before"
+  # an end of word in it is one as ever, and a line break
+  e.set("old")
+  e.select_all
+  type(e, "two words")
+  e.undo
+  expect_eq e.text, "two ", "the second word"
+  e.undo
+  expect_eq e.text, "old", "the first and what it replaced"
+  type(e, "\nx")
+  e.undo
+  expect_eq e.text, "\n", "a letter after a line break is a step of its own"
+  e.undo
+  expect_eq e.text, "old", "as is the line break over a selection"
+
   # a new edit clears redo
   e.set("a")
   e.insert("b")

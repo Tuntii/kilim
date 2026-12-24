@@ -13,7 +13,7 @@ In a textbox and a text area:
 | Keys | Does |
 |---|---|
 | Arrows, Home, End | Move the caret. In a text area Up, Down, Home and End move by visual line. |
-| Shift + those keys, or click and drag | Select. |
+| Shift + those keys, or click and drag | Select. Held above or below a text area, the pointer scrolls it on. |
 | Ctrl+Left/Right (Option on macOS) | Move by word; with Shift, select by word. |
 | Double-click | Selects the word under the pointer. |
 | Ctrl/Cmd+A | Selects all. |
@@ -30,8 +30,10 @@ flag, a family emoji or a letter with a combining accent, and Backspace and
 Delete take all of it. In scripts typed sign by sign, such as Hindi, Thai and
 Arabic, Backspace takes only the last sign.
 
-Pasting into a textbox turns line breaks and tabs into spaces and drops other
-control characters; a text area keeps line breaks (as `"\n"`).
+A textbox holds one line: a line break in its text becomes a space, pasted or set from
+code. Pasting also turns tabs into spaces and drops other control characters. A text
+area keeps line breaks, all of them as `"\n"`, also Word's Shift+Enter (U+000B) and
+Unicode's line separator (U+2028).
 
 ## From code
 

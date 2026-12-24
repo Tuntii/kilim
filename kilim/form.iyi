@@ -23,8 +23,13 @@ pub class Form < Widget
     insert(@kids.size // 2, label, field)
   end
 
-  # A row more, as number i from the top; past the end it is the last.
+  # A row more, as number i from the top; past the end it is the last. For a field of this
+  # form, i counts the rows before the move.
   pub def insert(i : Int32, label : String, field : Widget) : Label
+    if old = @kids.index(field)
+      i -= 1 if old.odd? && old // 2 < i
+      let_go(field)
+    end
     l = Label.new(label)
     at = 2 * i.clamp(0, @kids.size // 2)
     [field, l].each do |w|
@@ -41,6 +46,13 @@ pub class Form < Widget
     return unless i && i.odd?
     2.times { @kids.delete_at(i - 1).parent = nil }
     invalidate
+  end
+
+  # A field takes its row with it, a label leaves an empty one.
+  pub def let_go(w : Widget) : Nil
+    i = @kids.index(w)
+    return remove(w) unless i && i.even?
+    @kids[i] = Widget.blank(self.as(Widget))
   end
 
   # The label beside field, nil if that is empty.

@@ -78,10 +78,12 @@ pub class TextEdit
     # One splice: inserting character by character is O(n²) for a large paste.
     add = [] of Char
     s.each_char { |ch| add << ch }
+    # A letter typed over a selection begins a word as any other: what follows joins it.
+    kind = add.size == 1 ? KIND_TYPE : KIND_OTHER
     if sel = selection
-      replace(sel[0], sel[1], add, KIND_OTHER)
+      replace(sel[0], sel[1], add, kind)
     else
-      replace(@cursor, @cursor, add, add.size == 1 ? KIND_TYPE : KIND_OTHER)
+      replace(@cursor, @cursor, add, kind)
     end
   end
 
@@ -292,10 +294,11 @@ pub class TextEdit
   end
 
   # Selects the run around index i whose characters are all of one kind: a word, spaces,
-  # one line break, or other characters (a double-click). Past the end: the last run.
+  # one line break, or other characters (a double-click). Past the end: the last run, or
+  # nothing in an empty last line.
   pub def select_word(i : Int32) : Nil
     n = @chars.size
-    return move_to(0, false) if n == 0
+    return move_to(n, false) if n == 0 || (i >= n && break_at?(n - 1))
     i = n - 1 if i >= n
     i = 0 if i < 0
     i = grapheme_floor(@chars, i)

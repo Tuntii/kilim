@@ -27,7 +27,7 @@ pub class Text < Label
 
   pub def preferred(c : Canvas) : Size
     w = 0_f32
-    text.split('\n').each { |line| w = Math.max(w, Words.new(c, line, font).width) }
+    @lf_text.split('\n').each { |line| w = Math.max(w, Words.new(c, line, font).width) }
     Size.new(Math.min(w.ceil, @max), super.h)
   end
 

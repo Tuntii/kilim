@@ -4,17 +4,37 @@ module test/text_area_test
 
 import std/float
 import std/math::{Math}
+import kilim/geom::{Size}
 import kilim/event::*
 import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/text_area::{TextArea}
+import kilim/timers::{Timers}
 import kilim/theme::*
 import kilim/testing::*
 
 class Log
   property changes : Int32 = 0
+end
+
+# An app's own kind of text area.
+class Notes < TextArea
+end
+
+# A canvas whose font can change.
+class Fonts < RecordCanvas
+  property char_w : Float32 = 8_f32
+  property char_h : Float32 = 16_f32
+
+  pub def measure(s : String) : Size
+    Size.new(s.size * @char_w, @char_h)
+  end
+
+  pub def line_height : Float32
+    @char_h
+  end
 end
 
 def key(ui : Ui, k : Key, shift : Bool = false, primary : Bool = false) : Nil
@@ -163,6 +183,19 @@ def main : Int32
   # text= normalises line breaks like paste does.
   ta.text = "a\r\nb\rc"
   expect_eq ta.text, "a\nb\nc", "text= turns CRLF and CR into LF"
+  # Also those of Word (Shift+Enter) and Unicode, at which a canvas would break the line again.
+  soft = "a\u000bb\u0085c\u2028d\u2029e"
+  ta.text = soft
+  expect_eq ta.text, "a\nb\nc\nd\ne", "text= turns them into LF, too"
+  expect_eq ta.lines.size, 5, "a line for each"
+  expect_eq Notes.new("", soft).text, ta.text, "a text given to new"
+  key(ui, Key::A, primary: true)
+  ui.dispatch TextInput.new(soft)
+  expect_eq ta.text, "a\nb\nc\nd\ne", "typed"
+  mem.set(soft)
+  key(ui, Key::A, primary: true)
+  key(ui, Key::V, primary: true)
+  expect_eq ta.text, "a\nb\nc\nd\ne", "pasted"
 
   # Never lose text: joining paragraphs, replacing a selection across a newline and a soft wrap.
   ta.text = "ab\ncd"
@@ -237,6 +270,137 @@ def main : Int32
   ui.focus(ta)
   ui.dispatch TextInput.new("c\r\nd")
   expect_eq ta.text, "c\nd", "line ends of Windows are one line break here, too"
+
+  # Another width or font: the line at the top stays there, by its first character, and
+  # so does the caret if it was in view. Paragraphs of 0 to 199 words.
+  canvas = Fonts.new
+  book = TextArea.new("", (0..120).map { |i| "#{i}: #{"word " * (i * 57 % 200)}" }.join("\n"))
+  shelf = Ui.new(book, canvas, MemoryClipboard.new)
+  at = ->(w : Int32) {
+    shelf.resize(w.to_f32, 200_f32)
+    shelf.frame
+    book.lines[Math.min((book.offset / canvas.char_h).to_i, book.lines.size - 1)]
+  }
+  widths = (0..70).map { |i| 900 - i * 11 } + [0, 10, 30, 1500, 640]
+  at.call(640)
+  expect_eq book.offset, 0_f32, "a text opens at its start, its caret at the end"
+  widths.each { |w| at.call(w) }
+  expect_eq book.offset, 0_f32, "and stays there"
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -51.3_f32)
+  offset = book.offset
+  first = at.call(640).start
+  expect first > 3000 && book.text[first - 1, 1] == " ", "far down, inside a paragraph"
+  widths.each do |w|
+    l = at.call(w)
+    expect l.start <= first && first < l.stop, "#{w} wide: the line at the top has character #{first} (#{l.start} to #{l.stop})"
+  end
+  expect_eq book.offset, offset, "back at the width it had, nothing has moved"
+  canvas.char_w = 11_f32
+  canvas.char_h = 23_f32
+  shelf.drop_caches
+  l = at.call(640)
+  expect l.start <= first && first < l.stop, "in a larger font"
+  canvas.char_w = 8_f32
+  canvas.char_h = 16_f32
+  shelf.drop_caches
+  at.call(640)
+  expect (book.offset - offset).abs < 0.01_f32, "and in the one it had"
+  # After a scroll or a move of the caret it is what is at the top then.
+  at.call(300)
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -4_f32)
+  first = at.call(300).start
+  l = at.call(777)
+  expect l.start <= first && first < l.stop, "scrolled in between"
+  # At the text's end too, where a wider view has nothing more to show below.
+  shelf.dispatch Wheel.new(50_f32, 50_f32, -9999_f32)
+  offset = book.offset
+  [1500, 5000, 777].each { |w| at.call(w) }
+  expect_eq book.offset, offset, "at the end"
+  # The caret in the last line of the view.
+  book.caret = 0
+  book.caret = 4000
+  first = at.call(777).start
+  l = at.call(770)
+  expect l.start <= first && first < l.stop, "the caret moved in between"
+  widths.each do |w|
+    at.call(w)
+    if r = book.caret_rect
+      expect r.y >= PADDING && r.y + 16 <= 200 - PADDING, "#{w} wide: the caret at #{r.y} is in view"
+    end
+  end
+  book.text = "new\n" + book.text
+  at.call(300)
+  expect_eq book.offset, 0_f32, "another text shows its start"
+
+  # A drag past the edge goes on while the pointer rests there. Lines "1" to "100", ten in view.
+  rows = TextArea.new("", (1..100).map(&.to_s).join("\n"))
+  col = Box.new(Axis::Column, [rows] of Widget)
+  ui = Ui.new(col, RecordCanvas.new, mem)
+  ui.resize(200_f32, 160 + 2 * PADDING)
+  ui.frame
+  t = Timers.new
+  ui.now_ms = 0_i64
+  ui.later = ->(ms : Int32, fn : -> Nil) { t.add(ms, false, ui.now_ms, &fn); nil }
+  at = ->(ms : Int64) { ui.now_ms = ms; t.fire(ms); ui.frame; rows.offset }
+  move = ->(y : Float32) { ui.dispatch MouseMove.new(100_f32, y); ui.frame; nil }
+  bottom = 160 + PADDING
+  ui.dispatch MouseDown.new(9_f32, PADDING + 5, MouseButton::Left)
+  move.call(bottom + 5)
+  expect_eq rows.offset, 16_f32, "a line below the view: it scrolls by one"
+  expect_eq at.call(399_i64), 16_f32, "not at once"
+  expect_eq at.call(400_i64), 32_f32, "then by itself"
+  expect_eq at.call(450_i64), 48_f32, "line by line"
+  move.call(bottom + 40)
+  expect_eq rows.offset, 96_f32, "further out"
+  expect_eq at.call(500_i64), 144_f32, "it is faster"
+  expect_eq rows.selected_text, (1..19).map(&.to_s).join("\n"), "and selects what it passes"
+  move.call(bottom - 1)
+  expect_eq at.call(550_i64), 144_f32, "back in the view it rests"
+  expect !ui.needs_frame?, "and draws nothing"
+  move.call(-1_f32)
+  ms = 550_i64
+  20.times { ms += 50_i64; at.call(ms) }
+  expect_eq rows.offset, 0_f32, "up to the start"
+  expect_eq rows.selected_text, "1", "the selection is back where it began"
+  move.call(9999_f32)
+  2.times { ms += 50_i64; at.call(ms) }
+  expect_eq rows.selected_text, rows.text, "down to the end"
+  ms += 50_i64
+  ui.now_ms = ms
+  t.fire(ms)
+  expect !ui.needs_frame?, "which is the end of it"
+  move.call(-20_f32)
+  offset = rows.offset
+  ui.dispatch MouseUp.new(100_f32, -20_f32, MouseButton::Left)
+  expect_eq at.call(ms + 1000), offset, "the release ends it"
+  expect t.next_in(ms + 1000).nil?, "and no timer stays"
+  # A press that is held where it is selects nothing, not even next to the edge.
+  ms += 2000
+  ui.now_ms = ms
+  rows.caret = 0
+  ui.dispatch MouseDown.new(100_f32, bottom + 2, MouseButton::Left)
+  at.call(ms + 400)
+  at.call(ms + 450)
+  expect_eq rows.selected_text, "", "a slow click is no drag"
+  ui.dispatch MouseUp.new(100_f32, bottom + 2, MouseButton::Left)
+  # Nor does the scroll thumb, and a drag ends with its area.
+  ms += 2000
+  at.call(ms)
+  ui.dispatch MouseDown.new(198_f32, rows.offset * 176 / 1600 + 4, MouseButton::Left)
+  ui.dispatch MouseMove.new(198_f32, 500_f32)
+  at.call(ms + 400)
+  expect_eq rows.selected_text, "", "the thumb is only a thumb"
+  expect t.next_in(ms + 400).nil?, "and asks for no more"
+  ui.dispatch MouseUp.new(198_f32, 500_f32, MouseButton::Left)
+  ms += 2000
+  at.call(ms)
+  ui.dispatch MouseDown.new(9_f32, PADDING + 5, MouseButton::Left)
+  move.call(-20_f32)
+  col.remove(rows)
+  ui.frame
+  offset = rows.offset
+  expect_eq at.call(ms + 400), offset, "an area taken out scrolls no more"
+  expect t.next_in(ms + 400).nil?, "and leaves no timer"
 
   puts "text area ok"
   0

@@ -141,10 +141,18 @@ def main : Int32
   expect_eq tb2.scroll_x, 0_f32, "a short text= is not drawn scrolled"
 
   # Paste: line breaks and tab become spaces, other control characters go.
-  mem.set("a\tb\u{7}c\r\nd\u{7f}\u{85}e\rf\ng")
+  mem.set("a\tb\u{7}c\r\nd\u{7f}\u{85}e\rf\ng\u{b}h\u2028i\u2029j")
   tb2.text = ""
   ui2.dispatch KeyDown.new(Key::V, Mods.new(false, true))
-  expect_eq tb2.text, "a bc de f g", "paste drops control characters"
+  expect_eq tb2.text, "a bc d e f g h i j", "paste drops control characters"
+  # However a text comes in, it is one line. The rest of it is the app's.
+  many = "a\r\nb\u{b}c\u2028d\te"
+  tb2.text = many
+  expect_eq tb2.text, "a b c d\te", "text="
+  expect_eq Textbox.new("", many).text, tb2.text, "a text given to new"
+  tb2.select_all
+  ui2.dispatch TextInput.new(many)
+  expect_eq tb2.text, "a b c d\te", "from an input method or a screen reader"
 
   # blink and focus
   ui2.blink
@@ -170,6 +178,24 @@ def main : Int32
   ui.focus(tb)
   ui.dispatch TextInput.new("y")
   expect_eq lg.changes, before + 1, "typing after text= still calls on_change"
+
+  # A text with bytes that are not UTF-8, "café" as Latin-1 writes it, is kept with a
+  # replacement character. That is no edit either, however the text came in.
+  latin1 = String.build { |o| [0x63_u8, 0x61_u8, 0x66_u8, 0xe9_u8].each { |b| o.write_byte(b) } }
+  before = lg.changes
+  old = Textbox.new("", latin1, ->(_s : String) { lg.changes += 1; nil })
+  ui4 = Ui.new(old, rc, mem)
+  ui4.resize(200_f32, 100_f32)
+  ui4.frame
+  2.times do
+    ui4.dispatch MouseDown.new(10_f32, 5_f32, MouseButton::Left)
+    ui4.dispatch MouseUp.new(10_f32, 5_f32, MouseButton::Left)
+    key(ui4, Key::End)
+    expect_eq lg.changes, before, "a click and a move of the caret do not call on_change"
+    old.text = latin1
+  end
+  ui4.dispatch TextInput.new("s")
+  expect_eq lg.changes, before + 1, "a letter does"
 
   # Ctrl+Z / Ctrl+Y: an undo is a user edit, so on_change runs.
   key(ui, Key::Z, true)

@@ -64,6 +64,15 @@ NO_PARTS = [] of String
 @[SafeReach("set before the first parallel task starts, then only read")]
 PLAIN_PART = [0_u8]
 
+# Counts the widgets that ask to be seen before they have a place.
+class Reveals
+  @@asked : Int32 = 0
+
+  def self.next : Int32
+    @@asked &+= 1
+  end
+end
+
 # A widget's part styles, kept apart so a widget without parts carries one nil.
 class PartSlot
   property resolved : Hash({String, UInt8}, Style)? = nil
@@ -72,9 +81,10 @@ end
 
 pub abstract class Widget
   # In full, as in the other defaults here: iyi 0.22.0 looks these names up once more, in the
-  # file of each generic widget (docs/contributing.md, "A new widget").
+  # file of each generic widget (docs/contributing.md, "A new widget"). What starts as nil has
+  # no default: it would be one more store in every constructor.
   property bounds : Rect = Kilim::Geom::Rect.new(0, 0, 0, 0)
-  getter parent : Widget? = nil
+  getter parent : Widget?
   getter sizing : Sizing = Kilim::Widget::Sizing.fit
   # Only Ui writes these.
   getter hovered : Bool = false
@@ -86,18 +96,18 @@ pub abstract class Widget
   # Meaningful at the root.
   property needs_frame : Bool = false
   # Set on an overlay root by whoever shows it: Ui hides the overlay once the owner leaves the tree.
-  getter owner : Widget? = nil
+  getter owner : Widget?
   # The context menu a right click, the Menu key or Shift+F10 opens. Without one the
   # container's opens, if it has one.
-  property menu : MenuSource? = nil
+  property menu : MenuSource?
 
   # ---- Styling ----
   # A widget's name for `#id` selectors, its `.class` names and its own declarations
   # (the `style:` of a builder), above every rule.
-  getter id : String? = nil
+  getter id : String?
   # What a screen reader calls it, where its own text, its label in a form or its
   # placeholder does not say it: a list's name, a button that is only a sign.
-  property spoken_name : String? = nil
+  property spoken_name : String?
   getter classes : Array(String) = [] of String
   getter inline_decls : Array(Decl) = [] of Kilim::Css::Decl
 
@@ -273,13 +283,38 @@ pub abstract class Widget
     b
   end
 
-  # A new parent has not heard of this widget's stale style yet: it queues again.
+  # The container it is in. Another one than before: the old one lets go of it first. A new
+  # parent has not heard of this widget's stale style yet: it queues again.
   pub def parent=(p : Widget?) : Nil
+    put_in(p.as(Widget?))
+  end
+
+  # One for all kinds of containers and NoInline, for the program's size: each of their
+  # constructors would have its own.
+  @[NoInline]
+  def put_in(p : Widget?) : Nil
+    if p && (old = @parent) && old != p
+      old.let_go(self)
+    end
     leave_style_queue
     @parent = p
     @style_queued = false
     names_changed
     @style_moved = true
+  end
+
+  # Its child w is put into another container: one that holds widgets takes it out here, so
+  # that none is in two.
+  pub def let_go(w : Widget) : Nil
+  end
+
+  # An empty place in p, to keep where such a child was.
+  @[NoInline]
+  def self.blank(p : Widget) : Widget
+    w = Blank.new.as(Widget)
+    w.parent = p
+    p.invalidate
+    w
   end
 
   pub def owner=(o : Widget?) : Nil
@@ -569,6 +604,12 @@ pub abstract class Widget
     @bounds = r
   end
 
+  # It, or something in it, waits for a layout: right after one too, if that gave a
+  # wrapping label another height than it had asked for.
+  pub def layout_dirty? : Bool
+    @layout_dirty
+  end
+
   # How a container lays out a child: a subtree that keeps its rect and has not been
   # invalidated since its last layout is skipped. A widget overrides `layout`, not this.
   pub def place(r : Rect, c : Canvas) : Nil
@@ -577,6 +618,10 @@ pub abstract class Widget
     # stays dirty for the next pass.
     @layout_dirty = false
     layout(r, c)
+    if @reveal_turn != 0
+      reveal_soon(self, @reveal_turn)
+      @reveal_turn = 0
+    end
   end
 
   # Where the middle of its first line of text is, once it is laid out: a form puts the
@@ -734,8 +779,28 @@ pub abstract class Widget
     end
   end
 
+  # Scrolls it into view. While a layout is due, as for a widget just added, that waits for
+  # the next frame, which knows its place; in one Scroll the one that asked last is shown.
   pub def reveal : Nil
-    reveal(@bounds)
+    if root.layout_dirty?
+      @reveal_turn = Reveals.next
+      invalidate
+    elsif r = reveal_rect
+      reveal(r)
+    end
+  end
+
+  # What `reveal` shows; nil: nothing now.
+  pub def reveal_rect : Rect?
+    @bounds
+  end
+
+  # w, laid out just now, asked to be seen, as the turn-th to do so: the nearest Scroll
+  # ancestor sees to it when its content has settled (Scroll overrides this).
+  pub def reveal_soon(w : Widget, turn : Int32) : Nil
+    if p = @parent
+      p.reveal_soon(w, turn)
+    end
   end
 
   pub def attached_to?(r : Widget) : Bool
@@ -743,9 +808,9 @@ pub abstract class Widget
   end
 
   @style : Style = Kilim::Style::Style.base
-  @shown : Style? = nil
+  @shown : Style?
   # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
-  @parts : PartSlot? = nil
+  @parts : PartSlot?
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.
@@ -759,10 +824,24 @@ pub abstract class Widget
   # it takes 8 bytes in every widget.)
   @style_queued : Bool = false
   @style_epoch : Int32 = -1
-  @style_kids : Array(Widget)? = nil
-  @preferred_cache : Size? = nil
+  @style_kids : Array(Widget)?
+  @preferred_cache : Size?
   # Set by invalidate on the widget and its ancestors; `place` skips a clean subtree.
   @layout_dirty : Bool = true
+  # When it asked to be seen, if it waits for a layout; 0: it does not. (Kept next to a
+  # Bool: alone it takes 8 bytes in every widget.)
+  @reveal_turn : Int32 = 0
+end
+
+# An empty place in a container. (Not an empty Label or Box: a small program would carry
+# their constructors for this.)
+class Blank < Widget
+  pub def preferred(c : Canvas) : Size
+    Size.new(0_f32, 0_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
 end
 
 # An exclamation mark on a disc that fills r: "look here", also without the colour.

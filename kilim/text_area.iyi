@@ -148,10 +148,18 @@ pub class TextArea < Widget
 
   # Rewraps only when the width changed; edits rewrap on their own.
   pub def layout(r : Rect, c : Canvas) : Nil
+    lh = @lh
+    h = view_h
+    first = @canvas.nil?
     @bounds = r
     @canvas = c
     @lh = c.line_height
-    rewrap(@edit.text) if text_w != @wrap_w
+    if first
+      rewrap(@edit.text)
+      reveal_caret if @caret_set
+    elsif text_w != @wrap_w
+      rewrap_in_view(lh, h)
+    end
     clamp
   end
 
@@ -170,6 +178,20 @@ pub class TextArea < Widget
   def view_h : Float32
     h = @bounds.h - style.padding.t - style.padding.b
     h > 0 ? h : 0_f32
+  end
+
+  # Rewraps for a new width or font; until now a line was lh high and the view h. The first
+  # line in view stays at the top, and the caret in view if it was.
+  def rewrap_in_view(lh : Float32, h : Float32) : Nil
+    at = @offset / lh
+    k = Math.min(at.to_i, @lines.size - 1)
+    caret = caret_line - at
+    # Known by its first character, the same one until the next scroll: a window dragged by
+    # its edge would else move the text by a part of a line at every step.
+    top = @top ||= {@lines[k].start, at - k}
+    rewrap(@edit.text)
+    @offset = (line_of(top[0]) + top[1]) * @lh
+    reveal_caret if caret > -1 && caret * lh < h
   end
 
   # Paragraphs are measured once (Words) and kept while the note holds them, so text=
@@ -332,6 +354,7 @@ pub class TextArea < Widget
     case e
     when MouseDown
       return false unless e.button.left?
+      @drag = nil
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
         self.pressed = true
@@ -346,6 +369,7 @@ pub class TextArea < Widget
       if pressed
         scroll_to(drag_thumb(e.y, @held, @offset, view_h, @lines.size * @lh))
       else
+        @drag = {e.x, e.y}
         click(e.x, e.y, true, c)
       end
       true
@@ -432,7 +456,17 @@ pub class TextArea < Widget
     end
   end
 
-  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
+  # Dragged above or below the text, a selection goes on while the pointer rests: to the line
+  # there, which scrolls into view, so that it is faster the further out the pointer is.
+  pub def held(n : Int32) : Bool
+    return false if pressed
+    if (at = @drag) && (c = @canvas)
+      y = at[1] - @bounds.y - style.padding.t
+      click(at[0], at[1], true, c) if y < 0 || y >= view_h
+    end
+    true
+  end
+
   # The visual line under y, clamped to the text.
   def line_at(y : Float32) : Int32
     k = ((y - line_y(0)) / @lh).floor.to_i
@@ -441,6 +475,7 @@ pub class TextArea < Widget
     k
   end
 
+  # Mouse down (grow = false) or drag: the caret goes to the nearest index on the line under y.
   def click(x : Float32, y : Float32, grow : Bool, c : Canvas) : Nil
     k = line_at(y)
     old = @edit.cursor
@@ -496,6 +531,7 @@ pub class TextArea < Widget
 
   def moved : Nil
     @caret_visible = true
+    @top = nil
     reveal_caret
     invalidate
   end
@@ -525,7 +561,10 @@ pub class TextArea < Widget
 
   # Scrolls the least amount that shows the caret's whole line.
   def reveal_caret : Nil
-    return unless @canvas
+    unless @canvas
+      @caret_set = true
+      return
+    end
     top = caret_line * @lh
     @offset = top + @lh - view_h if top + @lh - @offset > view_h
     @offset = top if top < @offset
@@ -538,6 +577,7 @@ pub class TextArea < Widget
     @offset = y
     clamp
     return false if @offset == old
+    @top = nil
     invalidate
     true
   end
@@ -549,23 +589,9 @@ pub class TextArea < Widget
     @offset = 0_f32 if @offset < 0
   end
 
-  # "\r\n" and a lone "\r" become "\n".
+  # Every line break becomes "\n".
   def lf(s : String) : String
-    cs = [] of Char
-    s.each_char { |ch| cs << ch }
-    String.build do |b|
-      i = 0
-      while i < cs.size
-        ch = cs[i]
-        if ch == '\r'
-          b << '\n'
-          i += 1 if i + 1 < cs.size && cs[i + 1] == '\n'
-        else
-          b << ch
-        end
-        i += 1
-      end
-    end
+    Kilim::Wrap.lf(s)
   end
 
   @placeholder : String
@@ -577,8 +603,15 @@ pub class TextArea < Widget
   @wrap_w : Float32 = -1_f32
   @memo : Hash(String, Words) = {} of String => Words
   @lh : Float32 = 16_f32
+  # The app moved the caret before there was a view to scroll: the first layout shows it.
+  @caret_set : Bool = false
+  # The first character of the line at the view's top, and how much of that line is above it,
+  # as they were before the last rewrap; nil after a scroll.
+  @top : Tuple(Int32, Float32)? = nil
   @upstream : Bool = false
   @want_x : Float32? = nil
   # How far below the scroll thumb's top the pointer holds it.
   @held : Float32 = 0_f32
+  # Where the pointer is while it selects.
+  @drag : Tuple(Float32, Float32)? = nil
 end

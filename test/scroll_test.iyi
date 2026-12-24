@@ -10,6 +10,7 @@ import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/scroll::{Scroll}
 import kilim/button::{Button}
+import kilim/label::{Label}
 import kilim/textbox::{Textbox}
 import kilim/testing::*
 
@@ -20,6 +21,28 @@ class Dummy < Widget
 
   pub def draw(c : Canvas) : Nil
   end
+end
+
+# Knows its height only after so many layouts, as a long markdown view does.
+class Slow < Widget
+  def initialize(@layouts : Int32)
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(50_f32, @layouts > 0 ? 10_f32 : 500_f32)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    super
+    return if @layouts == 0
+    @layouts -= 1
+    invalidate
+  end
+
+  pub def draw(c : Canvas) : Nil
+  end
+
+  @layouts : Int32
 end
 
 def setup : Tuple(Box, Scroll, Ui, RecordCanvas)
@@ -47,6 +70,27 @@ def tall : Dummy
   d = Dummy.new
   d.sizing = Sizing.fixed(40_f32)
   d
+end
+
+# 30 lines in a Scroll, with above and below for what is above and below it: 300 x 200.
+def lines(above : Label, below : Label = Label.new("")) : Tuple(Box, Scroll, Ui)
+  col = Box.new(Axis::Column)
+  30.times { |i| col.add(Label.new("line #{i}")) }
+  scroll = Scroll.new(col)
+  ui = Ui.new(Box.new(Axis::Column, [above, scroll, below] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  {col, scroll, ui}
+end
+
+def add_line(col : Box, text : String) : Label
+  l = Label.new(text, wrap: true)
+  col.add(l)
+  l
+end
+
+# How far the end of w is above the end of the view.
+def left_below(w : Widget, s : Scroll) : Float32
+  s.bounds.y + s.bounds.h - w.bounds.y - w.bounds.h
 end
 
 def wheel(ui : Ui, s : Scroll, dy : Float32) : Nil
@@ -114,6 +158,52 @@ def main : Int32
   ui.frame
   expect_eq scroll.offset, 0_f32, "offset drops when content shrinks"
 
+  # test_text_that_grows: an answer that comes word by word below 20 messages, read at its end.
+  answer = Label.new("word " * 60, wrap: true)
+  kids = [] of Widget
+  20.times { |i| kids << Label.new("message #{i}") }
+  chat = Box.new(Axis::Column, kids << answer)
+  scroll = Scroll.new(chat)
+  ui = Ui.new(scroll, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.frame
+  wheel(ui, scroll, -100_f32)
+  expect_eq scroll.offset, 264_f32, "at the end"
+  answer.text = answer.text + "more "
+  ui.frame
+  expect_eq scroll.offset, 264_f32, "one more word leaves the view where it is"
+  answer.text = answer.text + "word " * 7
+  ui.frame
+  expect_eq chat.bounds.h - scroll.bounds.h, 280_f32, "a new line at the end"
+  expect_eq scroll.offset, 264_f32, "leaves it there too"
+  answer.text = "short"
+  ui.frame
+  expect_eq scroll.offset, 136_f32, "a shorter text: the new end"
+
+  # test_rows_made_anew: an app that builds its list again after each change.
+  list = Box.new(Axis::Column)
+  fill = ->(words : Int32) {
+    list.clear
+    20.times { list.add(Label.new("word " * words, wrap: true)) }
+    nil
+  }
+  scroll = Scroll.new(list)
+  ui = Ui.new(scroll, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  fill.call(60)
+  ui.frame
+  wheel(ui, scroll, -20_f32)
+  expect_eq scroll.offset, 800_f32, "in the middle"
+  fill.call(60)
+  ui.frame
+  expect_eq scroll.offset, 800_f32, "new rows as high as the old ones: the view stays"
+  expect_eq list.bounds.y, -800_f32, "and so do they"
+  fill.call(1)
+  ui.frame
+  expect_eq scroll.offset, 120_f32, "rows of one line: the new end"
+  expect_eq list.bounds.y, -120_f32, "and they are there"
+  expect !ui.needs_frame?, "settled"
+
   # test_hover_after_wheel
   col, scroll, ui, rc = setup
   ui.dispatch MouseMove.new(scroll.bounds.x + 10, scroll.bounds.y + 10)
@@ -133,6 +223,86 @@ def main : Int32
   expect_eq scroll.offset, 80_f32, "already visible: no change"
   scroll.reveal(Rect.new(0_f32, col.children[10].bounds.y, 10_f32, 500_f32))
   expect_eq scroll.offset, 400_f32, "taller than viewport: top wins"
+
+  # test_reveal_a_new_line: it has no place until the next layout, which then shows it.
+  col, scroll, ui = lines(Label.new("a\nb\nc"))
+  ui.frame
+  col.children.last.reveal
+  expect_eq scroll.offset, 344_f32, "one that has its place is shown at once"
+  add_line(col, "a new line").reveal
+  ui.frame
+  expect_eq scroll.offset, 360_f32, "the new line is at the end"
+  expect !ui.needs_frame?, "in one frame"
+  3.times { add_line(col, "word " * 30).reveal }
+  ui.frame
+  expect_eq left_below(col.children.last, scroll), 0_f32, "text that wraps, too"
+  expect_eq scroll.offset, 360_f32 + 3 * 80, "below others that do"
+  wheel(ui, scroll, 2_f32)
+  expect_eq scroll.offset, 280_f32 + 3 * 80, "and the reader can leave it again"
+
+  # test_the_last_reveal_counts, not the last line
+  add_line(col, "newest").reveal
+  col.children[2].reveal
+  ui.frame
+  expect_eq scroll.offset, 32_f32, "line 2 at the top"
+
+  # test_reveal_when_the_view_changes_too: text around it gets more lines in the same frame.
+  above = Label.new("a", wrap: true)
+  below = Label.new("b", wrap: true)
+  col, scroll, ui = lines(above, below)
+  ui.frame
+  above.text = "word " * 20
+  below.text = "word " * 20
+  new = add_line(col, "a new line")
+  new.reveal
+  ui.frame
+  expect_eq scroll.bounds.h, 104_f32, "three lines above and three below"
+  expect_eq left_below(new, scroll), 0_f32, "in what is left of the view"
+
+  # test_reveal_before_there_is_a_window: with a label below that wraps in the first frame.
+  col, scroll, ui = lines(Label.new("a"), Label.new("word " * 20, wrap: true))
+  col.children[20].reveal
+  ui.frame
+  expect_eq left_below(col.children[20], scroll), 0_f32, "the first frame shows line 20"
+  l = Label.new("alone")
+  l.reveal
+  col.add(l)
+  ui.frame
+  expect_eq left_below(l, scroll), 0_f32, "asked before it was in the column"
+
+  # test_reveal_below_what_takes_several_frames: three layouts are done in one.
+  col.add(Slow.new(8))
+  l = add_line(col, "after it")
+  l.reveal
+  ui.frame
+  ui.frame
+  expect ui.needs_frame?, "not settled yet"
+  expect_eq left_below(l, scroll), 0_f32, "shown where it is so far"
+  ui.frame
+  expect_eq left_below(l, scroll), 0_f32, "and where it comes to lie"
+  wheel(ui, scroll, 2_f32)
+  expect_eq left_below(l, scroll), -80_f32, "once"
+  col.add(Slow.new(300))
+  b = Button.new("b")
+  col.add(b)
+  ui.frame
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  ui.frame
+  expect ui.focused == b, "Tab goes to the button"
+  expect_eq left_below(b, scroll), 0_f32, "and the view with it, not only at the end"
+  wheel(ui, scroll, 2_f32)
+  ui.frame
+  expect_eq left_below(b, scroll), -80_f32, "the reader leaves it before that, too"
+  expect ui.needs_frame?, "still not settled"
+
+  # test_reveal_what_is_gone
+  col, scroll, ui = lines(Label.new("a"))
+  l = add_line(col, "gone")
+  l.reveal
+  col.remove(l)
+  ui.frame
+  expect_eq scroll.offset, 0_f32, "nothing to show"
+  expect !ui.needs_frame?, "and nothing left to do"
 
   # test_nested_wheel_bubbles
   inner_col = Box.new(Axis::Column)

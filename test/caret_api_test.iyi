@@ -69,6 +69,39 @@ def main : Int32
     expect false, "a laid-out text area has a caret_rect"
   end
 
+  # Also one that is set before there is a window. A text alone is shown from its start.
+  text = (1..100).map { |i| "line #{i}" }.join("\n")
+  early = {
+    "nothing set"     => {->(_a : TextArea) { nil }, 0_f32},
+    "caret="          => {->(a : TextArea) { a.caret = 700; nil }, 1340_f32},
+    "select"          => {->(a : TextArea) { a.select(690, 700); nil }, 1340_f32},
+    "select_all"      => {->(a : TextArea) { a.select_all; nil }, 1516_f32},
+    "caret=, 0 again" => {->(a : TextArea) { a.caret = 700; a.caret = 0; nil }, 0_f32},
+    "caret=, text="   => {->(a : TextArea) { a.caret = 700; a.text = a.text; nil }, 0_f32},
+    "text=, caret="   => {->(a : TextArea) { a.text = a.text; a.caret = 700; nil }, 1340_f32},
+  }
+  early.each do |what, c|
+    area = TextArea.new("", text)
+    c[0].call(area)
+    ui3 = Ui.new(area, RecordCanvas.new, MemoryClipboard.new)
+    ui3.resize(300_f32, 100_f32)
+    ui3.frame
+    expect_eq area.offset, c[1], "#{what} before the first layout: scrolled to it"
+    ui3.dispatch Wheel.new(50_f32, 50_f32, -1_f32)
+    offset = area.offset
+    area.invalidate
+    ui3.frame
+    expect_eq area.offset, offset, "#{what}: once, then the user scrolls"
+  end
+  # In a pane that is closed at first.
+  area = TextArea.new("", text)
+  area.caret = 700
+  ui3 = Ui.new(area, RecordCanvas.new, MemoryClipboard.new)
+  [{0, 0}, {300, 0}, {300, 100}, {200, 100}].each { |s| ui3.resize(s[0].to_f32, s[1].to_f32); ui3.frame }
+  if r = area.caret_rect
+    expect r.y >= 0 && r.y + r.h <= 100, "the caret is in view once there is one (#{r.y})"
+  end
+
   puts "caret api ok"
   0
 end

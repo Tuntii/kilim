@@ -214,6 +214,22 @@ def main : Int32
   lv.rows = sample
   lv.choose(2)
   expect_eq({lv.selected, picked}, {2, [2]}, "an app opens its first item as it starts")
+  [true, false].each do |chosen|
+    lv = ListView.new
+    lv.rows = (0...50).map { |i| ListRow.new("Row #{i}") }
+    if chosen
+      lv.choose(20)
+    else
+      lv.selected = 20
+      lv.reveal
+    end
+    view = Scroll.new(lv)
+    ui = Ui.new(view, RecordCanvas.new, MemoryClipboard.new)
+    ui.resize(300_f32, 240_f32)
+    ui.frame
+    # Rows are 24 high: row 20 ends at 504.
+    expect_eq view.offset, 264_f32, "the first frame shows it, chosen #{chosen}"
+  end
 
   # test_choose_right_after_rows_shows_the_row
   lv = ListView.new
@@ -226,8 +242,11 @@ def main : Int32
   lv.rows = many
   lv.choose(20)
   ui.frame
-  # Rows are 24 high: row 20 ends at 504.
   expect_eq view.offset, 264_f32, "the new rows are measured to show it"
+  lv.rows = many + [ListRow.new("Row 50")]
+  lv.choose(50)
+  ui.frame
+  expect_eq view.offset, 984_f32, "a row more than there were, at the end"
 
   # test_home_and_end
   lv, ui, picked = build(sample)

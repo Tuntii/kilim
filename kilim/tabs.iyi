@@ -30,7 +30,8 @@ pub class Tabs < Widget
     end
     @pages = pages
     @selected = 0 if @selected < 0 || @selected >= @pages.size
-    @pages[@selected].parent = self unless @pages.empty?
+    pages.each { |w| take(w) }
+    show_page
   end
 
   pub def pages : Array(Widget)
@@ -46,8 +47,33 @@ pub class Tabs < Widget
     return if i < 0 || i >= @pages.size || i == @selected
     @pages[@selected].parent = nil
     @selected = i
-    @pages[i].parent = self
+    show_page
     invalidate
+  end
+
+  # A page leaves the container it was in, also when it is hidden here.
+  def take(page : Widget) : Nil
+    if (p = page.parent) && p != self
+      p.let_go(page)
+      page.parent = nil
+    end
+  end
+
+  # The selected page comes into the tree. One that was put elsewhere while it was hidden
+  # stays there, and so does one put elsewhere now: an empty page takes its place.
+  def show_page : Nil
+    return if @pages.empty?
+    if @pages[@selected].parent
+      # A copy: the array may be the app's own.
+      @pages = @pages.dup
+      @pages[@selected] = Widget.blank(self.as(Widget))
+    else
+      @pages[@selected].parent = self
+    end
+  end
+
+  pub def let_go(w : Widget) : Nil
+    show_page if w == @pages[@selected]?
   end
 
   # A page more, as the last. None of these calls on_change.
@@ -58,6 +84,7 @@ pub class Tabs < Widget
   # A page more, as number i; past the end it is the last. The page in view stays.
   pub def insert(i : Int32, title : String, page : Widget) : Nil
     i = i.clamp(0, @pages.size)
+    take(page)
     # Copies: the arrays may be the app's own.
     @titles = @titles.dup
     @titles.insert(i, title)
@@ -82,7 +109,7 @@ pub class Tabs < Widget
     if i == @selected
       page.parent = nil
       @selected = Math.max(Math.min(i, @pages.size - 1), 0)
-      @pages[@selected].parent = self unless @pages.empty?
+      show_page
     elsif i < @selected
       @selected -= 1
     end
