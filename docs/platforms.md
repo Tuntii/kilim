@@ -35,6 +35,7 @@ the same everywhere. These are not:
 | [A hook for the system's messages](windows.md#hidden-windows-and-tray-apps) | yes | no | no |
 | [Work on other threads](windows.md#background-work-the-inbox) | yes | arm64 only | yes |
 | Copied text once the app has closed | stays | stays | is gone, unless a clipboard manager keeps it |
+| [The middle mouse button](text.md#editing-keys) pastes what is selected | no | no | yes |
 
 ## Release builds
 

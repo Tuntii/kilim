@@ -67,11 +67,9 @@ LONG = 256
 # A struct holding one array of structs: a TextArea keeps one Words per paragraph, and
 # every object it holds is more for the garbage collector to walk on each collection.
 pub struct Words
-  def initialize(c : Canvas, @text : String, @font : Font = Font.new)
+  def initialize(c : Canvas, @text : String, @font : Font)
     @words = [] of Word
-    @size = 0
-    chars = [] of Char
-    @text.each_char { |ch| chars << ch }
+    chars = chars_of(@text)
     @size = chars.size
     # A spaced measure is the core widths plus spacing between characters, so each
     # space carries the gap after it and a word with spaces after it one more.
@@ -137,7 +135,7 @@ pub struct Words
       k = j
       w = @words[j]
       if pos > w.start || w.long? || w.ink > width
-        cs = chars if cs.empty?
+        cs = chars_of(@text) if cs.empty?
         stop = longest_fit(c, cs, pos, w.stop, width, near)
         if stop < w.stop
           near = stop - pos
@@ -155,7 +153,7 @@ pub struct Words
         break if w.stop > w.start && acc + w.ink > width
         if w.long?
           # Its first characters fit, so here all of them count.
-          cs = chars if cs.empty?
+          cs = chars_of(@text) if cs.empty?
           ink = span(c, cs, w.start, w.stop)
           break if acc + ink > width
           acc += ink - w.ink
@@ -163,12 +161,9 @@ pub struct Words
         acc = after(acc, w)
         k += 1
       end
-      if k == n
-        lens << @size - pos
-        break
-      end
-      lens << @words[k].start - pos
-      pos = @words[k].start
+      stop = k < n ? @words[k].start : @size
+      lens << stop - pos
+      pos = stop
       j = k
     end
     lens << 0 if lens.empty?
@@ -198,16 +193,10 @@ pub struct Words
     lo
   end
 
-  # The width of characters [s, e).
+  # The width of characters [s, e). NoInline: each of its callers would have its own copy.
+  @[NoInline]
   def span(c : Canvas, cs : Array(Char), s : Int32, e : Int32) : Float32
     c.measure(chars_between(cs, s, e), @font).w
-  end
-
-  # Only a word wider than the line needs the characters again.
-  def chars : Array(Char)
-    cs = [] of Char
-    @text.each_char { |ch| cs << ch }
-    cs
   end
 
   @text : String

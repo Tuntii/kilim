@@ -268,7 +268,20 @@ pub def picker_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
   wrong
 end
 
-# text_left, then picker_off.
+# A Hebrew word: its first letter is at its right end and its last at the left one. What is
+# wrong, or nil.
+def letters_off(c : Canvas) : String?
+  word = "\u05E9\u05DC\u05D5\u05DD"
+  l = c.letters(word, Font.new)
+  at = (0..4).map { |i| l.x(i) }
+  w = c.measure(word).w
+  puts "Hebrew letters: #{at} of #{w}"
+  wrong = at[4].abs > 0.5 || (at[0] - w).abs > 1.5
+  at.each_with_index { |x, i| wrong = true if i > 0 && x > at[i - 1] - 1 }
+  wrong ? "the letters of a Hebrew word are at #{at}" : nil
+end
+
+# text_left, then picker_off and letters_off.
 pub def ink_off(c : Canvas, & : (-> Nil) -> Array(UInt32)) : String?
-  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint }
+  text_left(c) { |paint| yield paint } || picker_off(c) { |paint| yield paint } || letters_off(c)
 end

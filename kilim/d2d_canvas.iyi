@@ -20,6 +20,7 @@ import kilim/face::{Face, KILIM_SANS}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/text_cache::{TextCache}
+import kilim/letters::{Letter}
 import kilim/theme::*
 import kilim/report::{Report}
 
@@ -876,6 +877,30 @@ pub class D2dCanvas < Canvas
     # No ink at all, as of spaces.
     return Rect.new(0_f32, 0_f32, 0_f32, 0_f32) unless hr >= 0 && w > 0 && h > 0
     Rect.new(-m.left, -m.top, w, h)
+  end
+
+  pub def placed(s : String, font : Font) : Array(Letter)
+    # Drawn one by one.
+    return super if font.spacing != 0
+    found = [] of Letter
+    tl = layout(s, font.core).layout
+    # IDWriteTextLayout::HitTestTextPosition(position, trailing, x, y, metrics)
+    hit = com(Proc(Void*, UInt32, Int32, Float32*, Float32*, LibDWrite::HitTestMetrics*, Int32), slot(tl, 65))
+    m = LibDWrite::HitTestMetrics.new
+    x = y = 0_f32
+    # DirectWrite counts UTF-16 units.
+    at = i = 0
+    s.each_char do |ch|
+      if found.empty? || at >= (m.position + m.length).to_i32
+        break if hit.call(tl, at.to_u32, 0, pointerof(x), pointerof(y), pointerof(m)) < 0
+        found << Letter.new(i, i + 1, m.left, m.width, m.bidi_level & 1_u32 != 0_u32)
+      else
+        found[found.size - 1] = found.last.upto(i + 1)
+      end
+      at += ch.ord > 0xffff ? 2 : 1
+      i += 1
+    end
+    found
   end
 
   def layout(s : String, font : Font = Font.new) : TextLayout

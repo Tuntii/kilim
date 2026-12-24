@@ -339,6 +339,19 @@ lib ::LibDWrite
     bottom : Float32
   end
 
+  # The letter at a place in the text; bidi_level is odd where it is read from right to left.
+  struct HitTestMetrics
+    position : UInt32
+    length : UInt32
+    left : Float32
+    top : Float32
+    width : Float32
+    height : Float32
+    bidi_level : UInt32
+    is_text : Int32
+    is_trimmed : Int32
+  end
+
   fun DWriteCreateFactory(type : UInt32, riid : LibD2D::Guid*, out : Void**) : Int32
 end
 

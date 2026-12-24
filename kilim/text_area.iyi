@@ -5,7 +5,7 @@ module kilim/text_area
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
@@ -92,11 +92,11 @@ pub class TextArea < Widget
     found = [] of Rect
     return found unless c = @canvas
     (line_of(from)..line_of(upto)).each do |k|
-      a = Math.max(from, @lines[k].start)
-      b = Math.min(upto, @lines[k].stop)
+      l = @lines[k]
+      a = Math.max(from, l.start)
+      b = Math.min(upto, l.stop)
       next if a >= b
-      x = x_in(k, a, c)
-      found << Rect.new(@bounds.x + style.padding.l + x, line_y(k), x_in(k, b, c) - x, @lh)
+      @edit.spans(c, l.start, l.stop, a, b).each { |s| found << Rect.new(@bounds.x + style.padding.l + s[0], line_y(k), s[1], @lh) }
     end
     found
   end
@@ -205,7 +205,7 @@ pub class TextArea < Widget
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      words = fresh[p]? || @memo[p]? || Words.new(c, p)
+      words = fresh[p]? || @memo[p]? || Words.new(c, p, Font.new)
       fresh[p] = words
       words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
@@ -258,7 +258,7 @@ pub class TextArea < Widget
     end
     s0 = @lines[ka].start
     delta = new_len - old_len
-    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w).map { |l| Line.new(l.start + s0, l.stop + s0) }
+    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, Font.new).map { |l| Line.new(l.start + s0, l.stop + s0) }
     @lines[ka, kb - ka + 1] = fresh
     k = ka + fresh.size
     while k < @lines.size
@@ -275,7 +275,7 @@ pub class TextArea < Widget
 
   # x of index i inside line k, from the text's left edge.
   def x_in(k : Int32, i : Int32, c : Canvas) : Float32
-    c.measure(@edit.join(@lines[k].start, i)).w
+    @edit.x_of(c, @lines[k].start, @lines[k].stop, i)
   end
 
   # Places the caret at i on line k (for the soft-break choice).
@@ -327,12 +327,14 @@ pub class TextArea < Widget
           a = s[0] > l.start ? s[0] : l.start
           b = s[1] < l.stop ? s[1] : l.stop
           if a <= b
-            xa = x0 + x_in(k, a, c)
-            xb = x0 + x_in(k, b, c)
             # A selected line break shows as a space's width, so empty lines show too.
-            xb += c.measure(" ").w if s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop
+            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ").w : 0_f32
             sp = part_style("selection")
-            sp.faded(c) { c.fill_rect(Rect.new(xa, y, xb - xa, @lh), sp.background) } if xb > xa
+            spans = @edit.spans(c.as(Canvas), l.start, l.stop, a, b)
+            spans.each_with_index do |q, i|
+              w = i == spans.size - 1 ? q[1] + past : q[1]
+              sp.faded(c) { c.fill_rect(Rect.new(x0 + q[0], y, w, @lh), sp.background) } if w > 0
+            end
           end
         end
         c.text(x0, y, @edit.join(l.start, l.stop), st.color)
@@ -353,7 +355,7 @@ pub class TextArea < Widget
     return false unless c
     case e
     when MouseDown
-      return false unless e.button.left?
+      return paste_selected(e, ui, c) unless e.button.left?
       @drag = nil
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
@@ -374,6 +376,7 @@ pub class TextArea < Widget
       end
       true
     when MouseUp
+      offer(ui) unless pressed
       self.pressed = false
       true
     when Wheel
@@ -393,36 +396,32 @@ pub class TextArea < Widget
         @edit.delete
       when Key::Up
         vertical(-1, shift, c)
-        return true
+        return offer(ui)
       when Key::Down
         vertical(1, shift, c)
-        return true
+        return offer(ui)
       when Key::PageUp
         vertical(-page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::PageDown
         vertical(page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::Home
         k = caret_line
         place(@lines[k].start, k, shift)
         horizontal
-        return true
+        return offer(ui)
       when Key::End
         k = caret_line
         place(@lines[k].stop, k, shift)
         horizontal
-        return true
-      when Key::Left
-        e.mods.word ? @edit.word_left(shift) : @edit.left(shift)
+        return offer(ui)
+      when Key::Left, Key::Right
+        l = @lines[caret_line]
+        @edit.arrow(@canvas, l.start, l.stop, e.key == Key::Right, e.mods.word, shift)
         @upstream = false
         horizontal
-        return true
-      when Key::Right
-        e.mods.word ? @edit.word_right(shift) : @edit.right(shift)
-        @upstream = false
-        horizontal
-        return true
+        return offer(ui)
       when Key::C
         return false unless e.mods.primary
         ui.clipboard.set(@edit.selected_text) if @edit.selection
@@ -436,7 +435,7 @@ pub class TextArea < Widget
       when Key::A
         return false unless e.mods.primary
         select_all
-        return true
+        return offer(ui)
       when Key::Z
         return false unless e.mods.primary
         e.mods.shift ? @edit.redo : @edit.undo
@@ -467,6 +466,24 @@ pub class TextArea < Widget
     true
   end
 
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { @edit.selected_text } if @edit.selection
+    true
+  end
+
+  # A press of that button puts in what was selected last. False: it is not a press to hold,
+  # or the pointer's next moves would select.
+  def paste_selected(e : MouseDown, ui : Context, c : Canvas) : Bool
+    return false unless e.button.middle?
+    s = lf(ui.clipboard.selected)
+    return false if s.empty?
+    click(e.x, e.y, false, c)
+    @edit.insert(s)
+    edited
+    false
+  end
+
   # The visual line under y, clamped to the text.
   def line_at(y : Float32) : Int32
     k = ((y - line_y(0)) / @lh).floor.to_i
@@ -491,11 +508,9 @@ pub class TextArea < Widget
     k = line_at(y)
     l = @lines[k]
     tx = x - @bounds.x - style.padding.l
-    i = @edit.index_near(c, l.start, l.stop, tx)
     # The character under the pointer, not the nearest caret position; past the end
     # of a line, its last character (an empty line: its line break).
-    i -= 1 if i > l.start && (i == l.stop || x_in(k, i, c) > tx)
-    @edit.select_word(i)
+    @edit.select_word(@edit.char_at(c, l.start, l.stop, tx))
     @upstream = false
     horizontal
   end
@@ -591,7 +606,7 @@ pub class TextArea < Widget
 
   # Every line break becomes "\n".
   def lf(s : String) : String
-    Kilim::Wrap.lf(s)
+    Kilim::Wrap.lf(s, '\n')
   end
 
   @placeholder : String

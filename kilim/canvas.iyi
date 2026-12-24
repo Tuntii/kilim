@@ -9,6 +9,8 @@ pub import kilim/color
 pub alias Color = Kilim::Color::Color
 import kilim/image::{Image}
 import kilim/gradient::{Gradient}
+import kilim/graphemes::{chars_of}
+import kilim/letters::{Letter, Letters}
 import kilim/path::{Path, LineCap, coverage}
 import kilim/report::{Report}
 pub import kilim/face
@@ -188,6 +190,25 @@ pub abstract class Canvas
   pub def line_height(font : Font) : Float32
     return font.leading if font.leading > 0
     font.default? ? line_height : line_height * font.scale
+  end
+
+  # The letters of s drawn at 0, 0: where a text field has its caret, its selection and a
+  # click in a line with right-to-left letters.
+  pub def letters(s : String, font : Font) : Letters
+    Letters.new(chars_of(s), placed(s, font))
+  end
+
+  # The pieces s is drawn in, in reading order and without gaps. A backend that draws
+  # right-to-left letters says where; here one character follows the other.
+  pub def placed(s : String, font : Font) : Array(Letter)
+    found = [] of Letter
+    x = 0_f32
+    chars_of(s).each do |ch|
+      w = measure(ch.to_s, font).w
+      found << Letter.new(found.size, found.size + 1, x, w, false)
+      x += w + font.spacing
+    end
+    found
   end
 
   # Where s drawn at 0, 0 leaves pixels, in a font without spacing or leading. A backend

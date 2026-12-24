@@ -135,6 +135,16 @@ lib ::LibMac
     fun CTLineGetBoundsWithOptions(line : Void*, options : UInt64) : CGRect
   {% end %}
   fun CTLineDraw(line : Void*, ctx : Void*) : Void
+  # The runs of a line, each in one direction (status 1: from right to left), and for the
+  # glyphs of one where they are, how wide, and the UTF-16 unit each is of.
+  fun CTLineGetGlyphRuns(line : Void*) : Void*
+  fun CTRunGetGlyphCount(run : Void*) : Int64
+  fun CTRunGetStatus(run : Void*) : UInt32
+  fun CTRunGetStringIndices(run : Void*, range : CFRange, out : Int64*) : Void
+  fun CTRunGetPositions(run : Void*, range : CFRange, out : CGPoint*) : Void
+  fun CTRunGetAdvances(run : Void*, range : CFRange, out : CGSize*) : Void
+  fun CFArrayGetCount(a : Void*) : Int64
+  fun CFArrayGetValueAtIndex(a : Void*, i : Int64) : Void*
 
   $ct_font_attribute_name = kCTFontAttributeName : Void*
   $ct_foreground_color_attribute_name = kCTForegroundColorAttributeName : Void*
