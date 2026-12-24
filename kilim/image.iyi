@@ -80,7 +80,8 @@ pub class Image
   end
 
   # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
-  # sequential files; nil for progressive ones and anything it cannot read.
+  # sequential files, turned upright as their EXIF data says; nil for
+  # progressive ones and anything it cannot read.
   pub def self.from_jpeg(data : String) : Image?
     p = Kilim::Jpeg.decode(data)
     return nil if p.nil?
