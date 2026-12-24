@@ -73,9 +73,11 @@ def bus_messages : Nil
   expect_eq portal_answer(m.body), {["/tmp/ş a.png", "/b"], "Tüm dosyalar"}, "the answer"
   expect !m.body.bad, "all of the answer is read"
 
+  # The same with the other codes.
   signal[signal.size - 268] = 1_u8
-  paths, _type = portal_answer(DbusMessage.new(signal).body)
-  expect paths.empty?, "cancelled"
+  expect_eq portal_answer(DbusMessage.new(signal).body), {[] of String, "Tüm dosyalar"}, "cancelled"
+  signal[signal.size - 268] = 2_u8
+  expect portal_answer(DbusMessage.new(signal).body).nil?, "a dialog that failed was not cancelled"
 
   m = DbusMessage.new(unhex(FAILED))
   expect_eq({m.type, m.reply_to, m.error}, {ERROR, 5_u32, "org.freedesktop.DBus.Error.ServiceUnknown"}, "an error")

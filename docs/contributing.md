@@ -119,7 +119,8 @@ CI runs without a visible display, so check these by hand on a real screen:
 - On AltGr layouts (Polish AltGr+C, Hungarian AltGr+V), the character is typed
   and copy/paste is not triggered.
 - File dialogs on Linux: under GNOME and KDE the desktop's own opens, in front of
-  the window, with its type menu. In CI, scripts stand in for the portal and zenity.
+  the window, with its type menu, and closed with Escape no other opens after it. In CI,
+  scripts stand in for the portal and zenity.
 - On Linux (X11), under a real window manager: with `Xft.dpi: 192` in
   `~/.Xresources` the UI is twice the size and sharp; a Turkish layout types
   ç, ğ, ı, İ, ö, ş and ü with ibus running, with it stopped (`XMODIFIERS` still

@@ -650,6 +650,9 @@ pub class X11Window
       @keyboard = true
     when FOCUS_OUT
       @keyboard = false
+      if d = @file_dialog
+        d.shown = true
+      end
     when EXPOSE
       @ui.repaint_all
     when CONFIGURE_NOTIFY

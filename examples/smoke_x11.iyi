@@ -96,17 +96,6 @@ def send_key(dpy : Void*, win : UInt64, press : Bool, keycode : UInt8, state : U
   LibX11.XSendEvent(dpy, win, 1, press ? 1_i64 : 2_i64, pointerof(ev))
 end
 
-# A synthetic FocusIn (9) / FocusOut (10), mode and detail 0 (XFocusChangeEvent: window w4).
-def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
-  ev = uninitialized LibX11::XEvent
-  w = pointerof(ev).as(UInt64*)
-  24.times { |i| w[i] = 0_u64 }
-  w[0] = (focus_in ? 9 : 10).to_u64
-  w[3] = dpy.address
-  w[4] = win
-  LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
-end
-
 # The keycode that types keysym `key`.
 def keycode(dpy : Void*, key : UInt64) : UInt8
   kc = LibX11.XKeysymToKeycode(dpy, key)
@@ -581,8 +570,8 @@ def main : Int32
   send_key(wdpy, wwin, true, ka)
   send_key(wdpy, wwin, false, ka)
   send_key(wdpy, wwin, true, ka)
-  send_focus(wdpy, wwin, false)
-  send_focus(wdpy, wwin, true)
+  Examples::SmokeFiles.send_focus(wdpy, wwin, false)
+  Examples::SmokeFiles.send_focus(wdpy, wwin, true)
   send_key(wdpy, wwin, true, ka)
   send_key(wdpy, wwin, false, ka)
   LibX11.XSync(wdpy, 0)
