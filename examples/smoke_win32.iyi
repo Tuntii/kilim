@@ -41,8 +41,11 @@ import kilim/theme::*
 
 PAD = 12_f32
 
-WM_SYSKEYUP   = 0x0105_u32
-WM_SYSCOMMAND = 0x0112_u32
+WM_SYSKEYUP     = 0x0105_u32
+WM_SYSCOMMAND   = 0x0112_u32
+WM_PASTE        = 0x0302_u32
+EM_GETLINECOUNT = 0x00BA_u32
+ES_MULTILINE    =      4_u32
 
 class Counter
   property n = 0
@@ -444,11 +447,29 @@ def main : Int32
   end
 
   saved = win.ui.clipboard.get
-  clip = "Merhaba şöğüt 😀"
-  win.ui.clipboard.set(clip)
+  clip = "Merhaba\nşöğüt 😀\n"
+  # Another program has the clipboard open for a moment, as clipboard managers do.
+  copied = false
+  group do |g|
+    g.spawn(unit: :new) do
+      LibWin.OpenClipboard(null)
+      LibWin.Sleep(30_u32)
+      LibWin.CloseClipboard
+      nil
+    end
+    LibWin.Sleep(10_u32)
+    copied = win.ui.clipboard.set(clip)
+  end
   got = win.ui.clipboard.get
+  # What Windows' own field makes of it.
+  edit = LibWin.CreateWindowExW(0_u32, wide("EDIT").to_unsafe, wide("").to_unsafe, ES_MULTILINE, 0, 0, 400, 300, null, null, null, null)
+  LibWin.SendMessageW(edit, WM_PASTE, 0_u64, 0_i64)
+  lines = LibWin.SendMessageW(edit, EM_GETLINECOUNT, 0_u64, 0_i64)
+  LibWin.DestroyWindow(edit)
   win.ui.clipboard.set(saved) unless saved.empty?
+  fail("nothing was copied while another program had the clipboard open") unless copied
   fail("clipboard round trip gave #{got.inspect}") unless got == clip
+  fail("Windows' own field shows the copied text in #{lines} lines, expected 3") unless lines == 3
 
   # Lost GPU device: the frame is dropped, the window target released, and the
   # WM_PAINT this queues recreates it and draws again on the next step.
