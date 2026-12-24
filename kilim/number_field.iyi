@@ -33,10 +33,11 @@ MAX_DECIMALS =                         9
 @[SafeReach("set before the first parallel task starts, then only read")]
 ARROW_STATES = [0_u8, HOVER, HOVER | ACTIVE, DISABLED]
 
+# Rounding errors do not count: 0.1 + 0.2, which is 0.30000000000000004, has one.
 def decimals_of(x : Float64) : Int32
   d = 0
   p = 1.0
-  while d < MAX_DECIMALS && (x * p).round / p != x
+  while d < MAX_DECIMALS && ((x * p).round / p - x).abs > x.abs * 1e-15
     d += 1
     p *= 10
   end
