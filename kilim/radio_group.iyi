@@ -25,6 +25,13 @@ pub class RadioGroup < Widget
     @selected = -1 if @selected >= @options.size
   end
 
+  # The same text stays chosen where it is still there, else none is; on_change is not called.
+  pub def options=(o : Array(String)) : Nil
+    @selected = moved_option(@options, @selected, o)
+    @options = o
+    invalidate
+  end
+
   # Chooses without calling on_change; out of range chooses none.
   pub def selected=(i : Int32) : Nil
     i = -1 if i < 0 || i >= @options.size

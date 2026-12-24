@@ -51,6 +51,11 @@ pub class Textbox < Widget
     changed
   end
 
+  pub def placeholder=(s : String) : Nil
+    @placeholder = s
+    invalidate
+  end
+
   # The selected text; "" when nothing is selected.
   pub def selected_text : String
     @edit.selected_text

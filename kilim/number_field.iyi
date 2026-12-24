@@ -57,6 +57,30 @@ pub abstract class NumberField < ReadField
   # Sets the value from code, rounded to its decimals and kept in the range; on_change is
   # not called.
   pub abstract def value=(v : Float64) : Nil
+
+  # nil: no bound. A max below min counts as min.
+  getter min : Float64? = nil
+  getter max : Float64? = nil
+  getter step : Float64 = 1.0
+
+  # A new range or step: the value moves into it, with as many decimals as the three need
+  # unless the app chose their number. on_change is not called.
+  pub def min=(v : Float64?) : Nil
+    @min = v
+    refit
+  end
+
+  pub def max=(v : Float64?) : Nil
+    @max = v
+    refit
+  end
+
+  pub def step=(v : Float64) : Nil
+    @step = v
+    refit
+  end
+
+  pub abstract def refit : Nil
 end
 
 NUMBER_RULES = <<-CSS
@@ -75,20 +99,39 @@ pub def decimal(n : Int64, scale : Int64, decimals : Int32) : String
 end
 
 class NumberFieldBody(T) < NumberField
-  def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, decimals : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
+  def initialize(value : Float64 = 0.0, min : Float64? = nil, max : Float64? = nil, step : Float64 = 1.0, @fixed : Int32? = nil, @on_value : (Float64 -> Nil)? = nil)
     super("", "")
     more_rules(NUMBER_RULES)
-    d = 0
-    [step, min || 0.0, max || 0.0].each { |x| d = Math.max(d, decimals_of(x)) }
-    @decimals = (decimals || d).clamp(0, MAX_DECIMALS)
-    @scale = 1_i64
-    @decimals.times { @scale *= 10 }
-    @low = min ? units(min) : -LIMIT
-    @high = Math.max(max ? units(max) : LIMIT, @low)
-    @by = Math.max(units(step.abs), 1_i64)
-    @units = units(value).clamp(@low, @high)
+    @min = min
+    @max = max
+    @step = step
+    scale_for(value)
     @sizing = Sizing.fit
     show
+  end
+
+  # The range, the step and the value v counted in the smallest digit there is.
+  def scale_for(v : Float64) : Nil
+    lo = @min
+    hi = @max
+    d = 0
+    [@step, lo || 0.0, hi || 0.0].each { |x| d = Math.max(d, decimals_of(x)) }
+    @decimals = (@fixed || d).clamp(0, MAX_DECIMALS)
+    @scale = 1_i64
+    @decimals.times { @scale *= 10 }
+    @low = lo ? units(lo) : -LIMIT
+    @high = Math.max(hi ? units(hi) : LIMIT, @low)
+    @by = Math.max(units(@step.abs), 1_i64)
+    @units = units(v).clamp(@low, @high)
+  end
+
+  pub def refit : Nil
+    was = written
+    scale_for(value)
+    # What is being typed stays unless the value had to move.
+    show if written != was
+    reread
+    invalidate
   end
 
   pub def value : Float64
@@ -356,12 +399,14 @@ class NumberFieldBody(T) < NumberField
   end
 
   @on_value : (Float64 -> Nil)?
-  @decimals : Int32
-  @scale : Int64
-  @low : Int64
-  @high : Int64
-  @by : Int64
-  @units : Int64
+  # The number of decimals the app asked for; nil: as many as the range and the step have.
+  @fixed : Int32?
+  @decimals : Int32 = 0
+  @scale : Int64 = 1_i64
+  @low : Int64 = 0_i64
+  @high : Int64 = 0_i64
+  @by : Int64 = 1_i64
+  @units : Int64 = 0_i64
   # The arrow pressed, and the one under the pointer.
   @arrow : Int32 = 0
   @over : Int32 = 0
