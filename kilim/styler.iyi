@@ -508,8 +508,9 @@ pub class Styler
         s.border_width = Math.max(Math.max(n.t, n.r), Math.max(n.b, n.l))
       end
     when Prop::Border
-      n = v[0].number(@vars)
-      c = v[1].color(@vars)
+      # Of two variables only their values tell which is the width.
+      n = v[0].number(@vars) || v[1].number(@vars)
+      c = v[1].color(@vars) || v[0].color(@vars)
       if n && c
         s.border_width = n.clamp(0_f32, 100_f32)
         s.border_sides = nil
