@@ -126,6 +126,8 @@ lib ::LibWin
   fun PostMessageW(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int32
   fun SendMessageW(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) : Int64
   fun MsgWaitForMultipleObjectsEx(count : UInt32, handles : Void*, ms : UInt32, wake : UInt32, flags : UInt32) : UInt32
+  fun SetTimer(hwnd : Void*, id : UInt64, ms : UInt32, fn : Void*) : UInt64
+  fun KillTimer(hwnd : Void*, id : UInt64) : Int32
   fun OpenClipboard(hwnd : Void*) : Int32
   fun CloseClipboard : Int32
   fun EmptyClipboard : Int32
@@ -344,11 +346,13 @@ pub WM_PAINT         = 0x000F_u32
 pub WM_CLOSE         = 0x0010_u32
 pub WM_QUIT          = 0x0012_u32
 pub WM_ERASEBKGND    = 0x0014_u32
+pub WM_CANCELMODE    = 0x001F_u32
 pub WM_GETOBJECT     = 0x003D_u32
 pub WM_KEYDOWN       = 0x0100_u32
 pub WM_CHAR          = 0x0102_u32
 pub WM_SYSKEYDOWN    = 0x0104_u32
 pub WM_SYSCHAR       = 0x0106_u32
+pub WM_TIMER         = 0x0113_u32
 pub WM_MOUSEMOVE     = 0x0200_u32
 pub WM_LBUTTONDOWN   = 0x0201_u32
 pub WM_LBUTTONUP     = 0x0202_u32
@@ -362,7 +366,11 @@ pub WM_MBUTTONDBLCLK = 0x0209_u32
 # Window class style: the second click of a double-click arrives as WM_*BUTTONDBLCLK.
 pub CS_DBLCLKS = 0x0008_u32
 pub WM_MOUSEWHEEL    = 0x020A_u32
+pub WM_ENTERMENULOOP  = 0x0211_u32
+pub WM_EXITMENULOOP   = 0x0212_u32
 pub WM_CAPTURECHANGED = 0x0215_u32
+pub WM_ENTERSIZEMOVE  = 0x0231_u32
+pub WM_EXITSIZEMOVE   = 0x0232_u32
 pub WM_MOUSELEAVE    = 0x02A3_u32
 pub TME_LEAVE        = 2_u32
 pub WM_DPICHANGED    = 0x02E0_u32

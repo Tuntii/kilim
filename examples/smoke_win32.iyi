@@ -324,6 +324,39 @@ def lose_twice(win : Window) : Nil
   fail("no frame was drawn after a device lost in attach") if win.ui.needs_frame?
 end
 
+# Move, from the window's own menu: the arrow keys move it.
+SC_MOVE = 0xF010_u64
+
+# While the user moves a window Windows runs a loop of its own: timers and inboxes go on in it,
+# and a handler that closes the window ends it. If they do not, the thread does.
+def moving_window : Nil
+  w = Window.new("smoke move", 200, 100, Label.new("move"))
+  moving = false
+  w.hook = ->(m : UInt32, _wp : UInt64, _lp : Int64) { moving = true if m == WM_ENTERSIZEMOVE; false }
+  got = 0
+  box = w.inbox(Int32) do |_v|
+    got += 1
+    w.close if got == 3
+    nil
+  end
+  w.every(20) { box.send(1) if moving }
+  w.after(10) { post(w, WM_SYSCOMMAND, SC_MOVE, 0_i64) }
+  over = Atomic(Int32).new(0)
+  h = w.handle.address
+  group do |g|
+    g.spawn(unit: :new) do
+      100.times { sleep(20) if over.get == 0 }
+      [WM_CANCELMODE, WM_CLOSE].each { |m| LibWin.PostMessageW(Pointer(Void).new(h), m, 0_u64, 0_i64) } if over.get == 0
+      nil
+    end
+    w.run
+    over.set(1)
+  end
+  fail("Windows did not start to move the window") unless moving
+  fail("while the window was moved #{got} values of a timer arrived, expected 3") unless got == 3
+  puts "timers and inbox while the window moves: ok"
+end
+
 def main : Int32
   n = Counter.new
   button = Button.new("OK", -> { n.n += 1; nil })
@@ -982,6 +1015,8 @@ def main : Int32
   cw.run
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
+
+  moving_window
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).
