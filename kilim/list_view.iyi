@@ -313,13 +313,7 @@ pub class ListView < Widget
     st |= FOCUS if on && focused
     rs = part_style("row", st)
     rs.faded(c) do
-      if rs.background.a > 0
-        if rs.radius < 0
-          c.fill_rect(rr, rs.background)
-        else
-          rs.paint_background(c, rr, rs.radius)
-        end
-      end
+      rs.paint_background(c, rr, rs.radius)
       if on && focused && rs.border_color.a > 0
         # Below 0: no radius is set.
         rs.radius > 0 ? c.stroke_round_rect(rr, rs.radius, rs.border_color) : c.stroke_rect(rr, rs.border_color)

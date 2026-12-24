@@ -356,7 +356,8 @@ slider::fill
   neighbours.
 - Only `background` takes a gradient. It goes wherever the widget would fill its
   background, its parts included (`slider::fill`, `progress-bar::fill`,
-  `toggle::track`, a list's rows). It follows the widget's `radius`.
+  `toggle::track`, a list's rows); a text's selection and caret take its first
+  colour alone. It follows the widget's `radius`.
 - A variable can hold one: `hero = linear-gradient(brand, #0b0b10)`, then
   `background hero`.
 - A plain colour in a later or more specific rule replaces a gradient, and the
@@ -475,7 +476,8 @@ before (`toggle { accent-color: red }` colours the track when on), because kilim
 default sheet binds each part to them with `widget(<property>)`, the value of that
 property on the part's widget. You can use it too:
 `slider::fill { background: widget(accent-color) darker 10%; }`. It reads a colour
-or a single number (not padding, font-weight, border, shadow or transition), and only
+(or a gradient, with `widget(background)`) or a single number (not padding,
+font-weight, border, shadow or transition), and only
 in a part's rule, never in a widget's rule or a variable. The numbers include
 `widget(letter-spacing)` and `widget(line-height)`. A part rule beats it. A list row's padding is the list's own `padding` unless `list-view::row` sets one.
 A widget's colour transition (`transition: background 150ms`) eases the parts its

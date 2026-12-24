@@ -82,8 +82,8 @@ pub class Style
   # A gradient drawn instead of background; nil: none. It does not animate.
   property gradient : Gradient? = nil
 
-  # The background, gradient or colour, over r with corners rounded by radius, or by the
-  # style's own where they differ.
+  # The background, gradient or colour, over r with corners rounded by radius (below 0, as
+  # a part's that sets none: square), or by the style's own where they differ.
   pub def paint_background(c : Canvas, r : Rect, radius : Float32) : Nil
     Style.fill(c, r, radius, @corners, @background, @gradient)
   end
@@ -126,9 +126,9 @@ pub class Style
     if k
       k.each(c, r, 0_f32) { |q| fill(c, r, q, nil, bg, g) } if g || bg.a > 0
     elsif g
-      c.fill_gradient(r, radius, g)
+      c.fill_gradient(r, Math.max(radius, 0_f32), g)
     elsif bg.a > 0
-      c.fill_round_rect(r, radius, bg)
+      radius < 0 ? c.fill_rect(r, bg) : c.fill_round_rect(r, radius, bg)
     end
   end
 

@@ -9,6 +9,7 @@ import std/text
 import std/math::{Math}
 import kilim/canvas::{Color}
 import kilim/gradient::{Gradient, Stop}
+import kilim/style::{Style}
 
 # The largest number a value can hold; anything beyond is clamped to it.
 pub NUM_MAX = 100000_f32
@@ -93,17 +94,10 @@ pub class Vars
     @vars.keys.each { |k| value(k) }
   end
 
-  # A part rule's widget(<property>) reads these: the part's widget's resolved values.
-  pub def widget_value(p : Prop) : (Color | Float32)?
-    (w = @widget) ? w[p]? : nil
-  end
-
-  pub def widget=(w : Hash(Prop, Color | Float32)?) : Nil
-    @widget = w
-  end
+  # What a part rule's widget(<property>) reads: the style of the part's widget.
+  property widget : Style? = nil
 
   @vars = {} of String => Var
-  @widget : Hash(Prop, Color | Float32)? = nil
 end
 
 # The variables the palette defines (see Styler) and the ones the default sheet
@@ -193,13 +187,33 @@ pub class WidgetExpr < Expr
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
-    x = v.widget_value(@property)
-    x.is_a?(Float32) ? x : nil
+    return nil unless s = v.widget
+    case @property
+    when Prop::Radius        then s.radius
+    when Prop::Gap           then s.gap
+    when Prop::FontSize      then s.font_size
+    when Prop::Height        then s.height
+    when Prop::MinWidth      then s.min_width
+    when Prop::BorderWidth   then s.border_width
+    when Prop::Width         then s.width
+    when Prop::LetterSpacing then s.letter_spacing
+    when Prop::LineHeight    then s.line_height
+    end
   end
 
   pub def color(v : Vars, depth : Int32 = 0) : Color?
-    x = v.widget_value(@property)
-    x.is_a?(Color) ? x : nil
+    return nil unless s = v.widget
+    case @property
+    when Prop::Background  then s.background
+    when Prop::Color       then s.color
+    when Prop::BorderColor then s.border_color
+    when Prop::AccentColor then s.accent
+    when Prop::MutedColor  then s.muted
+    end
+  end
+
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
+    (s = v.widget) && @property == Prop::Background ? s.gradient : nil
   end
 end
 

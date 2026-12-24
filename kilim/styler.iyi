@@ -319,22 +319,11 @@ pub class Styler
     s.radius = -1_f32
     s.padding = Insets.new(-1_f32, -1_f32, -1_f32, -1_f32)
     unless use.empty?
-      @vars.widget = widget_values(ws)
-      @part_of = ws
+      @vars.widget = ws
       use.each { |e| e.rule.decls.each { |d| apply(s, d) } }
       @vars.widget = nil
-      @part_of = nil
     end
     keep ? intern(s) : s
-  end
-
-  # What widget(<property>) reads: the widget's resolved values.
-  def widget_values(ws : Style) : Hash(Prop, Color | Float32)
-    {Prop::Background => ws.background, Prop::Color => ws.color, Prop::BorderColor => ws.border_color,
-     Prop::AccentColor => ws.accent, Prop::MutedColor => ws.muted, Prop::Radius => ws.radius,
-     Prop::Gap => ws.gap, Prop::FontSize => ws.font_size, Prop::Height => ws.height,
-     Prop::MinWidth => ws.min_width, Prop::BorderWidth => ws.border_width, Prop::Width => ws.width,
-     Prop::LetterSpacing => ws.letter_spacing, Prop::LineHeight => ws.line_height} of Prop => Color | Float32
   end
 
   def intern(s : Style) : Style
@@ -583,7 +572,7 @@ pub class Styler
   # The part's widget when the value is only widget(p): the part then takes all four
   # of what the widget has, not one number.
   def whole(v : Array(Expr), p : Prop) : Style?
-    v.size == 1 && (e = v[0]).is_a?(WidgetExpr) && e.property == p ? @part_of : nil
+    v.size == 1 && (e = v[0]).is_a?(WidgetExpr) && e.property == p ? @vars.widget : nil
   end
 
   # Empties the tables of resolved styles; widgets keep the ones they have.
@@ -706,8 +695,6 @@ pub class Styler
   @app : Stylesheet?
   @palette : Palette
   @vars : Vars
-  # The style of the widget whose part is being resolved.
-  @part_of : Style? = nil
   @index : Hash(String, Array(Entry))
   # Part rules by part name; the part maps shared by widgets that resolve alike.
   @part_by_name = {} of String => Array(Entry)
