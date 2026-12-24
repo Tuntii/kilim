@@ -17,7 +17,7 @@ import kilim/window::{Window}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
-import examples/todo_app::{TodoApp}
+import examples/todo_app::{TodoApp, TODO_STYLE}
 
 SHEET = <<-CSS
   brand = #6d28d9
@@ -354,6 +354,7 @@ def demo(dir : String) : Nil
   app = TodoApp.new
   win = Kilim.window("kilim todo", 480, 420, app.root)
   app.ui = win.ui
+  win.stylesheet = Kilim.css(TODO_STYLE)
   win.step
   c = Clip.new(win, dir, "demo")
   c.move(300, 330, 1)

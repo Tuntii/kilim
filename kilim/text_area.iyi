@@ -434,7 +434,7 @@ pub class TextArea < Widget
       self.pressed = false
       true
     when Wheel
-      scroll_to(@offset - e.dy * WHEEL_STEP)
+      scroll_to(@offset - ui.wheel_by(e.dy, page_lines * @lh))
     when TextInput
       return false if @read_only
       @edit.insert(lf(e.text))

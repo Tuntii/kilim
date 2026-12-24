@@ -106,7 +106,16 @@ pub class Ui < Context
     @root.needs_frame = true
   end
 
+  # Runs with the new width and height when the size has changed.
+  property on_resize : (Int32, Int32 -> Nil)? = nil
+
+  # The size in whole logical units.
+  pub def size : Tuple(Int32, Int32)
+    {@w.round.to_i, @h.round.to_i}
+  end
+
   pub def resize(w : Float32, h : Float32) : Nil
+    was = size
     # The popup is anchored to a rect that a new size moves; repaints at the same size keep it.
     if w != @w || h != @h
       hide_overlay
@@ -117,6 +126,9 @@ pub class Ui < Context
     @w = w
     @h = h
     @root.needs_frame = true
+    if (f = @on_resize) && size != was
+      f.call(size[0], size[1])
+    end
   end
 
   # Lets go of the last frame's images. A window calls it as it closes.
@@ -140,6 +152,14 @@ pub class Ui < Context
   getter animations : Bool = true
 
   pub def animations=(on : Bool) : Nil
+    @animations = on
+    @animations_own = true
+    stop_transitions unless on
+  end
+
+  # What the system is set to; what the app has set goes before it.
+  pub def system_animations=(on : Bool) : Nil
+    return if @animations_own
     @animations = on
     stop_transitions unless on
   end
@@ -832,6 +852,15 @@ pub class Ui < Context
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
+  # `:focus-visible` follows it.
+  def at_keys(v : Bool) : Nil
+    return if v == @by_keys
+    @by_keys = v
+    if f = @focused
+      f.by_keys = v
+    end
+  end
+
   # A disabled widget cannot take the focus: enable it first.
   pub def focus(w : Widget?) : Nil
     w = nil if w && !w.focusable?
@@ -849,12 +878,20 @@ pub class Ui < Context
     end
     @focused = w
     if n = w
+      n.by_keys = @by_keys
       n.focused = true
       n.focus_changed
     end
     @root.needs_frame = true
     # Last: what it runs may move the focus itself, or open a modal.
     old.settle(self) if old
+  end
+
+  # Does typed text go to a widget (the window sends it then)? Also to a list, which has no
+  # caret and no input method.
+  pub def wants_letters? : Bool
+    return false if open_menu
+    (f = @focused) ? f.wants_letters? : false
   end
 
   # Is there a widget with text input focus (the window turns the input method on and off).
@@ -868,9 +905,10 @@ pub class Ui < Context
   end
 
   # Does the key dispatched last type its text? The window asks before it sends it. A key
-  # that picked a row of a menu, or put the focus into the field, has done what it was for.
+  # that picked a row of a menu, ran a shortcut or put the focus into the field has done what
+  # it was for.
   pub def types? : Bool
-    wants_text_input? && !@silent
+    wants_letters? && !@silent
   end
 
   # Whether the window has the keyboard; the window says so. While another has it, no caret
@@ -1050,6 +1088,7 @@ pub class Ui < Context
         set_hover(nil)
       end
     when MouseDown
+      at_keys(false)
       # Another button while dragging or while a press is held: the first button owns the mouse.
       return if @dragging
       if c = @captured
@@ -1127,6 +1166,8 @@ pub class Ui < Context
         @spent = nil
         @silent = false
       end
+      # Not for a shortcut: who works with the mouse uses those as well.
+      at_keys(true) if e.is_a?(KeyDown) && !e.mods.primary && !e.mods.alt
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
@@ -1401,6 +1442,9 @@ pub class Ui < Context
   # The last key an open menu took, or one that opened or closed a modal. After that it is for
   # no one while it is held down.
   @spent : Key? = nil
+  @animations_own : Bool = false
+  # The user pressed a key last, not a mouse button.
+  @by_keys : Bool = true
   # The last key with Alt ran a shortcut.
   getter alt_ran : Bool = false
   # What the last key types is for no one: see `types?`.

@@ -39,7 +39,7 @@ pub class Toggle < Checkbox
     k = part_radius(tp.radius, th / 2)
     k = th / 2 if k > th / 2
     tp.faded(c) { tp.paint_box(c, track, k) }
-    c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused
+    c.stroke_round_rect(track.inset(-2_f32), k + 2, s.border_color) if focused && s.border_color.a > 0
     kp = part_style("knob")
     # A knob fits in its track, and a tiny track has a knob of 0.
     kw = part_size(kp.width, th - 4).clamp(0_f32, Math.max(tw - 4, 0_f32))

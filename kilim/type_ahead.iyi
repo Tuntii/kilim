@@ -1,0 +1,60 @@
+# Letters typed in a list go to the row that starts with them.
+
+module kilim/type_ahead
+
+import std/math::{Math}
+import std/text
+
+# A pause this long begins a new word.
+FRESH_MS = 1000_i64
+
+pub class TypeAhead
+  # s was typed at now with row at chosen: the row of n to go to, nil for none. The block has
+  # row i's text, nil for one that cannot be chosen. The same letter again goes on to the
+  # next row with it.
+  # shortcut: a space is not part of the word, as it scrolls a list and opens a dropdown.
+  # "New York" is found by "new"; take the space in here if lists of such names need more.
+  pub def find(s : String, now : Int64, at : Int32, n : Int32, & : Int32 -> String?) : Int32?
+    s = plain(s.strip)
+    return nil if s.empty? || n == 0
+    @word = "" if now - @last > FRESH_MS
+    @last = now
+    again = @word == s && s.size == 1
+    @word += s unless again
+    # A longer word may still be the row it is at.
+    from = @word.size == 1 ? at + 1 : Math.max(at, 0)
+    n.times do |k|
+      i = (from + k) % n
+      t = yield i
+      return i if t && plain(t).starts_with?(@word)
+    end
+    nil
+  end
+
+  # In small letters, as iyi's downcase knows only ASCII: also those of Latin, Greek and
+  # Cyrillic. The four Turkish i's are one letter here.
+  def plain(s : String) : String
+    String.build { |b| s.each_char { |ch| b << small(ch) } }
+  end
+
+  def small(ch : Char) : Char
+    o = ch.ord
+    return ch.downcase if o < 0x80
+    return 'i' if o == 0x130 || o == 0x131
+    d = if (o >= 0xc0 && o <= 0xde && o != 0xd7) || (o >= 0x391 && o <= 0x3a9) || (o >= 0x410 && o <= 0x42f)
+          32
+        elsif o >= 0x400 && o <= 0x40f
+          80
+        elsif (o >= 0x100 && o <= 0x137) || (o >= 0x14a && o <= 0x177)
+          o.even? ? 1 : 0
+        elsif (o >= 0x139 && o <= 0x148) || (o >= 0x179 && o <= 0x17e)
+          o.odd? ? 1 : 0
+        else
+          0
+        end
+    (o + d).chr
+  end
+
+  @word : String = ""
+  @last : Int64 = 0_i64
+end

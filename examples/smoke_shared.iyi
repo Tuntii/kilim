@@ -177,6 +177,35 @@ pub def sizes_off : String?
   got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
 end
 
+# A window goes where it is told and has the size it is told, and says so. What is wrong,
+# or nil. The block waits a moment.
+pub def wrong_place(& : -> Nil) : String?
+  told = [] of Tuple(Int32, Int32)
+  w = Window.new("smoke place", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  w.on_resize { |a, b| told << {a, b}; nil }
+  w.step
+  return "a window of 300 x 200 says it is #{w.size}" unless w.size == {300, 200}
+  return "it is maximized or full screen as it opens" if w.maximized? || w.fullscreen?
+  w.resize(420, 260)
+  100.times do
+    w.step
+    break if w.size == {420, 260}
+    yield
+  end
+  return "resized to 420 x 260 it is #{w.size}" unless w.size == {420, 260}
+  return "on_resize was told #{told}" unless told.last? == {420, 260}
+  w.move(120, 90)
+  100.times do
+    w.step
+    break if w.position == {120, 90}
+    yield
+  end
+  return "moved to 120, 90 it is at #{w.position}" unless w.position == {120, 90}
+  return "the move made it #{w.size}" unless w.size == {420, 260}
+  w.close
+  nil
+end
+
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's
 # bottom goes to index 2, which adds "r0 2" to drops.
 pub def drag_list(drops : Array(String)) : ListView

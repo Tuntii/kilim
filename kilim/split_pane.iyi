@@ -120,7 +120,7 @@ SPLIT_RULES = <<-CSS
   split-divider::grip { width: 3; height: 24; radius: var(--pill); background: var(--border); }
   split-divider:hover::grip { background: var(--muted); }
   split-divider:active::line, split-divider:active::grip,
-  split-divider:focus::line, split-divider:focus::grip { background: var(--focus-ring); }
+  split-divider:focus-visible::line, split-divider:focus-visible::grip { background: var(--focus-ring); }
   CSS
 
 class SplitPaneBody(T) < SplitPane

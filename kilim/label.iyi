@@ -1,4 +1,5 @@
-# Read-only text. With wrap: true its lines break to fit the width it gets.
+# Read-only text. With wrap: true its lines break to fit the width it gets; without, a line
+# wider than that ends in "…".
 
 module kilim/label
 
@@ -23,7 +24,7 @@ pub class Label < Widget
     @color = color
     @font = font
     @lf_text = lf(@text, '\n')
-    @lines = own_lines unless @wrap
+    @cut = own_lines
     add_class("muted") if muted
   end
 
@@ -50,6 +51,7 @@ pub class Label < Widget
     return if s == @text
     @text = s
     @lf_text = lf(s, '\n')
+    @text_w = -1_f32
     forget_lines
   end
 
@@ -60,20 +62,15 @@ pub class Label < Widget
 
   # With wrap the new ones wait for a width.
   def forget_lines : Nil
-    @lines = @wrap ? nil : own_lines
+    @lines = nil
+    @cut = own_lines
     @wrap_w = -1_f32
     invalidate
   end
 
-  # Those the text has by itself.
-  def own_lines : Array(Line)?
-    return nil unless @lf_text.includes?("\n")
-    at = 0
-    @lf_text.split('\n').map do |s|
-      line = Line.new(at, at + s.size)
-      at = line.stop + 1
-      line
-    end
+  # Those the text has by itself; with wrap not needed.
+  def own_lines : Array(String)
+    @wrap ? [] of String : @lf_text.split('\n')
   end
 
   pub def preferred(c : Canvas) : Size
@@ -84,6 +81,8 @@ pub class Label < Widget
     else
       w = c.measure(@text, f).w
     end
+    @text_w = w
+    @text_font = f
     if @wrap
       w = Math.min(w, TEXTBOX_MIN_W)
       # At the width it had last, so a new text asks for its height right away: a Scroll
@@ -95,7 +94,7 @@ pub class Label < Widget
 
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
-    return unless @wrap
+    return cut_lines(c, r.w, font) unless @wrap
     n = rows
     break_lines(c, r.w, font)
     # Not as many as it asked room for: the parent lays this out again with the new height.
@@ -110,7 +109,21 @@ pub class Label < Widget
     @lines = Kilim::Wrap.wrap(c, @lf_text, w, f)
   end
 
+  # The same without wrap.
+  def cut_lines(c : Canvas, w : Float32, f : Font) : Nil
+    return if w == @wrap_w && f == @wrap_font
+    @wrap_w = w
+    @wrap_font = f
+    @cut = own_lines
+    # A place as wide as the text may have lost a part of a pixel in the sums.
+    room = w + 0.5_f32
+    # Mostly it fits, and `preferred` has measured it.
+    return if @text_w >= 0 && @text_w <= room && f == @text_font
+    @cut = @cut.map { |s| Kilim::Wrap.shorten(c, s, room, f) }
+  end
+
   def rows : Int32
+    return @cut.size unless @wrap
     lines = @lines
     lines ? lines.size : 1
   end
@@ -123,6 +136,7 @@ pub class Label < Widget
   pub def drop_caches : Nil
     super
     @wrap_w = -1_f32
+    @text_w = -1_f32
   end
 
   # Where a line starts: the style's text-align (0 left, 1 centre, 2 right), never left of the bounds.
@@ -141,14 +155,20 @@ pub class Label < Widget
     bounds.x + (k == 1_u8 ? d / 2_f32 : d)
   end
 
+  def line(c : Canvas, y : Float32, s : String, f : Font) : Nil
+    x = line_x(c, s, f)
+    c.text(x, y, s, ink(c), f)
+    strike(c, x, y, s.rstrip, ink(c), f)
+  end
+
   pub def draw(c : Canvas) : Nil
     f = font
+    lh = c.line_height(f)
     lines = @lines
     unless lines
-      c.text(line_x(c, @text, f), bounds.y, @text, ink(c), f)
+      @cut.each_with_index { |s, i| line(c, bounds.y + i * lh, s, f) if c.visible?(Rect.new(bounds.x, bounds.y + i * lh, bounds.w, lh)) }
       return
     end
-    lh = c.line_height(f)
     chars = [] of Char
     @lf_text.each_char { |ch| chars << ch }
     y = bounds.y
@@ -156,7 +176,7 @@ pub class Label < Widget
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
         t = String.build { |b| (l.start...l.stop).each { |i| b << chars[i] } }
-        c.text(line_x(c, t, f), y, t, ink(c), f)
+        line(c, y, t, f)
       end
       y += lh
     end
@@ -169,6 +189,11 @@ pub class Label < Widget
   @wrap_w : Float32 = -1_f32
   # The text with every line break as "\n", which the lines are places in.
   @lf_text : String
-  # nil: one, the text as it is, or wrapped and not laid out yet.
+  # nil: without wrap, or not laid out yet.
   @lines : Array(Line)?
+  # Without wrap: the lines the text has by itself, cut to the width.
+  @cut : Array(String) = [] of String
+  # The widest one's own width, in this font; -1: not measured.
+  @text_w : Float32 = -1_f32
+  @text_font : Font = Kilim::Canvas::Font.new
 end

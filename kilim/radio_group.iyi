@@ -9,12 +9,12 @@ import kilim/canvas::{Canvas}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
-import kilim/css::{HOVER, ACTIVE, FOCUS, CHECKED, SELECTED}
+import kilim/css::{HOVER, ACTIVE, FOCUS, FOCUS_VISIBLE, CHECKED, SELECTED}
 
 # One widget for the whole group, focused as one: the arrow keys move the choice.
 # The states an option is drawn in: hover (and press), checked, focus.
 @[SafeReach("set before the first parallel task starts, then only read")]
-OPTION_STATES = [0_u8, HOVER, HOVER | ACTIVE].flat_map { |h| [h, h | CHECKED, h | FOCUS, h | CHECKED | FOCUS] }
+OPTION_STATES = [0_u8, HOVER, HOVER | ACTIVE].flat_map { |h| [0_u8, FOCUS, FOCUS | FOCUS_VISIBLE].flat_map { |f| [h | f, h | f | CHECKED] } }
 
 pub class RadioGroup < Widget
   getter options : Array(String)
@@ -93,7 +93,7 @@ pub class RadioGroup < Widget
       st |= HOVER if under
       st |= ACTIVE if under && pressed
       st |= CHECKED if i == @selected
-      st |= FOCUS if focused && mark
+      st |= focus_bits if mark
       os = part_style("option", st)
       k = part_radius(os.radius, ow / 2)
       os.faded(c) { os.paint_box(c, opt, k) }

@@ -1,0 +1,61 @@
+# What a window tells its Ui: its size, and what the system says of motion, the wheel and
+# the caret.
+
+module test/window_settings_test
+
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/event::*
+import kilim/label::{Label}
+import kilim/scroll::{Scroll}
+import kilim/theme::{WHEEL_STEP}
+import kilim/timers::{Pacer}
+import kilim/ui::{Ui}
+import kilim/widget::*
+import kilim/testing::*
+
+def main : Int32
+  # test_on_resize
+  col = Box.new(Axis::Column)
+  80.times { |i| col.add(Button.new(i.to_s)) }
+  scroll = Scroll.new(col)
+  ui = Ui.new(scroll, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(400_f32, 300_f32)
+  told = [] of Tuple(Int32, Int32)
+  ui.on_resize = ->(w : Int32, h : Int32) { told << {w, h}; nil }
+  ui.resize(400_f32, 300_f32)
+  expect told.empty?, "the same size is no news"
+  ui.resize(533.6_f32, 300_f32)
+  expect_eq({told, ui.size}, {[{534, 300}], {534, 300}}, "a new one is told, in whole units")
+
+  # test_wheel_lines
+  ui.frame
+  turn = ->(dy : Float32) { was = scroll.offset; ui.dispatch Wheel.new(9_f32, 9_f32, dy); scroll.offset - was }
+  expect_eq turn.call(-1_f32), WHEEL_STEP, "three lines a notch, as before"
+  ui.wheel_lines = 6_f32
+  expect_eq turn.call(-1_f32), 2 * WHEEL_STEP, "twice as many, twice as far"
+  ui.wheel_lines = -1_f32
+  expect_eq turn.call(-1_f32), 260_f32, "a page a notch"
+  ui.wheel_lines = 0_f32
+  expect_eq turn.call(-1_f32), 0_f32, "not at all"
+
+  # test_less_motion
+  ui.system_animations = false
+  expect !ui.animations, "as the system says"
+  ui.system_animations = true
+  expect ui.animations, "and again"
+  ui.animations = true
+  ui.system_animations = false
+  expect ui.animations, "but the app's own word goes first"
+
+  # test_caret
+  p = Pacer.new
+  p.blink_ms = 200
+  expect_eq p.wait_ms(0_i64, true), 200, "it blinks as fast as the system says"
+  p.blink_ms = 0
+  expect p.wait_ms(300_i64, true) == -1 && !p.blink?(9000_i64, true, true), "or not at all"
+  puts "window_settings_test OK"
+  0
+end
+
+exit main

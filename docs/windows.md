@@ -37,9 +37,42 @@ end
 
 The block returns `true` to let the window close and `false` to keep it. It is
 asked for the close button, Alt+F4, Cmd+Q and a window manager's close, but not
-for `win.close`, when the user signs out, or for Quit in the macOS Dock.
+for `win.close`, when the user signs out, or for Quit in the macOS Dock. For those there is
+`on_end`, the last moment to save. It cannot keep the program running, so ask nothing there:
+
+```iyi
+win.on_end { save_draft }
+```
+
+On Linux it runs for SIGTERM, which a session sends as it ends.
 
 To hide the window instead of closing it: `win.on_close { win.hide; false }`.
+
+## Size and place
+
+```iyi
+win.size                    # {800, 600}: the inside, in logical units
+win.position                # {120, 90}: the top left corner on the desktop
+win.resize(1000, 700)
+win.move(40, 40)
+win.maximize
+win.maximized?
+win.fullscreen = true       # false brings the window back as it was
+win.fullscreen?
+win.on_resize { |w, h| sidebar.visible = w > 700 }
+```
+
+An app that opens where it was closed keeps `position`, `size` and `maximized?`, and gives
+them back in this order: `move`, `resize`, `maximize`. Keep the first two only while
+`maximized?` and `fullscreen?` are false.
+
+`position` and `move` count in the system's own units, which are the same on every screen:
+pixels on Windows and Linux, points on macOS. On Windows a `move` to a screen that is gone
+does nothing. `resize` and `move` do nothing either while the window is maximized or full
+screen. `maximize` shows a hidden window.
+
+On Linux the window manager decides: what was asked for is there only once it has answered,
+some steps of the loop later, and Wayland's stand-in for X11 may not say or change the place.
 
 ## Keyboard shortcuts
 

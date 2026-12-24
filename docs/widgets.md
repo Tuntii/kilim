@@ -49,11 +49,11 @@ note = Kilim.label("A long paragraph that wraps to the width it is given.", wrap
 title.text = "Inbox (3)"
 ```
 
-`text =` changes the text. A line break in it (`"\n"`) starts a new line. With
-`wrap: true` its lines also break at spaces to fit its width, and it grows to as
-many lines as that takes; give it its width (a column, or `fill` in a row).
-`size` and `bold` set its font, and `font =` changes it later: see
-[Text and fonts](text.md#fonts).
+`text =` changes the text. A line break in it (`"\n"`) starts a new line, and a line that
+is wider than its place ends in "…". With `wrap: true` the lines break at spaces instead
+to fit the width, and it grows to as many lines as that takes; give it its width (a
+column, or `fill` in a row). `size` and `bold` set its font, and `font =` changes it
+later: see [Text and fonts](text.md#fonts).
 
 ```iyi
 hint = Kilim.label("Saved two minutes ago", muted: true)
@@ -104,8 +104,12 @@ done = Kilim.checkbox("Water the plants", on_change: ->(on : Bool) { mark(on); n
 done.checked = true   # does not call on_change
 ```
 
-A checked item is drawn struck through. Space toggles it; a held key does not
-toggle it again and again.
+Space toggles it; a held key does not toggle it again and again. For a list of tasks, a
+stylesheet can strike a checked one through:
+
+```css
+checkbox:checked { text-decoration: line-through }
+```
 
 ## Textbox and text area
 
@@ -266,7 +270,9 @@ scroller = Kilim.scroll(list)
 Rows have a title, an optional detail line and a `key` (your id). Header rows
 group the others and cannot be selected. Up, Down, PageUp, PageDown, Home and End
 move the selection; long text ends in an ellipsis; the row under the pointer is marked
-in the palette's `row_hover`.
+in the palette's `row_hover`. Typed letters go to the next row that starts with them, as in
+the systems' own lists: "tü" to Türkiye, and the same letter again to the next one. A
+shortcut of a single letter goes before that. A dropdown does it too, open or closed.
 
 `on_open: ->(i : Int32) { ... }` runs for a double click on a row and for Enter with one
 selected, as for opening a file. `on_select` has run for the first of the two clicks.
@@ -317,6 +323,17 @@ else with the address:
 Kilim.markdown(text, on_link: ->(url : String) { open_in_app(url); nil })
 ```
 
+A link's text can name another address than the one it opens. Show where it leads, in a
+status bar say, for texts that others wrote:
+
+```iyi
+status = Kilim.label("")
+Kilim.markdown(text, on_over: ->(url : String?) { status.text = url || ""; nil })
+```
+
+`on_over` gets the address of the link under the pointer, or the one the arrow keys are
+on, and nil when there is none any more.
+
 With the focus on the text, the arrow keys go from link to link and Enter opens
 the one they are on. Your own code can open an address with `win.ui.open_url(url)`,
 which also refuses anything but `http` and `https`.
@@ -355,6 +372,9 @@ A click on a tab shows its page; with the focus on the tab bar, Left and Right
 switch, Home and End go to the first and last. Only the page in view is in the
 widget tree, so a field on a hidden page loses the focus and costs nothing to
 lay out. Tabs fill the space they are given, like a scroll.
+
+Titles that do not fit scroll: the selected one comes into view by itself, the wheel over
+the titles moves them, and so do the arrows at the ends that have more.
 
 `add(title, page)`, `insert(i, title, page)`, `remove(i)` and `rename(i, title)` change
 the pages later. The page in view stays; when it is the one removed, the next one comes.

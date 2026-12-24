@@ -30,7 +30,7 @@ def main : Int32
   expect_eq drawn(Label.new("abcd"), "label { }"), ["text 0.0,0.0,abcd"], "left by default"
   expect_eq drawn(Label.new("abcd"), "label { text-align: center }"), ["text 84.0,0.0,abcd"], "centre"
   expect_eq drawn(Label.new("abcd"), "label { text-align: right }"), ["text 168.0,0.0,abcd"], "right"
-  expect_eq drawn(Label.new("abcd"), "label { text-align: center }", 20_f32), ["text 0.0,0.0,abcd"], "never left of the bounds"
+  expect_eq drawn(Label.new("abcd"), "label { text-align: center }", 20_f32), ["text 2.0,0.0,a…"], "cut to its place first"
 
   # Each wrapped line by its own width.
   expect_eq drawn(Label.new("ab\ncdef", nil, true), "label { text-align: right }"), ["text 184.0,0.0,ab", "text 168.0,16.0,cdef"], "wrapped right"

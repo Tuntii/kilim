@@ -123,6 +123,8 @@ pub class WinWindow
     @turning = false
     @file_replies = nil
     @file_dialog = nil
+    @before_full = nil.as(LibWin::WindowPlacement?)
+    @full_style = 0_i64
     @high_surrogate = 0_u16
     @hook = nil
     @cursors = CURSOR_IDS.map { |id| LibWin.LoadCursorW(null, id) }
@@ -183,14 +185,117 @@ pub class WinWindow
     @canvas.set_density(d)
     LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
     LibWin.ShowWindow(@handle, SW_SHOWNORMAL) if show
+    read_settings
     relayout
   end
 
   # Shows the window (restored if it was minimized). Its first frame is drawn from the
   # WM_PAINT this sends.
   pub def show : Nil
-    # SW_SHOW, or SW_RESTORE for a minimized one. SW_SHOWNORMAL makes a maximized window small.
-    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? 5 : 9)
+    # SW_SHOWNORMAL would make a maximized window small.
+    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? SW_SHOW : SW_RESTORE)
+  end
+
+  # The size of what is inside the frame, in logical units, as Kilim.window takes it.
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  # Runs with the new width and height when the size has changed, whoever changed it.
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  # Where the window's top left corner is on the desktop, in the system's own units: pixels
+  # here. (Logical units differ from one screen to the next.)
+  pub def position : Tuple(Int32, Int32)
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(@handle, pointerof(r))
+    {r.left, r.top}
+  end
+
+  # A new size, as `size` has it. Not while it is maximized, minimized or full screen.
+  pub def resize(width : Int32, height : Int32) : Nil
+    return unless free?
+    r = LibWin::RectI.new
+    r.right = (width * density).round.to_i
+    r.bottom = (height * density).round.to_i
+    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE).unsafe_to_u32
+    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, @transparent ? WS_EX_LAYERED : 0_u32, LibWin.GetDpiForWindow(@handle))
+    LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  end
+
+  # To x, y, as `position` has them; not where no screen is (any more), nor while it is
+  # maximized, minimized or full screen.
+  pub def move(x : Int32, y : Int32) : Nil
+    return unless free?
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(@handle, pointerof(r))
+    r.right += x - r.left
+    r.bottom += y - r.top
+    r.left = x
+    r.top = y
+    return if LibWin.MonitorFromRect(pointerof(r), 0_u32).address == 0
+    LibWin.SetWindowPos(@handle, null, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+  end
+
+  def free? : Bool
+    !maximized? && !fullscreen? && LibWin.IsIconic(@handle) == 0
+  end
+
+  # As large as the screen has room for, as the button in the title bar does it. Shows a
+  # hidden window.
+  pub def maximize : Nil
+    LibWin.ShowWindow(@handle, SW_MAXIMIZE) unless fullscreen?
+  end
+
+  pub def maximized? : Bool
+    LibWin.IsZoomed(@handle) != 0
+  end
+
+  pub def fullscreen? : Bool
+    !@before_full.nil?
+  end
+
+  # The whole screen, without a frame; false brings the window back as it was.
+  pub def fullscreen=(on : Bool) : Nil
+    return if on == fullscreen?
+    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE)
+    if back = @before_full
+      p = back
+      @before_full = nil
+      # Shown or hidden as it is now.
+      LibWin.SetWindowLongPtrW(@handle, GWL_STYLE, (@full_style & ~WS_VISIBLE) | (style & WS_VISIBLE))
+      p.show_cmd = SW_HIDE.to_u32 unless visible?
+      LibWin.SetWindowPlacement(@handle, pointerof(p))
+      LibWin.SetWindowPos(@handle, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    else
+      now = LibWin::WindowPlacement.new
+      now.length = sizeof(LibWin::WindowPlacement).to_u32
+      LibWin.GetWindowPlacement(@handle, pointerof(now))
+      m = LibWin::MonitorInfo.new
+      m.cb_size = sizeof(LibWin::MonitorInfo).to_u32
+      # 2: the nearest one.
+      return if LibWin.GetMonitorInfoW(LibWin.MonitorFromWindow(@handle, 2_u32), pointerof(m)) == 0
+      @before_full = now
+      @full_style = style
+      LibWin.SetWindowLongPtrW(@handle, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW.to_i64)
+      r = m.monitor
+      LibWin.SetWindowPos(@handle, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_FRAMECHANGED)
+    end
+  end
+
+  # What the user has set for motion, the wheel and the caret.
+  def read_settings : Nil
+    on = 1_i32
+    LibWin.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0_u32, pointerof(on).as(Void*), 0_u32)
+    @ui.system_animations = on != 0
+    lines = 3_u32
+    LibWin.SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0_u32, pointerof(lines).as(Void*), 0_u32)
+    # WHEEL_PAGESCROLL is the largest UInt32.
+    @ui.wheel_lines = lines == INFINITE ? -1_f32 : lines.to_f32
+    ms = LibWin.GetCaretBlinkTime
+    @pacer.blink_ms = ms == INFINITE ? 0 : ms == 0 ? BLINK_MS : ms.to_i32
   end
 
   # Hides the window; it keeps running. Nothing is drawn while it is hidden.
@@ -382,6 +487,18 @@ pub class WinWindow
     @on_close = fn
   end
 
+  # Runs when the user signs out or the computer shuts down: the last moment to save. The
+  # program ends right after it.
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+  end
+
+  def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
   def may_close? : Bool
     ask = @on_close
     ask ? ask.call : true
@@ -493,7 +610,12 @@ pub class WinWindow
       return 0_i64
     when WM_SETFOCUS, WM_KILLFOCUS
       @ui.active = msg == WM_SETFOCUS
+    when WM_ENDSESSION
+      # 0: something else kept the session open.
+      ending if wp != 0
+      return 0_i64
     when WM_SETTINGCHANGE
+      read_settings
       if w = @dark_watch
         w.now(system_dark?)
       end

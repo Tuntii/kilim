@@ -78,6 +78,8 @@ end
 # its own cadence. Backend-free; the windows only supply the clock and the wait call.
 pub class Pacer
   getter timers : Timers
+  # How long the caret is on, and off; 0: it does not blink.
+  property blink_ms : Int32 = BLINK_MS
 
   def initialize
     @timers = Timers.new
@@ -89,8 +91,8 @@ pub class Pacer
   # it) or the next timer, whichever is first; -1 for no limit.
   pub def wait_ms(now_ms : Int64, text : Bool) : Int32
     wait = -1
-    if text
-      @blink_at = now_ms + BLINK_MS if @blink_at < 0_i64
+    if text && @blink_ms > 0
+      @blink_at = now_ms + @blink_ms if @blink_at < 0_i64
       wait = (@blink_at > now_ms ? @blink_at - now_ms : 0_i64).to_i
     else
       @blink_at = -1_i64
@@ -107,13 +109,13 @@ pub class Pacer
   # needed and stays for existing callers.
   pub def blink?(now_ms : Int64, text : Bool, idle : Bool) : Bool
     return false unless text && @blink_at >= 0_i64 && now_ms >= @blink_at
-    @blink_at = now_ms + BLINK_MS
+    @blink_at = now_ms + @blink_ms
     true
   end
 
   # A key or typed text: the caret stays on for a full interval before it blinks again.
   pub def restart_blink(now_ms : Int64) : Nil
-    @blink_at = now_ms + BLINK_MS if @blink_at >= 0_i64
+    @blink_at = now_ms + @blink_ms if @blink_at >= 0_i64
   end
 
   @timers : Timers

@@ -12,7 +12,7 @@ import kilim/window::{Window}
 import kilim/event::*
 import kilim/canvas::{Color}
 import kilim/theme::{PADDING, SELECTION}
-import examples/todo_app::{TodoApp}
+import examples/todo_app::{TodoApp, TODO_STYLE}
 
 # Same colour, within 2 per channel (colour conversion may round).
 def near?(p : UInt32, c : Color) : Bool
@@ -116,6 +116,7 @@ def main : Int32
   app = TodoApp.new
   win = Kilim.window("kilim todo", 480, 420, app.root)
   app.ui = win.ui
+  win.stylesheet = Kilim.css(TODO_STYLE)
   if bmp = ENV["KILIM_SELFTEST"]?
     selftest(win, app, bmp)
   else

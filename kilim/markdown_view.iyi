@@ -92,6 +92,9 @@ pub abstract class MarkdownView < Widget
   # Gets the address of a link the user opens; nil: the system's browser does. Only http
   # and https addresses are links.
   property on_link : (String -> Nil)? = nil
+  # Gets the address of the link under the pointer, or else of the one the keys are on; nil
+  # when there is none any more.
+  property on_over : (String? -> Nil)? = nil
 
   pub def self.new(text : String = "", on_link : (String -> Nil)? = nil) : MarkdownView forall T
     MarkdownViewBody(Nil).new(text, on_link)
@@ -107,7 +110,7 @@ end
 
 MARKDOWN_RULES = <<-CSS
   markdown { padding: 8; gap: 12; min-width: 120; cursor: text; radius: var(--radius); }
-  markdown:focus { border-color: var(--focus-ring); }
+  markdown:focus-visible { border-color: var(--focus-ring); }
   /* A heading's padding is more space above it. */
   markdown::h1 { font-size: calc(widget(font-size) * 1.6); font-weight: bold; padding: 8 0 0 0; }
   markdown::h2 { font-size: calc(widget(font-size) * 1.3); font-weight: bold; padding: 6 0 0 0; }
@@ -142,8 +145,29 @@ class MarkdownViewBody(T) < MarkdownView
     @link = -1
     @hover = -1
     @press = -1
+    over
     forget
     invalidate
+  end
+
+  pub def hovered=(v : Bool) : Nil
+    super
+    over
+  end
+
+  pub def focused=(v : Bool) : Nil
+    super
+    over
+  end
+
+  # Tells the app which link it is about now, if that is another one.
+  def over : Nil
+    k = hovered && @hover >= 0 ? @hover : focused ? @link : -1
+    return if k == @told
+    @told = k
+    if f = @on_over
+      f.call(k < 0 ? nil : @doc.links[k])
+    end
   end
 
   pub def selected_text : String
@@ -766,6 +790,7 @@ class MarkdownViewBody(T) < MarkdownView
         break
       end
     end
+    over
     invalidate
     true
   end
@@ -783,6 +808,7 @@ class MarkdownViewBody(T) < MarkdownView
     k = link_at(x, y)
     return false if k == @hover
     @hover = k
+    over
     true
   end
 
@@ -801,6 +827,7 @@ class MarkdownViewBody(T) < MarkdownView
       return false unless e.button.left?
       @press = link_at(e.x, e.y)
       @link = -1
+      over
       if e.clicks >= 2
         select_word(index_at(c, e.x, e.y, under: true), e.y)
       else
@@ -853,6 +880,8 @@ class MarkdownViewBody(T) < MarkdownView
 
   @text : String
   @doc : Document
+  # The link the app was told of last.
+  @told : Int32 = -1
   @canvas : Canvas? = nil
   # Numbered lists that go past 9, by Nest#id: their largest number.
   @widest : Hash(Int32, Int32) = {} of Int32 => Int32

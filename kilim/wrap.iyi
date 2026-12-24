@@ -55,6 +55,15 @@ pub def wrap(c : Canvas, text : String, width : Float32, font : Font = Font.new)
   lines
 end
 
+# s cut with a trailing "…" so that it fits width; unchanged if it already fits.
+pub def shorten(c : Canvas, s : String, width : Float32, font : Font = Font.new) : String
+  return s if c.measure(s, font).w <= width
+  chars = [] of Char
+  s.each_char { |ch| chars << ch }
+  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…", font).w <= width }
+  chars_between(chars, 0, n) + "…"
+end
+
 # Of a longer word only this many characters are measured at first: hardly a line is wider,
 # and a text without spaces is one word of thousands.
 LONG = 256

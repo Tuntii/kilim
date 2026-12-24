@@ -8,11 +8,12 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
-import kilim/graphemes::{last_fit, chars_between}
+import kilim/wrap
 import kilim/widget::*
 import kilim/scroll::{Scroll}
 import kilim/theme::*
-import kilim/css::{HOVER, FOCUS, SELECTED}
+import kilim/type_ahead::{TypeAhead}
+import kilim/css::{HOVER, FOCUS, FOCUS_VISIBLE, SELECTED}
 import kilim/style::{Insets}
 
 pub struct ListRow
@@ -28,16 +29,13 @@ end
 
 # s cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def ellipsize(c : Canvas, s : String, width : Float32) : String
-  return s if c.measure(s).w <= width
-  chars = [] of Char
-  s.each_char { |ch| chars << ch }
-  n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…").w <= width }
-  chars_between(chars, 0, n) + "…"
+  Kilim::Wrap.shorten(c, s, width)
 end
 
 # The states a row is drawn in.
 @[SafeReach("set before the first parallel task starts, then only read")]
-ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER]
+ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SELECTED | FOCUS | HOVER,
+              SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | FOCUS | FOCUS_VISIBLE | HOVER]
 
 pub class ListView < Widget
   # The array `rows=` got, not a copy. After a change to it in place call `invalidate`.
@@ -62,6 +60,10 @@ pub class ListView < Widget
   end
 
   pub def focusable? : Bool
+    true
+  end
+
+  pub def wants_letters? : Bool
     true
   end
 
@@ -306,7 +308,7 @@ pub class ListView < Widget
     st = 0_u8
     st |= SELECTED if on
     st |= HOVER if hover_row == i
-    st |= FOCUS if on && focused
+    st |= focus_bits if on
     rs = part_style("row", st)
     rs.faded(c) do
       rs.paint_box(c, rr, rs.radius)
@@ -343,6 +345,9 @@ pub class ListView < Widget
           choose(i)
         end
       end
+      true
+    when TextInput
+      go(@typed.find(e.text, ui.now_ms, @selected || -1, @rows.size) { |i| @rows[i].header ? nil : @rows[i].title })
       true
     when KeyDown
       return false if @rows.empty?
@@ -418,6 +423,7 @@ pub class ListView < Widget
     end
   end
 
+  @typed : TypeAhead = Kilim::TypeAhead::TypeAhead.new
   @tops : Array(Float32) = [0_f32]
   @lh : Float32 = 0_f32
   # What row heights were measured with: row and header padding, row and header minimums.

@@ -11,6 +11,9 @@ import kilim/checkbox::{Checkbox}
 import kilim/textbox::{Textbox}
 import kilim/scroll::{Scroll}
 
+# For the window's stylesheet: a task that is done is struck through.
+pub TODO_STYLE = "checkbox:checked { text-decoration: line-through }"
+
 # The Delete button's closure only learns its own row after the row is built.
 class Slot
   property row : Widget? = nil
