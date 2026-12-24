@@ -356,18 +356,30 @@ pub class Path
   end
 end
 
-# How much of each pixel of a w x h grid the polygons (x, y pairs, in pixels)
-# cover, 0 to 1, row by row: nonzero winding, or even-odd. Exact across a
-# row, SUB samples down it.
-pub def coverage(polys : Array(Array(Float32)), w : Int32, h : Int32, even_odd : Bool) : Array(Float32)
-  cov = Array(Float32).new(Math.max(w, 0) * Math.max(h, 0), 0_f32)
-  return cov if w <= 0 || h <= 0
-  # Edges as {x at y0, y0, y1, dx/dy, direction}; flat ones cross no row.
-  ex = [] of Float32
-  ey0 = [] of Float32
-  ey1 = [] of Float32
-  slope = [] of Float32
-  dir = [] of Int32
+# An edge of a polygon, from its top down. It crosses the rows of samples from first on,
+# until before last.
+struct Edge
+  getter x : Float32
+  getter y : Float32
+  getter slope : Float32
+  # 1 where the polygon goes down, -1 where it goes up.
+  getter dir : Int32
+  getter first : Int32
+  getter last : Int32
+
+  def initialize(@x : Float32, @y : Float32, @slope : Float32, @dir : Int32, @first : Int32, @last : Int32)
+  end
+
+  # Where it crosses a row of samples.
+  def at(row : Int32) : Float32
+    @x + ((row.to_f32 + 0.5_f32) / SUB.to_f32 - @y) * @slope
+  end
+end
+
+# The edges of the polygons that cross rows of samples, sorted by the first row they cross
+# and, in one row, from left to right.
+def sorted_edges(polys : Array(Array(Float32)), rows : Int32) : Array(Edge)
+  edges = [] of Edge
   polys.each do |pts|
     n = pts.size // 2
     n.times do |k|
@@ -377,61 +389,87 @@ pub def coverage(polys : Array(Array(Float32)), w : Int32, h : Int32, even_odd :
       x1 = pts[2 * j]
       y1 = pts[2 * j + 1]
       next if y0 == y1 || !(x0.finite? && y0.finite? && x1.finite? && y1.finite?)
-      if y0 < y1
-        ex << x0
-        ey0 << y0
-        ey1 << y1
-        dir << 1
-      else
-        ex << x1
-        ey0 << y1
-        ey1 << y0
-        dir << -1
+      slope = (x1 - x0) / (y1 - y0)
+      dir = 1
+      if y0 > y1
+        x0, y0, y1 = x1, y1, y0
+        dir = -1
       end
-      slope << (x1 - x0) / (y1 - y0)
+      first = (y0 * SUB - 0.5_f32).ceil.clamp(0_f32, rows.to_f32).to_i
+      last = (y1 * SUB - 0.5_f32).ceil.clamp(0_f32, rows.to_f32).to_i
+      edges << Edge.new(x0, y0, slope, dir, first, last) if first < last
     end
   end
+  edges.sort_in_place { |a, b| a.first == b.first ? (b.at(b.first) < a.at(a.first) ? 1 : 0) : a.first - b.first }
+end
+
+# How much of each pixel of a w x h grid the polygons (x, y pairs, in pixels)
+# cover, 0 to 1, row by row: nonzero winding, or even-odd. Exact across a
+# row, SUB samples down it.
+pub def coverage(polys : Array(Array(Float32)), w : Int32, h : Int32, even_odd : Bool) : Array(Float32)
+  cov = Array(Float32).new(Math.max(w, 0) * Math.max(h, 0), 0_f32)
+  return cov if w <= 0 || h <= 0
+  edges = sorted_edges(polys, h * SUB)
+  # The n edges that cross a row of samples, from left to right, and where. Each row begins
+  # with the order of the one above it, in which little changes: a chart's line of thousands
+  # of points crosses a row hundreds of times, too often to sort them anew.
+  live = [] of Edge
   xs = [] of Float32
-  ds = [] of Int32
-  row = [] of Int32
+  n = 0
+  nxt = 0
+  row = 0
   weight = 1_f32 / SUB.to_f32
-  h.times do |y|
-    row.clear
-    fy = y.to_f32
-    ey0.size.times { |e| row << e if ey0[e] < fy + 1 && ey1[e] > fy }
-    next if row.empty?
-    SUB.times do |s|
-      sy = y.to_f32 + (s.to_f32 + 0.5_f32) / SUB.to_f32
-      xs.clear
-      ds.clear
-      row.each do |e|
-        next unless sy >= ey0[e] && sy < ey1[e]
-        x = ex[e] + (sy - ey0[e]) * slope[e]
-        # Sorted as they come in: a row crosses few edges.
-        k = xs.size
-        xs << x
-        ds << dir[e]
-        while k > 0 && xs[k - 1] > x
-          xs[k] = xs[k - 1]
-          ds[k] = ds[k - 1]
-          k -= 1
-        end
-        xs[k] = x
-        ds[k] = dir[e]
+  while n > 0 || nxt < edges.size
+    was = n
+    n = 0
+    was.times do |i|
+      e = live[i]
+      next if e.last <= row
+      x = e.at(row)
+      k = n
+      while k > 0 && xs[k - 1] > x
+        xs[k] = xs[k - 1]
+        live[k] = live[k - 1]
+        k -= 1
       end
-      wnd = 0
-      start = 0_f32
-      xs.size.times do |k|
-        was = even_odd ? wnd.odd? : wnd != 0
-        wnd += ds[k]
-        now = even_odd ? wnd.odd? : wnd != 0
-        if now && !was
-          start = xs[k]
-        elsif was && !now
-          span(cov, y * w, w, start, xs[k], weight)
-        end
-      end
+      xs[k] = x
+      live[k] = e unless k == i
+      n += 1
     end
+    # Those that begin here are in order as well: merged in, the last one first.
+    from = nxt
+    while nxt < edges.size && edges[nxt].first == row
+      nxt += 1
+    end
+    i = n - 1
+    n += nxt - from
+    while xs.size < n
+      xs << 0_f32
+      live << edges[from]
+    end
+    k = n - 1
+    j = nxt - 1
+    while j >= from
+      x = edges[j].at(row)
+      while i >= 0 && xs[i] > x
+        xs[k] = xs[i]
+        live[k] = live[i]
+        i -= 1
+        k -= 1
+      end
+      xs[k] = x
+      live[k] = edges[j]
+      k -= 1
+      j -= 1
+    end
+    wnd = 0
+    start = 0_f32
+    n.times do |m|
+      start = xs[m] if wnd == 0
+      wnd = even_odd ? 1 - wnd : wnd + live[m].dir
+      span(cov, row // SUB * w, w, start, xs[m], weight) if wnd == 0
+    end
+    row += 1
   end
   cov.map { |v| v > 1 ? 1_f32 : v }
 end

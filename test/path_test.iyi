@@ -4,6 +4,7 @@
 module test/path_test
 
 import std/math::{Math}
+import std/time::{Time}
 import kilim/canvas::{Color}
 import kilim/geom::{Rect}
 import kilim/path::{Path, LineCap, coverage}
@@ -31,6 +32,47 @@ def square(p : Path, x : Float32, y : Float32, s : Float32, ccw : Bool = false) 
     p.line_to(x, y + s)
   end
   p.close
+end
+
+# What coverage answers, found the plain way: each row of samples against every edge.
+def plainly(polys : Array(Array(Float32)), w : Int32, h : Int32, even_odd : Bool) : Array(Float32)
+  cov = Array(Float32).new(w * h, 0_f32)
+  (h * 16).times do |row|
+    y = (row.to_f32 + 0.5_f32) / 16_f32
+    hits = [] of Tuple(Float32, Int32)
+    polys.each do |p|
+      n = p.size // 2
+      n.times do |k|
+        j = (k + 1) % n
+        x0 = p[2 * k]
+        y0 = p[2 * k + 1]
+        y1 = p[2 * j + 1]
+        next if (y0 <= y) == (y1 <= y)
+        hits << {x0 + (y - y0) * ((p[2 * j] - x0) / (y1 - y0)), y0 < y1 ? 1 : -1}
+      end
+    end
+    hits.sort_in_place_by { |hit| hit[0] }
+    wnd = 0
+    (hits.size - 1).times do |i|
+      wnd += hits[i][1]
+      next unless even_odd ? i.even? : wnd != 0
+      w.times do |x|
+        part = Math.min(hits[i + 1][0], x.to_f32 + 1) - Math.max(hits[i][0], x.to_f32)
+        cov[row // 16 * w + x] += part / 16_f32 if part > 0
+      end
+    end
+  end
+  cov
+end
+
+class Rng
+  def initialize(@v : UInt32)
+  end
+
+  def below(n : Int32) : Int32
+    @v = @v &* 1664525_u32 &+ 1013904223_u32
+    ((@v >> 8) % n.to_u32).to_i
+  end
 end
 
 def main : Nil
@@ -94,6 +136,28 @@ def main : Nil
   expect joined.all? { |v| v <= 1.0001 }, "no pixel more than full"
   expect line.stroke_polygons(1_f32, 0_f32, LineCap::Round).empty?, "a width of 0 strokes nothing"
 
+  # test_many_shapes: lines that cross, begin and end anywhere, inside the picture and out.
+  rng = Rng.new(5_u32)
+  300.times do |i|
+    w = 1 + rng.below(24)
+    h = 1 + rng.below(24)
+    p = Path.new
+    (1 + rng.below(3)).times do
+      (2 + rng.below(7)).times do |k|
+        # In 32nds of a pixel: some edges begin or end right on a row of samples.
+        x = (rng.below((w + 16) * 32) - 256).to_f32 / 32
+        y = (rng.below((h + 16) * 32) - 256).to_f32 / 32
+        k == 0 ? p.move_to(x, y) : p.line_to(x, y)
+      end
+    end
+    polys = i.odd? ? p.fill_polygons(1_f32) : p.stroke_polygons(1_f32, 0.5_f32 + rng.below(4))
+    even_odd = i % 4 == 1
+    want = plainly(polys, w, h, even_odd)
+    got = coverage(polys, w, h, even_odd)
+    off = (0...w * h).to_a.find { |k| (got[k] - want[k]).abs > 0.001 }
+    expect off.nil?, "shape #{i}: pixel #{off} of #{w} x #{h} is #{off ? got[off] : 0}, not #{off ? want[off] : 0}"
+  end
+
   # test_canvas
   canvas = RecordCanvas.new
   icon = square(Path.new, 0_f32, 0_f32, 4_f32)
@@ -125,6 +189,15 @@ def main : Nil
     canvas.stroke_path(Path.new.move_to(5, 5).line_to(9, 5), 1_f32, red)
     expect_eq kept, canvas.calls, "an arc to #{a} is left out"
   end
+
+  # test_chart: a line of many points crosses each row hundreds of times, from right to left
+  # as the lower edge of a band has it.
+  p = Path.new
+  2000.times { |k| p.line_to(400 - k.to_f32 / 5, rng.below(100).to_f32) }
+  t0 = Time.monotonic
+  canvas.stroke_path(p, 2_f32, red)
+  took = (Time.monotonic - t0).total_milliseconds
+  expect took < 4000, "a line of 2000 points took #{took.round.to_i} ms"
   puts "path_test: ok"
 end
 
