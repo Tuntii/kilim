@@ -11,6 +11,7 @@ import kilim/canvas::{Color, Palette}
 import kilim/css::*
 import kilim/style::{Style, Insets, Cursor}
 import kilim/corners::{Corners, SideColors}
+import kilim/gradient::{Gradient}
 import kilim/widget::{Widget}
 
 # A rule and which sheet it came from (0 the default sheet, 1 the app's).
@@ -412,7 +413,7 @@ pub class Styler
           s.gradient = g
           s.background = g.stops[0].color
         end
-      elsif (ve = v[0]).is_a?(VarExpr) && (g = @vars.gradient(ve.name))
+      elsif (ve = v[0]).is_a?(VarExpr) && (g = @vars.value(ve.name)).is_a?(Gradient)
         s.gradient = g
         s.background = g.stops[0].color
       elsif c = v[0].color(@vars)
@@ -613,39 +614,30 @@ pub class Styler
      "on-accent" => p.on_accent, "button-bg" => p.button_bg, "button-hover" => p.button_hover,
      "button-pressed" => p.button_pressed, "focus-ring" => p.focus_ring, "scrollbar" => p.scrollbar,
      "popup-bg" => p.popup_bg, "row-selected" => p.row_selected, "row-hover" => p.row_hover,
-     "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set_color(k, c) }
-    v.set_num("radius", p.radius)
+     "selection" => p.selection, "scrim" => p.scrim}.each { |k, c| v.set(k, c) }
+    v.set("radius", p.radius)
     # What a tree's top widget inherits: the palette's text colours.
     top = Style.new
     top.color = p.fg
     top.muted = p.muted
     top.accent = p.accent
     @top = top
-    # The app's variables first, so the default sheet's derived ones (--accent-hover,
-    # --pill, ...) follow an app that sets --accent or --radius; then the app's again,
-    # so its own can build on the derived ones.
+    # All are declared before any is worked out, so the default sheet's derived ones
+    # (--accent-hover, --pill, ...) follow an app that sets --accent or --radius, and the
+    # app's can build on the derived ones.
+    declare(v, @base_sheet)
     if a = @app
-      define(v, a)
+      declare(v, a)
     end
-    define(v, @base_sheet)
-    if a = @app
-      define(v, a)
-    end
+    v.settle
     @vars = v
   end
 
-  def define(v : Vars, s : Stylesheet) : Nil
+  # The sheet's variables that fit the palette, over the ones before.
+  def declare(v : Vars, s : Stylesheet) : Nil
     s.vars.each do |d|
       next if (d.scheme == 1_u8 && @palette.dark) || (d.scheme == 2_u8 && !@palette.dark)
-      if (ge = d.value).is_a?(GradientExpr)
-        if g = ge.gradient(v)
-          v.set_gradient(d.name, g)
-        end
-      elsif c = d.value.color(v)
-        v.set_color(d.name, c)
-      elsif n = d.value.number(v)
-        v.set_num(d.name, n)
-      end
+      v.declare(d.name, d.value)
     end
   end
 

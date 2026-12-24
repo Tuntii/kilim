@@ -35,40 +35,62 @@ pub class StyleError
   end
 end
 
-# The variables a value is resolved against: numbers and colours by name (without "--").
+# What a variable can hold.
+pub alias VarValue = Float32 | Color | Gradient
+
+# A variable: its value, or a declaration not worked out yet over what it was before.
+class Var
+  getter value : VarValue?
+  getter expr : Expr?
+  getter below : Var?
+
+  def initialize(@value : VarValue?, @expr : Expr? = nil, @below : Var? = nil)
+  end
+end
+
+# The variables a value is resolved against, by name (without "--").
 pub class Vars
-  def initialize(@nums : Hash(String, Float32) = {} of String => Float32, @colors : Hash(String, Color) = {} of String => Color)
+  def initialize
   end
 
-  pub def num(name : String) : Float32?
-    @nums[name]?
+  def initialize(nums : Hash(String, Float32), colors : Hash(String, Color))
+    nums.each { |k, n| set(k, n) }
+    colors.each { |k, c| set(k, c) }
   end
 
-  pub def color(name : String) : Color?
-    @colors[name]?
+  pub def set(name : String, v : VarValue) : Nil
+    @vars[name] = Var.new(v)
   end
 
-  # A variable that holds a gradient (background takes it).
-  pub def gradient(name : String) : Gradient?
-    @gradients[name]?
+  # A declaration over what the name is so far. It is worked out when the name is first
+  # asked for, so it can use names declared later.
+  pub def declare(name : String, value : Expr) : Nil
+    @vars[name] = Var.new(nil, value, @vars[name]?)
   end
 
-  pub def set_num(name : String, v : Float32) : Nil
-    @colors.delete(name)
-    @gradients.delete(name)
-    @nums[name] = v
+  # What a name holds, nil for nothing: its last declaration, or the one below when that
+  # does not work out. Each is taken off before it is worked out: a name in its own value is
+  # then the one below, and names that go round in a circle come to an end.
+  # depth: how deep in other values the name was asked for.
+  pub def value(name : String, depth : Int32 = 0) : VarValue?
+    while v = @vars[name]?
+      return v.value unless e = v.expr
+      return nil if depth > MAX_TERMS
+      if b = v.below
+        @vars[name] = b
+      else
+        @vars.delete(name)
+      end
+      if x = e.value(self, depth + 1)
+        set(name, x)
+      end
+    end
+    nil
   end
 
-  pub def set_color(name : String, v : Color) : Nil
-    @nums.delete(name)
-    @gradients.delete(name)
-    @colors[name] = v
-  end
-
-  pub def set_gradient(name : String, g : Gradient) : Nil
-    @nums.delete(name)
-    @colors.delete(name)
-    @gradients[name] = g
+  # Works out every declaration.
+  pub def settle : Nil
+    @vars.keys.each { |k| value(k) }
   end
 
   # A part rule's widget(<property>) reads these: the part's widget's resolved values.
@@ -80,9 +102,7 @@ pub class Vars
     @widget = w
   end
 
-  @nums : Hash(String, Float32)
-  @colors : Hash(String, Color)
-  @gradients = {} of String => Gradient
+  @vars = {} of String => Var
   @widget : Hash(Prop, Color | Float32)? = nil
 end
 
@@ -111,6 +131,11 @@ pub KIND_IDENT = 3
 pub abstract class Expr
   pub abstract def number(v : Vars, depth : Int32 = 0) : Float32?
   pub abstract def color(v : Vars, depth : Int32 = 0) : Color?
+
+  # Whatever it is, for a variable.
+  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
+    color(v, depth) || number(v, depth)
+  end
 
   pub def kind : Int32
     KIND_ANY
@@ -224,25 +249,19 @@ pub class VarExpr < Expr
   end
 
   pub def number(v : Vars, depth : Int32 = 0) : Float32?
-    if n = v.num(@name)
-      return n
-    end
-    return nil if v.color(@name)
-    if f = @fallback
+    x = v.value(@name, depth)
+    if x.nil? && (f = @fallback)
       return f.number(v, depth + 1)
     end
-    nil
+    x.is_a?(Float32) ? x : nil
   end
 
   pub def color(v : Vars, depth : Int32 = 0) : Color?
-    if c = v.color(@name)
-      return c
-    end
-    return nil if v.num(@name)
-    if f = @fallback
+    x = v.value(@name, depth)
+    if x.nil? && (f = @fallback)
       return f.color(v, depth + 1)
     end
-    nil
+    x.is_a?(Color) ? x : nil
   end
 end
 
@@ -290,6 +309,10 @@ pub class GradientExpr < Expr
     nil
   end
 
+  pub def value(v : Vars, depth : Int32 = 0) : VarValue?
+    gradient(v, depth)
+  end
+
   pub def kind : Int32
     KIND_COLOR
   end
@@ -306,7 +329,7 @@ pub class GradientExpr < Expr
   # The gradient with every colour resolved; nil if one does not resolve. Stops with
   # no position are spread as CSS spreads them: the first at 0, the last at 1, the
   # ones between evenly between their placed neighbours.
-  pub def gradient(v : Vars) : Gradient?
+  pub def gradient(v : Vars, depth : Int32 = 0) : Gradient?
     n = @stops.size
     pos = Array(Float32?).new(n) { |i| @stops[i][1] }
     pos[0] = 0_f32 if pos[0].nil?
@@ -332,7 +355,7 @@ pub class GradientExpr < Expr
     end
     out_stops = [] of Stop
     @stops.each_with_index do |s, idx|
-      c = s[0].color(v, 1)
+      c = s[0].color(v, depth + 1)
       return nil if c.nil?
       out_stops << Stop.new(c, pos[idx] || 0_f32)
     end

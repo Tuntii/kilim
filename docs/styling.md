@@ -520,6 +520,11 @@ column
 
 (In the CSS form: `:root { --brand: #0f766e; }` and `var(--brand)`.)
 
+A variable can be made from others and follows them: with
+`soft = brand lighter 40%`, a `brand` that `@dark` sets anew changes `soft` too.
+In its own value a name is what it was before that line, so
+`radius = calc(radius * 2)` doubles the palette's radius.
+
 The window's palette is there as variables too, and follows a palette change:
 `bg`, `fg`, `muted`, `border`, `accent`, `on-accent`, `button-bg`,
 `button-hover`, `button-pressed`, `focus-ring`, `scrollbar`, `popup-bg`,
