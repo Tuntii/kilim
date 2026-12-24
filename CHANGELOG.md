@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.22.1](https://github.com/Tuntii/kilim/compare/v0.22.0...v0.22.1) (2026-12-24)
+
+### Bug Fixes
+
+* **image:** a new corner radius shows at once ([32d12e5](https://github.com/Tuntii/kilim/commit/32d12e5d4671f9a27f42c39772e48135af97ea4c))
+
 ## [0.22.0](https://github.com/Tuntii/kilim/compare/v0.21.0...v0.22.0) (2026-12-23)
 
 ### Features
