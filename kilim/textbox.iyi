@@ -10,6 +10,7 @@ import kilim/widget::*
 import kilim/theme::*
 import kilim/text_edit::{TextEdit}
 import kilim/aloud::{read_aloud}
+import kilim/wrap
 
 pub class Textbox < Widget
   property caret_visible : Bool = true
@@ -20,7 +21,7 @@ pub class Textbox < Widget
   def initialize(@placeholder : String = "", text : String = "", @on_change : (String -> Nil)? = nil, @on_submit : (String -> Nil)? = nil) forall T
     read_aloud
     @edit = TextEdit.new
-    @edit.set(text)
+    @edit.set(Kilim::Wrap.lf(text, ' '))
     @canvas = nil
     @last = @edit.text
     @sizing = Sizing.fill
@@ -30,8 +31,9 @@ pub class Textbox < Widget
     @edit.text
   end
 
+  # One line: a line break in s becomes a space.
   pub def text=(s : String) : Nil
-    @edit.set(s)
+    @edit.set(Kilim::Wrap.lf(s, ' '))
     # Not a user edit: remember the text so the next real edit compares against it.
     @last = @edit.text
     changed
@@ -194,7 +196,7 @@ pub class Textbox < Widget
     when MouseUp
       true
     when TextInput
-      @edit.insert(e.text)
+      @edit.insert(Kilim::Wrap.lf(e.text, ' '))
       changed
       true
     when KeyDown
@@ -275,23 +277,15 @@ pub class Textbox < Widget
     @scroll_x = 0_f32 if @scroll_x < 0
   end
 
-  # "\r\n", "\r", "\n" and tab become a single space; other control characters are dropped.
+  # For a paste: a line break and a tab become a space, other control characters are dropped.
   def one_line(s : String) : String
-    cs = [] of Char
-    s.each_char { |ch| cs << ch }
     String.build do |b|
-      i = 0
-      while i < cs.size
-        ch = cs[i]
-        if ch == '\r' && i + 1 < cs.size && cs[i + 1] == '\n'
-          i += 1
-          b << ' '
-        elsif ch == '\r' || ch == '\n' || ch == '\t'
+      Kilim::Wrap.lf(s, ' ').each_char do |ch|
+        if ch == '\t'
           b << ' '
         elsif !control?(ch)
           b << ch
         end
-        i += 1
       end
     end
   end

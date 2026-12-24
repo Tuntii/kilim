@@ -19,6 +19,10 @@ class Log
   property changes : Int32 = 0
 end
 
+# An app's own kind of text area.
+class Notes < TextArea
+end
+
 # A canvas whose font can change.
 class Fonts < RecordCanvas
   property char_w : Float32 = 8_f32
@@ -179,6 +183,19 @@ def main : Int32
   # text= normalises line breaks like paste does.
   ta.text = "a\r\nb\rc"
   expect_eq ta.text, "a\nb\nc", "text= turns CRLF and CR into LF"
+  # Also those of Word (Shift+Enter) and Unicode, at which a canvas would break the line again.
+  soft = "a\u000bb\u0085c\u2028d\u2029e"
+  ta.text = soft
+  expect_eq ta.text, "a\nb\nc\nd\ne", "text= turns them into LF, too"
+  expect_eq ta.lines.size, 5, "a line for each"
+  expect_eq Notes.new("", soft).text, ta.text, "a text given to new"
+  key(ui, Key::A, primary: true)
+  ui.dispatch TextInput.new(soft)
+  expect_eq ta.text, "a\nb\nc\nd\ne", "typed"
+  mem.set(soft)
+  key(ui, Key::A, primary: true)
+  key(ui, Key::V, primary: true)
+  expect_eq ta.text, "a\nb\nc\nd\ne", "pasted"
 
   # Never lose text: joining paragraphs, replacing a selection across a newline and a soft wrap.
   ta.text = "ab\ncd"

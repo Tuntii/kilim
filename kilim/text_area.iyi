@@ -589,23 +589,9 @@ pub class TextArea < Widget
     @offset = 0_f32 if @offset < 0
   end
 
-  # "\r\n" and a lone "\r" become "\n".
+  # Every line break becomes "\n".
   def lf(s : String) : String
-    cs = [] of Char
-    s.each_char { |ch| cs << ch }
-    String.build do |b|
-      i = 0
-      while i < cs.size
-        ch = cs[i]
-        if ch == '\r'
-          b << '\n'
-          i += 1 if i + 1 < cs.size && cs[i + 1] == '\n'
-        else
-          b << ch
-        end
-        i += 1
-      end
-    end
+    Kilim::Wrap.lf(s)
   end
 
   @placeholder : String

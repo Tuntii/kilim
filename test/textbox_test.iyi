@@ -141,10 +141,18 @@ def main : Int32
   expect_eq tb2.scroll_x, 0_f32, "a short text= is not drawn scrolled"
 
   # Paste: line breaks and tab become spaces, other control characters go.
-  mem.set("a\tb\u{7}c\r\nd\u{7f}\u{85}e\rf\ng")
+  mem.set("a\tb\u{7}c\r\nd\u{7f}\u{85}e\rf\ng\u{b}h\u2028i\u2029j")
   tb2.text = ""
   ui2.dispatch KeyDown.new(Key::V, Mods.new(false, true))
-  expect_eq tb2.text, "a bc de f g", "paste drops control characters"
+  expect_eq tb2.text, "a bc d e f g h i j", "paste drops control characters"
+  # However a text comes in, it is one line. The rest of it is the app's.
+  many = "a\r\nb\u{b}c\u2028d\te"
+  tb2.text = many
+  expect_eq tb2.text, "a b c d\te", "text="
+  expect_eq Textbox.new("", many).text, tb2.text, "a text given to new"
+  tb2.select_all
+  ui2.dispatch TextInput.new(many)
+  expect_eq tb2.text, "a b c d\te", "from an input method or a screen reader"
 
   # blink and focus
   ui2.blink

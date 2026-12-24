@@ -153,6 +153,16 @@ def main : Int32
     end
   end
 
+  # Every line break is one "\n", or what is asked for.
+  ["\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"].each do |s|
+    expect_eq lf("a#{s}b"), "a\nb", "#{s.inspect} between two letters"
+    expect_eq lf("#{s}#{s}"), "\n\n", "#{s.inspect} twice, with nothing else"
+    expect_eq lf("a#{s}b#{s}", ' '), "a b ", "#{s.inspect} as a space"
+  end
+  expect_eq lf("a\n\r\r\n\u2028\nb"), "a\n\n\n\n\nb", "only \"\\r\\n\" is one of two"
+  expect_eq lf("a\tb \u{a0}\u200bşöğüt 😀"), "a\tb \u{a0}\u200bşöğüt 😀", "the rest stays"
+  expect_eq lf(""), "", "nothing"
+
   puts "wrap ok"
   0
 end
