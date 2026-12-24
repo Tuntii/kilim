@@ -816,7 +816,7 @@ class MarkdownViewBody(T) < MarkdownView
       k = @press
       @press = -1
       open_link(k, ui) if k >= 0 && @anchor == @caret && link_at(e.x, e.y) == k
-      true
+      offer(ui)
     when KeyDown
       case e.key
       when Key::C
@@ -826,7 +826,7 @@ class MarkdownViewBody(T) < MarkdownView
       when Key::A
         return false unless e.mods.primary
         select_all
-        true
+        offer(ui)
       when Key::Right, Key::Down then step_link(c, 1)
       when Key::Left, Key::Up    then step_link(c, -1)
       when Key::Enter
@@ -839,6 +839,12 @@ class MarkdownViewBody(T) < MarkdownView
     else
       false
     end
+  end
+
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { selected_text } if @anchor != @caret
+    true
   end
 
   @text : String

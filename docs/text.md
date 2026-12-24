@@ -18,6 +18,7 @@ In a textbox and a text area:
 | Double-click | Selects the word under the pointer. |
 | Ctrl/Cmd+A | Selects all. |
 | Ctrl/Cmd+C, X, V | Copy, cut and paste the selection (nothing is copied when it is empty). |
+| The middle mouse button, on Linux | Pastes what was selected last, in any program, where the pointer is. |
 | Ctrl/Cmd+Z | Undo; typing goes back a word at a time. |
 | Ctrl+Y or Ctrl/Cmd+Shift+Z | Redo. |
 | Enter | A textbox calls `on_submit`; a text area starts a new line. |

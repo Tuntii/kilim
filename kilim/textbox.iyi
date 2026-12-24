@@ -172,7 +172,7 @@ pub class Textbox < Widget
   pub def handle(e : Event, ui : Context) : Bool
     case e
     when MouseDown
-      return false unless e.button.left?
+      return paste_selected(e, ui) unless e.button.left?
       if e.clicks >= 2 && (c = @canvas)
         @edit.select_word(@edit.char_at(c, 0, @edit.size, e.x - text_x))
       else
@@ -185,7 +185,7 @@ pub class Textbox < Widget
       changed
       true
     when MouseUp
-      true
+      offer(ui)
     when TextInput
       @edit.insert(Kilim::Wrap.lf(e.text, ' '))
       changed
@@ -233,10 +233,28 @@ pub class Textbox < Widget
         return false
       end
       changed
-      true
+      offer(ui)
     else
       false
     end
+  end
+
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { @edit.selected_text } if @edit.selection
+    true
+  end
+
+  # A press of that button puts in what was selected last. False: it is not a press to hold,
+  # or the pointer's next moves would select.
+  def paste_selected(e : MouseDown, ui : Context) : Bool
+    return false unless e.button.middle?
+    s = one_line(ui.clipboard.selected)
+    return false if s.empty?
+    @edit.move_to(index_at(e.x), false)
+    @edit.insert(s)
+    changed
+    false
   end
 
   # After every edit: caret visible, scroll fixed up, on_change (if the text changed).

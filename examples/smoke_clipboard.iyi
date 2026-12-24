@@ -1,5 +1,6 @@
 # The part of smoke_x11.iyi about text too long for one X property, which goes in parts
-# (ICCCM's INCR). The other side is a second X client, written here from the protocol.
+# (ICCCM's INCR), and about the text that the middle button pastes. The other side is a second
+# X client, written here from the protocol.
 
 @[Unsafe("calls Xlib through raw pointers")]
 module examples/smoke_clipboard
@@ -16,6 +17,8 @@ SELECTION_NOTIFY = 31
 PROPERTY_CHANGE_MASK = 4194304_i64
 # PropertyNotify's state.
 DELETED = 1_u64
+# The selection of the middle button, a fixed atom.
+PRIMARY = 1_u64
 
 # How the other client hands its text over.
 WHOLE = 0
@@ -64,9 +67,9 @@ class Peer
 end
 
 # What a paste in another program gets from w, and in how many parts (0: whole).
-def paste_from(w : X11Window) : Tuple(String, Int32)
+def paste_from(w : X11Window, middle : Bool = false) : Tuple(String, Int32)
   p = Peer.new
-  LibX11.XConvertSelection(p.dpy, p.clipboard, p.utf8, p.prop, p.win, 0_u64)
+  LibX11.XConvertSelection(p.dpy, middle ? PRIMARY : p.clipboard, p.utf8, p.prop, p.win, 0_u64)
   LibX11.XFlush(p.dpy)
   text = [] of String
   parts = 0
@@ -101,10 +104,10 @@ def paste_from(w : X11Window) : Tuple(String, Int32)
   {String.build { |b| text.each { |s| b << s } }, parts}
 end
 
-# Owns CLIPBOARD with text until one program has it, in the way asked for; 10 s at most.
-def own(text : String, way : Int32) : Nil
+# Owns the selection with text until one program has it, in the way asked for; 10 s at most.
+def own(selection : UInt64, text : String, way : Int32) : Nil
   p = Peer.new
-  LibX11.XSetSelectionOwner(p.dpy, p.clipboard, p.win, 0_u64)
+  LibX11.XSetSelectionOwner(p.dpy, selection, p.win, 0_u64)
   LibX11.XFlush(p.dpy)
   ev = uninitialized LibX11::XEvent
   e = pointerof(ev).as(UInt64*)
@@ -137,7 +140,7 @@ def own(text : String, way : Int32) : Nil
       24.times { |i| o[i] = 0_u64 }
       o[0] = SELECTION_NOTIFY.to_u64
       o[4] = asker
-      o[5] = p.clipboard
+      o[5] = selection
       o[6] = p.utf8
       o[7] = prop
       LibX11.XSendEvent(p.dpy, asker, 0, 0_i64, pointerof(out))
@@ -158,18 +161,19 @@ def own(text : String, way : Int32) : Nil
 end
 
 # What w pastes of text that another program owns, and in how many ms.
-def paste_into(w : X11Window, text : String, way : Int32) : Tuple(String, UInt64)
-  clipboard = LibX11.XInternAtom(w.handle, "CLIPBOARD", 0)
-  w.ui.clipboard.set("")
+def paste_into(w : X11Window, text : String, way : Int32, middle : Bool = false) : Tuple(String, UInt64)
+  selection = middle ? PRIMARY : LibX11.XInternAtom(w.handle, "CLIPBOARD", 0)
+  c = w.ui.clipboard
+  middle ? c.select { "" } : c.set("")
   got = ""
   ms = 0_u64
   group do |g|
-    g.spawn(unit: :new) { own(text, way); nil }
-    while LibX11.XGetSelectionOwner(w.handle, clipboard) == w.window
+    g.spawn(unit: :new) { own(selection, text, way); nil }
+    while LibX11.XGetSelectionOwner(w.handle, selection) == w.window
       LibX11.usleep(1000_u32)
     end
     t0 = Time.monotonic_nanoseconds
-    got = w.ui.clipboard.get
+    got = middle ? c.selected : c.get
     ms = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
   end
   {got, ms}
@@ -209,6 +213,17 @@ pub def check_long_clipboard : Nil
   expect(text.empty? && ms < 3000, "a text whose owner went away pastes #{text.bytesize} bytes after #{ms} ms")
   text, ms = paste_into(w, "sonra", PARTS)
   expect_eq text, "sonra", "the paste after a broken one"
+
+  # What is selected and what is copied are two texts, here and in the other program.
+  w.ui.clipboard.set("kopya")
+  w.ui.clipboard.select { long }
+  w.step
+  text, parts = paste_from(w, middle: true)
+  expect(text == long && parts > 1, "the middle button in another program pastes #{text.bytesize} of #{long.bytesize} bytes, in #{parts} parts")
+  expect_eq paste_from(w), {"kopya", 0}, "Ctrl+V in another program while something is selected"
+  text, ms = paste_into(w, "seçim", WHOLE, middle: true)
+  expect_eq text, "seçim", "the middle button, with something selected in another program"
+  expect_eq w.ui.clipboard.get, "kopya", "Ctrl+V while something is selected in another program"
   w.close
   puts "long clipboard: ok"
 end

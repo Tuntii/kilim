@@ -355,7 +355,7 @@ pub class TextArea < Widget
     return false unless c
     case e
     when MouseDown
-      return false unless e.button.left?
+      return paste_selected(e, ui, c) unless e.button.left?
       @drag = nil
       if (t = scroll_thumb(@offset, view_h, @lines.size * @lh)) && t.contains?(e.x, e.y)
         @held = e.y - t.y
@@ -376,6 +376,7 @@ pub class TextArea < Widget
       end
       true
     when MouseUp
+      offer(ui) unless pressed
       self.pressed = false
       true
     when Wheel
@@ -395,32 +396,32 @@ pub class TextArea < Widget
         @edit.delete
       when Key::Up
         vertical(-1, shift, c)
-        return true
+        return offer(ui)
       when Key::Down
         vertical(1, shift, c)
-        return true
+        return offer(ui)
       when Key::PageUp
         vertical(-page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::PageDown
         vertical(page_lines, shift, c)
-        return true
+        return offer(ui)
       when Key::Home
         k = caret_line
         place(@lines[k].start, k, shift)
         horizontal
-        return true
+        return offer(ui)
       when Key::End
         k = caret_line
         place(@lines[k].stop, k, shift)
         horizontal
-        return true
+        return offer(ui)
       when Key::Left, Key::Right
         l = @lines[caret_line]
         @edit.arrow(@canvas, l.start, l.stop, e.key == Key::Right, e.mods.word, shift)
         @upstream = false
         horizontal
-        return true
+        return offer(ui)
       when Key::C
         return false unless e.mods.primary
         ui.clipboard.set(@edit.selected_text) if @edit.selection
@@ -434,7 +435,7 @@ pub class TextArea < Widget
       when Key::A
         return false unless e.mods.primary
         select_all
-        return true
+        return offer(ui)
       when Key::Z
         return false unless e.mods.primary
         e.mods.shift ? @edit.redo : @edit.undo
@@ -463,6 +464,24 @@ pub class TextArea < Widget
       click(at[0], at[1], true, c) if y < 0 || y >= view_h
     end
     true
+  end
+
+  # What the user has selected is there for X11's middle button. True, for handle.
+  def offer(ui : Context) : Bool
+    ui.clipboard.select { @edit.selected_text } if @edit.selection
+    true
+  end
+
+  # A press of that button puts in what was selected last. False: it is not a press to hold,
+  # or the pointer's next moves would select.
+  def paste_selected(e : MouseDown, ui : Context, c : Canvas) : Bool
+    return false unless e.button.middle?
+    s = lf(ui.clipboard.selected)
+    return false if s.empty?
+    click(e.x, e.y, false, c)
+    @edit.insert(s)
+    edited
+    false
   end
 
   # The visual line under y, clamped to the text.

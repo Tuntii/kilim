@@ -565,9 +565,9 @@ pub class X11Canvas < Canvas
   @glyph_cap : Int32
 end
 
-# The CLIPBOARD selection through X11, owner-served: `set` keeps the UTF-8 bytes and
-# owns the selection; requesters get them from `serve`. `win` is any window of `dpy`
-# (the app window in the backend; selections need a window to own them).
+# The CLIPBOARD and PRIMARY selections through X11, owner-served: `set` and `select` keep the
+# UTF-8 bytes and own the selection; requesters get them from `serve`. `win` is any window of
+# `dpy` (the app window in the backend; selections need a window to own them).
 # Text over PART_BYTES goes in parts, one property after another (ICCCM's INCR).
 # shortcut: clears when the process exits (no CLIPBOARD_MANAGER handoff), UTF8_STRING only;
 # a get gives up when the owner says nothing for GET_TIMEOUT_MS.
@@ -580,6 +580,8 @@ GET_TIMEOUT_MS = 700_u64
 PART_BYTES = 1_048_576
 # A longer text is not pasted at all, so that no owner can fill the memory.
 PASTE_MAX_BYTES = 67_108_864
+# The atom of the selection that the middle button pastes.
+PRIMARY = 1_u64
 # A program that has not taken its next part for this long is taken for gone.
 SEND_TIMEOUT_MS = 10_000_u64
 PROPERTY_NOTIFY = 28
@@ -633,14 +635,28 @@ pub class X11Clipboard < Clipboard
   end
 
   pub def get : String
-    owner = LibX11.XGetSelectionOwner(@dpy, @clipboard)
+    read(@clipboard, @text)
+  end
+
+  pub def select(& : -> String) : Nil
+    @selected = yield
+    LibX11.XSetSelectionOwner(@dpy, PRIMARY, @win, 0_u64)
+  end
+
+  pub def selected : String
+    read(PRIMARY, @selected)
+  end
+
+  # The selection's text; `own` if it is ours.
+  def read(selection : UInt64, own : String) : String
+    owner = LibX11.XGetSelectionOwner(@dpy, selection)
     return "" if owner == 0_u64
-    return @text if owner == @win
+    return own if owner == @win
     # A window for this one paste: what a late owner still sends to an earlier one is not
     # taken for its answer.
     win = LibX11.XCreateSimpleWindow(@dpy, @win, 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
     LibX11.XSelectInput(@dpy, win, PROPERTY_CHANGE_MASK)
-    LibX11.XConvertSelection(@dpy, @clipboard, @utf8, @prop, win, 0_u64)
+    LibX11.XConvertSelection(@dpy, selection, @utf8, @prop, win, 0_u64)
     text = receive(win)
     LibX11.XDestroyWindow(@dpy, win)
     text
@@ -696,22 +712,23 @@ pub class X11Clipboard < Clipboard
     requestor = w[5]
     target = w[7]
     prop = w[8] == 0_u64 ? target : w[8]
-    if w[6] != @clipboard
+    text = w[6] == PRIMARY ? @selected : @text
+    if w[6] != @clipboard && w[6] != PRIMARY
       prop = 0_u64
     elsif target == @targets
       atoms = uninitialized StaticArray(UInt64, 2)
       atoms[0] = @targets
       atoms[1] = @utf8
       LibX11.XChangeProperty(@dpy, requestor, prop, 4_u64, 32, 0, pointerof(atoms).as(UInt8*), 2)
-    elsif target == @utf8 && @text.bytesize > PART_BYTES
+    elsif target == @utf8 && text.bytesize > PART_BYTES
       now = Time.monotonic_nanoseconds
       @sending = @sending.reject { |s| s.win == requestor && s.prop == prop || now - s.since > SEND_TIMEOUT_MS * 1_000_000_u64 }
-      @sending << Sending.new(requestor, prop, @text)
+      @sending << Sending.new(requestor, prop, text)
       LibX11.XSelectInput(@dpy, requestor, PROPERTY_CHANGE_MASK)
-      size = @text.bytesize.to_u64
+      size = text.bytesize.to_u64
       LibX11.XChangeProperty(@dpy, requestor, prop, @incr, 32, 0, pointerof(size).as(UInt8*), 1)
     elsif target == @utf8
-      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, @text.to_unsafe, @text.bytesize.to_i32)
+      LibX11.XChangeProperty(@dpy, requestor, prop, @utf8, 8, 0, text.to_unsafe, text.bytesize.to_i32)
     else
       prop = 0_u64
     end
@@ -773,6 +790,8 @@ pub class X11Clipboard < Clipboard
   @prop : UInt64
   @incr : UInt64
   @text : String
+  # What was selected last in this window.
+  @selected : String = ""
   # Texts other programs are taking in parts.
   @sending : Array(Sending)
 end

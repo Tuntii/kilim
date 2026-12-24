@@ -6,4 +6,15 @@ pub abstract class Clipboard
   pub abstract def get : String
   # False if the text did not reach the clipboard (e.g. another program holds it open).
   pub abstract def set(s : String) : Bool
+
+  # X11 has a second one: the text selected last, in any program, which the middle button
+  # pastes. A widget hands it over once the user has selected; the other platforms have no
+  # such thing and do not ask for the text.
+  pub def select(& : -> String) : Nil
+  end
+
+  # That text, "" where there is none.
+  pub def selected : String
+    ""
+  end
 end
