@@ -1,0 +1,82 @@
+# A window gets the keyboard or loses it: the caret, and the timer it blinks by.
+
+module test/active_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
+import kilim/timers::{Pacer}
+import kilim/theme::{BLINK_MS}
+import kilim/testing::*
+
+# How many carets a frame shows: nothing else in these trees is a line.
+def carets(ui : Ui, rc : RecordCanvas) : Int32
+  rc.calls.clear
+  ui.repaint_all
+  ui.frame
+  rc.calls.count { |c| c.starts_with?("line ") }
+end
+
+def main : Int32
+  box = Textbox.new("name")
+  area = TextArea.new("notes")
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [box, area] of Widget), rc, MemoryClipboard.new)
+  ui.resize(200_f32, 200_f32)
+
+  # without a focus
+  ui.active = false
+  ui.active = true
+  expect_eq carets(ui, rc), 0, "no caret where nothing has the focus"
+  expect !ui.blinks?, "and none that blinks"
+
+  # another window gets the keyboard
+  {"textbox" => box, "text area" => area}.each do |what, field|
+    ui.focus(field)
+    expect_eq carets(ui, rc), 1, "#{what}: a caret"
+    expect ui.blinks?, "#{what}: that blinks"
+    ui.active = false
+    expect ui.needs_frame?, "#{what}: a frame without the caret"
+    expect_eq carets(ui, rc), 0, "#{what}: no caret while another window has the keyboard"
+    expect !ui.blinks?, "#{what}: nothing to wake up for"
+    expect ui.focused == field && ui.wants_text_input?, "#{what}: the field keeps the focus"
+    ui.active = false
+    expect !ui.needs_frame?, "#{what}: said again, no other frame"
+
+    # it comes back
+    ui.active = true
+    expect ui.needs_frame?, "#{what}: a frame with the caret"
+    expect_eq carets(ui, rc), 1, "#{what}: the caret is back"
+    ui.blink
+    expect_eq carets(ui, rc), 0, "#{what}: it blinks"
+    ui.active = false
+    ui.active = true
+    expect_eq carets(ui, rc), 1, "#{what}: lost while the caret was out, it comes back lit"
+  end
+
+  # the focus moves meanwhile, and a program types
+  ui.active = false
+  ui.focus(box)
+  ui.dispatch TextInput.new("ab")
+  expect_eq box.text, "ab", "typed by the program"
+  expect_eq carets(ui, rc), 0, "still no caret"
+  ui.active = true
+  expect_eq carets(ui, rc), 1, "one caret, in the field focused meanwhile"
+
+  # the loop's wait
+  pacer = Pacer.new
+  expect_eq pacer.wait_ms(0_i64, ui.blinks?), BLINK_MS, "the loop wakes for the caret"
+  ui.active = false
+  expect_eq pacer.wait_ms(100_i64, ui.blinks?), -1, "not while another window has the keyboard"
+  expect !pacer.blink?(10_000_i64, ui.blinks?, true), "nor does it blink"
+  ui.active = true
+  expect_eq pacer.wait_ms(10_000_i64, ui.blinks?), BLINK_MS, "back, the caret stays lit for a whole interval"
+
+  puts "active ok"
+  0
+end
+
+exit main

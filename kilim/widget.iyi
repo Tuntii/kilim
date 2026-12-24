@@ -184,8 +184,9 @@ pub abstract class Widget
   end
 
   # A text field's caret in r: one line in the caret part's colour, or a bar as wide as
-  # its width.
+  # its width. None while another window has the keyboard.
   def draw_caret(c : Canvas, r : Rect) : Nil
+    return unless c.active
     cp = part_style("caret")
     col = cp.background.a > 0 ? cp.background : style.color
     cp.faded(c) do
@@ -599,10 +600,11 @@ pub abstract class Widget
     nil
   end
 
-  # Ui calls this when focus changes and on the blink timer.
+  # Ui calls this when focus changes, and when the window has the keyboard again.
   pub def focus_changed : Nil
   end
 
+  # Ui calls this on the caret's blink timer, while the widget takes text.
   pub def blink : Nil
   end
 

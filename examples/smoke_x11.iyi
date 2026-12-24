@@ -11,8 +11,8 @@ import examples/smoke_clipboard::{check_long_clipboard}
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
-import examples/smoke_files::{check_file_dialogs, check_links}
-import examples/smoke_shared::{restless_loop, held_up_loop, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_files::{check_file_dialogs, check_links, send_focus}
+import examples/smoke_shared::{restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -570,8 +570,8 @@ def main : Int32
   send_key(wdpy, wwin, true, ka)
   send_key(wdpy, wwin, false, ka)
   send_key(wdpy, wwin, true, ka)
-  Examples::SmokeFiles.send_focus(wdpy, wwin, false)
-  Examples::SmokeFiles.send_focus(wdpy, wwin, true)
+  send_focus(wdpy, wwin, false)
+  send_focus(wdpy, wwin, true)
   send_key(wdpy, wwin, true, ka)
   send_key(wdpy, wwin, false, ka)
   LibX11.XSync(wdpy, 0)
@@ -579,6 +579,15 @@ def main : Int32
   reps = kprobe.keys.map { |k| k.repeat }
   expect(kprobe.keys.all? { |k| k.key == Key::A }, "key a is #{kprobe.keys.map { |k| k.key }}")
   expect(reps == [false, true, false, false], "repeats are #{reps}, expected [false, true, false, false]")
+
+  # The window knows whether it has the keyboard. A hot key of another program takes it only
+  # for a moment (NotifyGrab, 1).
+  [{true, 0_u64, true}, {false, 1_u64, true}, {false, 0_u64, false}, {true, 0_u64, true}].each do |into, mode, active|
+    send_focus(wdpy, wwin, into, mode)
+    LibX11.XSync(wdpy, 0)
+    w.step
+    expect(w.ui.active == active, "after a Focus#{into ? "In" : "Out"} of mode #{mode} the window is#{active ? " not" : ""} active")
+  end
 
   # Shift+Tab is ISO_Left_Tab under XKB: still Key::Tab, with shift.
   back_tabs = 0
@@ -873,7 +882,7 @@ def main : Int32
   puts "on_close, close from a handler: ok"
   run_closed
 
-  why = restless_loop || held_up_loop || wrong_number || sizes_off
+  why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
   expect(why.nil?, why.to_s)
 
   # Drag and drop with X events: the first row of a list dragged below the second.

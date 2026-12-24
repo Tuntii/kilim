@@ -22,6 +22,7 @@ lib ::LibX11
   fun XCreateSimpleWindow(dpy : Void*, parent : UInt64, x : Int32, y : Int32, w : UInt32, h : UInt32, border_w : UInt32, border : UInt64, background : UInt64) : UInt64
   fun XMapWindow(dpy : Void*, win : UInt64) : Int32
   fun XWithdrawWindow(dpy : Void*, win : UInt64, screen : Int32) : Int32
+  fun XGetInputFocus(dpy : Void*, win : UInt64*, revert : Int32*) : Int32
   # attrs: an XWindowAttributes (136 bytes on LP64; map_state is the Int32 at 92).
   fun XGetWindowAttributes(dpy : Void*, win : UInt64, attrs : Void*) : Int32
   fun XDestroyWindow(dpy : Void*, win : UInt64) : Int32

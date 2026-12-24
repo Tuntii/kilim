@@ -105,6 +105,8 @@ pub class WinWindow
     @ui = Ui.new(root, @canvas, @clipboard)
     @ui.opener = ->(url : String) { browse(url) }
     @ui.transparent = transparent
+    # Until WM_SETFOCUS: the window may open hidden, or behind the one the user is in.
+    @ui.active = false
     @handle = null
     @msg = LibWin::Msg.new
     @quit = false
@@ -237,12 +239,12 @@ pub class WinWindow
     # Another window's loop may have taken the wakes of what was sent before.
     @more = true
     until @quit
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
       wait = 0 if @more
       timeout = wait < 0 ? INFINITE : wait.to_u32
       idle = LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, idle)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
       @pacer.timers.fire(now)
       drain
       deliver
@@ -276,7 +278,7 @@ pub class WinWindow
     @turning = true
     unless @quit
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, false)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
       @pacer.timers.fire(now)
       deliver
       present
@@ -455,6 +457,8 @@ pub class WinWindow
       # window leaves no such moment.
       turn if @loops > 0
       return 0_i64
+    when WM_SETFOCUS, WM_KILLFOCUS
+      @ui.active = msg == WM_SETFOCUS
     when WM_SETTINGCHANGE
       if w = @dark_watch
         w.now(system_dark?)

@@ -1,7 +1,7 @@
 # What the smoke tests of every backend check in the same way: how often the run loop
-# turns, that many inbox values do not hold it up, the list they drag a row of, a number
-# field held on its arrow, that text which changes leaves nothing behind, and the colours
-# of a colour picker.
+# turns, that many inbox values do not hold it up, that it wakes for a caret only where
+# someone types, the list they drag a row of, a number field held on its arrow, that text
+# which changes leaves nothing behind, and the colours of a colour picker.
 
 module examples/smoke_shared
 
@@ -21,6 +21,7 @@ import kilim/number_field::{NumberField}
 import kilim/radio_group::{RadioGroup}
 import kilim/tabs::{Tabs}
 import kilim/testing::{MemoryClipboard, expect}
+import kilim/textbox::{Textbox}
 import kilim/toggle::{Toggle}
 import kilim/ui::{Ui}
 import kilim/widget::{DragData, Sizing, Widget}
@@ -69,6 +70,31 @@ pub def held_up_loop : String?
   puts "inbox flood: a timer of 10 ms ran after #{early} of #{sent.size} values"
   return "a timer waited until #{early} values were handed over" if early == sent.size
   got == sent ? nil : "of #{sent.size} values #{got.size} were handed over, the last #{got.last?}"
+end
+
+# Counts how often its caret blinks.
+class Blinks < Textbox
+  getter blinks = 0
+
+  def blink : Nil
+    @blinks += 1
+    super
+  end
+end
+
+# The loop of a hidden window does not wake for a caret no one sees; that of a window with
+# the keyboard does. What is wrong, or nil.
+pub def unseen_caret : String?
+  field = Blinks.new
+  w = Window.new("smoke caret", 200, 60, field, show: false)
+  w.ui.focus(field)
+  hidden = 0
+  w.after(800) { hidden = field.blinks; w.ui.active = true; nil }
+  w.after(1600) { w.close }
+  w.run
+  puts "caret: #{hidden} blinks in a hidden window, then #{field.blinks - hidden} with the keyboard"
+  return "the caret of a hidden window blinked #{hidden} times" if hidden > 0
+  field.blinks > 0 ? nil : "the caret does not blink in a window with the keyboard"
 end
 
 # A window that is closed before `run`, because a file cannot be read say: `run` returns.

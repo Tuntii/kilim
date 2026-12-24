@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{restless_loop, held_up_loop, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -374,6 +374,21 @@ def small_pictures : Nil
   fail("a window of no height gave #{n} pixels") unless n == 0
   w.close
   puts "picture of a minimized window: ok"
+end
+
+# The caret goes with the keyboard and comes back lit.
+def caret_with_keyboard : Nil
+  field = Textbox.new
+  w = Window.new("smoke caret", 200, 60, field)
+  w.ui.focus(field)
+  shown = [WM_SETFOCUS, WM_KILLFOCUS, WM_SETFOCUS].map do |m|
+    LibWin.SendMessageW(w.handle, m, 0_u64, 0_i64)
+    w.screenshot("smoke_win32_small.bmp")
+  end
+  fail("the caret stays in a window that lost the keyboard") if shown[0] == shown[1]
+  fail("the caret did not come back with the keyboard") unless shown[0] == shown[2]
+  w.close
+  puts "caret and keyboard: ok"
 end
 
 def main : Int32
@@ -1024,7 +1039,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || held_up_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
 
@@ -1049,6 +1064,7 @@ def main : Int32
 
   moving_window
   small_pictures
+  caret_with_keyboard
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).

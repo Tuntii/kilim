@@ -75,14 +75,15 @@ class StandInPortal
   @turn : Int32
 end
 
-# A synthetic FocusIn (9) / FocusOut (10), mode and detail 0 (XFocusChangeEvent: window w4).
-pub def send_focus(dpy : Void*, win : UInt64, focus_in : Bool) : Nil
+# A synthetic FocusIn (9) / FocusOut (10), detail 0 (XFocusChangeEvent: window w4, mode w5).
+pub def send_focus(dpy : Void*, win : UInt64, focus_in : Bool, mode : UInt64 = 0_u64) : Nil
   ev = uninitialized LibX11::XEvent
   w = pointerof(ev).as(UInt64*)
   24.times { |i| w[i] = 0_u64 }
   w[0] = (focus_in ? 9 : 10).to_u64
   w[3] = dpy.address
   w[4] = win
+  w[5] = mode
   LibX11.XSendEvent(dpy, win, 0, 2097152_i64, pointerof(ev)) # FocusChangeMask
 end
 

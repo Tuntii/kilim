@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{CountedWindow, restless_loop, held_up_loop, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -206,6 +206,12 @@ def main : Int32
   win.step
   fail("a repeated Enter clicked (counter #{n.n}, expected 3)") unless n.n == 3
   puts "click and keys: ok"
+
+  # AppKit tells the window whether it has the keyboard.
+  {"windowDidResignKey:" => false, "windowDidBecomeKey:" => true}.each do |name, on|
+    send(send(win.handle, "delegate"), name, null)
+    fail("after #{name} the window is#{on ? " not" : ""} active") unless win.ui.active == on
+  end
 
   # Shortcuts: Cmd+N injected; a posted plain q (kVK_ANSI_Q = 12) proves the letter mapping.
   hits = Counter.new
@@ -638,7 +644,7 @@ def main : Int32
   puts "on_close, close from a handler: ok"
   run_closed
 
-  if why = restless_loop || held_up_loop || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
 

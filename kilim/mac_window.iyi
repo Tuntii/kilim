@@ -150,6 +150,12 @@ def on_resize(v : Void*) : Nil
   end
 end
 
+def on_key_window(v : Void*, on : Bool) : Nil
+  if w = window_of(v)
+    w.ui.active = on
+  end
+end
+
 def on_backing(v : Void*) : Nil
   if w = window_of(v)
     w.backing_changed
@@ -243,6 +249,8 @@ def setup_app : Nil
   ok &&= LibMac.class_addMethod(vc, sel("windowShouldClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_should_close(v) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowWillClose:"), imp(->(v : Void*, s : Void*, n : Void*) { on_will_close(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidResize:"), imp(->(v : Void*, s : Void*, n : Void*) { on_resize(v); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("windowDidBecomeKey:"), imp(->(v : Void*, s : Void*, n : Void*) { on_key_window(v, true); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("windowDidResignKey:"), imp(->(v : Void*, s : Void*, n : Void*) { on_key_window(v, false); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("systemLookChanged:"), imp(->(v : Void*, s : Void*, n : Void*) { on_system_look(v); nil }), "v@:@")
   ok &&= LibMac.class_addMethod(vc, sel("windowDidChangeBackingProperties:"), imp(->(v : Void*, s : Void*, n : Void*) { on_backing(v); nil }), "v@:@")
   mac_fatal("KilimView methods") unless ok
@@ -337,6 +345,7 @@ pub class MacWindow
       send(@handle, "makeKeyAndOrderFront:", null)
       send_bool(ns_app, "activateIgnoringOtherApps:", true)
     end
+    @ui.active = show
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
     relayout
@@ -345,6 +354,7 @@ pub class MacWindow
 
   # Brings the window to the front, key, and activates the app.
   pub def show : Nil
+    @ui.active = true
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
   end
@@ -396,6 +406,7 @@ pub class MacWindow
   # Takes the window off the screen; it keeps running.
   pub def hide : Nil
     send(@handle, "orderOut:", null)
+    @ui.active = false
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -424,14 +435,14 @@ pub class MacWindow
     @more = true
     until @quit
       pool = LibMac.objc_autoreleasePoolPush
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
       wait = 0 if @more
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
       idle = e.address == 0
       handle_event(e) unless idle
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, idle)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
       @pacer.timers.fire(now)
       drain
       deliver

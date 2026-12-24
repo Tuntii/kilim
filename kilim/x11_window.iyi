@@ -228,6 +228,7 @@ pub class X11Window
     @cursors = CURSOR_SHAPES.map { |s| s == 0 ? 0_u64 : LibX11.XCreateFontCursor(@dpy, s) }
     @cursor = Cursor::Default
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @ui.active = show && keyboard?
     relayout
   end
 
@@ -236,6 +237,16 @@ pub class X11Window
     LibX11.XMapWindow(@dpy, @window)
     LibX11.XFlush(@dpy)
     @shown = true
+    @ui.active = keyboard?
+  end
+
+  # Whether the window has the keyboard already, or the one under the pointer has it
+  # (PointerRoot, 1): without a window manager no FocusIn comes.
+  def keyboard? : Bool
+    w = 0_u64
+    revert = 0
+    LibX11.XGetInputFocus(@dpy, pointerof(w), pointerof(revert))
+    w == @window || w == 1
   end
 
   # The colours the window draws in; the server's background for the window follows.
@@ -284,6 +295,7 @@ pub class X11Window
     LibX11.XWithdrawWindow(@dpy, @window, @screen)
     LibX11.XFlush(@dpy)
     @shown = false
+    @ui.active = false
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).
@@ -309,11 +321,11 @@ pub class X11Window
     present
     @running = true
     until @quit
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.wants_text_input?))
+      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
       wait = 0 if @more
       woke = block(wait)
       now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.wants_text_input?, !woke)
+      @ui.blink if @pacer.blink?(now, @ui.blinks?, !woke)
       @pacer.timers.fire(now)
       drain
       deliver
@@ -619,7 +631,7 @@ pub class X11Window
   # The input method has the focus only while a text field in this window has it: keys typed
   # elsewhere (shortcuts, Space on a button) are not composed.
   def sync_text_input : Nil
-    want = @keyboard && @ui.wants_text_input?
+    want = @ui.active && @ui.wants_text_input?
     return if want == @text_input || @xic.address == 0
     @text_input = want
     want ? LibX11.XSetICFocus(@xic) : LibX11.XUnsetICFocus(@xic)
@@ -659,9 +671,10 @@ pub class X11Window
     return if taken
     case t
     when FOCUS_IN
-      @keyboard = true
+      @ui.active = true
     when FOCUS_OUT
-      @keyboard = false
+      # NotifyGrab (1): a hot key of another program took the keys for as long as it is held.
+      @ui.active = false unless lo32(w[5]) == 1
       if d = @file_dialog
         d.shown = true
       end
@@ -1006,8 +1019,6 @@ pub class X11Window
   @im_missing : Bool = false
   # Set by Xlib when the input method has ended.
   @im_ended : Bool = false
-  # The window has the keyboard. Without a window manager no FocusIn says so at the start.
-  @keyboard : Bool = true
   # The input method has the focus.
   @text_input : Bool = false
   # XLookupString's text is UTF-8 (the fallback without an input method).

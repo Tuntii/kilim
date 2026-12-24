@@ -854,6 +854,27 @@ pub class Ui < Context
     wants_text_input? && !@silent
   end
 
+  # Whether the window has the keyboard; the window says so. While another has it, no caret
+  # shows here.
+  pub def active : Bool
+    @list.active
+  end
+
+  pub def active=(on : Bool) : Nil
+    return if on == active
+    @list.active = on
+    @paint_pending = true
+    # The caret comes back lit.
+    if on && (f = @focused)
+      f.focus_changed
+    end
+  end
+
+  # Is there a caret that blinks (the window's loop then wakes for it).
+  pub def blinks? : Bool
+    active && wants_text_input?
+  end
+
   # The focused widget's caret, if it has one.
   pub def caret_rect : Rect?
     if f = @focused
