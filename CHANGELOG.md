@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.25.2](https://github.com/Tuntii/kilim/compare/v0.25.1...v0.25.2) (2026-12-24)
+
+### Performance
+
+* **canvas:** a rendered path keeps only the pixels it covers ([6e05135](https://github.com/Tuntii/kilim/commit/6e051355cdd9ca6aa4c43c5840086ea212fb9aee))
+
 ## [0.25.1](https://github.com/Tuntii/kilim/compare/v0.25.0...v0.25.1) (2026-12-24)
 
 ### Bug Fixes
