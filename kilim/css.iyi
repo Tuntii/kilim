@@ -1261,7 +1261,8 @@ pub class Stylesheet
 
   # The sheet, or its first error. `types` names the app's own widget types.
   pub def self.parse(text : String, types : Array(String) = [] of String) : Stylesheet | StyleError
-    p = SheetParser.new(text, types)
+    # Some editors begin a file with a byte order mark.
+    p = SheetParser.new(text.lchop('\uFEFF'), types)
     p.sheet
     if e = p.error
       return e
