@@ -127,18 +127,26 @@ The plan for 2027, about ten pull requests and one minor release a month,
 ending with v1.0.0 in November 2027. Only what has not shipped is listed; a
 month whose items run out early starts the next one.
 
-### February 2027: text input complete
+### February 2027: windows, and text input complete
 
-1. feat(win32): inline IME composition (the text being composed is drawn in
+The first two come before the rest because an app already needs them:
+[iytm](https://github.com/sdogruyol/iytm) sets its window's icon, and makes its
+second window frameless and topmost, by calling user32 itself, which works on
+Windows only.
+
+1. feat: window options (icon, minimum size, title changes, no frame, above
+   other windows, no taskbar button, shown without taking the focus).
+2. feat: multiple windows per process.
+3. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
-2. feat(x11): inline IME composition (macOS has it).
-3. feat: a password field.
-4. feat: maximum length and read-only text fields.
-5. feat: find in a text area (next and previous match).
-6. feat: Tab and indentation in the text area.
-7. feat: a monospace font option for text fields and areas.
-8. test: text editing on every backend, including Turkish, emoji and CJK.
-9. docs: a text-input guide.
+4. feat(x11): inline IME composition (macOS has it).
+5. feat: a password field.
+6. feat: maximum length and read-only text fields.
+7. feat: find in a text area (next and previous match).
+8. feat: Tab and indentation in the text area.
+9. feat: a monospace font option for text fields and areas.
+10. test: text editing on every backend, including Turkish, emoji and CJK.
+11. docs: a text-input guide.
 
 ### March 2027: rich text
 
@@ -185,11 +193,9 @@ month whose items run out early starts the next one.
 
 1. feat: menu bar (native on Windows and macOS), and menus inside menus.
 2. feat: toolbar and status bar.
-3. feat: multiple windows per process.
-4. feat: dropping files onto a window.
-5. feat: window options (minimum size, icon, title changes).
-6. feat: an animation frame callback.
-7. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
+3. feat: dropping files onto a window.
+4. feat: an animation frame callback.
+5. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
 
 ### September 2027: accessibility
 
