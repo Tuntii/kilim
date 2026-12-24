@@ -58,13 +58,17 @@ settings = Kilim.form(["Lines kept", "Line height", "Shell"],
 A field's sizing is its width here: a `textbox` fills what the labels leave, a number
 field is as wide as it needs. Beside a text area or a radio group the label stands at
 the first line. Several widgets for one label go into a `row`. `add(label, field)` puts
-a row at the end and returns its label, whose `text =` can change.
+a row at the end and returns its label, whose `text =` can change; `insert(i, label, field)`
+puts it at row `i`, and `remove(field)` takes a row out.
 
 ## Scrolling
 
 `Kilim.scroll(child)` is a vertically scrolling viewport with a scrollbar. The
 wheel scrolls it, and when it reaches its end the wheel goes on to the parent.
-The scrollbar drags too, without taking the focus from what you are typing in.
+The scrollbar drags too, without taking the focus from what you are typing in, and a
+click above or below its thumb moves by a page. The arrows, Page Up, Page Down, Home,
+End and Space scroll it when the widget with the focus has no use for them: the scroll
+around the focus, or else the one under the pointer.
 Tab moves focus into view, and so does a list's keyboard selection.
 
 ```iyi

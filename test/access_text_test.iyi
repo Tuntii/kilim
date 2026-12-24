@@ -54,6 +54,13 @@ def main : Int32
   aloud(asked)
   expect_eq asked.times, 1, "there is one"
 
+  # test_the_smallest_int32
+  t = Textbox.new("", "hello world")
+  window(t)
+  expect_eq [moved(stretch(t, 0), Unit::Character, -2147483648), moved(stretch(t, 5, 6), Unit::Character, -2147483648)], ["0 ", "-5 h"], "a reader may ask for any number: back to the start"
+  s = stretch(t, 5, 8)
+  expect_eq s.move_end(1, Unit::Character, -2147483648), -8, "and so for an end"
+
   # test_a_line_by_its_words
   t = Textbox.new("", "Write the docs, now")
   window(t)

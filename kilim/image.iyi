@@ -15,6 +15,7 @@ import std/math::{Math}
 import std/png::{Png, PngFile}
 import kilim/jpeg
 import kilim/color::{Color}
+import kilim/report::{Report}
 
 pub class Image
   getter width : Int32
@@ -22,8 +23,13 @@ pub class Image
   # width * height * 4 bytes: B, G, R, A, premultiplied.
   getter bgra : String
 
-  # From premultiplied BGRA bytes, as `bgra` holds them.
+  # From premultiplied BGRA bytes, as `bgra` holds them. Raises when there are too few:
+  # a backend would read on behind them.
   def initialize(@width : Int32, @height : Int32, @bgra : String)
+    if @bgra.bytesize < @width.to_i64 * @height * 4
+      Report.misuse("image.too_few_bytes", "image: too few bytes for its size")
+      raise "image: #{@width} x #{@height} pixels take #{@width.to_i64 * @height * 4} bytes, not #{@bgra.bytesize}"
+    end
   end
 
   # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
@@ -130,7 +136,7 @@ pub class Image
         while x < w
           x0 = x * sw // w
           x1 = Math.max((x + 1) * sw // w, x0 + 1)
-          sb = sg = sr = sa = 0
+          sb = sg = sr = sa = 0_i64
           yy = y0
           while yy < y1
             i = (yy * sw + x0) * 4

@@ -118,6 +118,20 @@ def main : Int32
   key(ui, Key::Enter)
   expect log.picks.empty? && d.selected == 0, "keys do nothing without options"
 
+  # Home and End, closed and open
+  log = Log.new
+  col, d, ui = setup(log)
+  ui.focus(d)
+  key(ui, Key::End)
+  key(ui, Key::Home)
+  expect_eq log.picks, [2, 0], "closed: the last option and the first"
+  key(ui, Key::Space)
+  key(ui, Key::End)
+  expect_eq({d.highlight, d.selected}, {2, 0}, "open: only the mark goes to the last one")
+  key(ui, Key::Home)
+  expect_eq d.highlight, 0, "and to the first"
+  key(ui, Key::Enter)
+
   # removing the owner while open hides the overlay
   log = Log.new
   col, d, ui = setup(log)

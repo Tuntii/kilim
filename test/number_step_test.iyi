@@ -60,6 +60,12 @@ def main : Int32
   key(uis[0], Key::Up)
   expect_eq got.all, [72.0], "and there on_change is not called again"
 
+  # test_ten_steps_past_an_int32_of_the_smallest_digit
+  got = Got.new
+  f = field(uis, got, 0.0, 0.0, 100.0 / 3, 1.0)
+  key(uis[0], Key::PageUp)
+  expect_eq f.value, 10.0, "a limit of nine decimals counts a step in billionths"
+
   # test_steps_from_what_is_typed
   got = Got.new
   f = field(uis, got, 12.0, 6.0, 72.0, 1.0)

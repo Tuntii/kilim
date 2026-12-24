@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.24.0](https://github.com/Tuntii/kilim/compare/v0.23.0...v0.24.0) (2026-12-24)
+
+### Features
+
+* **form:** rows can be inserted and removed ([437c6da](https://github.com/Tuntii/kilim/commit/437c6da5ed06f17cf2215e30e1c79ff9f324a2e1)), closes [#148](https://github.com/Tuntii/kilim/issues/148)
+* **input:** shortcuts with F1 to F12, digits, plus, minus, comma and Alt ([91e9b86](https://github.com/Tuntii/kilim/commit/91e9b860f8a762108c90ebea68e8634860242105)), closes [#166](https://github.com/Tuntii/kilim/issues/166) [#216](https://github.com/Tuntii/kilim/issues/216) [#208](https://github.com/Tuntii/kilim/issues/208)
+* **scroll:** the keyboard scrolls, and a click beside the thumb moves by a page ([976c519](https://github.com/Tuntii/kilim/commit/976c5196e4ad6de357b251f48027564c06505698)), closes [#163](https://github.com/Tuntii/kilim/issues/163)
+* **tabs:** pages can be added, removed and renamed ([284c88c](https://github.com/Tuntii/kilim/commit/284c88c1538f52732fff0e25df2ebb4fea4be5a8)), closes [#167](https://github.com/Tuntii/kilim/issues/167)
+
+## [0.23.0](https://github.com/Tuntii/kilim/compare/v0.22.1...v0.23.0) (2026-12-24)
+
+### Features
+
+* **input:** the wheel's event says which keys are held ([f055fc2](https://github.com/Tuntii/kilim/commit/f055fc28f8f4aeb837fb8a837d93e7f21acdbfe8))
+* **list-view:** on_open for a double click and Enter, and Home and End; the focus ring follows the row's corners ([15fe4b9](https://github.com/Tuntii/kilim/commit/15fe4b9e439bfff309aaa5a3b31b9978b9fdd0e1)), closes [#155](https://github.com/Tuntii/kilim/issues/155) [#164](https://github.com/Tuntii/kilim/issues/164)
+
+### Bug Fixes
+
+* **access:** a screen reader's NaN or smallest Int32 no longer ends the app ([3e6e10e](https://github.com/Tuntii/kilim/commit/3e6e10ee481359ecbd5ec145da81da077995d361)), closes [#185](https://github.com/Tuntii/kilim/issues/185) [#186](https://github.com/Tuntii/kilim/issues/186)
+* **canvas:** Color[#mix](https://github.com/Tuntii/kilim/issues/mix) and Path[#arc](https://github.com/Tuntii/kilim/issues/arc) take a number that is none ([bb97123](https://github.com/Tuntii/kilim/commit/bb97123d8cc5a76a7ec7a0ac821a2d16b3f2f5cc)), closes [#225](https://github.com/Tuntii/kilim/issues/225) [#231](https://github.com/Tuntii/kilim/issues/231)
+* **image:** too few bytes raise, and a large photo can be scaled to one pixel ([a739a59](https://github.com/Tuntii/kilim/commit/a739a5928a864e1794bcede7c23fb204977d188f)), closes [#184](https://github.com/Tuntii/kilim/issues/184) [#233](https://github.com/Tuntii/kilim/issues/233)
+* **list-view:** changing the app's array, or choosing a row early, no longer ends the app ([d5d6438](https://github.com/Tuntii/kilim/commit/d5d6438638f75126e8632ed8ae2c0047ca8422b8)), closes [#238](https://github.com/Tuntii/kilim/issues/238) [#240](https://github.com/Tuntii/kilim/issues/240)
+* **number-field:** ten steps of a value with many decimals no longer end the app ([63923bc](https://github.com/Tuntii/kilim/commit/63923bcbbe3f1aa21a2f5f7382e44b58c04755d6)), closes [#236](https://github.com/Tuntii/kilim/issues/236)
+* **number-field:** the rounding error of a limit or step is not taken for decimals ([3709c6e](https://github.com/Tuntii/kilim/commit/3709c6e0f4e3a7b44928d6e69675d2cc4881992f)), closes [#181](https://github.com/Tuntii/kilim/issues/181)
+
+## [0.22.1](https://github.com/Tuntii/kilim/compare/v0.22.0...v0.22.1) (2026-12-24)
+
+### Bug Fixes
+
+* **image:** a new corner radius shows at once ([32d12e5](https://github.com/Tuntii/kilim/commit/32d12e5d4671f9a27f42c39772e48135af97ea4c))
+
+## [0.22.0](https://github.com/Tuntii/kilim/compare/v0.21.0...v0.22.0) (2026-12-23)
+
+### Features
+
+* **toast:** messages at the bottom of the window ([aac48cb](https://github.com/Tuntii/kilim/commit/aac48cb797cc7b68c123dd0efcd1624b882887cb))
+
 ## [0.21.0](https://github.com/Tuntii/kilim/compare/v0.20.3...v0.21.0) (2026-12-23)
 
 ### Features

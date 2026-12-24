@@ -17,7 +17,7 @@ pub class ImageView < Widget
   getter size : Size?
 
   # Corner radius of the drawn image; nil: the style's (border-radius).
-  property radius : Float32? = nil
+  getter radius : Float32? = nil
 
   pub def style_type : String
     "image"
@@ -28,6 +28,11 @@ pub class ImageView < Widget
 
   pub def size=(s : Size?) : Nil
     @size = s
+    invalidate
+  end
+
+  pub def radius=(r : Float32?) : Nil
+    @radius = r
     invalidate
   end
 

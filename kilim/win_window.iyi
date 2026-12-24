@@ -304,9 +304,9 @@ pub class WinWindow
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With
-  # primary: false it applies only while no text field is focused.
-  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
-    @ui.shortcut(key, primary, shift, &fn)
+  # primary: false one that types applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, alt, &fn)
   end
 
   pub def inject(e : Event) : Nil
@@ -437,17 +437,25 @@ pub class WinWindow
       p.x = lo16(lp)
       p.y = hi16(lp)
       LibWin.ScreenToClient(hwnd, pointerof(p))
-      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32)
+      # MK_SHIFT 4 and MK_CONTROL 8: the keys when it turned.
+      prim = wp & 8_u64 != 0
+      mods = Mods.new(shift: wp & 4_u64 != 0, primary: prim, word: prim)
+      @ui.dispatch Wheel.new(p.x / @canvas.density, p.y / @canvas.density, hi16(wp.unsafe_to_i64) / 120_f32, mods)
       return 0_i64
     when WM_KEYDOWN, WM_SYSKEYDOWN
       shift = LibWin.GetKeyState(VK_SHIFT) < 0
       @pacer.restart_blink(clock_ms)
       prim = primary_down?
+      # lParam bit 29: Alt is down (F10 is a system key without it).
+      alt = msg == WM_SYSKEYDOWN && (lp >> 29) & 1 != 0
       # lParam bit 30: the key was already down, so this is an auto-repeat.
-      @ui.dispatch KeyDown.new(key(wp), Mods.new(shift: shift, primary: prim, word: prim), (lp >> 30) & 1 != 0)
-      # Alt+F4 and Alt+Space are the system's. F10 without Alt (lParam bit 29) comes as a
+      @ui.dispatch KeyDown.new(key(wp), Mods.new(shift: shift, primary: prim, word: prim, alt: alt), (lp >> 30) & 1 != 0)
+      # Alt+F4 and Alt+Space are the system's. F10 without Alt comes as a
       # system key too, and would put the keyboard in the window's own menu: it is the app's.
-      return 0_i64 if msg == WM_KEYDOWN || (wp == VK_F10 && (lp >> 29) & 1 == 0)
+      return 0_i64 if msg == WM_KEYDOWN || (wp == VK_F10 && !alt)
+    when WM_SYSCHAR
+      # The letter of a shortcut with Alt: Windows would beep, finding no menu for it.
+      return 0_i64 if @ui.alt_ran
     when WM_CHAR
       char(wp.unsafe_to_u16)
       return 0_i64
@@ -664,7 +672,12 @@ pub class WinWindow
     when VK_DOWN   then Key::Down
     when VK_PRIOR  then Key::PageUp
     when VK_NEXT   then Key::PageDown
-    when VK_F10    then Key::F10
+    when VK_F1..VK_F12 then function_key((vk - VK_F1).to_i32 + 1)
+    when VK_0..VK_9 then digit_key((vk - VK_0).to_i32)
+    when VK_NUMPAD0..VK_NUMPAD9 then digit_key((vk - VK_NUMPAD0).to_i32)
+    when VK_OEM_PLUS, VK_ADD then Key::Plus
+    when VK_OEM_MINUS, VK_SUBTRACT then Key::Minus
+    when VK_OEM_COMMA then Key::Comma
     when VK_APPS   then Key::Menu
     when VK_A..VK_Z then letter_key((vk - VK_A).to_i32)
     else                Key::Other

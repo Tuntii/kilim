@@ -13,7 +13,7 @@ The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
 sync and an MCP server, built with kilim in its own repository. What
 loser needs and kilim lacks comes first.
 
-## Where we are (v0.18, December 2026)
+## Where we are (v0.22, December 2026)
 
 Releases ran ahead of the plan: by December 2026 kilim had shipped most of
 what was planned up to July 2027. What shipped, release by release, is under
@@ -21,10 +21,12 @@ what was planned up to July 2027. What shipped, release by release, is under
 
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
   resize. Widgets: label (wrapping, font size and weight), button, checkbox,
-  toggle, radio group, slider, progress bar, tabs, panel, text field and
-  multi-line text area (selection, word moves, undo/redo), selectable list
-  (hover, drag and drop between lists), dropdown, image view, context menu,
-  confirmation dialog. Any of them, or a whole form, can be disabled.
+  toggle, radio group, slider, progress bar, tabs, panel, split pane, form,
+  text field, number field, colour field and multi-line text area (selection,
+  word moves, undo/redo), selectable list (hover, drag and drop between lists),
+  dropdown, image view, Markdown view, context menu, confirmation dialog, toast.
+  Any of them, or a whole form, can be disabled.
+- Screen readers read the widgets on Windows, and hear messages on macOS and Linux.
 - Stylesheets: CSS-like rules with states, variables and widget parts; gradients,
   shadows, uneven corners and borders, opacity and transitions.
 - Kilim Sans, a typeface of its own, or one the app chooses; vector paths;
@@ -93,6 +95,10 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.22.0 | Dec 2026 | Messages at the bottom of the window (`Kilim.toast`). |
+| v0.21.0 | Dec 2026 | On Windows screen readers read every widget but the Markdown view, and a text by its letters, words and lines. |
+| v0.20.x | Dec 2026 | A number field, a colour field, a form, a split pane and a Markdown view; screen readers on Windows; the dark setting on Linux; scrolling by parts of a notch and large clipboard texts on Linux; programs start without the Visual C++ package and are smaller; a graphics driver's colour filter no longer breaks the colours. |
+| v0.19.0 | Dec 2026 | One native backend on each platform; timers fire on time on Windows. |
 | v0.18.0 | Dec 2026 | Context menus; the system's file and folder dialogs; disabled widgets and forms; a graphics driver reset no longer closes the app on Windows. |
 | v0.17.0 | Dec 2026 | `on_close` can keep a window open; an emoji or an accented letter is one character to the keys; long confirmation messages wrap. |
 | v0.16.0 | Dec 2026 | The scrollbar drags; a radius for each corner, a width and a colour for each border, `opacity` on widgets, parts and in transitions. |
@@ -120,13 +126,6 @@ details.
 The plan for 2027, about ten pull requests and one minor release a month,
 ending with v1.0.0 in November 2027. Only what has not shipped is listed; a
 month whose items run out early starts the next one.
-
-### January 2027: performance gaps and CI
-
-1. ci: benchmarks from all five platforms in one summary.
-2. test: invalidation and dirty-rectangle tests for every widget.
-3. docs: a performance guide for app authors.
-4. docs: a platform support table.
 
 ### February 2027: text input complete
 
@@ -160,7 +159,6 @@ month whose items run out early starts the next one.
 4. feat: a stack container (children on top of each other).
 5. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?` and sets `on_system_dark`).
-6. docs: a theming guide.
 
 ### May 2027: widgets
 
@@ -176,7 +174,7 @@ month whose items run out early starts the next one.
 3. feat: a table with columns.
 4. feat: resizable and sortable columns.
 5. feat: tree view.
-6. feat: horizontal and two-axis scrolling, smooth trackpad scrolling.
+6. feat: horizontal and two-axis scrolling.
 7. example: a file-browser style app.
 
 ### July 2027: pickers
@@ -190,9 +188,8 @@ month whose items run out early starts the next one.
 3. feat: multiple windows per process.
 4. feat: dropping files onto a window.
 5. feat: window options (minimum size, icon, title changes).
-6. feat: mouse cursors (I-beam over text, hand over links).
-7. feat: an animation frame callback.
-8. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
+6. feat: an animation frame callback.
+7. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
 
 ### September 2027: accessibility
 
@@ -234,9 +231,8 @@ month whose items run out early starts the next one.
 
 - A Wayland backend for Linux.
 - X11 follow-ups: clipboard text that survives the app exiting (a
-  CLIPBOARD_MANAGER handoff), INCR transfers for large clipboard data,
-  per-monitor RandR scale, and pixel conversion for displays that are not
-  24/32-bit TrueColor (the X11 backend exits on them today).
+  CLIPBOARD_MANAGER handoff), per-monitor RandR scale, and pixel conversion for
+  displays that are not 24/32-bit TrueColor (the X11 backend exits on them today).
 - An optional "rebuild the tree from state" layer on top of the retained
   widgets.
 - Mobile and web.

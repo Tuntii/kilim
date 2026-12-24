@@ -201,6 +201,10 @@ def main : Int32
   expect w > "-100000000000.00".size * 8, "room for the longest value (#{w})"
   c.f.value = -99_999_999_999.99
   expect_eq c.f.preferred(c.rc).w, w, "the value does not change the width"
+
+  # test_a_rounding_error_is_no_decimals
+  expect_eq NumberField.new(20_000_000.0, 0.1 + 0.2).value, 20_000_000.0, "a limit of 0.30000000000000004 is 0.3"
+  expect_eq NumberField.new(0.000001, nil, 1_234_567.000001, 1.0).value, 0.000001, "one with six decimals keeps them"
   0
 end
 

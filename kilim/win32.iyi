@@ -348,6 +348,7 @@ pub WM_GETOBJECT     = 0x003D_u32
 pub WM_KEYDOWN       = 0x0100_u32
 pub WM_CHAR          = 0x0102_u32
 pub WM_SYSKEYDOWN    = 0x0104_u32
+pub WM_SYSCHAR       = 0x0106_u32
 pub WM_MOUSEMOVE     = 0x0200_u32
 pub WM_LBUTTONDOWN   = 0x0201_u32
 pub WM_LBUTTONUP     = 0x0202_u32
@@ -385,7 +386,19 @@ pub VK_RIGHT   = 0x27_u64
 pub VK_DOWN    = 0x28_u64
 pub VK_DELETE  = 0x2E_u64
 pub VK_APPS    = 0x5D_u64
+pub VK_F1      = 0x70_u64
 pub VK_F10     = 0x79_u64
+pub VK_F12     = 0x7B_u64
+pub VK_0       = 0x30_u64
+pub VK_9       = 0x39_u64
+pub VK_NUMPAD0 = 0x60_u64
+pub VK_NUMPAD9 = 0x69_u64
+pub VK_ADD     = 0x6B_u64
+pub VK_SUBTRACT = 0x6D_u64
+# The main keys' plus, comma and minus, wherever the layout has them.
+pub VK_OEM_PLUS  = 0xBB_u64
+pub VK_OEM_COMMA = 0xBC_u64
+pub VK_OEM_MINUS = 0xBD_u64
 pub VK_A       = 0x41_u64
 pub VK_Z       = 0x5A_u64
 

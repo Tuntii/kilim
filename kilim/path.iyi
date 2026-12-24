@@ -82,12 +82,14 @@ pub class Path
 
   # Part of the circle around (cx, cy), from angle `from` to `to` in radians
   # (0 is +x; growing turns clockwise on screen, y down). A line joins the
-  # current point to its start; without a current point the arc starts there.
+  # current point to its start; without a current point the arc starts there. An angle
+  # that is not finite, as 0 / 0 gives, adds nothing.
   pub def arc(cx : Float32, cy : Float32, r : Float32, from : Float32, to : Float32) : Path
+    sweep = (to - from).to_f64
+    return self unless sweep.finite?
     sx = cx + r * Math.cos(from).to_f32
     sy = cy + r * Math.sin(from).to_f32
     @open ? line_to(sx, sy) : move_to(sx, sy)
-    sweep = (to - from).to_f64
     return self if sweep == 0 || r <= 0
     n = Math.max(1, (sweep.abs / (Math::PI / 2)).ceil.to_i)
     step = sweep / n

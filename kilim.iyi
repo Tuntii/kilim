@@ -185,8 +185,8 @@ pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = K
   s
 end
 
-pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::ListView::ListView
-  l = Kilim::ListView::ListView.new(on_select)
+pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, on_open : (Int32 -> Nil)? = nil) : Kilim::ListView::ListView
+  l = Kilim::ListView::ListView.new(on_select, on_open)
   l.sizing = sizing
   styled(l, id, classes, style, disabled)
   l
@@ -291,8 +291,8 @@ end
 
 # A shortcut as this platform writes it, from what `window.shortcut` takes: "Ctrl+D" on
 # Windows and Linux, "⌘D" on macOS.
-pub def keys(key : Kilim::Event::Key, primary : Bool = true, shift : Bool = false) : String
-  Kilim::Menu.keys_text(key, primary, shift)
+pub def keys(key : Kilim::Event::Key, primary : Bool = true, shift : Bool = false, alt : Bool = false) : String
+  Kilim::Menu.keys_text(key, primary, shift, alt: alt)
 end
 
 # A colour from 0-255 channels; out-of-range values are clamped.

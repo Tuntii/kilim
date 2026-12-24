@@ -406,9 +406,9 @@ pub class X11Window
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With
-  # primary: false it applies only while no text field is focused.
-  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
-    @ui.shortcut(key, primary, shift, &fn)
+  # primary: false one that types applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, alt, &fn)
   end
 
   pub def inject(e : Event) : Nil
@@ -609,7 +609,7 @@ pub class X11Window
       if btn == 4_u64 || btn == 5_u64
         # Wheel: button 4 up, 5 down. Only the press carries a notch; the release is ignored.
         s = @scroll
-        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
+        @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32, mods_of(w[10] & 0xFFFF_FFFF_u64)) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
           @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])))
@@ -644,14 +644,18 @@ pub class X11Window
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
       k = key(ks)
-      # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
-      k = key(LibX11.XLookupKeysym(ev, 0)) if k.other? && primary_down?(state)
-      mods = Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary_down?(state), word: primary_down?(state))
+      mods = mods_of(state)
+      if k.other? && (mods.primary || mods.alt)
+        # A shortcut on a non-Latin layout (Russian, Greek): Ctrl+C is the key's first keysym.
+        k = key(LibX11.XLookupKeysym(ev, 0))
+        # What Shift types on it: the plus, and a French keyboard's digits.
+        k = key(LibX11.XLookupKeysym(ev, 1)) if k.other?
+      end
       @ui.dispatch KeyDown.new(k, mods, repeat)
       return if @quit
       # A control char (Ctrl+letter, Backspace, Enter...) is a key, not text; nor is text
-      # while Ctrl (not AltGr) is down.
-      unless text.empty? || primary_down?(state)
+      # while Ctrl (not AltGr) or Alt is down.
+      unless text.empty? || mods.primary || mods.alt
         @ui.dispatch TextInput.new(text) if @ui.wants_text_input?
       end
     when CLIENT_MESSAGE
@@ -685,12 +689,20 @@ pub class X11Window
     dy = s.turned(e)
     moved = dy == 0 || s.moved?(e)
     held = s.held?(e)
+    mods = mods_of(s.keys(e))
     # Before a handler can close the display.
     LibX11.XFreeEventData(@dpy, ev)
     # As for MotionNotify: the release of a press still held went elsewhere.
     @ui.mouse_lost unless held
     @ui.dispatch MouseMove.new(x, y) if moved
-    @ui.dispatch Wheel.new(x, y, dy) if dy != 0 && !@quit
+    @ui.dispatch Wheel.new(x, y, dy, mods) if dy != 0 && !@quit
+  end
+
+  # From a core event's state.
+  def mods_of(state : UInt64) : Mods
+    primary = primary_down?(state)
+    alt = state & MOD1_MASK != 0_u64 && state & CONTROL_MASK == 0_u64
+    Mods.new(shift: state & SHIFT_MASK != 0_u64, primary: primary, word: primary, alt: alt)
   end
 
   # A window resize (ConfigureNotify) or a 0-sized configure clamped to >= 1: a new image
@@ -813,7 +825,12 @@ pub class X11Window
     when 0xff54_u64              then Key::Down
     when 0xff55_u64              then Key::PageUp
     when 0xff56_u64              then Key::PageDown
-    when 0xffc7_u64              then Key::F10
+    when 0xffbe_u64..0xffc9_u64  then function_key((ks - 0xffbe_u64).to_i32 + 1)
+    when 0x30_u64..0x39_u64      then digit_key((ks - 0x30_u64).to_i32)
+    when 0xffb0_u64..0xffb9_u64  then digit_key((ks - 0xffb0_u64).to_i32)
+    when 0x2b_u64, 0xffab_u64    then Key::Plus
+    when 0x2d_u64, 0xffad_u64    then Key::Minus
+    when 0x2c_u64                then Key::Comma
     when 0xff67_u64              then Key::Menu
     when 0x61_u64..0x7a_u64      then letter_key((ks - 0x61_u64).to_i32)
     when 0x41_u64..0x5a_u64      then letter_key((ks - 0x41_u64).to_i32)

@@ -510,9 +510,9 @@ pub class MacWindow
   end
 
   # Runs the block on a matching KeyDown instead of the focused widget. With
-  # primary: false it applies only while no text field is focused.
-  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, &fn : -> Nil) : Nil
-    @ui.shortcut(key, primary, shift, &fn)
+  # primary: false one that types applies only while no text field is focused.
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, alt, &fn)
   end
 
   pub def inject(e : Event) : Nil
@@ -707,10 +707,17 @@ pub class MacWindow
   def wheel(e : Void*) : Nil
     x, y = position(e)
     dy = send_f64(e, "scrollingDeltaY")
+    mods = mods_of(modifiers(e))
+    # With Shift down macOS turns a mouse's wheel sideways; elsewhere it stays as it was.
+    dy = send_f64(e, "scrollingDeltaX") if dy == 0 && mods.shift
     precise = msg(Proc(Void*, Void*, Bool)).call(e, sel("hasPreciseScrollingDeltas"))
     dy *= 0.1 if precise
     return if dy == 0
-    @ui.dispatch Wheel.new(x, y, dy.to_f32)
+    @ui.dispatch Wheel.new(x, y, dy.to_f32, mods)
+  end
+
+  def mods_of(flags : UInt64) : Mods
+    Mods.new(shift: flags & MOD_SHIFT != 0, primary: flags & MOD_COMMAND != 0, word: flags & MOD_OPTION != 0, alt: flags & MOD_OPTION != 0)
   end
 
   def modifiers(e : Void*) : UInt64
@@ -724,7 +731,7 @@ pub class MacWindow
     code = msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode"))
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
-    mods = Mods.new(shift: flags & MOD_SHIFT != 0, primary: primary, word: flags & MOD_OPTION != 0)
+    mods = mods_of(flags)
     @pacer.restart_blink(clock_ms)
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
@@ -823,12 +830,28 @@ pub class MacWindow
     when 125      then Key::Down
     when 116      then Key::PageUp
     when 121      then Key::PageDown
+    when 122      then Key::F1
+    when 120      then Key::F2
+    when 99       then Key::F3
+    when 118      then Key::F4
+    when 96       then Key::F5
+    when 97       then Key::F6
+    when 98       then Key::F7
+    when 100      then Key::F8
+    when 101      then Key::F9
     when 109      then Key::F10
+    when 103      then Key::F11
+    when 111      then Key::F12
     when 110      then Key::Menu
     else
       if plain.size == 1
         c = plain.downcase[0]
         return letter_key(c.ord - 'a'.ord) if c >= 'a' && c <= 'z'
+        return digit_key(c.ord - '0'.ord) if c >= '0' && c <= '9'
+        # Cmd+= zooms in on macOS: the plus without its Shift.
+        return Key::Plus if c == '+' || c == '='
+        return Key::Minus if c == '-'
+        return Key::Comma if c == ','
       end
       Key::Other
     end

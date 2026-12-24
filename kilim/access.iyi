@@ -377,9 +377,9 @@ pub struct Spot
     true
   end
 
-  # Moves a number as far to v as it goes.
+  # Moves a number as far to v as it goes. False when v is not finite: a reader may send that.
   pub def set(ui : Ui, v : Float64) : Bool
-    return false unless enabled?
+    return false unless v.finite? && enabled?
     w = @widget
     case w
     when Slider then w.change(v.to_f32)
