@@ -244,7 +244,7 @@ jobs:
           - label: linux-arm64
             os: ubuntu-24.04
             target: aarch64-linux-gnu
-            programs: test/*_test.iyi examples/backend_name.iyi examples/smoke_x11.iyi examples/todo.iyi
+            programs: test/*_test.iyi examples/backend_name.iyi examples/smoke_x11.iyi examples/todo.iyi bench/core.iyi bench/render.iyi bench/idle.iyi
           # inbox_test needs group/spawn, which iyi 0.22 lacks on x86_64-darwin; the report
           # receiver's tests need std/file, which does not build there (iyilang/iyi#381), and
           # the receiver runs on Linux only. kilim's reports are off there (kilim/report.iyi),
@@ -252,7 +252,7 @@ jobs:
           - label: macos-intel
             os: macos-15
             target: x86_64-apple-darwin
-            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test\|/report_sites_test\|/report_codes_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi
+            programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test\|/report_sites_test\|/report_codes_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi bench/core.iyi bench/render.iyi bench/idle.iyi
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -330,6 +330,20 @@ jobs:
         env:
           KILIM_SELFTEST: todo-${{ matrix.label }}.bmp
         run: ${{ matrix.wrap }} ./cross/todo
+      # Report only, as in the smoke job.
+      - name: Benchmarks
+        shell: bash
+        run: |
+          echo "## Benchmarks: ${{ matrix.label }}" > bench.md
+          for b in core render idle; do ${{ matrix.wrap }} ./cross/$b | tee -a bench.md; done
+          cat bench.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: bench-${{ matrix.label }}
+          path: bench.md
+          if-no-files-found: warn
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v6
@@ -338,6 +352,25 @@ jobs:
           path: |
             *.bmp
           if-no-files-found: warn
+
+  # The five platforms' numbers in one table, in this job's summary. Report only: a
+  # platform whose job failed leaves its column empty.
+  benchmarks:
+    name: benchmarks
+    needs: [smoke, cross]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bench-*
+          path: results
+      - name: Side by side
+        shell: bash
+        run: |
+          python3 scripts/bench_summary.py --self-test
+          python3 scripts/bench_summary.py results | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Releases from master on demand (Run workflow) once every platform passed: semantic-release reads the
   # Conventional Commits since the last tag, picks the version (release.config.mjs),

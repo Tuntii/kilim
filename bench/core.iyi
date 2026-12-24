@@ -14,6 +14,7 @@ import kilim/widget::{Widget, Sizing}
 import kilim/box::{Box, Axis}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
+import kilim/list_view::{ListView}
 import kilim/markdown_view::{MarkdownView}
 import kilim/scroll::{Scroll}
 import kilim/event::*
@@ -181,6 +182,16 @@ def main : Int32
     ui.resize(480_f32, 420_f32)
     frame(ui)
     measure("ListView redraw (layout + draw)", n, 1500.0, -> { root.invalidate; frame(ui); nil })
+    w = 480_f32
+    measure("ListView relayout after resize", n, 1500.0, -> {
+      w = w == 480_f32 ? 481_f32 : 480_f32
+      ui.resize(w, 420_f32)
+      frame(ui)
+      nil
+    })
+    list = root.children[0].children[0].as(ListView)
+    rows = list.rows
+    measure("ListView rows set again, then frame", n, 1500.0, -> { list.rows = rows; frame(ui); nil })
     measure("ListView 100 mouse moves", n, 1500.0, -> {
       50.times do
         ui.dispatch MouseMove.new(40_f32, 70_f32)
