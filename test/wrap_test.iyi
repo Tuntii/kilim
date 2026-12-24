@@ -19,6 +19,15 @@ class Varied < RecordCanvas
   end
 end
 
+# Tabs go to the next stop, one after every three characters.
+class Stops < RecordCanvas
+  pub def measure(s : String) : Size
+    n = 0
+    s.each_char { |ch| n += ch == '\t' ? 3 - n % 3 : 1 }
+    Size.new(n * 8_f32, 16_f32)
+  end
+end
+
 # "start-stop" pairs, joined by spaces.
 def spans(ls : Array(Line)) : String
   ls.map { |l| "#{l.start}-#{l.stop}" }.join(" ")
@@ -41,6 +50,40 @@ def one_by_one(word : String, width : Int32) : Array(Line)
     i += 1
   end
   lines << Line.new(start, i)
+end
+
+# The lines of a text without "\n", each found by measuring all of it: up to the last word
+# whose end fits, with the spaces and tabs after it, or else as many characters as fit.
+def whole_lines(c : RecordCanvas, text : String, width : Float32) : Array(Line)
+  cs = [] of Char
+  text.each_char { |ch| cs << ch }
+  blank = cs.map { |ch| ch == ' ' || ch == '\t' }
+  fits = ->(from : Int32, upto : Int32) { c.measure(cs[from, upto - from].join).w <= width }
+  lines = [] of Line
+  start = 0
+  while start < cs.size || lines.empty?
+    stop = start
+    (start + 1..cs.size).each do |i|
+      next unless i == cs.size || (blank[i - 1] && !blank[i])
+      ink = i
+      while ink > start && blank[ink - 1]
+        ink -= 1
+      end
+      stop = i if fits.call(start, ink)
+    end
+    if stop == start && start < cs.size
+      stop += 1
+      while stop < cs.size && !blank[stop] && fits.call(start, stop + 1)
+        stop += 1
+      end
+      while stop < cs.size && blank[stop]
+        stop += 1
+      end
+    end
+    lines << Line.new(start, stop)
+    start = stop
+  end
+  lines
 end
 
 def main : Int32
@@ -94,6 +137,21 @@ def main : Int32
   end
   accents = "ab a#{"\u0301" * 299} cd"
   expect_eq spans(wrap(rc, accents, 2048_f32)), "0-3 3-304 304-306", "a letter with 299 accents between two words"
+
+  # A line breaks after a tab as after a space. How wide one is depends on where it stands
+  # in its line, on a canvas with stops: every text of up to six characters.
+  expect_eq spans(wrap(rc, "Lovelace\tmathematician", 160_f32)), "0-9 9-22", "the word after a tab goes to the next line whole"
+  [rc, Stops.new].each do |c|
+    texts = [""]
+    7.times do
+      texts.each do |t|
+        [0, 1, 2, 3, 4, 5, 7].each do |n|
+          expect_eq spans(wrap(c, t, n * 8_f32)), spans(whole_lines(c, t, n * 8_f32)), "#{t.inspect} at #{n} characters"
+        end
+      end
+      texts = texts.flat_map { |t| ["#{t}a", "#{t} ", "#{t}\t"] }
+    end
+  end
 
   puts "wrap ok"
   0

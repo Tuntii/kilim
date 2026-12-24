@@ -16,8 +16,8 @@ pub struct Line
   end
 end
 
-# Breaks after spaces; a word wider than width breaks between graphemes; "\n" always
-# breaks. Indices are characters, never bytes. An empty text has one empty line.
+# Breaks after spaces and tabs; a word wider than width breaks between graphemes; "\n"
+# always breaks. Indices are characters, never bytes. An empty text has one empty line.
 # Measured in *font*.
 pub def wrap(c : Canvas, text : String, width : Float32, font : Font = Font.new) : Array(Line)
   lines = [] of Line
@@ -37,8 +37,8 @@ end
 LONG = 256
 
 # A paragraph (no "\n") cut into words, each a run of non-spaces with the spaces after
-# it, measured once (the canvas caches repeated words). Wrapping it to a width is then
-# arithmetic: a TextArea keeps these and rewraps on a resize without measuring.
+# it, up to a tab, measured once (the canvas caches repeated words). Wrapping it to a width
+# is then arithmetic: a TextArea keeps these and rewraps on a resize without measuring.
 # shortcut: a line is as wide as the sum of its words, so kerning across a space is
 # ignored (browsers do the same); exact per-line measuring would cost a measure per line.
 # A struct holding one array of structs: a TextArea keeps one Words per paragraph, and
@@ -54,10 +54,11 @@ pub struct Words
     # space carries the gap after it and a word with spaces after it one more.
     gap = @font.spacing
     space = c.measure(" ", @font).w + gap
+    tabs = false
     s = 0
     while s < chars.size
       e = s
-      while e < chars.size && chars[e] != ' '
+      while e < chars.size && chars[e] != ' ' && chars[e] != '\t'
         e += 1
       end
       n = e
@@ -66,23 +67,38 @@ pub struct Words
       end
       ink = e > s ? span(c, chars, s, e - s > LONG ? grapheme_floor(chars, s + LONG) : e) : 0_f32
       full = ink + (n - e) * space
+      tab = n < chars.size && chars[n] == '\t'
+      n += 1 if tab
       full += gap if e > s && n > e
-      @words << Word.new(s, e, ink, full)
+      @words << Word.new(s, e, ink, full, tab)
+      tabs ||= tab
       s = n
     end
+    return unless tabs
+    # On most canvases a tab goes on to the next stop, and these are a tab's width apart: a
+    # space before it makes no difference. On the others it is as wide everywhere.
+    @tab = c.measure("\t", @font).w
+    @stops = c.measure(" \t", @font).w < @tab + space / 2
   end
 
   # The width it fits on one line at. Of a word of more than 256 characters only the first
   # 256 count.
   pub def width : Float32
-    w = 0_f32
-    @words.each_with_index { |word, i| w += i + 1 < @words.size ? word.full : word.ink }
-    w
+    x = 0_f32
+    @words.each_with_index { |w, i| x = i + 1 < @words.size ? after(x, w) : x + w.ink }
+    x
+  end
+
+  # Where a line is after a word that starts at x, and after its spaces and tab.
+  def after(x : Float32, w : Word) : Float32
+    x += w.full
+    return x unless w.tab
+    @stops ? ((x / @tab).floor + 1) * @tab : x + @tab + @font.spacing
   end
 
   # Line lengths in characters for a width. A word that fits stays whole and the spaces
-  # after it stay on its line, even past the edge; a word wider than the width breaks
-  # between graphemes. An empty paragraph is one empty line.
+  # and tabs after it stay on its line, even past the edge; a word wider than the width
+  # breaks between graphemes. An empty paragraph is one empty line.
   pub def fill(c : Canvas, width : Float32) : Array(Int32)
     lens = [] of Int32
     n = @words.size
@@ -107,12 +123,13 @@ pub struct Words
           next
         end
         # The rest of a cut word fits: the line goes on after it.
-        acc = span(c, cs, pos, w.stop) + w.full - w.ink
+        acc = after(span(c, cs, pos, w.stop) - w.ink, w)
         k = j + 1
       end
       while k < n
         w = @words[k]
-        break if acc + w.ink > width
+        # White space alone, as after a tab, never starts a line.
+        break if w.stop > w.start && acc + w.ink > width
         if w.long?
           # Its first characters fit, so here all of them count.
           cs = chars if cs.empty?
@@ -120,7 +137,7 @@ pub struct Words
           break if acc + ink > width
           acc += ink - w.ink
         end
-        acc += w.full
+        acc = after(acc, w)
         k += 1
       end
       if k == n
@@ -174,17 +191,20 @@ pub struct Words
   @font : Font
   @words : Array(Word)
   @size : Int32
+  @tab : Float32 = 0_f32
+  @stops : Bool = false
 end
 
 # A run of non-spaces [start, stop) and the spaces after it: its width without them
-# (ink) and with them (full).
+# (ink) and with them (full), and whether a tab ends them.
 struct Word
   getter start : Int32
   getter stop : Int32
   getter ink : Float32
   getter full : Float32
+  getter tab : Bool
 
-  def initialize(@start : Int32, @stop : Int32, @ink : Float32, @full : Float32)
+  def initialize(@start : Int32, @stop : Int32, @ink : Float32, @full : Float32, @tab : Bool)
   end
 
   def long? : Bool
