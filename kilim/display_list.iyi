@@ -81,6 +81,8 @@ pub class DisplayList < Canvas
     trim_images
     trim_corners
     @frame += 1
+    @paint_frame = @frame
+    trim_paint
     @was, @cmds = @cmds, @was
     @cmds.clear
     @clips.clear

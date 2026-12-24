@@ -435,13 +435,17 @@ pub abstract class Canvas
   GRADIENT_CAP = 1_048_576
   GRADIENT_SIDE = 2048
   # Bytes of gradient renders and rounded copies kept; the least recently drawn go
-  # first. A frame that draws more than this makes some of them again each frame.
+  # first. What this frame and the last one drew stays past that, or each frame would make
+  # all of it again: up to FRAME_BYTES.
   PAINT_BYTES = 67_108_864
+  FRAME_BYTES = 536_870_912
 
   # What was rendered, by what it was made of.
   # The hash keeps insertion order and a hit is moved to the end, so its first
-  # entry is the one drawn least lately.
-  @paint = {} of String => Image
+  # entry is the one drawn least lately. Each with the frame that drew it last.
+  @paint = {} of String => {Image, Int64}
+  # Counted by a DisplayList; 0 where there are no frames.
+  @paint_frame : Int64 = 0_i64
   getter paint_bytes : Int32 = 0
   # Bytes deleted from it since it was last made anew.
   @paint_gone = 0
@@ -661,22 +665,30 @@ pub abstract class Canvas
   end
 
   def recall(key : String) : Image?
-    img = @paint.delete(key)
-    @paint[key] = img if img
-    img
+    return nil unless e = @paint.delete(key)
+    @paint[key] = {e[0], @paint_frame}
+    e[0]
   end
 
   def remember(key : String, img : Image) : Nil
     if old = @paint.delete(key)
-      @paint_bytes -= paint_cost(key, old)
-      forget_image(old)
+      @paint_bytes -= paint_cost(key, old[0])
+      forget_image(old[0])
     end
-    @paint[key] = img
+    @paint[key] = {img, @paint_frame}
     @paint_bytes += paint_cost(key, img)
-    while @paint_bytes > PAINT_BYTES && @paint.size > 1 && (e = @paint.shift?)
-      @paint_bytes -= paint_cost(e[0], e[1])
-      @paint_gone += paint_cost(e[0], e[1])
-      forget_image(e[1])
+    trim_paint
+  end
+
+  # Lets go of the renders drawn least lately until the rest is within the limits.
+  def trim_paint : Nil
+    while @paint_bytes > PAINT_BYTES && @paint.size > 1
+      break if @paint_bytes <= FRAME_BYTES && @paint_frame > 0 && @paint.first_value[1] >= @paint_frame - 1
+      break unless e = @paint.shift?
+      cost = paint_cost(e[0], e[1][0])
+      @paint_bytes -= cost
+      @paint_gone += cost
+      forget_image(e[1][0])
     end
     # A hash keeps what is deleted from it until it next grows.
     if @paint_gone > PAINT_BYTES // 8
