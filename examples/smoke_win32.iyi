@@ -391,6 +391,22 @@ def still_maximized : Nil
   puts "maximized window hidden and shown: ok"
 end
 
+# The display's scale changes and the window keeps its size in pixels, as a maximized one
+# does: its content is laid out for the new scale.
+def scale_alone : Nil
+  root = Label.new("scale")
+  # Without a frame the window is as large as its client area.
+  w = Window.new("smoke scale", 200, 100, root, transparent: true)
+  r = LibWin::RectI.new
+  LibWin.GetClientRect(w.handle, pointerof(r))
+  LibWin.SendMessageW(w.handle, WM_DPICHANGED, (192_u64 << 16) | 192_u64, pointerof(r).address.unsafe_to_i64)
+  w.step
+  wide = (root.bounds.w * w.density).round.to_i
+  fail("at #{w.density} pixels per unit the content is #{wide} pixels wide in a window of #{r.right}") unless w.density == 2 && wide == r.right
+  w.close
+  puts "new scale, same size: ok"
+end
+
 # The caret goes with the keyboard and comes back lit.
 def caret_with_keyboard : Nil
   field = Textbox.new
@@ -1080,6 +1096,7 @@ def main : Int32
   moving_window
   small_pictures
   still_maximized
+  scale_alone
   caret_with_keyboard
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,

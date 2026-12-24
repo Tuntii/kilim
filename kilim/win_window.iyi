@@ -473,7 +473,10 @@ pub class WinWindow
     when WM_DPICHANGED
       @canvas.set_density((wp & 0xFFFF_u64).to_f32 / 96_f32)
       r = Pointer(LibWin::RectI).new(lp.unsafe_to_u64).value
+      was = @size
       LibWin.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE)
+      # A window that keeps its size in pixels, a maximized one say, gets no WM_SIZE.
+      redraw if @size == was
       return 0_i64
     when WM_MOUSEMOVE
       track_leave unless @tracking
