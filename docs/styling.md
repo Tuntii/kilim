@@ -450,7 +450,9 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `markdown` | `h1`, `h2`, `h3` (also for the levels below; `color`, font, and padding above), `code` (`color`, font, `background`, `radius`; padding of a block), `link` (`color`, `cursor`, and `border-color` on `:focus`; `:hover`), `quote` (its bar: `background`, `width`; its text: `color`, and padding on its left), `marker` (bullets and numbers: `color`, font, `width` of their column), `box` (a task's: as a checkbox's, `color` for the tick), `rule` (`background`, `height`), `selection` (`background`) |
 
 A part reads `background`, `color`, `border-color`, `border-width`, `radius`, `opacity`,
-`shadow`, and `width` and `height`. Sizes are in units; a size or radius a part
+`shadow` (when it has a background), and `width` and `height`. One that is no box
+of its own (a tick, a text, a caret, a selection, a colour to pick) reads what the
+table names. Sizes are in units; a size or radius a part
 does not set is worked out as before (a toggle's knob from its track, a radio's
 dot from its circle), so making a track bigger makes what sits in it bigger. A
 part inherits text colour, font and accent from its widget.

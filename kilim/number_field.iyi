@@ -292,7 +292,7 @@ class NumberFieldBody(T) < NumberField
     y = r.y + r.h / 2
     d = a * 1.5_f32
     s.faded(c) do
-      s.paint_background(c, r, part_radius(s.radius, 0_f32))
+      s.paint_box(c, r, part_radius(s.radius, 0_f32))
       c.line(x - 3, y + d, x, y - d, s.color)
       c.line(x, y - d, x + 3, y + d, s.color)
     end

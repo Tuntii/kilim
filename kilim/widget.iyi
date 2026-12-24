@@ -170,7 +170,7 @@ pub abstract class Widget
     return unless t = scroll_thumb(offset, view, total)
     if style_parts.includes?("scrollbar")
       sb = part_style("scrollbar")
-      sb.faded(c) { sb.paint_background(c, t, part_radius(sb.radius, t.w / 2)) }
+      sb.faded(c) { sb.paint_box(c, t, part_radius(sb.radius, t.w / 2)) }
     else
       c.fill_round_rect(t, t.w / 2, c.palette.scrollbar)
     end

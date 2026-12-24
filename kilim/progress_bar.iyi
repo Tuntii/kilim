@@ -44,9 +44,9 @@ pub class ProgressBar < Widget
     b = Rect.new(bounds.x, bounds.y + (bounds.h - h) / 2, bounds.w, h)
     k = part_radius(tp.radius, h / 2)
     k = h / 2 if k > h / 2
-    tp.faded(c) { tp.paint_background(c, b, k) }
+    tp.faded(c) { tp.paint_box(c, b, k, border: false) }
     fp = part_style("fill")
-    fp.faded(c) { fp.paint_background(c, Rect.new(b.x, b.y, b.w * @value, b.h), part_radius(fp.radius, k)) } if @value > 0
+    fp.faded(c) { fp.paint_box(c, Rect.new(b.x, b.y, b.w * @value, b.h), part_radius(fp.radius, k)) }
     tp.faded(c) { draw_border(c, b, k, tp.border_color, tp) }
   end
 end

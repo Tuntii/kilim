@@ -490,7 +490,7 @@ class MarkdownViewBody(T) < MarkdownView
     y = text_y + p.y
     if b.kind.rule?
       rule = part_style("rule")
-      rule.faded(c) { rule.paint_background(c, Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, 0_f32), p.h), part_radius(rule.radius, 0_f32)) }
+      rule.faded(c) { rule.paint_box(c, Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, 0_f32), p.h), part_radius(rule.radius, 0_f32)) }
       return
     end
     look = b.kind.heading? ? heading(b) : (b.kind.code? ? part_style("code") : (b.nest.any?(&.quote?) ? part_style("quote") : style))
@@ -498,7 +498,7 @@ class MarkdownViewBody(T) < MarkdownView
     if b.kind.code?
       pad = code_pad.l
       box = Rect.new(text_x + p.x, y, Math.max(@wrap_w - p.x, MIN_COLUMN), p.h)
-      look.faded(c) { look.paint_background(c, box, part_radius(look.radius, 0_f32)) }
+      look.faded(c) { look.paint_box(c, box, part_radius(look.radius, 0_f32)) }
     end
     f = font_of(b)
     lh = c.line_height(f)
@@ -538,7 +538,7 @@ class MarkdownViewBody(T) < MarkdownView
       stop = @places[i].y + @places[i].h
     end
     q = part_style("quote")
-    q.faded(c) { q.paint_background(c, Rect.new(x, text_y + y, q.width, stop - y), part_radius(q.radius, 0_f32)) }
+    q.faded(c) { q.paint_box(c, Rect.new(x, text_y + y, q.width, stop - y), part_radius(q.radius, 0_f32)) }
   end
 
   # Whether block k is measured and in quote id, l levels in.
@@ -558,8 +558,7 @@ class MarkdownViewBody(T) < MarkdownView
       r = Rect.new((right - w).round, (y + (lh - h) / 2).round, w, h)
       k = part_radius(box.radius, 0_f32)
       box.faded(c) do
-        box.paint_background(c, r, k)
-        draw_border(c, r, k, box.border_color, box)
+        box.paint_box(c, r, k)
         draw_tick(c, r, box.color) if done
       end
       return
@@ -615,7 +614,7 @@ class MarkdownViewBody(T) < MarkdownView
     code = part_style("code")
     found.each do |r|
       next if r.flags & CODE == 0
-      code.faded(c) { code.paint_background(c, Rect.new(r.x - CODE_PAD, y, r.w + 2 * CODE_PAD, lh), part_radius(code.radius, 0_f32)) }
+      code.faded(c) { code.paint_box(c, Rect.new(r.x - CODE_PAD, y, r.w + 2 * CODE_PAD, lh), part_radius(code.radius, 0_f32)) }
     end
     a, z = selection
     if a < row.stop && z > row.start || (a <= row.start && z > row.stop)
