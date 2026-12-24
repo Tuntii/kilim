@@ -22,7 +22,7 @@ pub class Textbox < Widget
     @edit = TextEdit.new
     @edit.set(text)
     @canvas = nil
-    @last = text
+    @last = @edit.text
     @sizing = Sizing.fill
   end
 

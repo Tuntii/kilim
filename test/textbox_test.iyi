@@ -171,6 +171,24 @@ def main : Int32
   ui.dispatch TextInput.new("y")
   expect_eq lg.changes, before + 1, "typing after text= still calls on_change"
 
+  # A text with bytes that are not UTF-8, "café" as Latin-1 writes it, is kept with a
+  # replacement character. That is no edit either, however the text came in.
+  latin1 = String.build { |o| [0x63_u8, 0x61_u8, 0x66_u8, 0xe9_u8].each { |b| o.write_byte(b) } }
+  before = lg.changes
+  old = Textbox.new("", latin1, ->(_s : String) { lg.changes += 1; nil })
+  ui4 = Ui.new(old, rc, mem)
+  ui4.resize(200_f32, 100_f32)
+  ui4.frame
+  2.times do
+    ui4.dispatch MouseDown.new(10_f32, 5_f32, MouseButton::Left)
+    ui4.dispatch MouseUp.new(10_f32, 5_f32, MouseButton::Left)
+    key(ui4, Key::End)
+    expect_eq lg.changes, before, "a click and a move of the caret do not call on_change"
+    old.text = latin1
+  end
+  ui4.dispatch TextInput.new("s")
+  expect_eq lg.changes, before + 1, "a letter does"
+
   # Ctrl+Z / Ctrl+Y: an undo is a user edit, so on_change runs.
   key(ui, Key::Z, true)
   expect_eq tb.text, "x", "Ctrl+Z undoes the typing"
