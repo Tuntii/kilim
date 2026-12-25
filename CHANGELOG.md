@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.25.4](https://github.com/Tuntii/kilim/compare/v0.25.3...v0.25.4) (2026-12-25)
+
+### Bug Fixes
+
+* **number:** an arrow that goes no further is dimmed as soon as the value is taken ([547dcf8](https://github.com/Tuntii/kilim/commit/547dcf8a1c28182830996539f314acd73bac18bb))
+
 ## [0.25.3](https://github.com/Tuntii/kilim/compare/v0.25.2...v0.25.3) (2026-12-25)
 
 ### Bug Fixes
