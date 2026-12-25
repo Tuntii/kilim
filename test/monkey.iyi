@@ -634,8 +634,9 @@ pub class Monkey
 end
 
 # Random windows on c, which is W x H units: what their partial repaints leave has to be what a whole
-# repaint draws. What is wrong, or nil. The block is as examples/smoke_shared's text_left's.
-pub def lost_pixels(c : Canvas, seeds : Range(Int32, Int32), & : (-> Nil) -> Array(UInt32)) : String?
+# repaint draws, but for `off` of 255 where a canvas rounds the edge of a shape otherwise when
+# it draws a part of it. What is wrong, or nil. The block is as examples/smoke_shared's text_left's.
+pub def lost_pixels(c : Canvas, seeds : Range(Int32, Int32), off : Int32 = 0, & : (-> Nil) -> Array(UInt32)) : String?
   wrong = nil
   across = (W * c.density).to_i
   seeds.each do |seed|
@@ -652,8 +653,9 @@ pub def lost_pixels(c : Canvas, seeds : Range(Int32, Int32), & : (-> Nil) -> Arr
       [24, 16, 8, 0].each { |b| most = Math.max(most, (((p >> b) & 0xFF_u32).to_i - ((partial[i] >> b) & 0xFF_u32).to_i).abs) }
     end
     next if n == 0
-    wrong = "random window #{seed}: #{n} pixels differ from a whole repaint, by up to #{most} of 255, the first at #{first % across}, #{first // across}"
-    puts wrong
+    what = "random window #{seed}: #{n} pixels differ from a whole repaint, by up to #{most} of 255, the first at #{first % across}, #{first // across}"
+    puts what
+    wrong = what if most > off
   end
   wrong
 end

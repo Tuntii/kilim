@@ -671,7 +671,7 @@ def main : Int32
   [1_f32, 2_f32].each do |d|
     ink.set_density(d)
     ink.resize((320 * d).to_i, (240 * d).to_i)
-    wrong ||= lost_pixels(ink, 1..60) do |paint|
+    wrong ||= lost_pixels(ink, 1..60, off: 24) do |paint|
       ink.begin_frame
       paint.call
       ink.end_frame

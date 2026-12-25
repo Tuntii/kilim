@@ -1023,7 +1023,7 @@ def main : Int32
     down = (240 * d).to_i
     surf = LibX11.cairo_image_surface_create(0, across, down)
     ink = X11Canvas.new(surf, d)
-    wrong ||= lost_pixels(ink, 1..60) do |paint|
+    wrong ||= lost_pixels(ink, 1..60, off: 24) do |paint|
       paint.call
       LibX11.cairo_surface_flush(surf)
       px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
