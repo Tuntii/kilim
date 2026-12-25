@@ -222,7 +222,14 @@ end
 
 # An autoreleased NSString.
 pub def nsstring(s : String) : Void*
-  msg(Proc(Void*, Void*, UInt8*, Void*)).call(cls("NSString"), sel("stringWithUTF8String:"), s.to_unsafe)
+  ns = msg(Proc(Void*, Void*, UInt8*, Void*)).call(cls("NSString"), sel("stringWithUTF8String:"), s.to_unsafe)
+  ns.address == 0 ? msg(Proc(Void*, Void*, UInt8*, Void*)).call(cls("NSString"), sel("stringWithUTF8String:"), mended(s).to_unsafe) : ns
+end
+
+# s with U+FFFD for each byte that is not UTF-8, as the other backends show it. macOS makes
+# no string at all of such a text, and what is then handed nil ends the app.
+def mended(s : String) : String
+  String.build { |b| s.each_char { |c| b << c } }
 end
 
 # An NSString's (or CFString's) text; "" for nil.
@@ -239,6 +246,9 @@ end
 
 # A CFString the caller releases.
 pub def cfstring(s : String) : Void*
+  cf = LibMac.CFStringCreateWithBytes(null, s.to_unsafe, s.bytesize.to_i64, UTF8, false)
+  return cf if cf.address != 0
+  s = mended(s)
   LibMac.CFStringCreateWithBytes(null, s.to_unsafe, s.bytesize.to_i64, UTF8, false)
 end
 
