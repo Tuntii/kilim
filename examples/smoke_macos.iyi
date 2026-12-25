@@ -31,6 +31,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import test/monkey::{lost_pixels}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -631,7 +632,8 @@ def main : Int32
   # on_close can keep the window open; close from a handler ends run and does not ask.
   asked = 0
   kept = false
-  cw = Window.new("smoke close", 200, 100, Label.new("close"))
+  # Its title is not UTF-8, as a file's name may be.
+  cw = Window.new("smoke \xff close", 200, 100, Label.new("close"))
   cw.on_close { asked += 1; asked == 2 }
   cw.after(10) { send(cw.handle, "performClose:", null) }
   cw.after(60) { kept = true; send(cw.handle, "performClose:", null) }
@@ -666,9 +668,19 @@ def main : Int32
     ink.end_frame
     ink.pixels
   end
+  [1_f32, 2_f32].each do |d|
+    ink.set_density(d)
+    ink.resize((320 * d).to_i, (240 * d).to_i)
+    wrong ||= lost_pixels(ink, 1..60, off: 24) do |paint|
+      ink.begin_frame
+      paint.call
+      ink.end_frame
+      ink.pixels
+    end
+  end
   ink.close
   fail(wrong) if wrong
-  puts "text ink, picker: ok"
+  puts "text ink, picker, random windows: ok"
 
   # Drag and drop with real NSEvents: the first row of a list dragged below the second.
   drops = [] of String

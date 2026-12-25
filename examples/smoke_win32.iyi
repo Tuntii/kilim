@@ -38,6 +38,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import test/monkey::{lost_pixels}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -1277,9 +1278,13 @@ def main : Int32
   ink = D2dCanvas.new
   wrong = ink_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
   wrong ||= images_off(ink) { |paint| ink.capture("smoke_win32_ink.bmp", 240, 120) { paint.call; nil } }
+  [1_f32, 1.25_f32, 1.5_f32].each do |d|
+    ink.set_density(d)
+    wrong ||= lost_pixels(ink, 1..60) { |paint| ink.capture("smoke_win32_ink.bmp", (320 * d).to_i, (240 * d).to_i) { paint.call; nil } }
+  end
   ink.close
   fail(wrong) if wrong
-  puts "text ink, picker: ok"
+  puts "text ink, picker, random windows: ok"
 
   puts "smoke ok"
   0

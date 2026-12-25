@@ -1,0 +1,196 @@
+# A canvas that keeps its pixels, and the check every change to what is on screen has to
+# pass: painting only what Ui#prepare returns gives the pixels of a whole repaint.
+
+module test/pixel_canvas
+
+import std/float
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color, Font}
+import kilim/image::{Image}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+pub W = 320
+pub H = 240
+
+# One cell per device pixel. One that a shape covers in part mixes with what is under it,
+# as antialiasing does, and so do text and translucent fills: drawing them twice over the
+# same pixels shows.
+pub class PixelCanvas < Canvas
+  getter density : Float32
+  getter cells : Array(Int64)
+
+  def initialize(@density : Float32)
+    @pw = (W * @density).ceil.to_i
+    @ph = (H * @density).ceil.to_i
+    @cells = Array(Int64).new(@pw * @ph, 0_i64)
+  end
+
+  # The window has another size, W x H at most: nothing is drawn beyond it, and its pixels are new.
+  pub def resize(w : Float32, h : Float32) : Nil
+    @clips = [Rect.new(0_f32, 0_f32, w, h)]
+    @cells = Array(Int64).new(@pw * @ph, 0_i64)
+  end
+
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    each_cell(r) { |i, whole| @cells[i] = whole && c.a == 255_u8 ? code(c) : mix(@cells[i], code(c)) }
+  end
+
+  # The rows Canvas fills it in are whole units: the last one ends below r.
+  pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    push_clip(r)
+    super
+    pop_clip
+  end
+
+  # One pixel wide, inside r.
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    px = 1_f32 / @density
+    fill_rect(Rect.new(r.x, r.y, r.w, px), c)
+    fill_rect(Rect.new(r.x, r.y + r.h - px, r.w, px), c)
+    fill_rect(Rect.new(r.x, r.y + px, px, r.h - 2 * px), c)
+    fill_rect(Rect.new(r.x + r.w - px, r.y + px, px, r.h - 2 * px), c)
+  end
+
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    # Not step by step to the far end of a very wide box.
+    x1, y1, x2, y2 = {x1, y1, x2, y2}.map { |v| v.clamp(-5000_f32, 5000_f32) }
+    dx = x2 - x1
+    dy = y2 - y1
+    steps = (dx.abs > dy.abs ? dx.abs : dy.abs).ceil.to_i
+    steps = 1 if steps < 1
+    (0..steps).each do |k|
+      x = x1 + dx * k / steps.to_f32
+      y = y1 + dy * k / steps.to_f32
+      fill_rect(Rect.new(x.floor, y.floor, 1_f32, 1_f32), c)
+    end
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    glyphs(x, y, s, c, 1_f32)
+  end
+
+  # As large as `measure` says, or a small one reaches out of its line.
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    font.plain? && font.scale != 1 ? glyphs(x, y, s, c, font.scale) : super
+  end
+
+  # It starts on a whole pixel, as on Cairo.
+  def glyphs(x : Float32, y : Float32, s : String, c : Color, scale : Float32) : Nil
+    h = code(c)
+    x = (x * @density).round / @density
+    y = (y * @density).round / @density
+    s.each_byte { |b| h = (h * 31 + b) % 1_000_003 }
+    each_cell(Rect.new(x, y, s.size * 8_f32 * scale, 16_f32 * scale)) { |i| @cells[i] = mix(@cells[i], h) }
+  end
+
+  # An image is opaque here: its cells get one code per image.
+  pub def draw_image(img : Image, r : Rect) : Nil
+    h = (img.object_id % 1_000_003_u64).to_i64 + 1_i64
+    each_cell(r) { |i| @cells[i] = h }
+  end
+
+  pub def measure(s : String) : Size
+    Size.new(s.size * 8_f32, 16_f32)
+  end
+
+  pub def line_height : Float32
+    16_f32
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    @clips << @clips.last.intersect(r)
+  end
+
+  pub def pop_clip : Nil
+    @clips.pop if @clips.size > 1
+  end
+
+  # A layer: its cells start empty, and those drawn on mix with what is under them.
+  pub def push_opacity(a : Float32) : Nil
+    @under << {@cells, a}
+    @cells = Array(Int64).new(@pw * @ph, 0_i64)
+  end
+
+  pub def pop_opacity : Nil
+    top = @cells
+    @cells, a = @under.pop
+    each_cell(@clips.last) { |i| @cells[i] = mix(@cells[i], top[i] * 1000 + (a * 100).to_i) if top[i] != 0 }
+  end
+
+  pub def visible?(r : Rect) : Bool
+    r.overlaps?(@clips.last)
+  end
+
+  # The cells of r inside the clip, and whether r covers all of each. The clip is whole
+  # pixels, as every canvas's; less than 1/256 of a pixel (Cairo's grid) is nothing.
+  def each_cell(r : Rect, & : (Int32, Bool) -> Nil) : Nil
+    expect r.x.finite? && r.y.finite? && r.w.finite? && r.h.finite?, "nothing is drawn at #{at(r)}"
+    clip = clip_pixels(@clips.last)
+    d = @density
+    e = 1_f32 / 256
+    # Not beyond what an Int32 counts: some boxes are very wide.
+    left = (r.x * d).clamp(-1.0e6_f32, 1.0e6_f32)
+    top = (r.y * d).clamp(-1.0e6_f32, 1.0e6_f32)
+    right = ((r.x + r.w) * d).clamp(-1.0e6_f32, 1.0e6_f32)
+    bottom = ((r.y + r.h) * d).clamp(-1.0e6_f32, 1.0e6_f32)
+    x0 = Math.max(Math.max(0, (left + e).floor.to_i), clip.x.to_i)
+    x1 = Math.min(Math.min(@pw, (right - e).ceil.to_i), (clip.x + clip.w).to_i)
+    y = Math.max(Math.max(0, (top + e).floor.to_i), clip.y.to_i)
+    y1 = Math.min(Math.min(@ph, (bottom - e).ceil.to_i), (clip.y + clip.h).to_i)
+    while y < y1
+      inside = y >= top - e && y + 1 <= bottom + e
+      x = x0
+      while x < x1
+        yield y * @pw + x, inside && x >= left - e && x + 1 <= right + e
+        x += 1
+      end
+      y += 1
+    end
+  end
+
+  # The smallest rect around the cells that are not as in other.
+  pub def differs(other : Array(Int64)) : Rect
+    x0, y0, x1, y1 = @pw, @ph, 0, 0
+    @cells.each_with_index do |v, i|
+      next if v == other[i]
+      x0 = Math.min(x0, i % @pw)
+      x1 = Math.max(x1, i % @pw + 1)
+      y0 = Math.min(y0, i // @pw)
+      y1 = Math.max(y1, i // @pw + 1)
+    end
+    Rect.new(x0 / @density, y0 / @density, (x1 - x0) / @density, (y1 - y0) / @density)
+  end
+
+  def code(c : Color) : Int64
+    ((c.r.to_i64 * 256 + c.g) * 256 + c.b) * 256 + c.a
+  end
+
+  def mix(under : Int64, over : Int64) : Int64
+    (under * 7 + over) % 1_000_000_007
+  end
+
+  @under = [] of {Array(Int64), Float32}
+  @pw : Int32
+  @ph : Int32
+  @clips : Array(Rect) = [Rect.new(0_f32, 0_f32, W.to_f32, H.to_f32)]
+end
+
+def at(r : Rect) : String
+  "#{r.x},#{r.y} #{r.w}x#{r.h}"
+end
+
+# Paints what prepare returns, then checks it against a repaint of the whole window.
+pub def check(ui : Ui, pc : PixelCanvas, what : String) : Rect?
+  r = ui.prepare
+  parts = r ? ui.damage_parts.dup : [] of Rect
+  ui.paint_damage if r
+  partial = pc.cells.dup
+  ui.repaint_all
+  if f = ui.prepare
+    ui.paint(f)
+  end
+  expect pc.cells == partial, "#{what} at density #{pc.density}: the partial repaint matches a full one (not in #{at(pc.differs(partial))}, painted #{parts.map { |p| at(p) }})"
+  r
+end

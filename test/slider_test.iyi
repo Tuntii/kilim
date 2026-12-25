@@ -66,6 +66,41 @@ def main : Int32
   expect_eq free.value, 5_f32, "the default value 0 is below min: it starts at min"
   free.value = 7.123_f32
   expect_eq free.value, 7.123_f32, "no step, no snapping"
+  # 0 / 0, as of a film whose length is not known yet, or a job of no parts.
+  none = 0_f32 / 0_f32
+  endless = 1_f32 / 0_f32
+  s = Slider.new(0_f32, 10_f32, none, 1_f32)
+  expect_eq s.value, 0_f32, "a slider made with no number starts at min"
+  s.value = 4_f32
+  s.value = none
+  expect_eq s.value, 4_f32, "and value= leaves it where it is"
+  s.value = endless
+  expect_eq s.value, 10_f32, "infinity is past the end"
+  [none, endless].each do |v|
+    s = Slider.new(0_f32, v, 0_f32)
+    rc = RecordCanvas.new
+    ui = Ui.new(Box.new(Axis::Column, [s] of Widget), rc, MemoryClipboard.new)
+    ui.resize(110_f32, 100_f32)
+    ui.focus(s)
+    key(ui, Key::Right)
+    key(ui, Key::End)
+    ui.dispatch MouseDown.new(80_f32, 5_f32, MouseButton::Left)
+    ui.dispatch MouseUp.new(80_f32, 5_f32, MouseButton::Left)
+    ui.frame
+    expect_eq s.value, 0_f32, "a max of #{v} leaves nowhere to go"
+    expect !rc.calls.any? { |c| c.includes?("NaN") || c.includes?("Inf") }, "and is drawn in the window"
+    s.max = 10_f32
+    s.step = v
+    s.min = v
+    key(ui, Key::End)
+    expect_eq s.value, 10_f32, "until it is known; a step or min of #{v} counts as 0"
+  end
+  pb = ProgressBar.new(none)
+  expect_eq pb.value, 0_f32, "a progress bar made with no number is empty"
+  pb.value = 0.5_f32
+  pb.value = none
+  expect_eq pb.value, 0.5_f32, "and value= leaves it as it is"
+
   puts "slider_test OK"
   0
 end

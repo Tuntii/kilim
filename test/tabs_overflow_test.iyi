@@ -80,6 +80,11 @@ def main : Int32
   t.remove(11)
   ui.frame
   expect seen?(t, 10), "and the next one after it is closed"
+
+  # test_no_room_for_the_page
+  ui.resize(300_f32, 10_f32)
+  ui.frame
+  expect_eq t.pages[t.selected].bounds.h, 0_f32, "a page there is no room for has no height"
   puts "tabs_overflow_test OK"
   0
 end

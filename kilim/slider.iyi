@@ -19,6 +19,9 @@ pub class Slider < Widget
 
   def initialize(@min : Float32 = 0_f32, @max : Float32 = 1_f32, value : Float32 = 0_f32, @step : Float32 = 0_f32,
                  @on_change : (Float32 -> Nil)? = nil)
+    @min = known(@min)
+    @max = known(@max)
+    @step = known(@step)
     @value = @min
     @value = snap(value)
   end
@@ -31,17 +34,17 @@ pub class Slider < Widget
 
   # A new range or step: the value moves into it, and on_change is not called.
   pub def min=(v : Float32) : Nil
-    @min = v
+    @min = known(v)
     refit
   end
 
   pub def max=(v : Float32) : Nil
-    @max = v
+    @max = known(v)
     refit
   end
 
   pub def step=(v : Float32) : Nil
-    @step = v
+    @step = known(v)
     refit
   end
 
@@ -170,7 +173,14 @@ pub class Slider < Widget
     end
   end
 
+  # A limit or step that is no number (the length of a film not known yet) counts as 0.
+  def known(v : Float32) : Float32
+    v.finite? ? v : 0_f32
+  end
+
   def snap(v : Float32) : Float32
+    # No number, as 0 / 0 is: the value stays.
+    return @value if v != v
     v = v.clamp(@min, max)
     return v unless @step > 0
     (@min + ((v - @min) / @step).round * @step).clamp(@min, max)

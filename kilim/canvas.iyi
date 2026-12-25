@@ -391,6 +391,18 @@ pub abstract class Canvas
   end
 
   pub abstract def push_clip(r : Rect) : Nil
+
+  # The device pixels a clip to r opens: every one that r reaches, as half a pixel at the
+  # edge is not to be cut. Less than 1/256 of one is a rounding error of the layout (146.00002),
+  # and a whole row more would show what is cut there.
+  def clip_pixels(r : Rect) : Rect
+    d = density
+    e = 1_f32 / 256
+    x = (r.x * d + e).floor
+    y = (r.y * d + e).floor
+    Rect.new(x, y, ((r.x + r.w) * d - e).ceil - x, ((r.y + r.h) * d - e).ceil - y)
+  end
+
   pub abstract def pop_clip : Nil
 
   # What is drawn until pop_opacity is drawn as one picture, faded to a (0..1): where two

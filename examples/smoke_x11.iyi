@@ -21,6 +21,7 @@ import kilim/face::{KILIM_SANS}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import test/monkey::{lost_pixels}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/x11_window::{X11Window, xft_density, wm_class}
@@ -1017,8 +1018,22 @@ def main : Int32
   end
   ink.close
   LibX11.cairo_surface_destroy(surf)
+  [1_f32, 1.25_f32, 1.5_f32].each do |d|
+    across = (320 * d).to_i
+    down = (240 * d).to_i
+    surf = LibX11.cairo_image_surface_create(0, across, down)
+    ink = X11Canvas.new(surf, d)
+    wrong ||= lost_pixels(ink, 1..60, off: 24) do |paint|
+      paint.call
+      LibX11.cairo_surface_flush(surf)
+      px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+      Array(UInt32).new(across * down) { |i| px[i] }
+    end
+    ink.close
+    LibX11.cairo_surface_destroy(surf)
+  end
   expect(wrong.nil?, "#{wrong}")
-  puts "text ink, picker: ok"
+  puts "text ink, picker, random windows: ok"
 
   LibX11.XCloseDisplay(dpy)
   puts "smoke ok"

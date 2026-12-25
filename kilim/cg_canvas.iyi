@@ -310,13 +310,9 @@ pub class CgCanvas < Canvas
   pub def push_clip(r : Rect) : Nil
     @clips << (@clips.empty? ? r : @clips.last.intersect(r))
     LibMac.CGContextSaveGState(@ctx)
-    # Rounded outward to device pixels: a half pixel at the edge must not be clipped.
     d = @density.to_f64
-    x0 = (r.x.to_f64 * d).floor / d
-    y0 = (r.y.to_f64 * d).floor / d
-    x1 = ((r.x + r.w).to_f64 * d).ceil / d
-    y1 = ((r.y + r.h).to_f64 * d).ceil / d
-    LibMac.CGContextClipToRect(@ctx, cgrect(x0, y0, x1 - x0, y1 - y0))
+    p = clip_pixels(r)
+    LibMac.CGContextClipToRect(@ctx, cgrect(p.x.to_f64 / d, p.y.to_f64 / d, p.w.to_f64 / d, p.h.to_f64 / d))
   end
 
   pub def pop_clip : Nil
