@@ -12,12 +12,13 @@ pub class ProgressBar < Widget
   getter value : Float32
 
   def initialize(value : Float32 = 0_f32)
-    @value = value.clamp(0_f32, 1_f32)
+    # No number, as 0 / 0 is: empty.
+    @value = value != value ? 0_f32 : value.clamp(0_f32, 1_f32)
   end
 
   pub def value=(v : Float32) : Nil
     v = v.clamp(0_f32, 1_f32)
-    return if v == @value
+    return if v == @value || v != v
     @value = v
     invalidate
   end
