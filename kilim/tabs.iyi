@@ -179,7 +179,7 @@ pub class Tabs < Widget
     @offset = @offset.clamp(0_f32, last_offset)
     return if @pages.empty?
     th = tab_h
-    @pages[@selected].place(Rect.new(r.x, r.y + th, r.w, r.h - th), c)
+    @pages[@selected].place(Rect.new(r.x, r.y + th, r.w, Math.max(r.h - th, 0_f32)), c)
   end
 
   # Each title is drawn in its own state: hover, selected, focus.
