@@ -117,6 +117,11 @@ jobs:
         run: |
           iyi build examples/smoke_access.iyi -o smoke_access
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/access_client.ps1 ./smoke_access.exe
+      - name: Read while the window changes at random (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          iyi build examples/smoke_access_wild.iyi -o smoke_access_wild
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/access_wild.ps1 ./smoke_access_wild.exe
       # Everything it asks for has to come with Windows, or it does not start.
       - name: DLLs of a sample (Windows)
         if: runner.os == 'Windows'

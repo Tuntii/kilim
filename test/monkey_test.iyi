@@ -1,0 +1,29 @@
+# test/monkey on a canvas that keeps its pixels.
+#
+#   iyi run test/monkey_test.iyi                    # the seeds CI runs
+#   iyi run test/monkey_test.iyi -- 500 1000        # 1000 seeds from 500 on
+#   iyi run test/monkey_test.iyi -- 512 1 say       # one seed, each step printed before it runs
+
+module test/monkey_test
+
+import test/monkey::{Monkey}
+import test/pixel_canvas::{PixelCanvas}
+
+def main : Int32
+  args = Program.args
+  first = (args[0]? || "1").to_i
+  count = (args[1]? || "25").to_i
+  say = args.size > 2
+  count.times do |i|
+    seed = first + i
+    if args.size > 0
+      puts "seed #{seed}"
+      STDOUT.flush
+    end
+    Monkey.new(PixelCanvas.new([1_f32, 1.25_f32, 1.5_f32, 2_f32][seed % 4]), seed, say).run(60)
+  end
+  puts "monkey ok"
+  0
+end
+
+exit main

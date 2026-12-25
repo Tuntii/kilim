@@ -31,6 +31,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import test/monkey::{lost_pixels}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
 
@@ -666,9 +667,19 @@ def main : Int32
     ink.end_frame
     ink.pixels
   end
+  [1_f32, 2_f32].each do |d|
+    ink.set_density(d)
+    ink.resize((320 * d).to_i, (240 * d).to_i)
+    wrong ||= lost_pixels(ink, 1..60) do |paint|
+      ink.begin_frame
+      paint.call
+      ink.end_frame
+      ink.pixels
+    end
+  end
   ink.close
   fail(wrong) if wrong
-  puts "text ink, picker: ok"
+  puts "text ink, picker, random windows: ok"
 
   # Drag and drop with real NSEvents: the first row of a list dragged below the second.
   drops = [] of String

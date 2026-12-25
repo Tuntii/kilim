@@ -1,17 +1,15 @@
 # Random windows, used at random: every widget in random trees, with a mouse, keys, resizes,
 # timers, and an app that changes its widgets from inside their handlers. kilim must not
 # end the app, must draw a change the way a whole repaint does, must come to rest, and must
-# keep the focus and the hover on widgets that are there.
-#
-#   iyi run test/monkey_test.iyi                    # the seeds CI runs
-#   iyi run test/monkey_test.iyi -- 500 1000        # 1000 seeds from 500 on
-#   iyi run test/monkey_test.iyi -- 512 1 say       # one seed, each step printed before it runs
+# keep the focus and the hover on widgets that are there. A screen reader asks and acts in
+# between, also about what is gone. test/monkey_test runs it on a canvas of its own, the
+# smoke tests on each system's, with real fonts.
 
-module test/monkey_test
+module test/monkey
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Color, Palette}
+import kilim/canvas::{Canvas, Color, Palette}
 import kilim/image::{Image}
 import kilim/event::*
 import kilim/widget::*
@@ -41,10 +39,10 @@ import kilim/form::{Form}
 import kilim/menu::{Menu, MenuItem}
 import kilim/dialog::{confirm}
 import kilim/toast::{toast}
+import kilim/access::{Spot, inside, above, focus, at}
+import kilim/access_text::{Stretch, Unit, whole_text, stretch_at_user, stretch_under}
 import kilim/testing::*
 import test/pixel_canvas::*
-
-STEPS = 60
 
 TEXTS = ["", "a", "Save", "çığ İŞ ğü", "日本語のテキスト", "👨‍👩‍👧‍👦 family 🇹🇷", "שלום עולם abc", "one\ntwo\r\nthree\n", "\t\tx\ty",
          "e\u0301\u0301o\u0308", "\u202eabc\u200b", "a b  c   d", "a long line of words that does not fit in a narrow place, so it wraps or is cut",
@@ -99,31 +97,41 @@ class Dice
   @s : UInt32
 end
 
-class Monkey
-  def initialize(@seed : Int32, @say : Bool)
+pub class Monkey
+  # In a window of its own, or in win, whose root is a Box.
+  def initialize(@pc : Canvas, @seed : Int32, @say : Bool = false, win : Ui? = nil)
     # Seeds that follow each other start far apart.
     @d = Dice.new((@seed.to_u32 &* 2654435761_u32) | 1_u32)
-    @pc = PixelCanvas.new([1_f32, 1.25_f32, 1.5_f32, 2_f32][@seed % 4])
     @made = [] of Widget
     @timers = [] of Proc(Nil)
+    @spots = [] of Spot
+    @stretches = [] of Stretch
     @now = 1000_i64
     @what = "made"
     @depth = 0
-    @page = Box.new(Axis::Column)
-    @ui = Ui.new(@page, @pc, MemoryClipboard.new)
+    @page = win ? win.root.as(Box) : Box.new(Axis::Column)
+    @ui = win || Ui.new(@page, @pc, MemoryClipboard.new)
     @ui.now_ms = @now
     @ui.animations = @seed % 3 != 0
-    @ui.later = ->(ms : Int32, fn : -> Nil) { @timers << fn; nil }
-    @ui.resize(W.to_f32, H.to_f32)
+    unless win
+      @ui.later = ->(ms : Int32, fn : -> Nil) { @timers << fn; nil }
+      @ui.resize(W.to_f32, H.to_f32)
+    end
     (2 + @d.below(5)).times { @page.add(make(3)) }
   end
 
-  def run : Nil
+  pub def run(steps : Int32) : Nil
     look
-    STEPS.times do
+    steps.times do
       (1 + @d.below(3)).times { step }
       look
     end
+  end
+
+  # The whole window anew.
+  pub def again : Nil
+    @ui.repaint_all
+    @ui.frame
   end
 
   def note(s : String) : Nil
@@ -153,7 +161,9 @@ class Monkey
       @ui.paint_damage if @ui.prepare
     end
     expect !@ui.needs_frame? || @ui.animating?, "seed #{@seed}, #{@what}: the window comes to rest"
-    check(@ui, @pc, "seed #{@seed}, #{@what}")
+    if (pc = @pc).is_a?(PixelCanvas)
+      check(@ui, pc, "seed #{@seed}, #{@what}")
+    end
     if f = @ui.focused
       expect @ui.attached?(f), "seed #{@seed}, #{@what}: the focus is in the window"
       expect f.enabled?, "seed #{@seed}, #{@what}: what has the focus is enabled"
@@ -165,6 +175,92 @@ class Monkey
       b = w.bounds
       expect b.x.finite? && b.y.finite? && b.w.finite? && b.h.finite?, "seed #{@seed}, #{@what}: #{w.style_type} is at #{b.inspect}"
     end
+  end
+
+  # What a screen reader does at any time: it asks about all there is, keeps some of it, and
+  # does things to what it kept. As kilim/win_access, it asks nothing about what is gone.
+  def reader : Nil
+    note "reader"
+    found = inside(@ui)
+    found.dup.each { |s| found.concat(inside(@ui, s)) }
+    found.dup.each { |s| s.parts.times { |i| found << s.part(i) } }
+    found.each do |s|
+      expect s.there?(@ui), "seed #{@seed}, #{@what}: a reader is told of what is there"
+      ask(s)
+    end
+    x, y = spot
+    [focus(@ui), at(@ui, x, y)].each { |s| found << s if s }
+    3.times { @spots << @d.of(found) } unless found.empty?
+    3.times { @spots.shift if @spots.size > 12 }
+    s = @d.of(@spots) unless @spots.empty?
+    act(s) if s && s.there?(@ui)
+    t = @d.of(@stretches) unless @stretches.empty?
+    walk_text(t) if t && t.spot.there?(@ui)
+  end
+
+  def ask(s : Spot) : Nil
+    s.name
+    s.value
+    s.range
+    s.checked
+    s.shortcut
+    s.expanded(@ui)
+    s.reachable?
+    s.invalid?
+    s.selected?
+    s.position
+    s.rect
+    above(@ui, s)
+  end
+
+  def act(s : Spot) : Nil
+    k = @d.below(8)
+    note "reader does #{k} to #{s.widget.style_type} #{s.row}"
+    case k
+    when 0 then s.press(@ui)
+    when 1 then s.choose(@ui)
+    when 2 then s.expand(@ui, @d.one?(2))
+    when 3 then s.set(@ui, @d.num)
+    when 4 then s.write(@ui, text)
+    else
+      return unless s.edit
+      x, y = spot
+      @stretches << @d.of([whole_text(s), stretch_at_user(s), stretch_under(s, x, y)])
+      @stretches.shift if @stretches.size > 4
+      by_units(s)
+    end
+  end
+
+  # Unit after unit, a text is all there, once.
+  def by_units(s : Spot) : Nil
+    whole = whole_text(s).text
+    [Unit::Character, Unit::Word, Unit::Line, Unit::Paragraph, Unit::All].each do |u|
+      t = Stretch.new(s, 0, 0)
+      got = String.build do |b|
+        (whole.size + 2).times do
+          from = t.upto
+          break if t.move_end(1, u, 1) == 0
+          t.put_end(0, from)
+          b << t.text
+        end
+      end
+      expect got == whole, "seed #{@seed}, #{@what}: by #{u} a reader gets #{got.inspect} of #{whole.inspect}"
+    end
+  end
+
+  def walk_text(t : Stretch) : Nil
+    u = @d.of([Unit::Character, Unit::Word, Unit::Line, Unit::Paragraph, Unit::All])
+    k = @d.below(6)
+    note "reader walks #{k} by #{u}"
+    n = @d.one?(8) ? -2147483648 : @d.below(9) - 4
+    case k
+    when 0 then t.expand(u)
+    when 1 then t.move(u, n)
+    when 2 then t.move_end(@d.below(2), u, n)
+    when 3 then t.select
+    end
+    t.text(@d.below(20))
+    t.rects
   end
 
   def all : Array(Widget)
@@ -352,6 +448,8 @@ class Monkey
   end
 
   def set(w : Widget) : Nil
+    # Not the insides of a list that is open, or of another widget: no app gets at those.
+    return unless w == @page || @made.includes?(w)
     case w
     when Label        then @d.one?(4) ? (w.wrap = @d.one?(2)) : (w.text = text)
     when Checkbox     then @d.one?(2) ? (w.text = text) : (w.checked = !w.checked)
@@ -453,10 +551,10 @@ class Monkey
   end
 
   # The user does something, or time goes by.
-  def step : Nil
+  pub def step : Nil
     x, y = spot
     mods = Mods.new(shift: @d.one?(4), primary: @d.one?(8), word: @d.one?(8), alt: @d.one?(20))
-    k = @d.below(24)
+    k = @d.below(26)
     button = @d.one?(5) ? MouseButton::Right : (@d.one?(12) ? MouseButton::Middle : MouseButton::Left)
     case k
     when 0, 1, 2, 3
@@ -506,22 +604,26 @@ class Monkey
       when 4 then @ui.blink
       else        @ui.blocked = !@ui.blocked
       end
+    when 24, 25 then reader
     when 17
+      return unless (pc = @pc).is_a?(PixelCanvas)
       # Whole pixels, as a window has.
-      w = (@d.one?(6) ? 1 : 20 + @d.below(W - 20)) / @pc.density
-      h = (@d.one?(6) ? 1 : 20 + @d.below(H - 20)) / @pc.density
+      w = (@d.one?(6) ? 1 : 20 + @d.below(W - 20)) / pc.density
+      h = (@d.one?(6) ? 1 : 20 + @d.below(H - 20)) / pc.density
       note "resize #{w}x#{h}"
       # At the size it has, a window keeps its pixels.
-      @pc.resize(w, h) if @ui.surface != Rect.new(0_f32, 0_f32, w, h)
+      pc.resize(w, h) if @ui.surface != Rect.new(0_f32, 0_f32, w, h)
       @ui.dispatch Resize.new(w, h)
     else change
     end
   end
 
   @d : Dice
-  @pc : PixelCanvas
+  @pc : Canvas
   @made : Array(Widget)
   @timers : Array(Proc(Nil))
+  @spots : Array(Spot)
+  @stretches : Array(Stretch)
   @now : Int64
   @what : String
   @depth : Int32
@@ -530,20 +632,25 @@ class Monkey
   @ui : Ui
 end
 
-def main : Int32
-  args = Program.args
-  first = (args[0]? || "1").to_i
-  count = (args[1]? || "25").to_i
-  say = args.size > 2
-  count.times do |i|
-    if args.size > 0
-      puts "seed #{first + i}"
-      STDOUT.flush
+# Random windows on c, which is W x H units: what their partial repaints leave has to be what a whole
+# repaint draws. What is wrong, or nil. The block is as examples/smoke_shared's text_left's.
+pub def lost_pixels(c : Canvas, seeds : Range(Int32, Int32), & : (-> Nil) -> Array(UInt32)) : String?
+  wrong = nil
+  across = (W * c.density).to_i
+  seeds.each do |seed|
+    m = Monkey.new(c, seed)
+    partial = yield -> { m.run(12); nil }
+    whole = yield -> { m.again; nil }
+    n = 0
+    first = -1
+    whole.each_with_index do |p, i|
+      next if partial[i] == p
+      first = i if n == 0
+      n += 1
     end
-    Monkey.new(first + i, say).run
+    next if n == 0
+    wrong = "random window #{seed}: #{n} pixels differ from a whole repaint, the first at #{first % across}, #{first // across}"
+    puts wrong
   end
-  puts "monkey ok"
-  0
+  wrong
 end
-
-exit main

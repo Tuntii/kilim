@@ -54,6 +54,8 @@ pub class PixelCanvas < Canvas
   end
 
   pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    # Not step by step to the far end of a very wide box.
+    x1, y1, x2, y2 = {x1, y1, x2, y2}.map { |v| v.clamp(-5000_f32, 5000_f32) }
     dx = x2 - x1
     dy = y2 - y1
     steps = (dx.abs > dy.abs ? dx.abs : dy.abs).ceil.to_i

@@ -1,0 +1,24 @@
+# A window for scripts/access_wild.ps1: for 30 seconds it is used and changed at random, by
+# test/monkey, while a screen reader's client reads and uses it from another process.
+
+module examples/smoke_access_wild
+
+import kilim/widget::{Widget}
+import kilim/box::*
+import kilim/window::{Window}
+import kilim/testing::*
+import test/monkey::{Monkey}
+
+def main : Nil
+  win = Window.new("Wild", 420, 420, Box.new(Axis::Column, [] of Widget))
+  # A link opens no browser.
+  win.ui.opener = ->(url : String) { true }
+  m = Monkey.new(RecordCanvas.new, 1, win: win.ui)
+  steps = 0
+  win.every(15) { m.step; steps += 1; nil }
+  win.after(30_000) { win.close; nil }
+  win.run
+  puts "wild ok, #{steps} steps"
+end
+
+main
