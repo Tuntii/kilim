@@ -1,0 +1,549 @@
+# Random windows, used at random: every widget in random trees, with a mouse, keys, resizes,
+# timers, and an app that changes its widgets from inside their handlers. kilim must not
+# end the app, must draw a change the way a whole repaint does, must come to rest, and must
+# keep the focus and the hover on widgets that are there.
+#
+#   iyi run test/monkey_test.iyi                    # the seeds CI runs
+#   iyi run test/monkey_test.iyi -- 500 1000        # 1000 seeds from 500 on
+#   iyi run test/monkey_test.iyi -- 512 1 say       # one seed, each step printed before it runs
+
+module test/monkey_test
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Color, Palette}
+import kilim/image::{Image}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/css::{Stylesheet, StyleError}
+import kilim/button::{Button}
+import kilim/checkbox::{Checkbox}
+import kilim/label::{Label}
+import kilim/textbox::{Textbox}
+import kilim/dropdown::{Dropdown}
+import kilim/scroll::{Scroll}
+import kilim/text_area::{TextArea}
+import kilim/number_field::{NumberField}
+import kilim/color_field::{ColorField}
+import kilim/slider::{Slider}
+import kilim/progress_bar::{ProgressBar}
+import kilim/toggle::{Toggle}
+import kilim/radio_group::{RadioGroup}
+import kilim/tabs::{Tabs}
+import kilim/panel::{Panel}
+import kilim/image_view::{ImageView}
+import kilim/split_pane::{SplitPane}
+import kilim/markdown_view::{MarkdownView}
+import kilim/list_view::{ListView, ListRow}
+import kilim/form::{Form}
+import kilim/menu::{Menu, MenuItem}
+import kilim/dialog::{confirm}
+import kilim/toast::{toast}
+import kilim/testing::*
+import test/pixel_canvas::*
+
+STEPS = 60
+
+TEXTS = ["", "a", "Save", "çığ İŞ ğü", "日本語のテキスト", "👨‍👩‍👧‍👦 family 🇹🇷", "שלום עולם abc", "one\ntwo\r\nthree\n", "\t\tx\ty",
+         "e\u0301\u0301o\u0308", "\u202eabc\u200b", "a b  c   d", "a long line of words that does not fit in a narrow place, so it wraps or is cut",
+         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "\xff\xfe z", "12,5", "#0f7", "-", "\n\n\n"]
+
+MARKDOWN = ["# Head\n\n", "text with **bold** and *italic* and `code`\n\n", "- one\n- two\n  - three\n\n", "1. a\n2. b\n\n", "> quote\n> more\n\n",
+            "```\ncode\n\tx\n```\n\n", "[link](https://example.com) and <https://example.org>\n\n", "---\n\n", "- [ ] open\n- [x] done\n\n", "| a | b |\n|---|---|\n", "*", "[", "`", "\\", "\n"]
+
+SHEETS = ["", "button { radius: 12; background: linear-gradient(90deg, #f00, #00f) } .a { opacity: 0.5 } label { transition: 80ms }",
+          "* { font-size: 11; padding: 2 } .a { border-width: 3; border-color: #0f0; shadow: 0 2 6 #0008 } .b { font-size: 30 }",
+          "row > .a:hover { background: #ff0 } column .b { padding: 20; radius: 3 9 0 40 } button:active { opacity: 0.2 }",
+          ":root { --accent: #c0f; --bg: #123; } @dark { :root { --fg: #fff } } textbox:focus { border-width: 4 } tabs::tab:selected { background: #888 }"]
+
+STYLES = ["", "opacity: 0.4", "padding: 0", "padding: 40 3", "font-size: 28; font-weight: bold", "background: #f80; radius: 14", "border-width: 0 4 1 0; border-color: #00f"]
+
+# xorshift32: shifts and xors only, so nothing overflows.
+class Dice
+  def initialize(@s : UInt32)
+  end
+
+  def below(n : Int32) : Int32
+    x = @s
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    @s = x
+    ((x >> 3) % n.to_u32).to_i
+  end
+
+  # True once in n times.
+  def one?(n : Int32) : Bool
+    below(n) == 0
+  end
+
+  def of(a : Array(T)) : T forall T
+    a[below(a.size)]
+  end
+
+  # Mostly a number an app would use.
+  def num : Float64
+    case below(24)
+    when 0 then 0.0 / 0.0
+    when 1 then 1.0 / 0.0
+    when 2 then 1.0e300
+    when 3 then -1.0e18
+    when 4 then 0.1 + 0.2
+    when 5 then 0.0
+    else        (below(4000) - 1000) / 8.0
+    end
+  end
+
+  @s : UInt32
+end
+
+class Monkey
+  def initialize(@seed : Int32, @say : Bool)
+    # Seeds that follow each other start far apart.
+    @d = Dice.new((@seed.to_u32 &* 2654435761_u32) | 1_u32)
+    @pc = PixelCanvas.new([1_f32, 1.25_f32, 1.5_f32, 2_f32][@seed % 4])
+    @made = [] of Widget
+    @timers = [] of Proc(Nil)
+    @now = 1000_i64
+    @what = "made"
+    @depth = 0
+    @page = Box.new(Axis::Column)
+    @ui = Ui.new(@page, @pc, MemoryClipboard.new)
+    @ui.now_ms = @now
+    @ui.animations = @seed % 3 != 0
+    @ui.later = ->(ms : Int32, fn : -> Nil) { @timers << fn; nil }
+    @ui.resize(W.to_f32, H.to_f32)
+    (2 + @d.below(5)).times { @page.add(make(3)) }
+  end
+
+  def run : Nil
+    look
+    STEPS.times do
+      (1 + @d.below(3)).times { step }
+      look
+    end
+  end
+
+  def note(s : String) : Nil
+    @what = s
+    if @say
+      puts "  #{s}"
+      STDOUT.flush
+    end
+  end
+
+  def tree(w : Widget, deep : Int32) : Nil
+    puts "#{"  " * deep}#{w.style_type} #{ {w.bounds.x, w.bounds.y, w.bounds.w, w.bounds.h}}#{w.visible ? "" : " hidden"}#{w.disabled ? " disabled" : ""}"
+    w.children.each { |k| tree(k, deep + 1) }
+  end
+
+  # What a frame has to be.
+  def look : Nil
+    if @say
+      puts "    frame wanted: #{@ui.needs_frame?}"
+      tree(@ui.root, 3)
+      STDOUT.flush
+    end
+    # What a layout moves under a resting pointer is one more frame's. Then it is at rest.
+    n = 0
+    while @ui.needs_frame? && n < 5
+      n += 1
+      @ui.paint_damage if @ui.prepare
+    end
+    expect !@ui.needs_frame? || @ui.animating?, "seed #{@seed}, #{@what}: the window comes to rest"
+    check(@ui, @pc, "seed #{@seed}, #{@what}")
+    if f = @ui.focused
+      expect @ui.attached?(f), "seed #{@seed}, #{@what}: the focus is in the window"
+      expect f.enabled?, "seed #{@seed}, #{@what}: what has the focus is enabled"
+    end
+    if h = @ui.hovered
+      expect @ui.attached?(h), "seed #{@seed}, #{@what}: the hover is in the window"
+    end
+    all.each do |w|
+      b = w.bounds
+      expect b.x.finite? && b.y.finite? && b.w.finite? && b.h.finite?, "seed #{@seed}, #{@what}: #{w.style_type} is at #{b.inspect}"
+    end
+  end
+
+  def all : Array(Widget)
+    found = [] of Widget
+    walk(@ui.root, found)
+    @ui.modals.each { |m| walk(m, found) }
+    @ui.toasts.each { |t| walk(t, found) }
+    if o = @ui.overlay
+      walk(o, found)
+    end
+    found
+  end
+
+  def walk(w : Widget, found : Array(Widget)) : Nil
+    found << w
+    w.children.each { |k| walk(k, found) }
+  end
+
+  def text : String
+    @d.of(TEXTS)
+  end
+
+  def words : Array(String)
+    Array(String).new(@d.below(6)) { text }
+  end
+
+  def f32 : Float32
+    v = @d.num
+    v.finite? ? v.clamp(-1.0e30, 1.0e30).to_f32 : v.to_f32
+  end
+
+  def markdown : String
+    String.build { |b| @d.below(9).times { b << @d.of(MARKDOWN) } }
+  end
+
+  def rows : Array(ListRow)
+    Array(ListRow).new(@d.below(14)) { |i| ListRow.new(text, @d.one?(3) ? text : "", header: @d.one?(5), key: @d.one?(4) ? "" : "k#{i}") }
+  end
+
+  def picture : Image
+    w = 1 + @d.below(40)
+    h = 1 + @d.below(40)
+    Image.new(w, h, "\x20\x80\xe0\xff" * (w * h))
+  end
+
+  def menu : Menu
+    Menu.new do
+      Array(MenuItem).new(@d.below(5)) { |i| MenuItem.new(text, -> { mess }, checked: @d.one?(3) ? true : nil, separator: @d.one?(5)) }
+    end
+  end
+
+  def sizing : Sizing
+    case @d.below(4)
+    when 0 then Sizing.fill
+    when 1 then Sizing.fixed(@d.below(200).to_f32)
+    when 2 then Sizing.fill(0.3_f32)
+    else        Sizing.fit
+    end
+  end
+
+  def make(deep : Int32) : Widget
+    w = deep > 0 && @d.one?(2) ? holder(deep) : leaf
+    w.sizing = sizing if @d.one?(3)
+    w.add_class(@d.one?(2) ? "a" : "b") if @d.one?(3)
+    w.menu = menu if @d.one?(8)
+    w.disabled = true if @d.one?(12)
+    @made << w
+    w
+  end
+
+  def some(deep : Int32) : Array(Widget)
+    Array(Widget).new(@d.below(5)) { make(deep - 1) }
+  end
+
+  def holder(deep : Int32) : Widget
+    case @d.below(7)
+    when 0 then Box.new(Axis::Row, some(deep)).as(Widget)
+    when 1 then Box.new(Axis::Column, some(deep), 4_f32, 3_f32).as(Widget)
+    when 2 then Panel.new(some(deep)).as(Widget)
+    when 3 then Scroll.new(make(deep - 1)).as(Widget)
+    when 4 then SplitPane.new(make(deep - 1), make(deep - 1), @d.below(300).to_f32).as(Widget)
+    when 5
+      pages = some(deep)
+      Tabs.new(pages.map { |_| text }, pages, 0, ->(i : Int32) { mess }).as(Widget)
+    else
+      fields = some(deep)
+      Form.new(fields.map { |_| text }, fields).as(Widget)
+    end
+  end
+
+  def leaf : Widget
+    case @d.below(16)
+    when 0  then Button.new(text, -> { mess }).as(Widget)
+    when 1  then Checkbox.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
+    when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
+    when 3  then Textbox.new(text, text, ->(s : String) { mess }, ->(s : String) { mess }).as(Widget)
+    when 4  then Dropdown.new(words, @d.below(4) - 1, ->(i : Int32) { mess }).as(Widget)
+    when 5  then TextArea.new(text, text + text, ->(s : String) { mess }).as(Widget)
+    when 6  then NumberField.new(@d.num, @d.one?(2) ? @d.num : nil, @d.one?(2) ? @d.num : nil, @d.num, on_value: ->(v : Float64) { mess }).as(Widget)
+    when 7  then ColorField.new(Color.hex("#3366cc"), @d.one?(2), ->(c : Color) { mess }).as(Widget)
+    when 8  then Slider.new(f32, f32, f32, @d.one?(2) ? f32 : 0_f32, ->(v : Float32) { mess }).as(Widget)
+    when 9  then ProgressBar.new(f32).as(Widget)
+    when 10 then Toggle.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
+    when 11 then RadioGroup.new(words, @d.below(4) - 1, ->(i : Int32) { mess }).as(Widget)
+    when 12 then ImageView.new(@d.one?(4) ? nil : picture, @d.one?(2) ? Size.new(30_f32, 20_f32) : nil).as(Widget)
+    when 13 then MarkdownView.new(markdown, ->(s : String) { mess }).as(Widget)
+    else
+      l = ListView.new(->(i : Int32) { mess }, ->(i : Int32) { mess })
+      l.rows = rows
+      if @d.one?(2)
+        l.drag_kind = "t"
+        l.drop_kind = "t"
+        l.on_drop = ->(x : DragData, i : Int32) { mess }
+      end
+      l.as(Widget)
+    end
+  end
+
+  # What an app's handler does: often nothing, else it changes the window.
+  def mess : Nil
+    return if @depth > 2 || @d.one?(2)
+    @depth += 1
+    change
+    @depth -= 1
+  end
+
+  # The app changes something.
+  def change : Nil
+    w = some_widget
+    k = @d.below(28)
+    note "change #{k} of #{w.style_type}"
+    case k
+    when 0 then w.disabled = !w.disabled
+    when 1 then w.visible = !w.visible
+    when 2 then w.toggle_class(@d.one?(2) ? "a" : "b")
+    when 3 then w.style = @d.of(STYLES)
+    when 4 then w.sizing = sizing
+    when 5 then @ui.focus(w) if w.focusable? && w.enabled?
+    when 6 then w.reveal
+    when 7 then confirm(@ui, text, text) { mess }
+    when 8 then @ui.show_modal(make(2))
+    when 9 then @ui.close_modal
+    when 10
+      if @d.one?(2)
+        toast(@ui, text, "Undo") { mess }
+      else
+        toast(@ui, text)
+      end
+    when 11 then @page.add(make(2)) if @page.children.size < 8
+    when 12 then move_one
+    when 13 then sheet
+    else         set(w)
+    end
+  end
+
+  def sheet : Nil
+    s = Stylesheet.parse(@d.of(SHEETS))
+    if s.is_a?(StyleError)
+      expect false, "the test's sheet is right: #{s}"
+    else
+      @ui.stylesheet = s
+    end
+    @ui.palette = @d.one?(2) ? Palette.light : Palette.dark if @d.one?(3)
+  end
+
+  def inside?(w : Widget, outer : Widget) : Bool
+    while w != outer
+      return false unless p = w.parent
+      w = p
+    end
+    true
+  end
+
+  # A widget goes from where it is into another container.
+  def move_one : Nil
+    # Its own: no app takes the divider out of a split pane.
+    w = @d.of(@made)
+    return if w.parent.nil? || w.root != @page
+    boxes = [] of Box
+    all.each { |b| boxes << b if b.is_a?(Box) && b.root == @page && !inside?(b, w) }
+    return if boxes.empty?
+    box = @d.of(boxes)
+    note "move #{w.style_type} into #{box.style_type}"
+    box.insert(0, w)
+  end
+
+  def set(w : Widget) : Nil
+    case w
+    when Label        then @d.one?(4) ? (w.wrap = @d.one?(2)) : (w.text = text)
+    when Checkbox     then @d.one?(2) ? (w.text = text) : (w.checked = !w.checked)
+    when Button       then w.text = text
+    when Textbox      then field(w)
+    when TextArea     then area(w)
+    when Dropdown     then @d.one?(2) ? (w.options = words) : (w.selected = @d.below(6) - 1)
+    when RadioGroup   then @d.one?(2) ? (w.options = words) : (w.selected = @d.below(6) - 1)
+    when ProgressBar  then w.value = f32
+    when ColorField   then w.value = Color.hex("#ff8800")
+    when ImageView    then w.image = @d.one?(3) ? nil : picture
+    when MarkdownView then w.text = markdown
+    when Slider
+      case @d.below(4)
+      when 0 then w.min = f32
+      when 1 then w.max = f32
+      when 2 then w.step = f32
+      else        w.value = f32
+      end
+    when ListView
+      case @d.below(3)
+      when 0 then w.rows = rows
+      when 1 then w.selected = @d.below(12) - 1
+      else        w.choose(@d.below(12) - 1)
+      end
+    when SplitPane then w.position = f32
+    when Tabs
+      case @d.below(4)
+      when 0 then w.insert(@d.below(5), text, make(1)) if w.pages.size < 6
+      when 1 then w.remove(@d.below(5))
+      when 2 then w.rename(@d.below(5), text)
+      else        w.selected = @d.below(5)
+      end
+    when Form
+      if @d.one?(2) || w.children.empty?
+        w.insert(@d.below(5), text, make(1)) if w.children.size < 12
+      else
+        w.remove(@d.of(w.children))
+      end
+    when Box
+      if @d.one?(2) || w.children.empty?
+        w.insert(@d.below(w.children.size + 1), make(1)) if w.children.size < 8
+      elsif @d.one?(6)
+        w.clear
+      else
+        w.remove(@d.of(w.children))
+      end
+    end
+  end
+
+  def field(w : Textbox) : Nil
+    if w.is_a?(NumberField)
+      case @d.below(4)
+      when 0 then w.min = @d.one?(2) ? @d.num : nil
+      when 1 then w.max = @d.one?(2) ? @d.num : nil
+      when 2 then w.step = @d.num
+      else        w.value = @d.num
+      end
+      return
+    end
+    case @d.below(6)
+    when 0 then w.text = text
+    when 1 then w.caret = @d.below(40) - 3
+    when 2 then w.select(@d.below(40) - 3, @d.below(40) - 3)
+    when 3 then w.max_length = @d.one?(2) ? @d.below(9) : nil
+    when 4 then w.read_only = !w.read_only
+    else        w.placeholder = text
+    end
+  end
+
+  def area(w : TextArea) : Nil
+    case @d.below(6)
+    when 0 then w.text = text + "\n" + text
+    when 1 then w.caret = @d.below(90) - 3
+    when 2 then w.select(@d.below(90) - 3, @d.below(90) - 3)
+    when 3 then w.max_length = @d.one?(2) ? @d.below(20) : nil
+    when 4 then w.read_only = !w.read_only
+    else        w.placeholder = text
+    end
+  end
+
+  # A widget: mostly the one of late, as users and handlers stay with one for a while, and
+  # many mistakes take several steps on the same one.
+  def some_widget : Widget
+    seen = all
+    if (w = @pet) && !@d.one?(8) && seen.includes?(w)
+      return w unless @d.one?(3)
+    else
+      @pet = @d.of(seen)
+    end
+    @d.of(seen)
+  end
+
+  # Somewhere in the window, mostly on a widget.
+  def spot : Tuple(Float32, Float32)
+    b = some_widget.bounds
+    return {(@d.below(W + 40) - 20).to_f32, (@d.below(H + 40) - 20).to_f32} if @d.one?(5) || b.w < 1 || b.h < 1
+    {b.x + b.w * @d.below(100) / 100, b.y + b.h * @d.below(100) / 100}
+  end
+
+  # The user does something, or time goes by.
+  def step : Nil
+    x, y = spot
+    mods = Mods.new(shift: @d.one?(4), primary: @d.one?(8), word: @d.one?(8), alt: @d.one?(20))
+    k = @d.below(24)
+    button = @d.one?(5) ? MouseButton::Right : (@d.one?(12) ? MouseButton::Middle : MouseButton::Left)
+    case k
+    when 0, 1, 2, 3
+      clicks = 1 + (@d.one?(4) ? @d.below(3) : 0)
+      note "click #{button} #{x},#{y} x#{clicks}"
+      @ui.dispatch MouseMove.new(x, y)
+      @ui.dispatch MouseDown.new(x, y, button, clicks, mods)
+      @ui.dispatch MouseUp.new(x, y, button)
+    when 4
+      note "press #{x},#{y}"
+      @ui.dispatch MouseMove.new(x, y)
+      @ui.dispatch MouseDown.new(x, y, button, 1, mods)
+    when 5
+      note "release #{x},#{y}"
+      @ui.dispatch MouseUp.new(x, y, button)
+    when 6, 7
+      note "move #{x},#{y}"
+      @ui.dispatch MouseMove.new(x, y)
+    when 8
+      note "wheel #{x},#{y}"
+      @ui.dispatch MouseMove.new(x, y)
+      @ui.dispatch Wheel.new(x, y, (@d.below(9) - 4).to_f32, mods)
+    when 9, 10, 11, 12
+      key = @d.one?(3) ? Key.new(@d.below(Key::Other.value + 1)) : Key.new(@d.below(Key::PageDown.value + 1))
+      note "key #{key} #{mods.inspect}"
+      @ui.dispatch KeyDown.new(key, mods, @d.one?(5))
+    when 13, 14
+      s = text
+      note "type #{s.inspect}"
+      @ui.dispatch TextInput.new(s)
+    when 15
+      note "time"
+      @now += @d.below(200)
+      @ui.now_ms = @now
+      # A held press asks for the next timer from this one: only those there are now.
+      due = @timers.dup
+      @timers.clear
+      due.each { |fn| @d.one?(3) ? (@timers << fn) : fn.call }
+    when 16
+      other = @d.below(6)
+      note "window #{other}"
+      case other
+      when 0 then @ui.dispatch MouseLeave.new
+      when 1 then @ui.mouse_lost
+      when 2 then @ui.active = !@ui.active
+      when 3 then @ui.preedit = text
+      when 4 then @ui.blink
+      else        @ui.blocked = !@ui.blocked
+      end
+    when 17
+      # Whole pixels, as a window has.
+      w = (@d.one?(6) ? 1 : 20 + @d.below(W - 20)) / @pc.density
+      h = (@d.one?(6) ? 1 : 20 + @d.below(H - 20)) / @pc.density
+      note "resize #{w}x#{h}"
+      # At the size it has, a window keeps its pixels.
+      @pc.resize(w, h) if @ui.surface != Rect.new(0_f32, 0_f32, w, h)
+      @ui.dispatch Resize.new(w, h)
+    else change
+    end
+  end
+
+  @d : Dice
+  @pc : PixelCanvas
+  @made : Array(Widget)
+  @timers : Array(Proc(Nil))
+  @now : Int64
+  @what : String
+  @depth : Int32
+  @pet : Widget?
+  @page : Box
+  @ui : Ui
+end
+
+def main : Int32
+  args = Program.args
+  first = (args[0]? || "1").to_i
+  count = (args[1]? || "25").to_i
+  say = args.size > 2
+  count.times do |i|
+    if args.size > 0
+      puts "seed #{first + i}"
+      STDOUT.flush
+    end
+    Monkey.new(first + i, say).run
+  end
+  puts "monkey ok"
+  0
+end
+
+exit main

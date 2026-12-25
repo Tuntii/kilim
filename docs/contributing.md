@@ -20,6 +20,16 @@ xvfb-run -a iyi run examples/smoke_x11.iyi          # Linux: the backend end to 
 build it and give it to `scripts/real-x.sh`, which starts one with a mouse of its own
 (needs `sudo`; meant for CI).
 
+`test/monkey_test.iyi` uses random windows at random. `iyi test` runs 25 of them; after a
+change to layout, drawing or input, give it more, and other, ones (the first number and how
+many). With a third word it prints each step, to see what led to a failure:
+
+```sh
+iyi build --release test/monkey_test.iyi -o monkey
+./monkey 5000 1000
+./monkey 5123 1 say
+```
+
 Benchmarks print Markdown tables (median and 95th percentile per case, for
 100, 1,000 and 10,000 list rows). CI runs them on all five platforms and shows the
 medians side by side in the summary of its "benchmarks" job:

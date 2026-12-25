@@ -141,12 +141,11 @@ Windows only.
    the field).
 4. feat(x11): inline IME composition (macOS has it).
 5. feat: a password field.
-6. feat: maximum length and read-only text fields.
-7. feat: find in a text area (next and previous match).
-8. feat: Tab and indentation in the text area.
-9. feat: a monospace font option for text fields and areas.
-10. test: text editing on every backend, including Turkish, emoji and CJK.
-11. docs: a text-input guide.
+6. feat: find in a text area (next and previous match).
+7. feat: Tab and indentation in the text area.
+8. feat: a monospace font option for text fields and areas.
+9. test: text editing on every backend, including Turkish, emoji and CJK.
+10. docs: a text-input guide.
 
 ### March 2027: rich text
 
@@ -220,10 +219,9 @@ Windows only.
    is generated on [kilim.tuntii.com](https://kilim.tuntii.com)).
 4. example: an examples gallery (five apps).
 5. chore: move to the newest iyi release (a deliberate, tested upgrade).
-6. test: fuzz text input and layout with random trees.
-7. ci: every platform and benchmark gate required for a release.
-8. docs: a migration guide from 0.x and the 1.0 compatibility promise.
-9. release: v1.0.0.
+6. ci: every platform and benchmark gate required for a release.
+7. docs: a migration guide from 0.x and the 1.0 compatibility promise.
+8. release: v1.0.0.
 
 ## Every month
 
