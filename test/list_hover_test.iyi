@@ -119,6 +119,21 @@ def main : Int32
   paint(ui, fc)
   expect_eq lv.hover_row, 1, "after new rows, the one under the pointer"
 
+  # The list moves while a button is held on it: its rows wait for the release, and the
+  # pointer need not move for it.
+  top = Box.new(Axis::Column, [] of Widget, sizing: Sizing.fixed(24_f32))
+  page = Box.new(Axis::Column, [lv] of Widget)
+  ui = Ui.new(page, fc, MemoryClipboard.new)
+  ui.resize(300_f32, 400_f32)
+  paint(ui, fc)
+  ui.dispatch MouseMove.new(10_f32, 30_f32)
+  ui.dispatch MouseDown.new(10_f32, 30_f32, MouseButton::Left)
+  page.insert(0, top)
+  paint(ui, fc)
+  ui.dispatch MouseUp.new(10_f32, 30_f32, MouseButton::Left)
+  paint(ui, fc)
+  expect_eq lv.hover_row, 0, "after the release, the row now under the pointer"
+
   # A palette may give its own hover colour; else it is between bg and row_selected.
   light = Palette.light
   expect_eq light.row_hover, Color.new(235_u8, 241_u8, 252_u8), "light row_hover derived"

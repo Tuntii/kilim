@@ -1138,6 +1138,8 @@ pub class Ui < Context
       elsif c = @captured
         c.handle(e, self)
         @captured = nil
+        # What moved under the pointer during the press waited for this, see prepare.
+        @root.needs_frame = true
       end
     when Wheel
       layout_pending
