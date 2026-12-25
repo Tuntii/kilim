@@ -760,6 +760,8 @@ pub class Ui < Context
     if c = @captured
       c.pressed = false
       @captured = nil
+      # As after a release.
+      @root.needs_frame = true
     end
   end
 

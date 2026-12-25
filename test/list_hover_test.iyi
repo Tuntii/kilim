@@ -133,6 +133,12 @@ def main : Int32
   ui.dispatch MouseUp.new(10_f32, 30_f32, MouseButton::Left)
   paint(ui, fc)
   expect_eq lv.hover_row, 0, "after the release, the row now under the pointer"
+  ui.dispatch MouseDown.new(10_f32, 30_f32, MouseButton::Left)
+  page.remove(top)
+  paint(ui, fc)
+  ui.mouse_lost
+  paint(ui, fc)
+  expect_eq lv.hover_row, 1, "and after a press that another window ended"
 
   # A palette may give its own hover colour; else it is between bg and row_selected.
   light = Palette.light
