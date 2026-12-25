@@ -789,8 +789,8 @@ pub class D2dCanvas < Canvas
     c = @clips.empty? ? r : @clips.last.intersect(r)
     @clips << c
     d = @density
-    # Rounded outward: a half pixel at the edge must not be clipped.
-    rf = rectf((c.x * d).floor / d, (c.y * d).floor / d, ((c.x + c.w) * d).ceil / d, ((c.y + c.h) * d).ceil / d)
+    p = clip_pixels(c)
+    rf = rectf(p.x / d, p.y / d, (p.x + p.w) / d, (p.y + p.h) / d)
     # ID2D1RenderTarget::PushAxisAlignedClip
     com(Proc(Void*, LibD2D::RectF*, UInt32, Nil), slot(@target, 45)).call(@target, pointerof(rf), ALIASED)
   end
