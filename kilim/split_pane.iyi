@@ -130,6 +130,8 @@ class SplitPaneBody(T) < SplitPane
   def initialize(@first : Widget, @second : Widget, @position : Float32, @min_first : Float32 = 80_f32, @min_second : Float32 = 80_f32,
                  @on_change : (Float32 -> Nil)? = nil)
     more_rules(SPLIT_RULES)
+    # No number, as x / 0 of a width not known yet is.
+    @position = @min_first unless @position.finite?
     @told = @position
     # Not a default of the field: iyi 0.22.0 makes those before it knows this class as a
     # SplitPane, which the divider asks for.
@@ -139,6 +141,7 @@ class SplitPaneBody(T) < SplitPane
   end
 
   pub def position=(at : Float32) : Nil
+    return unless at.finite?
     @told = at
     return if at == @position
     @position = at

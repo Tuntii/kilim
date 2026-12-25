@@ -203,6 +203,18 @@ def main : Int32
   expect_eq c.first.bounds.w, 300_f32, "position="
   expect c.got.empty?, "is not told"
 
+  # A share of a width that is not known yet: 0 / 0 or x / 0.
+  [0_f32 / 0_f32, 1_f32 / 0_f32].each do |v|
+    c.s.position = v
+    c.ui.frame
+    expect_eq c.first.bounds.w, 300_f32, "position = #{v} leaves the line where it is"
+    s = SplitPane.new(Label.new("list"), Label.new("detail"), v, 100_f32, 100_f32)
+    ui = Ui.new(Box.new(Axis::Row, [s] of Widget), RecordCanvas.new, MemoryClipboard.new)
+    ui.resize(1000_f32, 300_f32)
+    ui.frame
+    expect_eq s.children[0].bounds.w, 100_f32, "made with #{v}, its first pane has its least width"
+  end
+
   # test_one_in_another
   inner = SplitPane.new(Label.new("list"), Label.new("detail"), 380_f32, 100_f32, 100_f32)
   outer = SplitPane.new(Label.new("side"), inner, 220_f32, 100_f32, 300_f32)
