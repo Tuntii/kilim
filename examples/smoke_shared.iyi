@@ -133,8 +133,9 @@ pub def wrong_number : String?
   end
   w.run
   puts "number field: #{f.value} after an arrow was held for 900 ms"
-  # One step at once and one every 50 ms from 400 ms on; a busy machine makes fewer.
-  wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 9.5 || f.value > 15
+  # One step at once and one every 50 ms from 400 ms on; a busy machine makes fewer (CI's
+  # Macs made 3), but the second step is there only if a held arrow repeats.
+  wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 8.5 || f.value > 15
   wrong
 end
 
