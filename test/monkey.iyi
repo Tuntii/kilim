@@ -8,6 +8,7 @@
 module test/monkey
 
 import std/float
+import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Palette}
 import kilim/image::{Image}
@@ -642,14 +643,16 @@ pub def lost_pixels(c : Canvas, seeds : Range(Int32, Int32), & : (-> Nil) -> Arr
     partial = yield -> { m.run(12); nil }
     whole = yield -> { m.again; nil }
     n = 0
+    most = 0
     first = -1
     whole.each_with_index do |p, i|
       next if partial[i] == p
       first = i if n == 0
       n += 1
+      [24, 16, 8, 0].each { |b| most = Math.max(most, (((p >> b) & 0xFF_u32).to_i - ((partial[i] >> b) & 0xFF_u32).to_i).abs) }
     end
     next if n == 0
-    wrong = "random window #{seed}: #{n} pixels differ from a whole repaint, the first at #{first % across}, #{first // across}"
+    wrong = "random window #{seed}: #{n} pixels differ from a whole repaint, by up to #{most} of 255, the first at #{first % across}, #{first // across}"
     puts wrong
   end
   wrong
