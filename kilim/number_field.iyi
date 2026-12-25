@@ -227,6 +227,8 @@ class NumberFieldBody(T) < NumberField
     @units = n
     show
     return unless moved
+    # The text may have been this already; an arrow is drawn otherwise at the end.
+    invalidate
     if f = @on_value
       f.call(value)
     end

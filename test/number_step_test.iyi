@@ -114,6 +114,19 @@ def main : Int32
   expect_eq f.value, 5.0, "the upper arrow, as it is pressed"
   expect_eq f.selected_text, "", "and it selects nothing"
 
+  # test_typed_to_its_end
+  end_ui = Ui.new(NumberField.new(5.0, 0.0, 10.0, 1.0), RecordCanvas.new, MemoryClipboard.new)
+  typed = end_ui.root.as(NumberField)
+  end_ui.resize(200_f32, 40_f32)
+  end_ui.focus(typed)
+  typed.select_all
+  end_ui.dispatch TextInput.new("10")
+  3.times { end_ui.frame }
+  expect !end_ui.needs_frame?, "at rest with 10 typed"
+  key(end_ui, Key::Enter)
+  expect_eq typed.value, 10.0, "Enter takes it"
+  expect end_ui.needs_frame?, "and draws the upper arrow again, which goes no further"
+
   # test_holding_an_arrow
   at = ->(ms : Int64) { ui.now_ms = ms; t.fire(ms); nil }
   at.call(1399_i64)
