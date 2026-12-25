@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.3](https://github.com/Tuntii/kilim/compare/v0.25.2...v0.25.3) (2026-12-25)
+
+### Bug Fixes
+
+* **canvas:** text cut at the edge of a pane leaves no row of pixels past it ([0c29d42](https://github.com/Tuntii/kilim/commit/0c29d42f028a225faf88f56f5a3977dd00669819))
+* **macos:** a text that is not UTF-8 no longer ends the app ([3e2b9ea](https://github.com/Tuntii/kilim/commit/3e2b9ea8535062a82c59c9f1b5ed0715d1ed9306))
+* **slider:** a value or limit that is no number, such as 0 / 0, no longer sticks ([18bfec6](https://github.com/Tuntii/kilim/commit/18bfec6f84184342f0a0f2c3e69e95ce2ec2eb68))
+* **split-pane:** a position that is no number leaves the line where it is ([b4e564e](https://github.com/Tuntii/kilim/commit/b4e564ea89e746246ccf14907d99644fd733ab63))
+* **tabs:** a page there is no room for has no height, not one below zero ([e444a50](https://github.com/Tuntii/kilim/commit/e444a50e8cabf1ed0b1d23e919c899b906765f82))
+* **ui:** after a release, the row under a pointer that rests is marked ([b819450](https://github.com/Tuntii/kilim/commit/b81945015a61dc26dcf39c4e2bba2676417aa67e))
+* **ui:** the row under the pointer is marked after a press another window ended ([aeda125](https://github.com/Tuntii/kilim/commit/aeda125ea2308234d94f2dfa8e681fb2d34b2d69))
+
 ## [0.25.2](https://github.com/Tuntii/kilim/compare/v0.25.1...v0.25.2) (2026-12-24)
 
 ### Performance

@@ -10,10 +10,10 @@ From nothing to a window with a working button, in four steps.
    ```
    module example.com/app
 
-   require github.com/tuntii/kilim v0.25.2
+   require github.com/tuntii/kilim v0.25.3
    ```
 
-   or run `iyi get github.com/tuntii/kilim@v0.25.2`.
+   or run `iyi get github.com/tuntii/kilim@v0.25.3`.
 3. Write `main.iyi`:
 
    ```crystal
