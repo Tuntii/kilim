@@ -1,0 +1,27 @@
+# A tray icon with a menu: the menu bar on macOS, the notification area on
+# Windows, a StatusNotifierItem on Linux. serve_tray runs until the process ends;
+# the menu is asked for each time it opens and pick is given a line's id.
+# A program that also wants a kilim window starts it as another process.
+
+module kilim/tray
+
+pub import kilim/tray_item
+{% if flag?(:win32) %}
+  import kilim/win_tray::{serve_win_tray}
+{% elsif flag?(:darwin) %}
+  import kilim/mac_tray::{serve_mac_tray}
+{% else %}
+  import kilim/linux_tray::{serve_linux_tray}
+{% end %}
+
+pub alias TrayItem = Kilim::TrayItem::TrayItem
+
+pub def serve_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
+  {% if flag?(:win32) %}
+    serve_win_tray(icon, title, menu, pick)
+  {% elsif flag?(:darwin) %}
+    serve_mac_tray(icon, title, menu, pick)
+  {% else %}
+    serve_linux_tray(icon, title, menu, pick)
+  {% end %}
+end

@@ -1,0 +1,15 @@
+# A tray icon with a small menu: iyi run examples/tray.iyi
+
+module examples/tray
+
+import kilim/tray::{TrayItem, serve_tray}
+
+def lines : Array(TrayItem)
+  [TrayItem.new("kilim tray example"), TrayItem.separator, TrayItem.new("Say hello", 1), TrayItem.new("Quit", 2)]
+end
+
+serve_tray("", "kilim", ->{ lines }, ->(id : Int32) do
+  puts "hello" if id == 1
+  exit 0 if id == 2
+  nil
+end)

@@ -82,7 +82,7 @@ def make_status_item(icon : String, title : String) : Void*
   menu
 end
 
-pub def serve_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
+pub def serve_mac_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
   TRAY.menu = menu
   TRAY.pick = pick
   make_status_item(icon, title)

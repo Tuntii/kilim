@@ -1,0 +1,364 @@
+# A Linux tray icon: org.kde.StatusNotifierItem with its com.canonical.dbusmenu
+# menu, spoken over libdbus. KDE, Ubuntu and others show it; a desktop with no
+# StatusNotifierWatcher shows nothing. It owns the thread's loop: a program that
+# also wants a window starts it as another process.
+
+@[Unsafe("speaks D-Bus through libdbus with hand-built messages")]
+module kilim/linux_tray
+
+import std/int
+import std/process::{Process}
+import std/text
+import kilim/tray_item::{TrayItem}
+
+@[Link("dbus-1")]
+lib ::LibTrayDbus
+  fun dbus_error_init(error : Void*) : Void
+  fun dbus_bus_get(type : Int32, error : Void*) : Void*
+  fun dbus_bus_request_name(conn : Void*, name : UInt8*, flags : UInt32, error : Void*) : Int32
+  fun dbus_bus_add_match(conn : Void*, rule : UInt8*, error : Void*) : Void
+  fun dbus_connection_read_write(conn : Void*, timeout : Int32) : UInt32
+  fun dbus_connection_pop_message(conn : Void*) : Void*
+  fun dbus_connection_send(conn : Void*, message : Void*, serial : UInt32*) : UInt32
+  fun dbus_connection_flush(conn : Void*) : Void
+  fun dbus_message_unref(message : Void*) : Void
+  fun dbus_message_get_type(message : Void*) : Int32
+  fun dbus_message_get_path(message : Void*) : UInt8*
+  fun dbus_message_get_interface(message : Void*) : UInt8*
+  fun dbus_message_get_member(message : Void*) : UInt8*
+  fun dbus_message_new_method_return(call : Void*) : Void*
+  fun dbus_message_new_error(call : Void*, name : UInt8*, text : UInt8*) : Void*
+  fun dbus_message_new_method_call(destination : UInt8*, path : UInt8*, interface : UInt8*, method : UInt8*) : Void*
+  fun dbus_message_new_signal(path : UInt8*, interface : UInt8*, name : UInt8*) : Void*
+  fun dbus_message_iter_init_append(message : Void*, iter : Void*) : Void
+  fun dbus_message_iter_append_basic(iter : Void*, type : Int32, value : Void*) : UInt32
+  fun dbus_message_iter_open_container(iter : Void*, type : Int32, signature : UInt8*, sub : Void*) : UInt32
+  fun dbus_message_iter_close_container(iter : Void*, sub : Void*) : UInt32
+  fun dbus_message_iter_init(message : Void*, iter : Void*) : UInt32
+  fun dbus_message_iter_get_arg_type(iter : Void*) : Int32
+  fun dbus_message_iter_get_basic(iter : Void*, value : Void*) : Void
+  fun dbus_message_iter_next(iter : Void*) : UInt32
+end
+
+SESSION_BUS = 0
+METHOD_CALL = 1
+T_BOOL    =  98 # b
+T_INT32   = 105 # i
+T_UINT32  = 117 # u
+T_STRING  = 115 # s
+T_PATH    = 111 # o
+T_ARRAY   =  97 # a
+T_VARIANT = 118 # v
+T_STRUCT  = 114 # r
+T_DICT    = 101 # e
+ITEM_PATH = "/StatusNotifierItem"
+MENU_PATH = "/MenuBar"
+ITEM_IFACE = "org.kde.StatusNotifierItem"
+MENU_IFACE = "com.canonical.dbusmenu"
+WATCHER = "org.kde.StatusNotifierWatcher"
+
+class TrayState
+  property menu : Proc(Array(TrayItem))? = nil
+  property pick : Proc(Int32, Nil)? = nil
+  property icon : String = ""
+  property title : String = ""
+  property name : String = ""
+  property conn : Void* = Pointer(Void).new(0_u64)
+  property revision : UInt32 = 1_u32
+  # The lines last sent, so a click maps back to the line it was on.
+  property sent : Array(TrayItem) = [] of TrayItem
+end
+
+TRAY = TrayState.new
+
+# A DBusMessageIter, which libdbus fills in; larger than any it declares.
+struct Iter
+  getter bytes : Array(UInt8)
+
+  def initialize
+    @bytes = Array(UInt8).new(128, 0_u8)
+  end
+
+  def ptr : Void*
+    @bytes.to_unsafe.as(Void*)
+  end
+end
+
+def writer(message : Void*) : Iter
+  iter = Iter.new
+  LibTrayDbus.dbus_message_iter_init_append(message, iter.ptr)
+  iter
+end
+
+def put_string(iter : Iter, value : String, type : Int32 = T_STRING) : Nil
+  chars = value.to_unsafe
+  LibTrayDbus.dbus_message_iter_append_basic(iter.ptr, type, pointerof(chars).as(Void*))
+end
+
+def put_bool(iter : Iter, value : Bool) : Nil
+  flag = value ? 1_u32 : 0_u32
+  LibTrayDbus.dbus_message_iter_append_basic(iter.ptr, T_BOOL, pointerof(flag).as(Void*))
+end
+
+def put_int(iter : Iter, value : Int32) : Nil
+  number = value
+  LibTrayDbus.dbus_message_iter_append_basic(iter.ptr, T_INT32, pointerof(number).as(Void*))
+end
+
+def put_uint(iter : Iter, value : UInt32) : Nil
+  number = value
+  LibTrayDbus.dbus_message_iter_append_basic(iter.ptr, T_UINT32, pointerof(number).as(Void*))
+end
+
+def open(iter : Iter, type : Int32, signature : String?) : Iter
+  sub = Iter.new
+  chars = signature.nil? ? Pointer(UInt8).new(0_u64) : signature.to_unsafe
+  LibTrayDbus.dbus_message_iter_open_container(iter.ptr, type, chars, sub.ptr)
+  sub
+end
+
+def close(iter : Iter, sub : Iter) : Nil
+  LibTrayDbus.dbus_message_iter_close_container(iter.ptr, sub.ptr)
+end
+
+def variant_string(iter : Iter, value : String, type : Int32 = T_STRING) : Nil
+  v = open(iter, T_VARIANT, type == T_PATH ? "o" : "s")
+  put_string(v, value, type)
+  close(iter, v)
+end
+
+def variant_bool(iter : Iter, value : Bool) : Nil
+  v = open(iter, T_VARIANT, "b")
+  put_bool(v, value)
+  close(iter, v)
+end
+
+def variant_uint(iter : Iter, value : UInt32) : Nil
+  v = open(iter, T_VARIANT, "u")
+  put_uint(v, value)
+  close(iter, v)
+end
+
+# The properties of one of the two objects, by name. False when it has no such one.
+def property_value(iter : Iter, interface : String, name : String) : Bool
+  if interface == ITEM_IFACE
+    case name
+    when "Category"   then variant_string(iter, "ApplicationStatus")
+    when "Id"         then variant_string(iter, TRAY.title)
+    when "Title"      then variant_string(iter, TRAY.title)
+    when "Status"     then variant_string(iter, "Active")
+    when "IconName"   then variant_string(iter, TRAY.icon)
+    when "ItemIsMenu" then variant_bool(iter, true)
+    when "Menu"       then variant_string(iter, MENU_PATH, T_PATH)
+    else
+      return false
+    end
+  else
+    case name
+    when "Version"       then variant_uint(iter, 3_u32)
+    when "Status"        then variant_string(iter, "normal")
+    when "TextDirection" then variant_string(iter, "ltr")
+    else
+      return false
+    end
+  end
+  true
+end
+
+def property_names(interface : String) : Array(String)
+  return ["Category", "Id", "Title", "Status", "IconName", "ItemIsMenu", "Menu"] if interface == ITEM_IFACE
+  ["Version", "Status", "TextDirection"]
+end
+
+def from_c(chars : UInt8*) : String
+  len = 0
+  while chars[len] != 0_u8
+    len += 1
+  end
+  String.new(len) { |t| t.copy_from(chars, len) }
+end
+
+def string_args(message : Void*) : Array(String)
+  args = [] of String
+  iter = Iter.new
+  return args if LibTrayDbus.dbus_message_iter_init(message, iter.ptr) == 0
+  loop do
+    type = LibTrayDbus.dbus_message_iter_get_arg_type(iter.ptr)
+    break unless type == T_STRING || type == T_PATH
+    chars = Pointer(UInt8).new(0_u64)
+    LibTrayDbus.dbus_message_iter_get_basic(iter.ptr, pointerof(chars).as(Void*))
+    args << from_c(chars)
+    break if LibTrayDbus.dbus_message_iter_next(iter.ptr) == 0
+  end
+  args
+end
+
+def dict_entry(array : Iter, key : String, &value : Iter -> Nil) : Nil
+  entry = open(array, T_DICT, nil)
+  put_string(entry, key)
+  value.call(entry)
+  close(array, entry)
+end
+
+# One menu line as dbusmenu's (ia{sv}av), with no children of its own.
+def menu_node(iter : Iter, id : Int32, item : TrayItem) : Nil
+  node = open(iter, T_STRUCT, nil)
+  put_int(node, id)
+  props = open(node, T_ARRAY, "{sv}")
+  if item.separator?
+    dict_entry(props, "type") { |e| variant_string(e, "separator") }
+  else
+    dict_entry(props, "label") { |e| variant_string(e, item.label.gsub("_", "__")) }
+    dict_entry(props, "enabled") { |e| variant_bool(e, item.id != 0) }
+  end
+  close(node, props)
+  children = open(node, T_ARRAY, "v")
+  close(node, children)
+  close(iter, node)
+end
+
+# GetLayout's reply: the revision and the root with every line as a child.
+def write_layout(reply : Void*) : Nil
+  build = TRAY.menu
+  TRAY.sent = build.nil? ? [] of TrayItem : build.call
+  w = writer(reply)
+  put_uint(w, TRAY.revision)
+  root = open(w, T_STRUCT, nil)
+  put_int(root, 0)
+  props = open(root, T_ARRAY, "{sv}")
+  dict_entry(props, "children-display") { |e| variant_string(e, "submenu") }
+  close(root, props)
+  children = open(root, T_ARRAY, "v")
+  i = 0
+  while i < TRAY.sent.size
+    boxed = open(children, T_VARIANT, "(ia{sv}av)")
+    menu_node(boxed, i + 1, TRAY.sent[i])
+    close(children, boxed)
+    i += 1
+  end
+  close(root, children)
+  close(w, root)
+end
+
+def emit_layout_updated : Nil
+  TRAY.revision += 1_u32
+  signal = LibTrayDbus.dbus_message_new_signal(MENU_PATH.to_unsafe, MENU_IFACE.to_unsafe, "LayoutUpdated".to_unsafe)
+  w = writer(signal)
+  put_uint(w, TRAY.revision)
+  put_int(w, 0)
+  send(signal)
+end
+
+def send(message : Void*) : Nil
+  LibTrayDbus.dbus_connection_send(TRAY.conn, message, Pointer(UInt32).new(0_u64))
+  LibTrayDbus.dbus_connection_flush(TRAY.conn)
+  LibTrayDbus.dbus_message_unref(message)
+end
+
+# The line clicked: Event(id, "clicked", data, timestamp).
+def clicked(message : Void*) : Nil
+  iter = Iter.new
+  return if LibTrayDbus.dbus_message_iter_init(message, iter.ptr) == 0
+  return unless LibTrayDbus.dbus_message_iter_get_arg_type(iter.ptr) == T_INT32
+  id = 0
+  LibTrayDbus.dbus_message_iter_get_basic(iter.ptr, pointerof(id).as(Void*))
+  return if LibTrayDbus.dbus_message_iter_next(iter.ptr) == 0
+  return unless LibTrayDbus.dbus_message_iter_get_arg_type(iter.ptr) == T_STRING
+  chars = Pointer(UInt8).new(0_u64)
+  LibTrayDbus.dbus_message_iter_get_basic(iter.ptr, pointerof(chars).as(Void*))
+  return unless from_c(chars) == "clicked"
+  return unless id >= 1 && id <= TRAY.sent.size
+  item = TRAY.sent[id - 1]
+  if item.id != 0 && (pick = TRAY.pick)
+    pick.call(item.id)
+  end
+end
+
+def register_with_watcher : Nil
+  call = LibTrayDbus.dbus_message_new_method_call(WATCHER.to_unsafe, "/StatusNotifierWatcher".to_unsafe,
+    WATCHER.to_unsafe, "RegisterStatusNotifierItem".to_unsafe)
+  w = writer(call)
+  put_string(w, TRAY.name)
+  send(call)
+end
+
+def handle(message : Void*) : Nil
+  member_chars = LibTrayDbus.dbus_message_get_member(message)
+  return if member_chars.address == 0
+  member = from_c(member_chars)
+  if LibTrayDbus.dbus_message_get_type(message) != METHOD_CALL
+    # The watcher came back: register again so the icon returns.
+    if member == "NameOwnerChanged"
+      args = string_args(message)
+      register_with_watcher if args.size == 3 && args[0] == WATCHER && !args[2].empty?
+    end
+    return
+  end
+  path_chars = LibTrayDbus.dbus_message_get_path(message)
+  return if path_chars.address == 0
+  path = from_c(path_chars)
+  interface = path == MENU_PATH ? MENU_IFACE : ITEM_IFACE
+  reply = LibTrayDbus.dbus_message_new_method_return(message)
+  case member
+  when "Get"
+    args = string_args(message)
+    w = writer(reply)
+    unless args.size >= 2 && property_value(w, args[0], args[1])
+      LibTrayDbus.dbus_message_unref(reply)
+      reply = LibTrayDbus.dbus_message_new_error(message, "org.freedesktop.DBus.Error.UnknownProperty".to_unsafe, "no such property".to_unsafe)
+    end
+  when "GetAll"
+    args = string_args(message)
+    wanted = args.empty? ? interface : args[0]
+    w = writer(reply)
+    all = open(w, T_ARRAY, "{sv}")
+    property_names(wanted).each do |name|
+      dict_entry(all, name) { |e| property_value(e, wanted, name); nil }
+    end
+    close(w, all)
+  when "GetLayout"
+    write_layout(reply)
+  when "AboutToShow"
+    w = writer(reply)
+    put_bool(w, true)
+  when "Event"
+    clicked(message)
+  when "Activate", "SecondaryActivate", "ContextMenu"
+    # The menu is the whole interface.
+  else
+    LibTrayDbus.dbus_message_unref(reply)
+    reply = LibTrayDbus.dbus_message_new_error(message, "org.freedesktop.DBus.Error.UnknownMethod".to_unsafe, "no such method".to_unsafe)
+  end
+  send(reply)
+  emit_layout_updated if member == "AboutToShow"
+end
+
+# Connects and registers the icon. False when there is no session bus.
+def make_tray(icon : String, title : String) : Bool
+  TRAY.icon = icon
+  TRAY.title = title
+  error = Array(UInt8).new(64, 0_u8)
+  LibTrayDbus.dbus_error_init(error.to_unsafe.as(Void*))
+  TRAY.conn = LibTrayDbus.dbus_bus_get(SESSION_BUS, error.to_unsafe.as(Void*))
+  return false if TRAY.conn.address == 0
+  TRAY.name = "org.kde.StatusNotifierItem-#{Process.pid}-1"
+  LibTrayDbus.dbus_bus_request_name(TRAY.conn, TRAY.name.to_unsafe, 0_u32, error.to_unsafe.as(Void*))
+  rule = "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='#{WATCHER}'"
+  LibTrayDbus.dbus_bus_add_match(TRAY.conn, rule.to_unsafe, error.to_unsafe.as(Void*))
+  register_with_watcher
+  true
+end
+
+pub def serve_linux_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
+  TRAY.menu = menu
+  TRAY.pick = pick
+  return unless make_tray(icon, title)
+  while LibTrayDbus.dbus_connection_read_write(TRAY.conn, -1) != 0
+    loop do
+      message = LibTrayDbus.dbus_connection_pop_message(TRAY.conn)
+      break if message.address == 0
+      handle(message)
+      LibTrayDbus.dbus_message_unref(message)
+    end
+  end
+end

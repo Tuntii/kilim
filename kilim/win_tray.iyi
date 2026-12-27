@@ -143,7 +143,7 @@ def make_tray(icon : String, title : String) : Void*
   hwnd
 end
 
-pub def serve_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
+pub def serve_win_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
   TRAY.menu = menu
   TRAY.pick = pick
   make_tray(icon, title)
