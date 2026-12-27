@@ -18,6 +18,7 @@ pub import kilim/textbox
 pub import kilim/number_field
 pub import kilim/color_field
 pub import kilim/mask_field
+pub import kilim/password_field
 pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
@@ -174,6 +175,16 @@ pub def masked(pattern : String, placeholder : String = "", on_change : (String 
   m.read_only = read_only
   styled(m, id, classes, style, disabled)
   m
+end
+
+# A text field that shows dots for what is typed, and does not let it be copied.
+# `field.shown = true` shows the text.
+pub def password(placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, max_length : Int32? = nil) : Kilim::PasswordField::PasswordField forall T
+  p = Kilim::PasswordField::PasswordField.new(placeholder, on_change, on_submit)
+  p.sizing = sizing
+  p.max_length = max_length
+  styled(p, id, classes, style, disabled)
+  p
 end
 
 # A colour the user types (#e5484d) or picks: a press on its swatch, or Down, opens a picker.

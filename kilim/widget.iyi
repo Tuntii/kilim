@@ -683,6 +683,11 @@ pub abstract class Widget
     false
   end
 
+  # Is what is typed into it for no one to see? A screen reader says that it is a password.
+  pub def secret? : Bool
+    false
+  end
+
   # Does it take typed letters without being a text field, as a list does to find a row?
   pub def wants_letters? : Bool
     wants_text_input?

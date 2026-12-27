@@ -494,7 +494,7 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.x(i - from)
     end
-    c.measure(join(from, i)).w
+    c.measure(seen(from, i)).w
   end
 
   # What characters [a, b) of the line [from, upto) cover: {x, width} of each stretch.
@@ -502,8 +502,8 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.spans(a - from, b - from)
     end
-    x = c.measure(join(from, a)).w
-    [{x, c.measure(join(from, b)).w - x}]
+    x = c.measure(seen(from, a)).w
+    [{x, c.measure(seen(from, b)).w - x}]
   end
 
   # The character of the line [from, upto) under x, past its end the last one.
@@ -513,7 +513,7 @@ pub class TextEdit
       return u ? from + u.start : from
     end
     i = index_near(c, from, upto, x)
-    i > from && (i == upto || c.measure(join(from, i)).w > x) ? i - 1 : i
+    i > from && (i == upto || c.measure(seen(from, i)).w > x) ? i - 1 : i
   end
 
   # The left or the right arrow in the line [from, upto), by a word if so. Among
@@ -540,10 +540,15 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return from + l.near(x)
     end
-    i = last_fit(@chars, from, upto) { |k| c.measure(join(from, k)).w <= x }
+    i = last_fit(@chars, from, upto) { |k| c.measure(seen(from, k)).w <= x }
     return i if i >= upto
     k = grapheme_after(@chars, i)
-    x - c.measure(join(from, i)).w < c.measure(join(from, k)).w - x ? i : k
+    x - c.measure(seen(from, i)).w < c.measure(seen(from, k)).w - x ? i : k
+  end
+
+  # Those characters as they are shown and read aloud: dots in a password field.
+  pub def seen(from : Int32, upto : Int32) : String
+    join(from, upto)
   end
 
   # Text of characters [from, upto).

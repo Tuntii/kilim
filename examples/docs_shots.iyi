@@ -300,6 +300,14 @@ def main : Int32
   euros.amount = 125050_i64
   shoot(dir, "masked", 340, 190, Kilim.form(["Phone", "Dollars", "Euros"], [phone, dollars, euros] of Widget, padding: 16)) { |win| nil }
 
+  # Passwords, one of them shown.
+  hidden = Kilim.password
+  hidden.text = "correct horse"
+  seen = Kilim.password
+  seen.text = "correct horse"
+  seen.shown = true
+  shoot(dir, "password", 340, 140, Kilim.form(["Hidden", "Shown"], [hidden, seen] of Widget, padding: 16)) { |win| nil }
+
   # A colour field, its picker open.
   shade = Kilim.color("#30a46ccc", alpha: true)
   shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|

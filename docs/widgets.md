@@ -17,6 +17,7 @@ returns the widget, so you can keep it and change it later.
 | `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
+| `password(placeholder, on_change:, on_submit:, sizing:)` | A text field that shows dots. |
 | `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
 | `color(value, alpha:, on_change:, sizing:)` | A colour, typed or picked. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
@@ -221,6 +222,25 @@ price.explain = ->(pasted : String) { "\"#{pasted}\" bir tutar değil" }
 A stylesheet reaches it as a `textbox`.
 
 <!-- shot: masked | A phone number half typed, and amounts with their currency before and after them -->
+
+## Password field
+
+```iyi
+secret = Kilim.password("Password", on_submit: ->(s : String) { log_in(s); nil })
+see = Kilim.checkbox("Show password", on_change: ->(on : Bool) { secret.shown = on; nil })
+```
+
+A text field that shows a dot for each character. The user can paste into it but not copy or
+cut from it, a double click and Ctrl with an arrow take all of it as one word, and a screen
+reader hears that it is a password, not what it is. `text` gives your code the text as typed.
+
+`shown = true` shows the text, and the field is then one like any other.
+
+kilim keeps the text in memory like any other text and does not wipe it afterwards.
+
+A stylesheet reaches it as a `textbox`.
+
+<!-- shot: password | Two password fields, the second one shown -->
 
 ## Colour field
 

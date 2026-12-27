@@ -40,7 +40,7 @@ pub class Stretch
 
   # At most `most` characters of it.
   pub def text(most : Int32 = 2147483647) : String
-    edit.join(from, from + Math.min(upto - from, most))
+    edit.seen(from, from + Math.min(upto - from, most))
   end
 
   # Where the unit that i is in starts.

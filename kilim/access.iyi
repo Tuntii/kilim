@@ -183,7 +183,7 @@ pub struct Spot
   # What stands in it: a field's text, the option chosen, a number.
   pub def value : String?
     w = @widget
-    return w.text if w.is_a?(Textbox)
+    return w.edit.seen(0, w.edit.size) if w.is_a?(Textbox)
     return w.text if w.is_a?(TextArea)
     return (w.selected < 0 ? nil : w.options[w.selected]?) || "" if w.is_a?(Dropdown)
     return nil unless r = range
