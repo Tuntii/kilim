@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/Tuntii/kilim/compare/v0.26.0...v0.27.0) (2026-12-27)
+
+### Features
+
+* **text:** Kilim.font_size, the size of all text ([3cb60da](https://github.com/Tuntii/kilim/commit/3cb60da4fed350bcb0c61111eaa3070c74cc8c43))
+* **window:** several windows, looked after by one run ([ba11d09](https://github.com/Tuntii/kilim/commit/ba11d09cca682d97d5f02dd6263000dbe46765ff))
+
 ## [0.26.0](https://github.com/Tuntii/kilim/compare/v0.25.4...v0.26.0) (2026-12-27)
 
 ### Features

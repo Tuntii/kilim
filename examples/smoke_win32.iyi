@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, wrong_table, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, restless_loop, held_up_loop, unseen_caret, run_closed, several_windows, wrong_number, wrong_table, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -436,6 +436,9 @@ def moving_window : Nil
     nil
   end
   w.every(20) { box.send(1) if moving }
+  other = Window.new("smoke still", 200, 100, Label.new("0"))
+  ticks = 0
+  other.every(10) { ticks += 1 if moving; nil }
   w.after(10) { post(w, WM_SYSCOMMAND, SC_MOVE, 0_i64) }
   over = Atomic(Int32).new(0)
   h = w.handle.address
@@ -449,6 +452,8 @@ def moving_window : Nil
     over.set(1)
   end
   fail("Windows did not start to move the window") unless moving
+  other.close
+  fail("another window had #{ticks} timers while one was moved") unless ticks > 2
   fail("while the window was moved #{got} values of a timer arrived, expected 3") unless got == 3
   puts "timers and inbox while the window moves: ok"
 end
@@ -1229,6 +1234,9 @@ def main : Int32
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
   run_closed
+  if why = several_windows { |w| post(w, WM_CLOSE, 0_u64, 0_i64) }
+    fail(why)
+  end
 
   moving_window
   small_pictures

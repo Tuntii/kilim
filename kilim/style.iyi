@@ -4,7 +4,7 @@ module kilim/style
 
 import std/math::{Math}
 import kilim/geom::{Rect}
-import kilim/canvas::{Canvas, Color, Font, DEFAULT_FONT_SIZE}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/gradient::{Gradient}
 import kilim/corners::{Corners, SideColors, draw_sides}
 
@@ -47,7 +47,7 @@ pub class Style
   # The four radii when they differ (radius is then the largest); nil: all are radius.
   property corners : Corners? = nil
   property gap : Float32 = 0_f32
-  property font_size : Float32 = DEFAULT_FONT_SIZE
+  property font_size : Float32 = Font.default_size
   property height : Float32 = 0_f32
   property min_width : Float32 = 0_f32
   property bold : Bool = false

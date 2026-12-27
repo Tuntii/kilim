@@ -1,0 +1,189 @@
+# What a loop does for several windows, with windows that only write down what is asked of them.
+
+module test/open_windows_test
+
+import kilim/open_windows::{OpenWindow, WINDOWS}
+import kilim/testing::*
+
+class Log
+  property lines : Array(String) = [] of String
+
+  def take : String
+    s = @lines.join(" ")
+    @lines.clear
+    s
+  end
+end
+
+LOG = Log.new
+
+class Fake < OpenWindow
+  property wait : Int32 = -1
+  property on_beat : (-> Nil)? = nil
+  property on_deliver : (-> Nil)? = nil
+
+  def initialize(@name : String)
+    WINDOWS.add(self)
+  end
+
+  pub def rest(now : Int64) : Int32
+    @wait
+  end
+
+  pub def beat(now : Int64) : Nil
+    note("beat")
+    if f = @on_beat
+      f.call
+    end
+  end
+
+  pub def deliver : Nil
+    note("deliver")
+    if f = @on_deliver
+      f.call
+    end
+  end
+
+  pub def refresh : Nil
+    note("draw")
+  end
+
+  pub def finish : Nil
+    return if @gone
+    @gone = true
+    note("gone")
+    WINDOWS.delete(self)
+  end
+
+  pub def close : Nil
+    WINDOWS.looping? ? leave : finish
+  end
+
+  pub def hide : Nil
+    note("hide")
+    @seen = false
+  end
+
+  pub def visible? : Bool
+    @seen
+  end
+
+  pub def ending : Nil
+  end
+
+  # `run`, with as many passes as it takes; a pass more than 9 is a loop that does not end.
+  pub def run : Nil
+    WINDOWS.enter(self)
+    n = 0
+    until leaving
+      n += 1
+      expect n < 10, "#{@name}: run goes on"
+      pass
+    end
+    WINDOWS.exit(self)
+  end
+
+  def note(what : String) : Nil
+    LOG.lines << "#{@name}:#{what}"
+  end
+
+  @name : String
+  @gone : Bool = false
+  @seen : Bool = true
+end
+
+def pass : Nil
+  WINDOWS.beat(0_i64)
+  WINDOWS.deliver
+  WINDOWS.refresh
+end
+
+def main : Int32
+  a = Fake.new("a")
+  b = Fake.new("b")
+
+  # The shortest wait of any window; none for a window that was just opened.
+  a.wait = 500
+  expect_eq WINDOWS.rest(0_i64), 0, "a new window is not waited for"
+  WINDOWS.beat(0_i64)
+  expect_eq WINDOWS.rest(0_i64), 500, "a's timer, b has none"
+  b.wait = 20
+  expect_eq WINDOWS.rest(0_i64), 20, "b's is sooner"
+  a.wait = -1
+  b.wait = -1
+  expect_eq WINDOWS.rest(0_i64), -1, "nothing to wait for but events"
+  LOG.take
+
+  # Every handler runs before any window draws.
+  pass
+  expect_eq LOG.take, "a:beat b:beat a:deliver b:deliver a:draw b:draw", "the order of a pass"
+
+  # Outside a loop close is at once.
+  c = Fake.new("c")
+  c.close
+  expect_eq LOG.take, "c:gone", "close without a loop"
+
+  # Closing b in its own handler: it gets nothing more, goes at the end of the pass, and a's
+  # run goes on until a closes.
+  passes = 0
+  b.on_beat = -> { b.close; LOG.lines << "b:handler-ends"; nil }
+  a.on_beat = -> { passes += 1; a.close if passes == 2; nil }
+  a.run
+  expect_eq LOG.take, "a:deliver b:deliver a:draw b:draw " \
+                      "a:beat b:beat b:handler-ends a:deliver a:draw b:gone " \
+                      "a:beat a:gone", "b closes, then a"
+  expect !WINDOWS.looping?, "no loop is left"
+
+  # A window that is left over goes on with its own run, and one opened in a handler joins in.
+  a = Fake.new("a")
+  b = Fake.new("b")
+  a.on_beat = -> { a.close; nil }
+  a.run
+  LOG.take
+  b.on_beat = -> { b.on_beat = -> { b.close; nil }; Fake.new("n"); nil }
+  b.run
+  expect_eq LOG.take, "b:deliver b:draw b:beat b:deliver n:deliver b:draw n:draw b:beat n:beat n:deliver n:draw b:gone", "b goes on"
+  n = 0
+  WINDOWS.each { |w| n += 1; w.close }
+  expect_eq n, 1, "the window nobody closed is still open"
+  LOG.take
+
+  # run inside a's handler. a, whose handler that is, and c are closed meanwhile: they are only
+  # hidden until the outer loop has the word again.
+  a = Fake.new("a")
+  c = Fake.new("c")
+  a.on_beat = -> do
+    b = Fake.new("b")
+    b.on_beat = -> { b.close; nil }
+    b.on_deliver = -> { a.close; c.close; nil }
+    b.run
+    LOG.lines << "a:handler-ends"
+    nil
+  end
+  a.run
+  expect_eq LOG.take, "a:deliver c:deliver a:draw c:draw a:beat " \
+                      "a:deliver c:deliver b:deliver b:draw a:hide c:hide " \
+                      "b:beat b:hide b:gone a:handler-ends c:gone a:gone", "a loop in a loop"
+  left = 0
+  WINDOWS.each { |_w| left += 1 }
+  expect_eq left, 0, "none is left"
+
+  # A pass inside a loop of the system's: a window whose handler is still busy is left alone,
+  # one that is closed goes out of sight and stays until the loop is back.
+  a = Fake.new("a")
+  b = Fake.new("b")
+  a.on_beat = -> { a.on_beat = nil; WINDOWS.turn(0_i64); LOG.lines << "busy"; nil }
+  WINDOWS.turn(0_i64)
+  expect_eq LOG.take, "a:beat busy b:beat a:deliver b:deliver a:draw b:draw", "a turn in a turn"
+  a.on_beat = -> { b.leave; nil }
+  WINDOWS.turn(0_i64)
+  expect_eq LOG.take, "a:beat a:deliver a:draw b:hide", "closed in a turn"
+  expect !WINDOWS.ending_run?, "no run ends with b"
+  b.runs = 1
+  expect WINDOWS.ending_run?, "b's run ends"
+
+  puts "open_windows_test ok"
+  0
+end
+
+exit main
