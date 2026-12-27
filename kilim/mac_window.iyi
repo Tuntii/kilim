@@ -154,12 +154,11 @@ def frameless_class : Void*
   c = LibMac.objc_allocateClassPair(cls("NSWindow"), "KilimFrameless", 0_u64)
   mac_fatal("objc_allocateClassPair") if c.address == 0
   yes = imp(->(w : Void*, s : Void*) { true })
-  ok = LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), yes, "B@:")
-  ok &&= LibMac.class_addMethod(c, sel("canBecomeMainWindow"), yes, "B@:")
+  LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), yes, "B@:")
+  LibMac.class_addMethod(c, sel("canBecomeMainWindow"), yes, "B@:")
   # For the menu's Quit, its only item.
-  ok &&= LibMac.class_addMethod(c, sel("validateMenuItem:"), imp(->(w : Void*, s : Void*, i : Void*) { true }), "B@:@")
-  ok &&= LibMac.class_addMethod(c, sel("performClose:"), imp(->(w : Void*, s : Void*, from : Void*) { on_perform_close(w); nil }), "v@:@")
-  mac_fatal("KilimFrameless methods") unless ok
+  LibMac.class_addMethod(c, sel("validateMenuItem:"), imp(->(w : Void*, s : Void*, i : Void*) { true }), "B@:@")
+  LibMac.class_addMethod(c, sel("performClose:"), imp(->(w : Void*, s : Void*, from : Void*) { on_perform_close(w); nil }), "v@:@")
   LibMac.objc_registerClassPair(c)
   c
 end
@@ -170,7 +169,7 @@ def quiet_class : Void*
   return c if c.address != 0
   c = LibMac.objc_allocateClassPair(cls("NSPanel"), "KilimQuiet", 0_u64)
   mac_fatal("objc_allocateClassPair") if c.address == 0
-  mac_fatal("KilimQuiet methods") unless LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), imp(->(w : Void*, s : Void*) { false }), "B@:")
+  LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), imp(->(w : Void*, s : Void*) { false }), "B@:")
   LibMac.objc_registerClassPair(c)
   c
 end
