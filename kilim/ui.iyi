@@ -597,6 +597,8 @@ pub class Ui < Context
     @told = text
     @told_at = w
     @told_no += 1
+    # The field may be as it was, as after a paste it refuses.
+    @paint_pending = true
     # Made here, so that only programs that tell something carry the drawing.
     @note_drawer ||= ->(c : Canvas) { draw_note(c) }
     no = @told_no

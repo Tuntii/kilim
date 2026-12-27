@@ -12,7 +12,7 @@ import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, a
 import examples/smoke_dark::{check_dark}
 import examples/smoke_say::{check_say}
 import examples/smoke_files::{check_file_dialogs, check_links, send_focus}
-import examples/smoke_shared::{wrong_place, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/bmp::{save_bmp}
 import kilim/testing::{expect}
 import std/time::{Time}
@@ -1001,6 +1001,35 @@ def main : Int32
   expect(ends == 1 && Time.monotonic_nanoseconds - t0 < 4_000_000_000_u64, "on_end ran #{ends} times for SIGTERM")
   puts "size, place, state, SIGTERM: ok"
 
+  # What a window manager reads of a window's options.
+  why = wrong_least { LibX11.usleep(5000_u32) }
+  expect(why.nil?, "#{why}")
+  qw = X11Window.new("smoke options", 200, 100, Box.new(Axis::Column, [Label.new("here")] of Widget), show: false, frame: false, taskbar: false, focus: false)
+  expect(qw.numbers("_MOTIF_WM_HINTS") == [2_u64, 0_u64, 0_u64, 0_u64, 0_u64], "the frame's hints are #{qw.numbers("_MOTIF_WM_HINTS")}")
+  expect(qw.numbers("WM_HINTS")[0, 2] == [1_u64, 0_u64], "the input hint is #{qw.numbers("WM_HINTS")}")
+  skips = [atom.call("_NET_WM_STATE_SKIP_TASKBAR"), atom.call("_NET_WM_STATE_SKIP_PAGER")]
+  expect(qw.numbers("_NET_WM_STATE") == skips, "it does not ask to stay out of the taskbar")
+  qw.on_top = true
+  expect(qw.on_top?, "a window not shown yet is not on top")
+  qw.show
+  qw.step
+  expect(!qw.ui.active, "a window that takes no focus has it")
+  qw.hide
+  # As a window manager does it.
+  LibX11.XChangeProperty(qw.handle, qw.window, atom.call("_NET_WM_STATE"), 4_u64, 32, 0, Pointer(UInt8).new(0_u64), 0)
+  expect(!qw.on_top?, "the state is still there")
+  qw.show
+  expect(qw.numbers("_NET_WM_STATE") == skips + [atom.call("_NET_WM_STATE_ABOVE")], "hidden and shown it has the states #{qw.numbers("_NET_WM_STATE")}")
+  qw.min_size = {90, 60}
+  qw.move(30, 40)
+  hints = qw.numbers("WM_NORMAL_HINTS")
+  expect({hints[0], hints[1], hints[2], hints[5], hints[6]} == {17_u64, 30_u64, 40_u64, 90_u64, 60_u64}, "the size hints are #{hints}")
+  qw.icon = icon_picture
+  icon = qw.numbers("_NET_WM_ICON")
+  expect(icon[0, 3] == [256_u64, 256_u64, 0_u64], "the icon starts with #{icon[0, 3]}")
+  qw.close
+  puts "window options: ok"
+
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   surf = LibX11.cairo_image_surface_create(0, 240, 120)
   ink = X11Canvas.new(surf, 1_f32)
@@ -1023,7 +1052,7 @@ def main : Int32
     down = (240 * d).to_i
     surf = LibX11.cairo_image_surface_create(0, across, down)
     ink = X11Canvas.new(surf, d)
-    wrong ||= lost_pixels(ink, 1..60, off: 24) do |paint|
+    wrong ||= lost_pixels(ink, 1..60, off: 12) do |paint|
       paint.call
       LibX11.cairo_surface_flush(surf)
       px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)

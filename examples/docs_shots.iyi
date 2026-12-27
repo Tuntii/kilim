@@ -292,6 +292,14 @@ def main : Int32
     nil
   end
 
+  phone = Kilim.masked("(999) 999-9999")
+  phone.text = "555123"
+  dollars = Kilim.masked("$#,##0.00")
+  dollars.amount = 125050_i64
+  euros = Kilim.masked("#.##0,00 €")
+  euros.amount = 125050_i64
+  shoot(dir, "masked", 340, 190, Kilim.form(["Phone", "Dollars", "Euros"], [phone, dollars, euros] of Widget, padding: 16)) { |win| nil }
+
   # A colour field, its picker open.
   shade = Kilim.color("#30a46ccc", alpha: true)
   shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|

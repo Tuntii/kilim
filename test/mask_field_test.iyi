@@ -1,0 +1,177 @@
+# MaskField: what fits a pattern, what the keys do in one, and amounts of money.
+
+module test/mask_field_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/button::{Button}
+import kilim/mask_field::{MaskField, Pattern, AmountPattern}
+import kilim/testing::*
+
+class Case
+  getter heard : Array(String) = [] of String
+  getter f : MaskField
+  getter other : Button = Button.new("x")
+  getter clip : MemoryClipboard = MemoryClipboard.new
+  getter ui : Ui
+
+  def initialize(pattern : String)
+    heard = @heard
+    @f = MaskField.new(pattern, on_change: ->(s : String) { heard << s; nil })
+    @ui = Ui.new(Box.new(Axis::Column, [@f, @other] of Widget), RecordCanvas.new, @clip)
+    @ui.resize(300_f32, 200_f32)
+    @ui.frame
+    @ui.focus(@f)
+  end
+
+  def key(k : Key, primary : Bool = false) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new(false, primary))
+  end
+
+  # As a keyboard does, a character at a time.
+  def type(s : String) : String
+    s.each_char { |c| @ui.dispatch TextInput.new(c.to_s) }
+    @f.text
+  end
+
+  # In an empty field, and then left.
+  def enter(s : String) : String
+    @f.text = ""
+    @ui.focus(@f)
+    type(s)
+    @ui.focus(@other)
+    @f.text
+  end
+
+  def paste(s : String) : String
+    @clip.set(s)
+    key(Key::V, true)
+    @f.text
+  end
+end
+
+def fit(pattern : String, s : String) : String
+  Pattern.read(pattern).fit(s, 0)[0]
+end
+
+def read(pattern : String, s : String) : String
+  p = Pattern.read(pattern)
+  p.is_a?(AmountPattern) ? p.read(s) || "nil" : "no amount"
+end
+
+test "signs: what fits, and what is left out" do
+  tr = "0599 999 99 99"
+  expect_eq fit(tr, "5321234567"), "0532 123 45 67", "without the 0"
+  expect_eq fit(tr, "0(532)123-45-67 / 8"), "0532 123 45 67", "other signs, one too many"
+  expect_eq fit(tr, "xyz"), "", "nothing fits"
+  expect_eq fit("99.99.9999", "27122026"), "27.12.2026", "a date"
+  expect_eq fit("99 aaa 999", "34şbc12"), "34 şbc 12", "letters"
+  expect_eq fit("**-**", "a1:b2"), "a1-b2", "either"
+end
+
+test "signs: typing, erasing, undo" do
+  c = Case.new("0599 999 99 99")
+  expect_eq c.f.placeholder, "05__ ___ __ __", "shows the pattern"
+  expect_eq c.type("532x1234567"), "0532 123 45 67", "typed"
+  expect_eq c.heard.last, c.f.text, "on_change gets the fitted text"
+  expect c.f.complete?, "complete"
+  expect_eq c.type("9"), "0532 123 45 67", "full"
+  c.f.caret = 5
+  c.key(Key::Backspace)
+  expect_eq c.f.text, "0531 234 56 7", "Backspace passes over the space"
+  expect !c.f.complete?, "one is missing"
+  c.f.caret = 4
+  c.key(Key::Delete)
+  expect_eq c.f.text, "0531 345 67", "and so does Delete"
+  c.key(Key::Z, true)
+  expect_eq c.f.text, "0531 234 56 7", "undo"
+  c.key(Key::Y, true)
+  expect_eq c.f.text, "0531 345 67", "redo"
+  12.times { c.key(Key::End); c.key(Key::Backspace) }
+  expect_eq c.f.text, "", "Backspace empties it"
+  expect c.f.amount.nil?, "no amount"
+end
+
+test "amounts: the currency before or after, and other separators" do
+  {"₺#.##0,00" => "₺1.250,50", "#.##0,00 €" => "1.250,50 €", "$#,##0.00" => "$1,250.50", "# ##0,00 €" => "1 250,50 €", "#0.00" => "1250.50", "S/.#,##0.00" => "S/.1,250.50", "#.##0,00 kr." => "1.250,50 kr."}.each do |p, want|
+    c = Case.new(p)
+    expect_eq c.enter("1250.5"), want, p
+    expect_eq c.f.amount || -1_i64, 125050_i64, "#{p}: counted in cents"
+  end
+  c = Case.new("¥#,##0")
+  expect_eq c.enter("1250"), "¥1,250", "no decimals"
+  expect_eq c.f.amount || -1_i64, 1250_i64, "counted in yen"
+  expect_eq c.f.placeholder, "¥0", "hint"
+end
+
+test "amounts: a point and a comma both type the decimal sign, but 1.250 stays a thousand" do
+  c = Case.new("₺#.##0,00")
+  expect_eq c.enter("12.5"), "₺12,50", "a point"
+  expect_eq c.enter("12,5"), "₺12,50", "a comma"
+  expect_eq c.enter("1.25"), "₺1,25", "two digits after it"
+  expect_eq c.enter("1.250"), "₺1.250,00", "three"
+  expect_eq c.enter("1.250.000,75"), "₺1.250.000,75", "written out"
+  expect_eq c.enter("1,259"), "₺1,25", "a comma never parts thousands here"
+  expect_eq c.enter(".5"), "₺0,50", "nothing before it"
+  expect_eq c.enter("-007"), "-₺7,00", "less than nothing"
+  expect_eq c.enter("-"), "", "only a minus"
+  d = Case.new("$#,##0.00")
+  expect_eq d.enter("1,250.5"), "$1,250.50", "the other way round"
+end
+
+test "amounts: the keys" do
+  c = Case.new("#.##0,00 €")
+  c.enter("1250")
+  expect_eq c.heard, ["1 €", "12 €", "125 €", "1.250 €", "1.250,00 €"], "on_change"
+  c.ui.focus(c.f)
+  c.f.caret = 10
+  c.key(Key::Backspace)
+  expect_eq c.f.text, "1.250,0 €", "Backspace passes over the currency"
+  c.key(Key::Home)
+  c.key(Key::Delete)
+  expect_eq c.f.text, "250,0 €", "Delete"
+  c.f.caret = c.f.text.size
+  expect_eq c.type("5"), "250,05 €", "typed after the currency"
+  c.key(Key::A, true)
+  c.key(Key::Backspace)
+  expect_eq c.f.text, "", "emptied"
+  t = Case.new("₺#.##0,00")
+  t.type("5")
+  t.key(Key::Home)
+  expect_eq t.type("1"), "₺15", "typed before the currency"
+end
+
+test "amounts: a paste is read in any way of writing it, and never guessed" do
+  tr = "₺#.##0,00"
+  {"₺1.250,50" => "1250,50", "1,250.50 USD" => "1250,50", "1.250" => "1250", "12.5" => "12,5", "1.250.000" => "1250000", "1,250,000" => "1250000", " -7 TL" => "-7", "1 250,5" => "1250,5", "3.500" => "3500", "2,000.00" => "2000,00"}.each do |s, want|
+    expect_eq read(tr, s), want, s
+  end
+  ["1,250", "1.2505", "27.12.2026", "12/5", "(50)", "5-3", "", "TL", "1.25,00", "1,2,3", "1234567890123456"].each { |s| expect_eq read(tr, s), "nil", s }
+  expect_eq read("$#,##0.00", "1,250"), "1250", "a thousand, where a comma parts them"
+  expect_eq read("$#,##0.00", "1.250"), "nil", "a point is the decimal sign there: three digits after it could mean either"
+  expect_eq read("¥#,##0", "1250.50"), "nil", "too fine"
+  c = Case.new(tr)
+  c.type("99")
+  expect_eq c.paste("$1,250.50"), "₺1.250,50", "in place of what was there"
+  c.ui.frame
+  expect_eq c.paste("1,250"), "₺1.250,50", "refused"
+  expect c.ui.needs_frame?, "and the note that says so is drawn"
+end
+
+test "amounts: another currency, and values from code" do
+  c = Case.new("₺#.##0,00")
+  c.f.amount = 125050_i64
+  c.f.pattern = "#.##0,00 €"
+  expect_eq c.f.text, "1.250,50 €", "the same amount"
+  c.f.pattern = "¥#,##0"
+  expect_eq c.f.text, "¥1,251", "rounded"
+  c.f.pattern = "$#,##0.00"
+  expect_eq c.f.amount || -1_i64, 125100_i64, "counted in cents again"
+  c.f.amount = -5_i64
+  expect_eq c.f.text, "-$0.05", "small"
+  c.f.amount = nil
+  expect_eq c.f.text, "", "none"
+  expect_eq c.heard.size, 0, "on_change is for the user's changes"
+end

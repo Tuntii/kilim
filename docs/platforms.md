@@ -31,6 +31,7 @@ the same everywhere. These are not:
 | The title bar in the window's palette | yes | yes | up to the window manager |
 | [File dialogs](windows.md#file-dialogs) | the system's | the system's | the desktop's portal, zenity or kdialog |
 | [Screen readers](widgets.md#screen-readers) | read the widgets | hear notes | hear notes |
+| [`win.icon`](windows.md#icon-title-and-kind-of-window) | the window's | the app's, in the Dock | the window's, where the desktop shows it |
 | [See-through windows](windows.md#see-through-windows) | yes | no | no |
 | [A hook for the system's messages](windows.md#hidden-windows-and-tray-apps) | yes | no | no |
 | [Work on other threads](windows.md#background-work-the-inbox) | yes | arm64 only | yes |
