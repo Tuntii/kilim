@@ -1,0 +1,18 @@
+# Hands-off check of the notification area icon: iyi run examples/smoke_tray_win32.iyi
+
+module examples/smoke_tray_win32
+
+import kilim/tray_item::{TrayItem}
+import kilim/win_tray::{probe_tray}
+
+def menu : Array(TrayItem)
+  [TrayItem.new("Waiting for jobs"), TrayItem.separator, TrayItem.new("Open…", 1), TrayItem.new("Quit", 2)]
+end
+
+added, count = probe_tray("", "kilim", ->{ menu })
+unless count == 4
+  puts "menu has #{count} lines, not 4"
+  exit 1
+end
+# A hosted runner has no shell to hold the icon, so that alone doesn't fail it.
+puts "tray OK: #{count} lines, shell #{added ? "accepted" : "did not take"} the icon"
