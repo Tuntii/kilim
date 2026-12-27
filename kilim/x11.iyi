@@ -223,6 +223,7 @@ lib ::LibX11
   fun FT_Init_FreeType(lib : Void**) : Int32
   fun FT_New_Memory_Face(lib : Void*, data : UInt8*, size : Int64, index : Int64, face : Void**) : Int32
   fun FT_Set_Pixel_Sizes(face : Void*, w : UInt32, h : UInt32) : Int32
+  fun FT_Get_Char_Index(face : Void*, char : UInt64) : UInt32
   fun FT_Done_Face(face : Void*) : Int32
 
   # HarfBuzz. hb_glyph_info_t / hb_glyph_position_t are five 32-bit words each; the
