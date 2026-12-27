@@ -300,6 +300,14 @@ def main : Int32
   euros.amount = 125050_i64
   shoot(dir, "masked", 340, 190, Kilim.form(["Phone", "Dollars", "Euros"], [phone, dollars, euros] of Widget, padding: 16)) { |win| nil }
 
+  # An autocomplete field, some letters typed.
+  city = Kilim.autocomplete(["Amsterdam", "Ankara", "Antalya", "Berlin", "Milan", "San Francisco"], "City")
+  shoot(dir, "autocomplete", 300, 230, Kilim.column([Kilim.label("City"), Kilim.row([city] of Widget)] of Widget, padding: 16, spacing: 8)) do |win|
+    win.ui.focus(city)
+    win.inject TextInput.new("an")
+    nil
+  end
+
   # A colour field, its picker open.
   shade = Kilim.color("#30a46ccc", alpha: true)
   shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|

@@ -27,6 +27,7 @@ import kilim/text_area::{TextArea}
 import kilim/number_field::{NumberField}
 import kilim/color_field::{ColorField}
 import kilim/mask_field::{MaskField}
+import kilim/autocomplete::{Autocomplete}
 import kilim/slider::{Slider}
 import kilim/progress_bar::{ProgressBar}
 import kilim/toggle::{Toggle}
@@ -358,7 +359,7 @@ pub class Monkey
   end
 
   def leaf : Widget
-    case @d.below(17)
+    case @d.below(18)
     when 0  then Button.new(text, -> { mess }).as(Widget)
     when 1  then Checkbox.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
     when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
@@ -374,6 +375,7 @@ pub class Monkey
     when 12 then ImageView.new(@d.one?(4) ? nil : picture, @d.one?(2) ? Size.new(30_f32, 20_f32) : nil).as(Widget)
     when 13 then MarkdownView.new(markdown, ->(s : String) { mess }).as(Widget)
     when 14 then MaskField.new(pattern, @d.one?(2) ? text : "", ->(s : String) { mess }).as(Widget)
+    when 15 then Autocomplete.new(words, text, ->(i : Int32) { mess }, ->(s : String) { mess }).as(Widget)
     else
       l = ListView.new(->(i : Int32) { mess }, ->(i : Int32) { mess })
       l.rows = rows
@@ -467,6 +469,7 @@ pub class Monkey
       when 1 then w.amount = @d.below(1_000_000).to_i64 if w.pattern.includes?("#")
       else        field(w)
       end
+    when Autocomplete then @d.one?(2) ? (w.options = words) : field(w)
     when Textbox      then field(w)
     when TextArea     then area(w)
     when Dropdown     then @d.one?(2) ? (w.options = words) : (w.selected = @d.below(6) - 1)
