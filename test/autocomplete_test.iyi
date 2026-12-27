@@ -2,7 +2,7 @@
 
 module test/autocomplete_test
 
-import kilim/access::{Spot, Role}
+import kilim/access::{Spot, Role, focus}
 import kilim/autocomplete::{Autocomplete}
 import kilim/box::*
 import kilim/event::*
@@ -73,6 +73,7 @@ test "the arrows and Enter pick; Enter again submits" do
   a, _, ui = setup(log)
   type(ui, "an")
   key(ui, Key::Down)
+  key(ui, Key::Down)
   key(ui, Key::Enter)
   expect_eq a.text, "Antalya", "text"
   expect_eq log.picks, [1], "an index into the options"
@@ -83,6 +84,34 @@ test "the arrows and Enter pick; Enter again submits" do
   expect_eq log.sent, ["Antalya"], "submitted"
   key(ui, Key::Z, Mods.new(primary: true))
   expect_eq a.text, "an", "undone"
+end
+
+test "with nothing marked Enter keeps the text and submits it" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "Ank")
+  expect a.open?(ui), "open"
+  key(ui, Key::Up)
+  key(ui, Key::Enter)
+  expect_eq a.text, "Ank", "the text stays"
+  expect log.picks.empty?, "nothing picked"
+  expect_eq log.sent, ["Ank"], "submitted"
+  expect !a.open?(ui), "closed"
+  key(ui, Key::Down)
+  key(ui, Key::Enter)
+  expect_eq log.picks, [0], "Down opens it at the first match, Enter picks that"
+end
+
+test "new options leave nothing marked" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "an")
+  key(ui, Key::Down)
+  a.options = ["Anamur", "Andorra"]
+  ui.frame
+  key(ui, Key::Enter)
+  expect_eq a.text, "an", "Enter picks none of them"
+  expect log.picks.empty?, "on_pick"
 end
 
 test "a click picks and leaves the focus" do
@@ -153,6 +182,10 @@ test "a screen reader reads the list and can choose" do
   log = Log.new
   a, _, ui = setup(log)
   type(ui, "ant")
+  expect_eq focus(ui), Spot.new(a), "while the user types, they are in the field"
+  key(ui, Key::Down)
+  at = focus(ui)
+  expect_eq at ? at.name : "", "Antalya", "then at the row marked"
   if o = ui.overlay
     s = Spot.new(o)
     expect_eq s.role, Role::List, "role"

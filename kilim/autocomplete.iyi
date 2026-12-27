@@ -37,8 +37,9 @@ class Matches(T) < Dropdown
     super([] of String, -1)
   end
 
+  # Nothing is marked: Enter keeps what the user typed.
   pub def show(texts : Array(String), ui : Context) : Nil
-    @highlight = 0
+    @highlight = -1
     self.options = texts
     if p = @popup
       p.show_row = 0
@@ -102,9 +103,12 @@ class AutocompleteBody(T) < Autocomplete
     if e.is_a?(KeyDown) && !e.mods.primary && !e.mods.shift && !read_only
       case e.key
       when Key::Up, Key::Down, Key::Enter
-        return matches.handle(e, ui) if open?(ui)
-        if e.key.down?
+        if open?(ui)
+          return matches.handle(e, ui) unless e.key.enter? && matches.highlight < 0
+          ui.hide_overlay
+        elsif e.key.down?
           offer_for(text, ui)
+          matches.handle(e, ui) if open?(ui)
           return true
         end
       end

@@ -457,7 +457,7 @@ pub def focus(ui : Ui) : Spot?
   w = ui.focused
   # These have the keys while they are open.
   o = ui.overlay
-  w = o if o.is_a?(MenuPopup) || o.is_a?(Popup) || (o.is_a?(Picker) && o.field.part)
+  w = o if o.is_a?(MenuPopup) || (o.is_a?(Popup) && o.dropdown.highlight >= 0) || (o.is_a?(Picker) && o.field.part)
   unless w
     m = ui.modal
     return m ? Spot.new(m, DIALOG) : nil

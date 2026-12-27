@@ -168,7 +168,8 @@ pub class Dropdown < Widget
   getter options : Array(String)
   getter selected : Int32
   property on_change : (Int32 -> Nil)?
-  # The marked option of the open list, which Enter picks.
+  # The marked option of the open list, which Enter picks; -1 for none, as in an
+  # autocomplete's.
   getter highlight : Int32 = 0
 
   def initialize(@options : Array(String), @selected : Int32 = 0, @on_change : (Int32 -> Nil)? = nil)
@@ -179,7 +180,7 @@ pub class Dropdown < Widget
   pub def options=(o : Array(String)) : Nil
     @selected = moved_option(@options, @selected, o)
     @options = o
-    @highlight = @highlight.clamp(0, Math.max(o.size - 1, 0))
+    @highlight = Math.min(@highlight, Math.max(o.size - 1, 0))
     if p = @popup
       p.refill
     end
@@ -323,7 +324,7 @@ pub class Dropdown < Widget
   # Marks option i of the open list; false if it is marked.
   def mark(i : Int32) : Bool
     return false if i == @highlight || !(p = @popup)
-    p.row(@highlight).lit = false
+    p.row(@highlight).lit = false if @highlight >= 0
     p.row(i).lit = true
     @highlight = i
     true

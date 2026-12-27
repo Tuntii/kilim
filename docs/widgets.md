@@ -231,8 +231,9 @@ city = Kilim.autocomplete(cities, "City", on_pick: ->(i : Int32) { show(cities[i
 
 A text field that offers up to ten of its options (`most =` for another number) as the user
 types: first those that start with the text, then those with it further in. Capitals make no
-difference. Up and Down move the mark, Enter or a click picks, Escape closes the list. Down
-also opens it, in an empty field with the first options. For a choice from a few, all in
+difference. Down marks the first, Up and Down move the mark, Enter or a click picks, Escape
+closes the list. With nothing marked Enter keeps the text and submits it. Down also opens
+the list, in an empty field with the first options. For a choice from a few, all in
 view, a [dropdown](#dropdown) is simpler.
 
 `on_pick` gets the index in `options`; `on_change` hears of a pick like of any other edit.
