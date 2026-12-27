@@ -393,6 +393,8 @@ slider::fill
 | `number` | as a textbox, but muted-color is its arrows' |
 | `color-field` | as a textbox; its open picker `color-picker`: background, border-color, radius, padding, gap |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
+| `table-heading` | background, color, font, padding (left and right), height, border-color (the line under it, and the focus ring) |
+| `table-rows` | padding (inside each cell of a `::row`), border-color (the focus ring while no row is selected) |
 | `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
@@ -447,6 +449,8 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `progress-bar` | `track`, `fill` |
 | `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
 | `list-view` | `row`, `header` |
+| `table-heading` | `arrow` (beside the title sorted by: `color`, `width`) |
+| `table-rows` | `row` |
 | `scroll`, `text-area`, `dropdown-list`, `menu` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |
 | `number` | `selection`, `caret`, `arrow` (each of the two: `color`, `background`, `radius`; `width: 0` hides them), `mark` (beside a text it does not take: `background`, and `color` for the sign in it) |
@@ -467,7 +471,7 @@ part inherits text colour, font and accent from its widget.
 
 **States.** States written before `::` are the widget's (`slider:hover::thumb`);
 after it they are the part's (`list-view::row:hover`). For a slider thumb or a
-toggle knob the two are the same. A list row and a tab have their own `:hover`,
+toggle knob the two are the same. A list's or table's row and a tab have their own `:hover`,
 `:selected`, `:focus` and `:focus-visible` (the selected one, while the widget has focus); a radio
 option has `:hover`, `:active`, `:checked` and `:focus`; a number field's arrow
 `:hover`, `:active` and, at that end of the range, `:disabled`; the chosen

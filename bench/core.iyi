@@ -17,6 +17,7 @@ import kilim/text_area::{TextArea}
 import kilim/list_view::{ListView}
 import kilim/markdown_view::{MarkdownView}
 import kilim/scroll::{Scroll}
+import kilim/table::{Table, Column, Cell}
 import kilim/event::*
 import kilim/testing::{MemoryClipboard}
 import kilim/css::{Stylesheet, StyleError}
@@ -199,6 +200,30 @@ def main : Int32
       end
       nil
     })
+  end
+
+  # Table: as the list, and sorting by a column of texts and by one of numbers.
+  [1000, 10000].each do |n|
+    t = Table.new([Column.new("Customer", 2_f32), Column.new("City"), Column.new("Amount", right: true)])
+    # Neither column is in order as given.
+    t.rows = Array(Array(Cell)).new(n) do |i|
+      k = (i * 7919) % n
+      [Cell.new("Customer #{k}"), Cell.new("City #{k % 81}"), Cell.new("#{k}.50", k + 0.5)]
+    end
+    ui = Ui.new(Box.new(Axis::Column, [t] of Widget, 12_f32, 8_f32), NullCanvas.new, MemoryClipboard.new)
+    ui.resize(480_f32, 420_f32)
+    frame(ui)
+    measure("Table redraw (layout + draw)", n, 1500.0, -> { t.invalidate; frame(ui); nil })
+    measure("Table 100 mouse moves", n, 1500.0, -> {
+      50.times do
+        ui.dispatch MouseMove.new(40_f32, 70_f32)
+        ui.dispatch MouseMove.new(40_f32, 110_f32)
+      end
+      nil
+    })
+    down = false
+    measure("Table sorted by text, then frame", n, 1500.0, -> { down = !down; t.sort_by(0, down); frame(ui); nil })
+    measure("Table sorted by number, then frame", n, 1500.0, -> { down = !down; t.sort_by(2, down); frame(ui); nil })
   end
 
   # TextArea: a long note of n paragraphs, each wrapping to two lines.

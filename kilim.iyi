@@ -29,6 +29,7 @@ pub import kilim/toggle
 pub import kilim/radio_group
 pub import kilim/tabs
 pub import kilim/split_pane
+pub import kilim/table
 pub import kilim/form
 pub import kilim/panel
 pub import kilim/dialog
@@ -208,6 +209,24 @@ pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Siz
   l.sizing = sizing
   styled(l, id, classes, style, disabled)
   l
+end
+
+# Rows of cells under headings; a press on a heading sorts. Give it `rows` after.
+pub def table(columns : Array(Kilim::Table::Column), on_select : (Int32 -> Nil)? = nil, on_open : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Table::Table forall T
+  t = Kilim::Table::Table.new(columns, on_select, on_open)
+  t.sizing = sizing
+  styled(t, id, classes, style, disabled)
+  t
+end
+
+# A column of a table; weight is its share of the width.
+pub def table_column(title : String, weight : Float32 = 1_f32, right : Bool = false) : Kilim::Table::Column
+  Kilim::Table::Column.new(title, weight, right)
+end
+
+# A cell of a table. It sorts by number, where there is one, else by its text.
+pub def cell(text : String, number : Float64? = nil) : Kilim::Table::Cell
+  Kilim::Table::Cell.new(text, number)
 end
 
 pub def dropdown(options : Array(String), selected : Int32 = 0, on_change : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Dropdown::Dropdown
