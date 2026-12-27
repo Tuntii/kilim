@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, several_windows, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -649,6 +649,9 @@ def main : Int32
   puts "on_close, close from a handler: ok"
   run_closed
 
+  if why = several_windows { |w| send(w.handle, "performClose:", null) }
+    fail(why)
+  end
   if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
     fail(why)
   end
@@ -772,6 +775,19 @@ def main : Int32
   fail("Cmd+Q does not close a window without a frame") if fw.visible?
   fw.close
   puts "window options: ok"
+
+  # The menu's Quit asks every window, and closes all of them or none.
+  menu = send(msg(Proc(Void*, Void*, Int64, Void*)).call(send(app, "mainMenu"), sel("itemAtIndex:"), 0_i64), "submenu")
+  quit = -> { msg(Proc(Void*, Void*, Int64, Nil)).call(menu, sel("performActionForItemAtIndex:"), 0_i64) }
+  two = ["smoke quit 1", "smoke quit 2"].map { |t| Window.new(t, 200, 100, Label.new(t)) }
+  two[1].on_close { false }
+  quit.call
+  fail("Quit closed a window though another one said no") unless two.all? { |w| w.visible? }
+  two[1].on_close { true }
+  quit.call
+  fail("Quit left a window open") if two.any? { |w| w.visible? }
+  two.each { |w| w.close }
+  puts "Quit with two windows: ok"
   puts "smoke ok"
   0
 end

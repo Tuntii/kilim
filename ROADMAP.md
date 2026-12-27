@@ -35,6 +35,7 @@ what was planned up to July 2027. What shipped, release by release, is under
   for results from background threads, windows that open hidden (`show: false`,
   `show`/`hide`), and `on_close`, which can keep a window open. An icon, a
   smallest size, and windows on top, without a frame, a taskbar button or the focus.
+  Several windows at once, which one `run` looks after.
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
@@ -128,21 +129,17 @@ The plan for 2027, about ten pull requests and one minor release a month,
 ending with v1.0.0 in November 2027. Only what has not shipped is listed; a
 month whose items run out early starts the next one.
 
-### February 2027: windows, and text input complete
+### February 2027: text input complete
 
-The first comes before the rest because an app already needs it:
-[iytm](https://github.com/sdogruyol/iytm) has a second window.
-
-1. feat: multiple windows per process.
-2. feat(win32): inline IME composition (the text being composed is drawn in
+1. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
-3. feat(x11): inline IME composition (macOS has it).
-4. feat: a password field.
-5. feat: find in a text area (next and previous match).
-6. feat: Tab and indentation in the text area.
-7. feat: a monospace font option for text fields and areas.
-8. test: text editing on every backend, including Turkish, emoji and CJK.
-9. docs: a text-input guide.
+2. feat(x11): inline IME composition (macOS has it).
+3. feat: a password field.
+4. feat: find in a text area (next and previous match).
+5. feat: Tab and indentation in the text area.
+6. feat: a monospace font option for text fields and areas.
+7. test: text editing on every backend, including Turkish, emoji and CJK.
+8. docs: a text-input guide.
 
 ### March 2027: rich text
 
