@@ -191,6 +191,17 @@ pub def check_long_clipboard : Nil
   text, parts = paste_from(w)
   expect(text == long, "another program gets #{text.bytesize} of #{long.bytesize} bytes the second time")
 
+  # Another window of this program, which waits in the same thread.
+  other = X11Window.new("smoke x11 clipboard 2", 200, 100, Label.new("clipboard"))
+  expect(other.ui.clipboard.get == long, "another window gets another text than the first one's")
+  w.ui.clipboard.select { "seçili" }
+  expect_eq other.ui.clipboard.selected, "seçili", "what is selected in the first window"
+  other.ui.clipboard.set("öteki")
+  expect_eq w.ui.clipboard.get, "öteki", "what the other window copied"
+  other.close
+  expect_eq w.ui.clipboard.get, "", "nothing, once that window has gone"
+  w.ui.clipboard.set(long)
+
   # A program that goes away in the middle takes nobody down.
   p = Peer.new
   LibX11.XConvertSelection(p.dpy, p.clipboard, p.utf8, p.prop, p.win, 0_u64)

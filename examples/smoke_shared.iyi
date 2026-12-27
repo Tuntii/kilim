@@ -43,10 +43,13 @@ end
 pub def restless_loop : String?
   fired = 0
   w = CountedWindow.new("smoke timers", 200, 100, Label.new("timers"), show: false)
+  # One that waits for nothing must not wake it either.
+  idle = Window.new("smoke idle", 200, 100, Label.new("idle"), show: false)
   w.every(20) { fired += 1; w.close if fired == 20; nil }
   t0 = Time.monotonic_nanoseconds
   w.run
   took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+  idle.close
   puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
 end
@@ -105,6 +108,51 @@ pub def run_closed : Nil
   w.close
   w.run
   puts "run after close: ok"
+end
+
+# Several windows and one `run`: each has its timers, its inbox and its frames, a window closes
+# alone, one opens later, `run` works inside a handler, and what is left over goes on with a
+# `run` of its own. The block closes a window as its user would. What is wrong, or nil.
+pub def several_windows(&by_user : Window -> Nil) : String?
+  said = Label.new("before")
+  a = Window.new("smoke first", 200, 100, said)
+  b = Window.new("smoke second", 200, 100, Label.new("second"))
+  log = [] of String
+  box = b.inbox(String) { |s| log << s; said.text = "after"; nil }
+  ticks = 0
+  b.every(20) do
+    ticks += 1
+    box.send("inbox") if ticks == 3
+    # Changed by b's handler in the pass before: drawn at its end.
+    log << "the first window's change waits for its frame" if ticks == 4 && a.ui.needs_frame?
+    by_user.call(b) if ticks == 5
+    nil
+  end
+  rest = [] of Window
+  a.after(400) do
+    log << "the second takes values" if box.send("late")
+    log << "ticks" if ticks == 5
+    c = Window.new("smoke third", 200, 100, Label.new("third"))
+    rest << c
+    seen = 0
+    c.every(20) { seen += 1; nil }
+    d = Window.new("smoke inner", 200, 100, Label.new("inner"))
+    d.after(100) { d.close }
+    d.run
+    log << "inner" if seen > 1
+    a.close
+    nil
+  end
+  a.after(5000) { expect(false, "with two windows run went on: #{log}, #{ticks} ticks") }
+  a.run
+  return "several windows: #{log}, #{ticks} ticks" unless log == ["inbox", "ticks", "inner"]
+  c = rest[0]
+  c.after(20) { log << "left over"; c.close }
+  c.after(5000) { expect(false, "the window that was left over went on") }
+  c.run
+  return "the window that was left over did not go on" unless log.last == "left over"
+  puts "several windows: ok"
+  nil
 end
 
 # A number field in a window: what is typed, an arrow held for 900 ms of the window's own
