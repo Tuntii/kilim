@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.0](https://github.com/Tuntii/kilim/compare/v0.25.4...v0.26.0) (2026-12-27)
+
+### Features
+
+* **mask-field:** a text field that keeps a pattern, amounts of money included ([577e275](https://github.com/Tuntii/kilim/commit/577e275c39d27f98bddb71f825a5986eb1e07f0a))
+* **window:** an icon, a smallest size, on top, and windows without a frame, a taskbar button or the focus ([9dce01c](https://github.com/Tuntii/kilim/commit/9dce01cfd13065a51264d5d3001b6556e40349e4))
+
+### Bug Fixes
+
+* **macos:** a window's own class names no new fatal reason ([7fa2005](https://github.com/Tuntii/kilim/commit/7fa200597a6d3a0785a7a242bef38070e086b5b6))
+* **ui:** a note is drawn at once, also when nothing else changed ([33df2a5](https://github.com/Tuntii/kilim/commit/33df2a5dddcfc47a1d6851b2a0aa08a373371336))
+* **x11:** a letter keeps its edge when only a part of the window is painted ([0ab321a](https://github.com/Tuntii/kilim/commit/0ab321a1cba1549be5689bba3c55a4434a9045b7))
+
 ## [0.25.4](https://github.com/Tuntii/kilim/compare/v0.25.3...v0.25.4) (2026-12-25)
 
 ### Bug Fixes
