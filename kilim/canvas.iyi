@@ -17,7 +17,7 @@ pub import kilim/face
 # The name stays here for importers, as Color does.
 pub alias Face = Kilim::Face::Face
 
-# The size text is set in when no font says otherwise (kilim/theme's FONT_SIZE).
+# The size of text unless the app chooses another (Font.default_size=); kilim/theme's FONT_SIZE.
 pub DEFAULT_FONT_SIZE = 15_f32
 # How far italic leans: this much to the right for each unit up, about 12 degrees.
 pub SLANT = 0.21_f32
@@ -36,14 +36,25 @@ pub struct Font
   # Slanted by the canvas as it draws (SLANT): it measures as upright.
   getter italic : Bool
 
+  @@default_size : Float32 = DEFAULT_FONT_SIZE
+
+  # The size of a Font that names none. A window takes it when it opens.
+  pub def self.default_size : Float32
+    @@default_size
+  end
+
+  pub def self.default_size=(size : Float32) : Nil
+    @@default_size = Font.new(size).size
+  end
+
   # The size is kept to what every platform can set: 0, less, or no number, as 0 / 0 gives,
   # is too small to see.
-  def initialize(size : Float32 = DEFAULT_FONT_SIZE, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
+  def initialize(size : Float32 = Font.default_size, @bold : Bool = false, @spacing : Float32 = 0_f32, @leading : Float32 = 0_f32, @face : Face? = nil, @italic : Bool = false)
     @size = size > 0.01_f32 ? Math.min(size, 10_000_f32) : 0.01_f32
   end
 
   pub def default? : Bool
-    @size == DEFAULT_FONT_SIZE && !@bold && !@italic && @face.nil? && plain?
+    @size == @@default_size && !@bold && !@italic && @face.nil? && plain?
   end
 
   # No spacing and no leading: a backend draws it whole.
@@ -68,7 +79,7 @@ pub struct Font
 
   # How much larger than the default size.
   pub def scale : Float32
-    @size / DEFAULT_FONT_SIZE
+    @size / @@default_size
   end
 end
 

@@ -176,7 +176,31 @@ pub def sizes_off : String?
   got = late.map { |x| x.bounds.w }
   w.close
   puts "widths: #{got}"
-  got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
+  got == want ? wrong_text_size : "widgets that came later are #{got} wide, not #{want}"
+end
+
+# With text of twice the size, labels and the lines of a list are twice as high; a text with
+# a size of its own keeps it. What is wrong, or nil.
+def wrong_text_size : String?
+  high = [15_f32, 30_f32].map do |size|
+    Font.default_size = size
+    plain = Label.new("In progress")
+    own = Label.new("In progress", font: Font.new(15_f32))
+    bold = Label.new("In progress", font: Font.new(bold: true))
+    list = ListView.new
+    list.rows = [ListRow.new("one line"), ListRow.new("two", "lines")]
+    list.sizing = Sizing.fixed(200_f32)
+    w = Window.new("smoke text size", 400, 400, Box.new(Axis::Column, [plain, own, bold, list] of Widget))
+    w.step
+    rows = [0, 1].map { |i| (b = list.row_bounds(i)) ? b.h : 0_f32 }
+    w.close
+    [plain.bounds.h, bold.bounds.h, rows[1] - rows[0], own.bounds.h]
+  end
+  Font.default_size = 15_f32
+  puts "text sizes: #{high}"
+  # Whole pixels: a line of 18 can become one of 35.
+  3.times { |i| return "text of twice the size: #{high}" unless (high[1][i] - 2 * high[0][i]).abs < 2 }
+  high[0][3] == high[1][3] ? nil : "a text with a size of its own: #{high}"
 end
 
 # A window goes where it is told and has the size it is told, and says so. What is wrong,

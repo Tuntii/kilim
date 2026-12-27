@@ -67,6 +67,16 @@ pub def face=(f : Kilim::Face::Face) : Nil
   Kilim::Face::Face.default = f
 end
 
+# The size of every text that names none, 15 unless set before the window opens
+# (docs/text.md).
+pub def font_size : Float32
+  Kilim::Canvas::Font.default_size
+end
+
+pub def font_size=(size : Float32) : Nil
+  Kilim::Canvas::Font.default_size = size
+end
+
 # A stylesheet for `window.stylesheet =`: CSS-like rules over kilim's default look
 # (see docs/styling.md). `types` names your own widgets' style_type. A mistake in it
 # is a mistake in the program: it prints the line and column and exits.
@@ -114,8 +124,8 @@ end
 
 # size, bold and face set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
 # color sets its colour (`Kilim.hex("#0f766e")`); muted: true draws it in the palette's muted colour.
-pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim::Canvas::DEFAULT_FONT_SIZE, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false, id : String? = nil, classes : String = "", style : String? = nil, face : Kilim::Face::Face? = nil) : Kilim::Label::Label
-  font = size == Kilim::Canvas::DEFAULT_FONT_SIZE && !bold && face.nil? ? nil : Kilim::Canvas::Font.new(size, bold, face: face)
+pub def label(text : String, wrap : Bool = false, size : Float32 = Kilim.font_size, bold : Bool = false, color : Kilim::Canvas::Color? = nil, muted : Bool = false, id : String? = nil, classes : String = "", style : String? = nil, face : Kilim::Face::Face? = nil) : Kilim::Label::Label
+  font = size == Kilim.font_size && !bold && face.nil? ? nil : Kilim::Canvas::Font.new(size, bold, face: face)
   w = Kilim::Label::Label.new(text, color, wrap, font, muted)
   styled(w, id, classes, style)
   w
