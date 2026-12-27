@@ -1,0 +1,109 @@
+# A macOS menu bar item (NSStatusItem). The menu is rebuilt each time it opens, so
+# status lines are always current. It owns the process's run loop: a program that
+# also wants a window starts it as another process.
+
+@[Unsafe("drives an AppKit status item through the Objective-C runtime")]
+module kilim/mac_tray
+
+import std/float
+import std/int
+import kilim/cocoa::*
+import kilim/tray_item::{TrayItem}
+
+class TrayState
+  property menu : Proc(Array(TrayItem))? = nil
+  property pick : Proc(Int32, Nil)? = nil
+  property target : Void* = Pointer(Void).new(0_u64)
+end
+
+TRAY = TrayState.new
+
+def fill_tray_menu(menu : Void*) : Nil
+  send(menu, "removeAllItems")
+  build = TRAY.menu
+  return if build.nil?
+  build.call.each do |item|
+    if item.separator?
+      send(menu, "addItem:", send(cls("NSMenuItem"), "separatorItem"))
+      next
+    end
+    action = item.id == 0 ? Pointer(Void).new(0_u64) : sel("pick:")
+    entry = msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*))
+      .call(send(cls("NSMenuItem"), "alloc"), sel("initWithTitle:action:keyEquivalent:"), nsstring(item.label), action, nsstring(""))
+    send(entry, "setTarget:", TRAY.target)
+    msg(Proc(Void*, Void*, Int64, Nil)).call(entry, sel("setTag:"), item.id.to_i64)
+    send_bool(entry, "setEnabled:", item.id != 0)
+    send(menu, "addItem:", entry)
+    send(entry, "release")
+  end
+end
+
+def on_tray_pick(sender : Void*) : Nil
+  id = send_i64(sender, "tag")
+  if pick = TRAY.pick
+    pick.call(id.to_i32)
+  end
+end
+
+def tray_target : Void*
+  vc = LibMac.objc_allocateClassPair(cls("NSObject"), "KilimTrayTarget", 0_u64)
+  mac_fatal("objc_allocateClassPair") if vc.address == 0
+  ok = LibMac.class_addMethod(vc, sel("pick:"), imp(->(v : Void*, s : Void*, sender : Void*) { on_tray_pick(sender); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("menuNeedsUpdate:"), imp(->(v : Void*, s : Void*, menu : Void*) { fill_tray_menu(menu); nil }), "v@:@")
+  mac_fatal("class_addMethod") unless ok
+  LibMac.objc_registerClassPair(vc)
+  send(send(vc, "alloc"), "init")
+end
+
+# Creates the status item and its menu. icon is an image file whose alpha is the
+# shape, drawn in the menu bar's own colour; if it can't be read the title is shown.
+def make_status_item(icon : String, title : String) : Void*
+  app = send(cls("NSApplication"), "sharedApplication")
+  # Accessory: in the menu bar only, with no Dock icon.
+  msg(Proc(Void*, Void*, Int64, Bool)).call(app, sel("setActivationPolicy:"), 1_i64)
+  bar = send(cls("NSStatusBar"), "systemStatusBar")
+  item = msg(Proc(Void*, Void*, Float64, Void*)).call(bar, sel("statusItemWithLength:"), -1.0)
+  send(item, "retain")
+  button = send(item, "button")
+  image = send(send(cls("NSImage"), "alloc"), "initWithContentsOfFile:", nsstring(icon))
+  if image.address == 0
+    send(button, "setTitle:", nsstring(title))
+  else
+    msg(Proc(Void*, Void*, LibMac::CGSize, Nil)).call(image, sel("setSize:"), LibMac::CGSize.new(w: 18.0, h: 18.0))
+    send_bool(image, "setTemplate:", true)
+    send(button, "setImage:", image)
+  end
+  send(button, "setToolTip:", nsstring(title))
+  TRAY.target = tray_target
+  menu = send(send(cls("NSMenu"), "alloc"), "init")
+  send_bool(menu, "setAutoenablesItems:", false)
+  send(menu, "setDelegate:", TRAY.target)
+  send(item, "setMenu:", menu)
+  menu
+end
+
+pub def serve_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
+  TRAY.menu = menu
+  TRAY.pick = pick
+  make_status_item(icon, title)
+  send(send(cls("NSApplication"), "sharedApplication"), "run")
+end
+
+# Hands-off check: builds the item and its menu as opening it would, picks the
+# entry at *index*, and returns the titles. Nothing is shown to anyone.
+pub def probe_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil), index : Int32) : Array(String)
+  TRAY.menu = menu
+  TRAY.pick = pick
+  built = make_status_item(icon, title)
+  send(TRAY.target, "menuNeedsUpdate:", built)
+  titles = [] of String
+  count = send_i64(built, "numberOfItems")
+  i = 0_i64
+  while i < count
+    entry = msg(Proc(Void*, Void*, Int64, Void*)).call(built, sel("itemAtIndex:"), i)
+    titles << from_nsstring(send(entry, "title"))
+    i += 1
+  end
+  msg(Proc(Void*, Void*, Int64, Nil)).call(built, sel("performActionForItemAtIndex:"), index.to_i64)
+  titles
+end

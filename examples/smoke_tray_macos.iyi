@@ -1,0 +1,26 @@
+# Hands-off check of the menu bar item: iyi run examples/smoke_tray_macos.iyi
+
+module examples/smoke_tray_macos
+
+import kilim/tray_item::{TrayItem}
+import kilim/mac_tray::{probe_tray}
+
+def fail(why : String) : NoReturn
+  puts why
+  exit 1
+end
+
+class Picks
+  property last : Int32 = 0
+end
+
+PICKS = Picks.new
+
+def menu : Array(TrayItem)
+  [TrayItem.new("Waiting for jobs"), TrayItem.separator, TrayItem.new("Open…", 1), TrayItem.new("Quit", 2)]
+end
+
+titles = probe_tray("", "kilim", ->{ menu }, ->(id : Int32) { PICKS.last = id; nil }, 2)
+fail "menu titles: #{titles}" unless titles == ["Waiting for jobs", "", "Open…", "Quit"]
+fail "picked #{PICKS.last}, not 1" unless PICKS.last == 1
+puts "tray OK: #{titles.size} entries, pick delivered"

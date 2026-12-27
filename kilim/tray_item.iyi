@@ -1,0 +1,21 @@
+# One line of a tray menu.
+
+module kilim/tray_item
+
+pub struct TrayItem
+  # Empty draws a separator.
+  getter label : String
+  # What on_pick is given. 0 is a line that can't be picked, such as a status line.
+  getter id : Int32
+
+  def initialize(@label : String, @id : Int32 = 0)
+  end
+
+  pub def self.separator : TrayItem
+    TrayItem.new("")
+  end
+
+  pub def separator? : Bool
+    @label.empty?
+  end
+end
