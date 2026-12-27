@@ -195,6 +195,8 @@ pub def check_long_clipboard : Nil
   other = X11Window.new("smoke x11 clipboard 2", 200, 100, Label.new("clipboard"))
   expect(other.ui.clipboard.get == long, "another window gets another text than the first one's")
   w.ui.clipboard.select { "seçili" }
+  # The loop would send it before it waits.
+  LibX11.XSync(w.handle, 0)
   expect_eq other.ui.clipboard.selected, "seçili", "what is selected in the first window"
   other.ui.clipboard.set("öteki")
   expect_eq w.ui.clipboard.get, "öteki", "what the other window copied"
