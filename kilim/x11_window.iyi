@@ -5,12 +5,14 @@
 module kilim/x11_window
 
 import std/float
+import std/math::{Math}
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/x11_scroll::{X11Scroll}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
+import kilim/image::{Image}
 import kilim/bmp::{save_bmp}
 import kilim/browser::{browse}
 import kilim/event::*
@@ -157,7 +159,11 @@ pub class X11Window
   getter window : UInt64
 
   # show false: the window starts unmapped (see `show`).
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
+  #
+  # frame false: no title bar and no borders. taskbar false: no button in the taskbar.
+  # focus false: neither showing it nor a click in it takes the keyboard from another window.
+  # The window manager is asked for all three.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "", frame : Bool = true, taskbar : Bool = true, focus : Bool = true)
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -178,11 +184,8 @@ pub class X11Window
     # the server shows on map and in newly exposed areas before kilim draws, not black.
     bg = pixel_of(BG)
     @window = LibX11.XCreateSimpleWindow(@dpy, @root_win, 0, 0, @pw.to_u32, @ph.to_u32, 0_u32, 0_u64, bg)
-    LibX11.XStoreName(@dpy, @window, title.to_unsafe)
-    # WM_NAME (XStoreName) is Latin-1; modern WMs show _NET_WM_NAME, which is UTF-8.
-    net_name = LibX11.XInternAtom(@dpy, "_NET_WM_NAME", 0)
-    utf8 = LibX11.XInternAtom(@dpy, "UTF8_STRING", 0)
-    LibX11.XChangeProperty(@dpy, @window, net_name, utf8, 8, 0, title.to_unsafe, title.bytesize.to_i32)
+    @title = title
+    store_title
     # WM_CLASS is atom 67, its type STRING 31.
     name = wm_class(app_id, ARGV_UNSAFE[0])
     LibX11.XChangeProperty(@dpy, @window, 67_u64, 31_u64, 8, 0, name.to_unsafe, name.bytesize.to_i32)
@@ -200,6 +203,16 @@ pub class X11Window
     open_input_method
     del = @wm_delete
     LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
+    @min_size = {0, 0}
+    @place = nil.as(Tuple(Int32, Int32)?)
+    @lasting = taskbar ? [] of String : ["_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER"]
+    @focus = focus
+    @shown = false
+    # MWM_HINTS_DECORATIONS, and none of them.
+    longs("_MOTIF_WM_HINTS", atom("_MOTIF_WM_HINTS"), [2_i64, 0_i64, 0_i64, 0_i64, 0_i64]) unless frame
+    # InputHint, and input false: a window manager never gives it the keyboard.
+    longs("WM_HINTS", atom("WM_HINTS"), [1_i64] + [0_i64] * 8) unless focus
+    want_state(true, @lasting) unless taskbar
     LibX11.XMapWindow(@dpy, @window) if show
     @shown = show
     LibX11.XSync(@dpy, 0)
@@ -244,16 +257,89 @@ pub class X11Window
     @cursors = CURSOR_SHAPES.map { |s| s == 0 ? 0_u64 : LibX11.XCreateFontCursor(@dpy, s) }
     @cursor = Cursor::Default
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
-    @ui.active = show && keyboard?
+    @ui.active = show && focus && keyboard?
     relayout
   end
 
   # Maps the window; the Expose that follows repaints all of it.
   pub def show : Nil
+    # A window manager forgets the state of a window that is hidden.
+    want_state(true, @lasting) unless @shown || @lasting.empty?
     LibX11.XMapWindow(@dpy, @window)
     LibX11.XFlush(@dpy)
     @shown = true
-    @ui.active = keyboard?
+    @ui.active = @focus && keyboard?
+  end
+
+  pub def title : String
+    @title
+  end
+
+  pub def title=(s : String) : Nil
+    @title = s
+    store_title
+    LibX11.XFlush(@dpy)
+  end
+
+  def store_title : Nil
+    LibX11.XStoreName(@dpy, @window, @title.to_unsafe)
+    # WM_NAME (XStoreName) is Latin-1; modern WMs show _NET_WM_NAME, which is UTF-8.
+    LibX11.XChangeProperty(@dpy, @window, atom("_NET_WM_NAME"), atom("UTF8_STRING"), 8, 0, @title.to_unsafe, @title.bytesize.to_i32)
+  end
+
+  # The picture in the taskbar, the window list and some title bars; a desktop that finds the
+  # app's .desktop file may show that one's. A square one fills it: 256 pixels a side are
+  # enough.
+  pub def icon=(img : Image) : Nil
+    n = Math.max(img.width, img.height).clamp(1, 256)
+    # Width, height, 0xAARRGGBB. 6: CARDINAL.
+    longs("_NET_WM_ICON", 6_u64, [n.to_i64, n.to_i64] + img.icon_pixels(n).map(&.to_i64))
+    LibX11.XFlush(@dpy)
+  end
+
+  # Above the windows of other apps, whichever is in use.
+  pub def on_top? : Bool
+    state?("_NET_WM_STATE_ABOVE")
+  end
+
+  pub def on_top=(on : Bool) : Nil
+    @lasting.delete("_NET_WM_STATE_ABOVE")
+    @lasting << "_NET_WM_STATE_ABOVE" if on
+    want_state(on, ["_NET_WM_STATE_ABOVE"])
+  end
+
+  # What `size` is at least, whether the user or `resize` changes it; {0, 0} at first.
+  pub def min_size : Tuple(Int32, Int32)
+    @min_size
+  end
+
+  pub def min_size=(s : Tuple(Int32, Int32)) : Nil
+    @min_size = s
+    size_hints
+    w, h = size
+    resize(w, h) if w < s[0] || h < s[1]
+  end
+
+  # WM_NORMAL_HINTS, of type WM_SIZE_HINTS: the place that was asked for (USPosition 1, or a
+  # window manager puts a new window where it likes) and the smallest size (PMinSize 16).
+  def size_hints : Nil
+    hints = Array(Int64).new(18, 0_i64)
+    if at = @place
+      hints[0] |= 1_i64
+      hints[1] = at[0].to_i64
+      hints[2] = at[1].to_i64
+    end
+    if @min_size != {0, 0}
+      hints[0] |= 16_i64
+      hints[5] = clamp1((@min_size[0] * density).round.to_i32).to_i64
+      hints[6] = clamp1((@min_size[1] * density).round.to_i32).to_i64
+    end
+    longs("WM_NORMAL_HINTS", atom("WM_SIZE_HINTS"), hints)
+  end
+
+  # A property of 32-bit values, which Xlib takes as longs.
+  def longs(property : String, type : UInt64, values : Array(Int64)) : Nil
+    LibX11.XChangeProperty(@dpy, @window, atom(property), type, 32, 0, values.to_unsafe.as(UInt8*), values.size)
   end
 
   # Whether the window has the keyboard already, or the one under the pointer has it
@@ -576,6 +662,8 @@ pub class X11Window
   # A new size, as `size` has it. Not while it is maximized or full screen.
   pub def resize(width : Int32, height : Int32) : Nil
     return if maximized? || fullscreen?
+    width = Math.max(width, @min_size[0])
+    height = Math.max(height, @min_size[1])
     LibX11.XResizeWindow(@dpy, @window, clamp1((width * density).round.to_i32).to_u32, clamp1((height * density).round.to_i32).to_u32)
     LibX11.XFlush(@dpy)
   end
@@ -583,13 +671,8 @@ pub class X11Window
   # To x, y, as `position` has them; not while it is maximized or full screen.
   pub def move(x : Int32, y : Int32) : Nil
     return if maximized? || fullscreen?
-    # WM_NORMAL_HINTS (40, of type WM_SIZE_HINTS 41): USPosition, or a window manager puts a
-    # new window where it likes.
-    hints = StaticArray(Int64, 18).new(0_i64)
-    hints[0] = 1_i64
-    hints[1] = x.to_i64
-    hints[2] = y.to_i64
-    LibX11.XChangeProperty(@dpy, @window, 40_u64, 41_u64, 32, 0, pointerof(hints).as(UInt8*), 18)
+    @place = {x, y}
+    size_hints
     LibX11.XMoveWindow(@dpy, @window, x, y)
     LibX11.XFlush(@dpy)
   end
@@ -912,6 +995,8 @@ pub class X11Window
         if d != @canvas.density
           @canvas.set_density(d)
           @ui.drop_caches
+          # In pixels, which are smaller or larger now.
+          size_hints if @min_size != {0, 0}
           relayout
         end
       elsif @im_missing && w[5] == LibX11.XInternAtom(@dpy, "XIM_SERVERS", 0)
@@ -1159,6 +1244,14 @@ pub class X11Window
   @quit : Bool
   @running : Bool
   @shown : Bool
+  @title : String
+  # May it take the keyboard?
+  @focus : Bool
+  @min_size : Tuple(Int32, Int32)
+  # Where `move` put it last.
+  @place : Tuple(Int32, Int32)?
+  # The states the window has whenever it is shown.
+  @lasting : Array(String)
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

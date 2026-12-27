@@ -202,6 +202,26 @@ pub class Image
     Image.new(w, h, bytes)
   end
 
+  # As a system takes an icon: n x n pixels, 0xAARRGGBB with straight alpha, the picture in
+  # the middle and nothing around it.
+  def icon_pixels(n : Int32) : Array(UInt32)
+    px = Array(UInt32).new(n * n, 0_u32)
+    return px if @width <= 0 || @height <= 0
+    long = Math.max(@width, @height)
+    img = scaled((@width.to_i64 * n // long).to_i, (@height.to_i64 * n // long).to_i)
+    left = (n - img.width) // 2
+    top = (n - img.height) // 2
+    img.height.times do |y|
+      img.width.times do |x|
+        r, g, b, a = img.pixel(x, y)
+        next if a == 0
+        straight = ->(c : UInt8) { Math.min((c.to_u32 * 255 + a // 2) // a, 255_u32) }
+        px[(top + y) * n + left + x] = a.to_u32 << 24 | straight.call(r) << 16 | straight.call(g) << 8 | straight.call(b)
+      end
+    end
+    px
+  end
+
   # A blurred copy: a box blur of radius pixels across and then down, three times
   # (close to a Gaussian), with the edge pixels repeated outwards. radius <= 0: self.
   pub def blurred(radius : Int32) : Image

@@ -21,6 +21,40 @@ finds an app's `.desktop` file, with its icon, by it. It is the program's file n
 program `notes` goes with `notes.desktop`. For another one, say
 `Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
 
+## Icon, title and kind of window
+
+```iyi
+img = Kilim::Image::Image.from_png(File.read("icon.png"))
+win.icon = img if img
+win.title = "Notes (3)"
+win.on_top = true                    # above other apps' windows; win.on_top? reads it
+win.min_size = {480, 320}            # the inside, in logical units
+```
+
+- **`icon`** takes an [image](images.md); a square one of 256 pixels is enough. Windows shows
+  it in the title bar, the taskbar and Alt+Tab, Linux in the taskbar and the window list,
+  where a desktop that knows the app's `.desktop` file may show that one's. macOS has no icon
+  for a window: there it is the app's, in the Dock, while the app runs.
+- **`min_size`** holds for the user's hand and for `resize`. A window that is smaller grows.
+
+What a window is for is said as it is made:
+
+```iyi
+Kilim.window("Now playing", 360, 96, pill, frame: false, taskbar: false, focus: false)
+```
+
+- **`frame: false`**: no title bar and no borders. The user can neither move nor size it, so
+  the app places it with `move`: on Windows it opens in the corner of the screen. On macOS
+  it has no full screen.
+- **`taskbar: false`**: no button in the taskbar. On Windows such a window with a frame has a
+  narrow title bar, without the buttons that minimize and maximize. On macOS it changes
+  nothing: the Dock shows apps, not windows.
+- **`focus: false`**: neither showing the window nor a click in it takes the keyboard from
+  the window the user is in. Buttons work; text fields get no keys. For what shows itself
+  while the user does something else. On Windows `maximize` and full screen still take it.
+
+On Linux the window manager is asked for all of these, and a few do not listen.
+
 ## Closing
 
 `win.close` closes the window from code; called in a handler, say a Quit
@@ -227,10 +261,9 @@ win = Kilim.window("Now playing", 360, 96, pill, transparent: true)
   nothing painted.
 - **Use.** Floating pills, notifications and overlays. Give the root a
   background with a `radius`, and leave room around it for a `shadow`.
-- **Moving and showing it.** The window has no title bar, so the app moves it:
-  through `win.handle` on Windows. To keep it from taking the focus or a taskbar
-  button, set the extended styles you want there. Keep `WS_EX_LAYERED`, which
-  makes it see-through.
+- **Moving and showing it.** The window has no title bar, so the app moves it with
+  `move`. `focus: false` and `taskbar: false` keep it from taking the focus and a
+  taskbar button.
 - **Platforms.** On Windows it is a layered window that Direct2D draws into, with
   per-pixel alpha. On macOS and Linux the window is opaque for now, and a
   debug build says so on stderr.

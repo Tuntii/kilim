@@ -15,6 +15,7 @@ import kilim/css::{Stylesheet}
 import kilim/dropdown::{Dropdown}
 import kilim/event::*
 import kilim/geom::{Rect}
+import kilim/image::{Image}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
@@ -205,6 +206,38 @@ pub def wrong_place(& : -> Nil) : String?
   return "the move made it #{w.size}" unless w.size == {420, 260}
   w.close
   nil
+end
+
+# Whether the window has this size, some steps from now at most. The block waits a moment.
+def settles?(w : Window, want : Tuple(Int32, Int32), & : -> Nil) : Bool
+  100.times do
+    w.step
+    break if w.size == want
+    yield
+  end
+  w.size == want
+end
+
+# A window is no smaller than it may be, and has the title it is given. What is wrong, or
+# nil. The block waits a moment.
+pub def wrong_least(& : -> Nil) : String?
+  w = Window.new("smoke least", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  w.step
+  w.min_size = {200, 150}
+  return "a smallest size below its own made it #{w.size}" unless settles?(w, {300, 200}) { yield }
+  w.min_size = {360, 150}
+  return "it is #{w.size}, and may not be narrower than 360" unless settles?(w, {360, 200}) { yield }
+  w.resize(100, 100)
+  return "resized below its smallest size it is #{w.size}" unless settles?(w, {360, 150}) { yield }
+  w.title = "smoke ğ"
+  return "its title is #{w.title}" unless w.title == "smoke ğ"
+  w.close
+  nil
+end
+
+# Wide and half see-through, larger than an icon.
+pub def icon_picture : Image
+  Image.new(600, 300, String.build { |io| 180_000.times { 4.times { io.write_byte(128_u8) } } })
 end
 
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's

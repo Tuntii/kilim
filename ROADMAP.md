@@ -33,7 +33,8 @@ what was planned up to July 2027. What shipped, release by release, is under
   see-through windows on Windows.
 - Timers, window shortcuts, the system's file and folder dialogs, a typed inbox
   for results from background threads, windows that open hidden (`show: false`,
-  `show`/`hide`), and `on_close`, which can keep a window open.
+  `show`/`hide`), and `on_close`, which can keep a window open. An icon, a
+  smallest size, and windows on top, without a frame, a taskbar button or the focus.
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
@@ -129,23 +130,19 @@ month whose items run out early starts the next one.
 
 ### February 2027: windows, and text input complete
 
-The first two come before the rest because an app already needs them:
-[iytm](https://github.com/sdogruyol/iytm) sets its window's icon, and makes its
-second window frameless and topmost, by calling user32 itself, which works on
-Windows only.
+The first comes before the rest because an app already needs it:
+[iytm](https://github.com/sdogruyol/iytm) has a second window.
 
-1. feat: window options (icon, minimum size, title changes, no frame, above
-   other windows, no taskbar button, shown without taking the focus).
-2. feat: multiple windows per process.
-3. feat(win32): inline IME composition (the text being composed is drawn in
+1. feat: multiple windows per process.
+2. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
-4. feat(x11): inline IME composition (macOS has it).
-5. feat: a password field.
-6. feat: find in a text area (next and previous match).
-7. feat: Tab and indentation in the text area.
-8. feat: a monospace font option for text fields and areas.
-9. test: text editing on every backend, including Turkish, emoji and CJK.
-10. docs: a text-input guide.
+3. feat(x11): inline IME composition (macOS has it).
+4. feat: a password field.
+5. feat: find in a text area (next and previous match).
+6. feat: Tab and indentation in the text area.
+7. feat: a monospace font option for text fields and areas.
+8. test: text editing on every backend, including Turkish, emoji and CJK.
+9. docs: a text-input guide.
 
 ### March 2027: rich text
 

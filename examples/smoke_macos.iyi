@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -736,6 +736,42 @@ def main : Int32
   fail("on_end ran #{ends} times for Quit") unless ends == 1
   zw.close
   puts "size, place, quit: ok"
+
+  # Icon, smallest size, on top, and windows without a frame or the focus.
+  wrong = wrong_least { nil }
+  fail(wrong) if wrong
+  is = ->(w : Window, name : String) { msg(Proc(Void*, Void*, Bool)).call(w.handle, sel(name)) }
+  typed = Textbox.new
+  fw = Window.new("smoke frameless", 300, 200, Box.new(Axis::Column, [typed] of Widget), frame: false)
+  fw.step
+  f = get_rect(fw.handle, "frame")
+  fail("without a frame it is #{f.size.w} x #{f.size.h}") unless {f.size.w, f.size.h} == {300.0, 200.0}
+  fail("a window without a frame cannot have the keyboard") unless is.call(fw, "canBecomeKeyWindow") && is.call(fw, "isKeyWindow")
+  fw.on_top = true
+  fail("it is not on top") unless fw.on_top?
+  fw.on_top = false
+  fail("it stays on top") if fw.on_top?
+  fw.icon = icon_picture
+  pic = send(app, "applicationIconImage")
+  fail("the app has no icon") if pic.address == 0
+  asked = 0
+  fw.on_close { asked += 1; false }
+  qw = Window.new("smoke quiet", 200, 100, Box.new(Axis::Column, [Label.new("here")] of Widget), frame: false, taskbar: false, focus: false)
+  2.times do
+    qw.step
+    fail("a quiet window took the keyboard") if is.call(qw, "isKeyWindow") || qw.ui.active || !qw.visible? || !is.call(fw, "isKeyWindow")
+    qw.hide
+    qw.show
+  end
+  fail("a quiet window goes with its app") if is.call(qw, "hidesOnDeactivate")
+  qw.close
+  send(fw.handle, "performClose:", null)
+  fail("Cmd+Q asked #{asked} times whether a window without a frame may close") unless asked == 1 && fw.visible?
+  fw.on_close { true }
+  send(fw.handle, "performClose:", null)
+  fail("Cmd+Q does not close a window without a frame") if fw.visible?
+  fw.close
+  puts "window options: ok"
   puts "smoke ok"
   0
 end

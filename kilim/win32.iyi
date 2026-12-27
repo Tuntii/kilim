@@ -87,6 +87,24 @@ lib ::LibWin
     normal : RectI
   end
 
+  # MINMAXINFO.
+  struct MinMax
+    reserved : Point
+    max_size : Point
+    max_position : Point
+    min_track : Point
+    max_track : Point
+  end
+
+  # ICONINFO.
+  struct IconInfo
+    icon : Int32
+    x : Int32
+    y : Int32
+    mask : Void*
+    color : Void*
+  end
+
   struct MonitorInfo
     cb_size : UInt32
     monitor : RectI
@@ -147,6 +165,11 @@ lib ::LibWin
   fun GetWindowLongPtrW(hwnd : Void*, index : Int32) : Int64
   fun LoadCursorW(inst : Void*, name : UInt64) : Void*
   fun SetCursor(cursor : Void*) : Void*
+  fun SetWindowTextW(hwnd : Void*, title : UInt16*) : Int32
+  fun CreateIconIndirect(info : IconInfo*) : Void*
+  fun DestroyIcon(icon : Void*) : Int32
+  fun GetSystemMetricsForDpi(index : Int32, dpi : UInt32) : Int32
+  fun CreateBitmap(w : Int32, h : Int32, planes : UInt32, bits : UInt32, data : Void*) : Void*
   fun GetMessageTime : Int32
   fun GetDoubleClickTime : UInt32
   fun GetSystemMetrics(index : Int32) : Int32
@@ -461,16 +484,25 @@ pub VK_Z       = 0x5A_u64
 
 pub GWLP_USERDATA       = -21
 pub GWL_STYLE           = -16
+pub GWL_EXSTYLE         = -20
 pub WS_OVERLAPPEDWINDOW = 0x00CF0000_u32
 pub WS_POPUP = 0x80000000_u32
+# WS_SYSMENU | WS_MINIMIZEBOX: a click on the taskbar button minimizes, also without a frame.
+pub WS_MINIMIZES = 0x000A0000_u32
 pub WS_VISIBLE = 0x10000000_i64
 pub WS_EX_LAYERED = 0x00080000_u32
+pub WS_EX_TOPMOST = 0x00000008_u32
+pub WS_EX_TOOLWINDOW = 0x00000080_u32
+pub WS_EX_APPWINDOW = 0x00040000_u32
+pub WS_EX_NOACTIVATE = 0x08000000_u32
 pub ULW_ALPHA = 2_u32
 pub CW_USEDEFAULT       = -2147483648
 pub SW_HIDE             = 0
 pub SW_SHOWNORMAL       = 1
 pub SW_MAXIMIZE         = 3
+pub SW_SHOWNOACTIVATE   = 4
 pub SW_SHOW             = 5
+pub SW_SHOWNA           = 8
 pub SW_RESTORE          = 9
 pub SWP_NOSIZE          = 0x0001_u32
 pub SWP_FRAMECHANGED    = 0x0020_u32
@@ -479,6 +511,10 @@ pub SWP_NOZORDER        = 0x0004_u32
 pub SWP_NOACTIVATE      = 0x0010_u32
 pub SIZE_MINIMIZED      = 1_u64
 pub IDC_ARROW           = 32512_u64
+pub WM_GETMINMAXINFO    = 0x0024_u32
+pub WM_SETICON          = 0x0080_u32
+pub SM_CXICON           = 11
+pub SM_CXSMICON         = 49
 pub WM_SETTINGCHANGE    = 0x001A_u32
 pub WM_ENDSESSION       = 0x0016_u32
 pub SPI_GETWHEELSCROLLLINES    = 0x0068_u32

@@ -7,11 +7,13 @@ module kilim/mac_window
 
 import std/float
 import std/int
+import std/math::{Math}
 import std/box::{Box}
 import kilim/cocoa::*
 import kilim/cg_canvas::{CgCanvas, MacClipboard}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
+import kilim/image::{Image}
 import kilim/bmp::{save_bmp}
 import kilim/browser::{browse}
 import kilim/mac_announce::{announce}
@@ -52,6 +54,8 @@ MOD_COMMAND = 1_u64 << 20
 
 # Titled, closable, miniaturizable, resizable; buffered backing.
 WINDOW_STYLE = 15_u64
+# A panel that a click does not bring its app forward with.
+NONACTIVATING = 128_u64
 BACKING_BUFFERED = 2_u64
 # NSTrackingArea: enter and exit, always active, the view's visible part.
 TRACKING = 0x281_u64
@@ -136,6 +140,39 @@ def on_should_close(v : Void*) : Bool
     return w.may_close?
   end
   true
+end
+
+# Cmd+Q in a window without a close button, which AppKit would only beep at.
+def on_perform_close(win : Void*) : Nil
+  send(win, "close") if on_should_close(send(win, "contentView"))
+end
+
+# AppKit gives a window without a title bar no keyboard and no Cmd+Q: this one has both.
+def frameless_class : Void*
+  c = cls("KilimFrameless")
+  return c if c.address != 0
+  c = LibMac.objc_allocateClassPair(cls("NSWindow"), "KilimFrameless", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  yes = imp(->(w : Void*, s : Void*) { true })
+  ok = LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), yes, "B@:")
+  ok &&= LibMac.class_addMethod(c, sel("canBecomeMainWindow"), yes, "B@:")
+  # For the menu's Quit, its only item.
+  ok &&= LibMac.class_addMethod(c, sel("validateMenuItem:"), imp(->(w : Void*, s : Void*, i : Void*) { true }), "B@:@")
+  ok &&= LibMac.class_addMethod(c, sel("performClose:"), imp(->(w : Void*, s : Void*, from : Void*) { on_perform_close(w); nil }), "v@:@")
+  mac_fatal("KilimFrameless methods") unless ok
+  LibMac.objc_registerClassPair(c)
+  c
+end
+
+# A window that never takes the keyboard.
+def quiet_class : Void*
+  c = cls("KilimQuiet")
+  return c if c.address != 0
+  c = LibMac.objc_allocateClassPair(cls("NSPanel"), "KilimQuiet", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  mac_fatal("KilimQuiet methods") unless LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), imp(->(w : Void*, s : Void*) { false }), "B@:")
+  LibMac.objc_registerClassPair(c)
+  c
 end
 
 def on_will_close(v : Void*) : Nil
@@ -302,7 +339,11 @@ pub class MacWindow
 
   # show false: the window starts hidden (see `show`). app_id is for Linux: macOS tells apps
   # apart by their bundle.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
+  #
+  # frame false: no title bar and no borders. focus false: neither showing it nor a click in
+  # it takes the keyboard from another window. taskbar is for Windows and Linux: the Dock
+  # shows apps, not their windows.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "", frame : Bool = true, taskbar : Bool = true, focus : Bool = true)
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -328,6 +369,9 @@ pub class MacWindow
     @marked = ""
     @ctrl_click = false
     @cursor = Cursor::Default
+    @title = title
+    @focus = focus
+    @min_size = {0, 0}
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the view's copy is invisible to the GC.
     @box = null
@@ -335,10 +379,14 @@ pub class MacWindow
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
     @ui.announcer = ->(text : String) { announce(@handle, text) }
 
-    @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
-      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)
+    kind = focus ? frame ? cls("NSWindow") : frameless_class : quiet_class
+    style = (frame ? WINDOW_STYLE : 0_u64) | (focus ? 0_u64 : NONACTIVATING)
+    @handle = send_rect_3(send(kind, "alloc"), "initWithContentRect:styleMask:backing:defer:",
+      cgrect(0.0, 0.0, width.to_f64, height.to_f64), style, BACKING_BUFFERED, 0_u64)
     mac_fatal("NSWindow initWithContentRect") if @handle.address == 0
     send_bool(@handle, "setReleasedWhenClosed:", false)
+    # A panel would go whenever another app is used.
+    send_bool(@handle, "setHidesOnDeactivate:", false) unless focus
     send(@handle, "setTitle:", nsstring(title))
     @view = send_rect(send(SHARED.view_class, "alloc"), "initWithFrame:", cgrect(0.0, 0.0, width.to_f64, height.to_f64))
     mac_fatal("KilimView initWithFrame") if @view.address == 0
@@ -355,11 +403,8 @@ pub class MacWindow
     send_bool(@handle, "setAcceptsMouseMovedEvents:", true)
     send(@handle, "makeFirstResponder:", @view)
     send(@handle, "center")
-    if show
-      send(@handle, "makeKeyAndOrderFront:", null)
-      send_bool(ns_app, "activateIgnoringOtherApps:", true)
-    end
-    @ui.active = show
+    @ui.active = false
+    self.show if show
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
     read_settings
@@ -369,11 +414,54 @@ pub class MacWindow
     LibMac.objc_autoreleasePoolPop(pool)
   end
 
-  # Brings the window to the front, key, and activates the app.
+  # Brings the window to the front, key, and activates the app; to the front only, if it was
+  # made with focus: false.
   pub def show : Nil
+    return send(@handle, "orderFrontRegardless") unless @focus
     @ui.active = true
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  pub def title : String
+    @title
+  end
+
+  pub def title=(s : String) : Nil
+    @title = s
+    send(@handle, "setTitle:", nsstring(s))
+  end
+
+  # The app's picture in the Dock while it runs: macOS has none for a window. A square one
+  # fills it: 256 pixels a side are enough.
+  pub def icon=(img : Image) : Nil
+    cg = @canvas.cg_image(img, img.width, img.height)
+    return if cg.address == 0
+    pic = msg(Proc(Void*, Void*, Void*, Float64, Float64, Void*)).call(send(cls("NSImage"), "alloc"), sel("initWithCGImage:size:"), cg, img.width.to_f64, img.height.to_f64)
+    send(ns_app, "setApplicationIconImage:", pic)
+    send(pic, "release")
+  end
+
+  # Above the windows of other apps, whichever is in use.
+  pub def on_top? : Bool
+    send_i64(@handle, "level") > 0
+  end
+
+  pub def on_top=(on : Bool) : Nil
+    # NSFloatingWindowLevel, NSNormalWindowLevel.
+    msg(Proc(Void*, Void*, Int64, Nil)).call(@handle, sel("setLevel:"), on ? 3_i64 : 0_i64)
+  end
+
+  # What `size` is at least, whether the user or `resize` changes it; {0, 0} at first.
+  pub def min_size : Tuple(Int32, Int32)
+    @min_size
+  end
+
+  pub def min_size=(s : Tuple(Int32, Int32)) : Nil
+    @min_size = s
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentMinSize:"), s[0].to_f64, s[1].to_f64)
+    w, h = size
+    resize(w, h) if w < s[0] || h < s[1]
   end
 
   # The size of what is inside the frame, in logical units, as Kilim.window takes it.
@@ -397,6 +485,8 @@ pub class MacWindow
   pub def resize(width : Int32, height : Int32) : Nil
     return if maximized? || fullscreen?
     x, y = position
+    width = Math.max(width, @min_size[0])
+    height = Math.max(height, @min_size[1])
     msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentSize:"), width.to_f64, height.to_f64)
     # AppKit counts from the bottom: the top left corner stays.
     move(x, y)
@@ -1002,6 +1092,10 @@ pub class MacWindow
 
   @canvas : CgCanvas
   @view : Void*
+  @title : String
+  # May it take the keyboard?
+  @focus : Bool
+  @min_size : Tuple(Int32, Int32)
   @number : Int64
   @on_close : (-> Bool)? = nil
   @dark_watch : DarkWatch? = nil

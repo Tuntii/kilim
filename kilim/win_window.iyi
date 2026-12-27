@@ -6,11 +6,13 @@ module kilim/win_window
 
 import std/float
 import std/int
+import std/math::{Math}
 import std/box::{Box}
 import std/time::{Time}
 import kilim/win32::*
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
+import kilim/image::{Image}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/browser::{browse}
 import kilim/win_announce::{announce, live_region}
@@ -96,8 +98,15 @@ pub class WinWindow
   # nothing painted.
   #
   # app_id is for Linux: Windows tells apps apart by their program file.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
+  #
+  # frame false: no title bar and no borders. taskbar false: no button in the taskbar.
+  # focus false: neither showing it nor a click in it takes the keyboard from another window.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "", frame : Bool = true, taskbar : Bool = true, focus : Bool = true)
     @transparent = transparent
+    @title = title
+    @focus = focus
+    @min_size = {0, 0}
+    @icons = [] of Void*
     # Fails harmlessly when the process (or its manifest) already chose.
     LibWin.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     @canvas = D2dCanvas.new
@@ -168,7 +177,10 @@ pub class WinWindow
     end
     t = wide(title)
     ex = transparent ? WS_EX_LAYERED : 0_u32
-    style = transparent ? WS_POPUP : WS_OVERLAPPEDWINDOW
+    ex |= WS_EX_TOOLWINDOW unless taskbar
+    # WS_EX_NOACTIVATE alone takes the taskbar button too.
+    ex |= taskbar ? WS_EX_NOACTIVATE | WS_EX_APPWINDOW : WS_EX_NOACTIVATE unless focus
+    style = transparent ? WS_POPUP : frame ? WS_OVERLAPPEDWINDOW : WS_POPUP | WS_MINIMIZES
     @handle = LibWin.CreateWindowExW(ex, CLASS_NAME.to_unsafe, t.to_unsafe, style,
       CW_USEDEFAULT, CW_USEDEFAULT, width, height, null, null, inst, @box)
     win_fatal("CreateWindowExW") if @handle.address == 0
@@ -176,15 +188,10 @@ pub class WinWindow
     # No text field is focused yet: the IME stays off until one is (sync_text_input).
     LibImm.ImmAssociateContextEx(@handle, null, 0_u32)
     # width x height is the client area in logical units: scale it, add the frame.
-    dpi = LibWin.GetDpiForWindow(@handle)
-    d = dpi / 96_f32
-    r = LibWin::RectI.new
-    r.right = (width * d).round.to_i
-    r.bottom = (height * d).round.to_i
-    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, ex, dpi)
-    @canvas.set_density(d)
-    LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
-    LibWin.ShowWindow(@handle, SW_SHOWNORMAL) if show
+    @canvas.set_density(LibWin.GetDpiForWindow(@handle) / 96_f32)
+    w, h = outer(width, height)
+    LibWin.SetWindowPos(@handle, null, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    LibWin.ShowWindow(@handle, focus ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE) if show
     read_settings
     relayout
   end
@@ -193,7 +200,100 @@ pub class WinWindow
   # WM_PAINT this sends.
   pub def show : Nil
     # SW_SHOWNORMAL would make a maximized window small.
-    LibWin.ShowWindow(@handle, LibWin.IsIconic(@handle) == 0 ? SW_SHOW : SW_RESTORE)
+    if LibWin.IsIconic(@handle) == 0
+      LibWin.ShowWindow(@handle, @focus ? SW_SHOW : SW_SHOWNA)
+    else
+      LibWin.ShowWindow(@handle, @focus ? SW_RESTORE : SW_SHOWNOACTIVATE)
+    end
+  end
+
+  pub def title : String
+    @title
+  end
+
+  pub def title=(s : String) : Nil
+    @title = s
+    LibWin.SetWindowTextW(@handle, wide(s).to_unsafe)
+  end
+
+  # The picture in the title bar, the taskbar and Alt+Tab. A square one fills it: 256 pixels
+  # a side are enough.
+  # shortcut: made for the screen the window is on now; Windows scales it on another. Make it
+  # again in WM_DPICHANGED if that is seen.
+  pub def icon=(img : Image) : Nil
+    old = @icons
+    dpi = LibWin.GetDpiForWindow(@handle)
+    @icons = [SM_CXSMICON, SM_CXICON].map { |metric| make_icon(img, LibWin.GetSystemMetricsForDpi(metric, dpi)) }
+    # ICON_SMALL, ICON_BIG.
+    2.times { |i| LibWin.SendMessageW(@handle, WM_SETICON, i.to_u64, @icons[i].address.unsafe_to_i64) }
+    old.each { |i| LibWin.DestroyIcon(i) }
+  end
+
+  def make_icon(img : Image, n : Int32) : Void*
+    head = LibWin::BitmapInfoHeader.new
+    head.size = sizeof(LibWin::BitmapInfoHeader).to_u32
+    head.width = n
+    # Negative: rows from the top down.
+    head.height = -n
+    head.planes = 1_u16
+    head.bit_count = 32_u16
+    bits = null
+    color = LibWin.CreateDIBSection(null, pointerof(head), 0_u32, pointerof(bits), null, 0_u32)
+    return null if color.address == 0
+    bits.as(UInt32*).copy_from(img.icon_pixels(n).to_unsafe, n * n)
+    # Only its size counts: the picture has alpha.
+    mask = LibWin.CreateBitmap(n, n, 1_u32, 1_u32, null)
+    info = LibWin::IconInfo.new
+    info.icon = 1
+    info.mask = mask
+    info.color = color
+    icon = LibWin.CreateIconIndirect(pointerof(info))
+    LibWin.DeleteObject(mask)
+    LibWin.DeleteObject(color)
+    icon
+  end
+
+  # Above the windows of other apps, whichever is in use.
+  pub def on_top? : Bool
+    LibWin.GetWindowLongPtrW(@handle, GWL_EXSTYLE).unsafe_to_u32 & WS_EX_TOPMOST != 0
+  end
+
+  pub def on_top=(on : Bool) : Nil
+    # HWND_TOPMOST -1, HWND_NOTOPMOST -2.
+    after = Pointer(Void).new(on ? 0xFFFFFFFFFFFFFFFF_u64 : 0xFFFFFFFFFFFFFFFE_u64)
+    LibWin.SetWindowPos(@handle, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+  end
+
+  # What `size` is at least, whether the user or `resize` changes it; {0, 0} at first.
+  pub def min_size : Tuple(Int32, Int32)
+    @min_size
+  end
+
+  pub def min_size=(s : Tuple(Int32, Int32)) : Nil
+    @min_size = s
+    w, h = size
+    resize(w, h) if w < s[0] || h < s[1]
+  end
+
+  def least(to : LibWin::MinMax*) : Nil
+    w, h = outer(@min_size[0], @min_size[1])
+    p = LibWin::Point.new
+    p.x = w
+    p.y = h
+    m = to.value
+    m.min_track = p
+    to.value = m
+  end
+
+  # The window's size in pixels, its frame included, for width x height inside it.
+  def outer(width : Int32, height : Int32) : Tuple(Int32, Int32)
+    r = LibWin::RectI.new
+    r.right = (width * density).round.to_i
+    r.bottom = (height * density).round.to_i
+    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE).unsafe_to_u32
+    ex = LibWin.GetWindowLongPtrW(@handle, GWL_EXSTYLE).unsafe_to_u32
+    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, ex, LibWin.GetDpiForWindow(@handle))
+    {r.right - r.left, r.bottom - r.top}
   end
 
   # The size of what is inside the frame, in logical units, as Kilim.window takes it.
@@ -217,12 +317,8 @@ pub class WinWindow
   # A new size, as `size` has it. Not while it is maximized, minimized or full screen.
   pub def resize(width : Int32, height : Int32) : Nil
     return unless free?
-    r = LibWin::RectI.new
-    r.right = (width * density).round.to_i
-    r.bottom = (height * density).round.to_i
-    style = LibWin.GetWindowLongPtrW(@handle, GWL_STYLE).unsafe_to_u32
-    LibWin.AdjustWindowRectExForDpi(pointerof(r), style, 0, @transparent ? WS_EX_LAYERED : 0_u32, LibWin.GetDpiForWindow(@handle))
-    LibWin.SetWindowPos(@handle, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    w, h = outer(Math.max(width, @min_size[0]), Math.max(height, @min_size[1]))
+    LibWin.SetWindowPos(@handle, null, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
   end
 
   # To x, y, as `position` has them; not where no screen is (any more), nor while it is
@@ -523,6 +619,7 @@ pub class WinWindow
       a.close
     end
     LibWin.DestroyWindow(@handle)
+    @icons.each { |i| LibWin.DestroyIcon(i) }
   end
 
   # again: Windows calls it a second click.
@@ -608,6 +705,12 @@ pub class WinWindow
       # window leaves no such moment.
       turn if @loops > 0
       return 0_i64
+    when WM_GETMINMAXINFO
+      # It also comes while the window is being made.
+      if @min_size != {0, 0} && !fullscreen?
+        least(Pointer(LibWin::MinMax).new(lp.unsafe_to_u64))
+        return 0_i64
+      end
     when WM_SETFOCUS, WM_KILLFOCUS
       @ui.active = msg == WM_SETFOCUS
     when WM_ENDSESSION
@@ -929,6 +1032,12 @@ pub class WinWindow
   # No device is made before this (clock_ms); see attach_later.
   @attach_at : Int64
   @text_input : Bool
+  @title : String
+  # May it take the keyboard?
+  @focus : Bool
+  @min_size : Tuple(Int32, Int32)
+  # Ours to destroy: the small one and the large one.
+  @icons : Array(Void*)
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.
   @gone : Mutex(Bool)

@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -47,6 +47,7 @@ PAD = 12_f32
 WM_SYSKEYUP     = 0x0105_u32
 WM_SYSCOMMAND   = 0x0112_u32
 WM_PASTE        = 0x0302_u32
+WM_GETICON      = 0x007F_u32
 EM_GETLINECOUNT = 0x00BA_u32
 ES_MULTILINE    =      4_u32
 
@@ -140,6 +141,82 @@ end
 lib LibPointer
   fun GetCursorPos(p : LibWin::Point*) : Int32
   fun WindowFromPoint(p : LibWin::Point) : Void*
+end
+
+@[Link("user32")]
+lib LibIcon
+  fun DrawIconEx(dc : Void*, x : Int32, y : Int32, icon : Void*, w : Int32, h : Int32, step : UInt32, brush : Void*, flags : UInt32) : Int32
+  fun GetActiveWindow : Void*
+end
+
+# The window's large icon as Windows draws it, 32 x 32 on black: 0xRRGGBB.
+def icon_on_black(win : Window) : Array(UInt32)
+  icon = Pointer(Void).new(LibWin.SendMessageW(win.handle, WM_GETICON, 1_u64, 0_i64).unsafe_to_u64)
+  fail("the window has no icon") if icon.address == 0
+  head = LibWin::BitmapInfoHeader.new
+  head.size = sizeof(LibWin::BitmapInfoHeader).to_u32
+  head.width = 32
+  head.height = -32
+  head.planes = 1_u16
+  head.bit_count = 32_u16
+  bits = null
+  mem = LibWin.CreateCompatibleDC(null)
+  dib = LibWin.CreateDIBSection(mem, pointerof(head), 0_u32, pointerof(bits), null, 0_u32)
+  old = LibWin.SelectObject(mem, dib)
+  # DI_NORMAL.
+  fail("DrawIconEx") if LibIcon.DrawIconEx(mem, 0, 0, icon, 32, 32, 0_u32, null, 3_u32) == 0
+  px = bits.as(UInt32*)
+  a = Array(UInt32).new(32 * 32) { |i| px[i] & 0xFFFFFF_u32 }
+  LibWin.SelectObject(mem, old)
+  LibWin.DeleteObject(dib)
+  LibWin.DeleteDC(mem)
+  a
+end
+
+# Icon, smallest size, on top, and windows without a frame, a taskbar button or the focus.
+def check_options : Nil
+  wrong = wrong_least { LibWin.Sleep(5_u32) }
+  fail(wrong) if wrong
+  page = -> { Box.new(Axis::Column, [Label.new("here")] of Widget) }
+  a = Window.new("smoke options", 300, 200, page.call)
+  a.step
+  a.min_size = {250, 150}
+  # As the user drags its edge.
+  LibWin.SetWindowPos(a.handle, null, 0, 0, 200, 60, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  a.step
+  fail("dragged smaller than 250 x 150 it is #{a.size}") unless a.size == {250, 150}
+  a.fullscreen = true
+  a.fullscreen = false
+  fail("after full screen it is #{a.size}") unless a.size == {250, 150}
+  2.times { a.icon = icon_picture }
+  px = icon_on_black(a)
+  grey = px[16 * 32 + 16] & 0xFF
+  fail("a half see-through white icon is #{grey} on black, not about 128") unless grey >= 120 && grey <= 136
+  fail("a wide icon is drawn above itself: #{px[2 * 32 + 16]}") unless px[2 * 32 + 16] == 0
+  a.on_top = true
+  a.hide
+  a.show
+  fail("hidden and shown it is not on top") unless a.on_top?
+  a.on_top = false
+  fail("it stays on top") if a.on_top?
+  before = {LibIcon.GetActiveWindow, a.ui.active}
+  q = Window.new("smoke quiet", 200, 100, page.call, frame: false, taskbar: false, focus: false)
+  2.times do
+    q.step
+    a.step
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(q.handle, pointerof(r))
+    d = q.density
+    fail("without a frame it is #{r.right - r.left} x #{r.bottom - r.top}") unless {r.right - r.left, r.bottom - r.top} == {(200 * d).round.to_i, (100 * d).round.to_i}
+    fail("a quiet window took the focus") if {LibIcon.GetActiveWindow, a.ui.active} != before || q.ui.active || !q.visible?
+    q.hide
+    q.show
+  end
+  ex = LibWin.GetWindowLongPtrW(q.handle, GWL_EXSTYLE).unsafe_to_u32
+  fail("its styles are #{ex.to_s(16)}") unless ex & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) == WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+  q.close
+  a.close
+  puts "window options: ok"
 end
 
 # Does the real pointer rest on the window?
@@ -1273,6 +1350,7 @@ def main : Int32
   fail("the wheel's lines are not read again") if pw.ui.wheel_lines == 99
   pw.close
   puts "size, place, sign-out, settings: ok"
+  check_options
 
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
