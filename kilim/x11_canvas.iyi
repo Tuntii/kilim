@@ -128,7 +128,7 @@ pub class X11Canvas < Canvas
     @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
-    @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
+    @font = FtFont.new(Font.default_size, false, @density, Face.default)
     @fonts = {} of Tuple(Float32, Bool, Face?) => FtFont
     @set = @font
     apply_font
@@ -632,6 +632,9 @@ class Sending
   end
 end
 
+# Those of the open windows.
+CLIPBOARDS = [] of X11Clipboard
+
 pub class X11Clipboard < Clipboard
   def initialize(@dpy : Void*, @win : UInt64)
     @clipboard = LibX11.XInternAtom(@dpy, "CLIPBOARD", 0)
@@ -641,6 +644,7 @@ pub class X11Clipboard < Clipboard
     @incr = LibX11.XInternAtom(@dpy, "INCR", 0)
     @text = ""
     @sending = [] of Sending
+    CLIPBOARDS << self
     # shortcut: process-global handler. Xlib's default exits on any protocol error, and
     # serving a selection races with the requestor destroying its window (BadWindow) or
     # its property (BadValue). Those two are ignored; every other error exits like the
@@ -674,11 +678,28 @@ pub class X11Clipboard < Clipboard
     read(PRIMARY, @selected)
   end
 
+  # Before its window goes: the server may give the window's id to another program's.
+  pub def close : Nil
+    CLIPBOARDS.delete(self)
+  end
+
+  def win : UInt64
+    @win
+  end
+
+  def held(selection : UInt64) : String
+    selection == PRIMARY ? @selected : @text
+  end
+
   # The selection's text; `own` if it is ours.
   def read(selection : UInt64, own : String) : String
     owner = LibX11.XGetSelectionOwner(@dpy, selection)
     return "" if owner == 0_u64
     return own if owner == @win
+    # Another window of this program: it could not answer while this one waits for it.
+    if c = CLIPBOARDS.find { |x| x.win == owner }
+      return c.held(selection)
+    end
     # A window for this one paste: what a late owner still sends to an earlier one is not
     # taken for its answer.
     win = LibX11.XCreateSimpleWindow(@dpy, @win, 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
@@ -739,7 +760,7 @@ pub class X11Clipboard < Clipboard
     requestor = w[5]
     target = w[7]
     prop = w[8] == 0_u64 ? target : w[8]
-    text = w[6] == PRIMARY ? @selected : @text
+    text = held(w[6])
     if w[6] != @clipboard && w[6] != PRIMARY
       prop = 0_u64
     elsif target == @targets

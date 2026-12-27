@@ -125,7 +125,7 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
 
 ## Not supported yet
 
-- Multiple windows per process and a menu bar.
+- A menu bar, and drags from one window to another.
 - Accessibility: [screen readers](widgets.md#screen-readers) read kilim's widgets on
   Windows only. The Markdown view, macOS and Linux are missing, as is a high-contrast
   theme.
