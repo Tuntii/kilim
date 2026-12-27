@@ -134,8 +134,8 @@ report = Kilim.text_area(read_only: true)
 `max_length` is the most characters the user can bring the text to; a longer paste is cut
 there. An emoji can count as several, and is never cut in two. A `read_only` text can be
 selected and copied, not changed, and stays black where a [disabled](#disabled-widgets)
-one is grey. Your code can still set either text to anything. A number field and a colour
-field have `read_only =` too.
+one is grey. Your code can still set either text to anything. A number field, a masked
+field and a colour field have `read_only =` too.
 
 ## Number field
 
@@ -177,6 +177,50 @@ end
 ```
 
 <!-- shot: number | A number field, one with a text it does not take, and the note that says why -->
+
+## Masked field
+
+```iyi
+phone = Kilim.masked("(999) 999-9999", on_change: ->(s : String) { check(s); nil })
+phone.complete?   # nothing is left to type
+
+price = Kilim.masked("$#,##0.00")
+price.amount = 125050_i64   # shows $1,250.50; does not call on_change
+```
+
+A masked field keeps its text in a pattern while it is typed, pasted or set. `9` is a
+digit, `a` a letter and `*` either; all other signs are the pattern's own, and the field
+puts them in. What does not fit is left out. Without a `placeholder` it shows the
+pattern: `(___) ___-____`.
+
+A pattern with a `#` is an amount of money, written as in a spreadsheet:
+
+| Pattern | Shows |
+|---|---|
+| `$#,##0.00` | `$1,250.50` |
+| `₺#.##0,00` | `₺1.250,50` |
+| `#.##0,00 €` | `1.250,50 €` |
+| `# ##0,00 €` | `1 250,50 €` |
+| `¥#,##0` | `¥1,250` |
+
+`amount` is counted in the pattern's smallest unit, 125050 for `$1,250.50`, as a `Float64`
+cannot hold 0.10 exactly; it is nil while nothing is typed. `pattern =` changes the
+currency and keeps the amount, for a dropdown beside the field.
+
+The point and the comma keys both type the decimal sign, whichever the pattern has. A
+thousand may still be written out: in `₺#.##0,00`, `1.25` is 1,25 and `1.250` is 1.250.
+The field adds the decimals when the user leaves it. A pasted amount takes the place of
+the one there and is read in any of these ways of writing it; nothing is guessed: `1,250`
+is refused where a comma is the decimal sign, and a note says so. For another language,
+give the field your words:
+
+```iyi
+price.explain = ->(pasted : String) { "\"#{pasted}\" bir tutar değil" }
+```
+
+A stylesheet reaches it as a `textbox`.
+
+<!-- shot: masked | A phone number half typed, and amounts with their currency before and after them -->
 
 ## Colour field
 
