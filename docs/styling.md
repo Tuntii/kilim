@@ -262,7 +262,8 @@ button
 
 These do not reach everything: a text box, a text area, a list row and the titles of
 `tabs` draw in the default font, so `letter-spacing` and `line-height` skip them (like
-`font-size`), and text fields and list rows are not aligned. Letter spacing is drawn one
+`font-size`; [`Kilim.font_size =`](text.md#the-size-of-all-text) reaches them), and text fields
+and list rows are not aligned. Letter spacing is drawn one
 character at a time, so there is no kerning across characters and joined scripts such as
 Arabic come apart.
 

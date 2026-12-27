@@ -128,7 +128,7 @@ pub class X11Canvas < Canvas
     @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
-    @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
+    @font = FtFont.new(Font.default_size, false, @density, Face.default)
     @fonts = {} of Tuple(Float32, Bool, Face?) => FtFont
     @set = @font
     apply_font

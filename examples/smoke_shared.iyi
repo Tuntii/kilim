@@ -224,7 +224,36 @@ pub def sizes_off : String?
   got = late.map { |x| x.bounds.w }
   w.close
   puts "widths: #{got}"
-  got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
+  got == want ? wrong_text_size : "widgets that came later are #{got} wide, not #{want}"
+end
+
+# Text that names no size, a label's and a list's, is as high as one that names the app's;
+# one that does keeps its own. What is wrong, or nil.
+def wrong_text_size : String?
+  high = [15_f32, 30_f32].map do |size|
+    Font.default_size = size
+    labels = [Label.new("In progress")]
+    [15_f32, 30_f32].each { |own| labels << Label.new("In progress", font: Font.new(own)) }
+    list = ListView.new
+    list.rows = [ListRow.new("one line"), ListRow.new("two", "lines")]
+    list.sizing = Sizing.fixed(200_f32)
+    col = Box.new(Axis::Column, [] of Widget)
+    labels.each { |l| col.add(l) }
+    col.add(list)
+    w = Window.new("smoke text size", 400, 400, col)
+    w.step
+    rows = [0, 1].map { |i| (b = list.row_bounds(i)) ? b.h : 0_f32 }
+    w.close
+    labels.map { |l| l.bounds.h } << rows[1] - rows[0]
+  end
+  Font.default_size = 15_f32
+  puts "text sizes: #{high}"
+  small = high[0][1]
+  large = high[0][2]
+  want = [[small, small, large, small], [large, small, large, large]]
+  right = small > 0 && large > small * 1.5
+  2.times { |i| 4.times { |k| right = false if (high[i][k] - want[i][k]).abs > 0.01 } }
+  right ? nil : "heights of text, by the app's size: #{high}, not #{want}"
 end
 
 # A window goes where it is told and has the size it is told, and says so. What is wrong,
