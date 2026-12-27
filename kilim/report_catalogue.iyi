@@ -19,7 +19,7 @@ pub PLATFORM_REASONS = {
             "GetBuffer", "ID2D1Factory1::CreateDevice", "IDXGIFactory2", "Present1", "ResizeBuffers"],
   "win32" => ["CreateDIBSection", "CreateWindowExW", "RegisterClassExW"],
   "mac" => ["CGBitmapContextCreate NxN", "KilimView initWithFrame", "KilimView methods",
-            "NSWindow initWithContentRect", "no font", "objc_allocateClassPair"],
+            "NSWindow initWithContentRect", "class_addMethod", "no font", "objc_allocateClassPair"],
   "x11" => ["FT_Init_FreeType", "FT_New_Memory_Face", "XOpenDisplay (no X server?)", "pipe2", "X error",
             "unsupported X visual"],
 }
