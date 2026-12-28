@@ -37,6 +37,9 @@ import kilim/report::{Report}
 import std/mutex::{Mutex}
 import std/shared_proc::{SharedProc}
 
+# How long no key came before the input method is told where the caret is.
+SPOT_MS = 60
+
 # X protocol event type codes (XEvent w[0], low 32 bits).
 KEY_PRESS         =  2
 KEY_RELEASE       =  3
@@ -991,13 +994,31 @@ pub class X11Window < OpenWindow
     @ui.dispatch TextInput.new(s) if @ui.types?
   end
 
-  # Where the input method opens its list of candidates: below the caret, in pixels.
+  # Where the input method opens its list of candidates: below the caret, in pixels. Told once
+  # it has been quiet: Xlib waits for the answer, and a change of the composed text that comes
+  # meanwhile it keeps until the next one, so a committed text would stay drawn as composed.
   def sync_spot : Nil
     return unless @composes && @text_input && (r = @ui.caret_rect)
     d = @canvas.density
     at = {(r.x * d).clamp(0_f32, 32767_f32).to_i16, ((r.y + r.h) * d).clamp(0_f32, 32767_f32).to_i16}
     return if at == @spot
     @spot = at
+    hold_spot
+  end
+
+  def hold_spot : Nil
+    if id = @spot_timer
+      cancel_timer(id)
+    end
+    @spot_timer = after(SPOT_MS) do
+      @spot_timer = nil
+      tell_spot
+    end
+  end
+
+  def tell_spot : Nil
+    return unless @composes && @text_input && @spot[0] >= 0_i16
+    at = @spot
     null = Pointer(Void).new(0_u64)
     none = null.as(UInt8*)
     list = LibX11.XVaCreateNestedList(0, "spotLocation".to_unsafe, pointerof(at).as(Void*), none, null, none, null, none, null, null)
@@ -1060,6 +1081,7 @@ pub class X11Window < OpenWindow
     taken = LibX11.XFilterEvent(ev, 0_u64) != 0
     open_input_method if @im_ended
     sync_composition
+    hold_spot if @spot_timer && (taken || t == KEY_PRESS)
     return if taken
     case t
     when FOCUS_IN
@@ -1073,6 +1095,8 @@ pub class X11Window < OpenWindow
     when EXPOSE
       @ui.repaint_all
     when CONFIGURE_NOTIFY
+      # The input method keeps the place on the screen: a window that moved tells it again.
+      @spot = {-1_i16, -1_i16}
       resize_to(lo32(w[7]), hi32(w[7]))
     when BUTTON_PRESS, BUTTON_RELEASE
       d = @canvas.density
@@ -1431,6 +1455,8 @@ pub class X11Window < OpenWindow
   @composing_box : Void*
   # Where it was last told the caret is, as an XPoint.
   @spot : {Int16, Int16} = {-1_i16, -1_i16}
+  # Runs until it is told.
+  @spot_timer : Int32? = nil
   # XLookupString's text is UTF-8 (the fallback without an input method).
   @utf8_locale : Bool
   # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.
