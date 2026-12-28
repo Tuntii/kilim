@@ -256,7 +256,7 @@ def main : Int32
   fail("Tab in a text with indent: #{notes.text.inspect}") unless notes.focused && notes.text == "Çalış\nşöğüt\t"
   post_key(win, VK_TAB, "\t", MOD_CONTROL)
   win.step
-  fail("Control+Tab did not leave the text: #{notes.text.inspect}") unless button.focused && notes.text == "Çalış\nşöğüt\t"
+  fail("Control+Tab did not go on to the dropdown: #{notes.text.inspect}") unless status.focused && notes.text == "Çalış\nşöğüt\t"
   notes.indent = nil
   notes.text = "Çalış\nşöğüt"
   puts "indentation: ok"
@@ -621,8 +621,9 @@ def main : Int32
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 1000
   # Passes, not CPU time: that also counts AppKit's own threads, and a slow runner's idle
   # window used more of it than a loop woken every millisecond. A quiet loop makes 1 to 3
-  # passes here, one woken every 10 ms at least 8.
-  fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 5
+  # passes here, one woken every 10 ms at least 8; handing over at run's start and end counts
+  # as two more.
+  fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 7
   puts "inbox wake: #{took} ms, #{passes} loop passes while idle"
 
   fail("a closed window took a value") if closer.send("late") || results.send("late")
