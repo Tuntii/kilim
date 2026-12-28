@@ -621,6 +621,9 @@ pub class WinWindow < OpenWindow
 
   # again: Windows calls it a second click.
   def press(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64, again : Bool) : Nil
+    # What is composed goes into its text before the press can move the focus: a Korean IME
+    # holds the last syllable until then.
+    notify_ime(CPS_COMPLETE) unless @composing.empty?
     e = MouseDown.new(lx(lp), ly(lp), button(msg), count_click(msg, lp, again), mouse_mods(wp))
     # Captured so the release arrives even outside the window.
     LibWin.SetCapture(hwnd)
@@ -783,6 +786,17 @@ pub class WinWindow < OpenWindow
     when WM_CHAR
       char(wp.unsafe_to_u16)
       return 0_i64
+    when WM_IME_SETCONTEXT
+      # Ui draws the composition; the candidate list stays the IME's.
+      lp &= ~ISC_SHOWUICOMPOSITIONWINDOW
+    when WM_IME_STARTCOMPOSITION
+      return 0_i64
+    when WM_IME_COMPOSITION
+      compose(lp)
+      return 0_i64
+    when WM_IME_ENDCOMPOSITION
+      @composing = ""
+      @ui.preedit = ""
     end
     LibWin.DefWindowProcW(hwnd, msg, wp, lp)
   end
@@ -815,9 +829,44 @@ pub class WinWindow < OpenWindow
     return if u < 0x20_u16 || u == 0x7F_u16
     return unless @ui.types?
     return if primary_down?
-    # IME commits arrive here without a WM_KEYDOWN of their own.
+    type(from_wide(pointerof(pair).as(UInt16*), 2))
+  end
+
+  # An IME's text comes without a WM_KEYDOWN of its own.
+  def type(s : String) : Nil
     @pacer.restart_blink(clock_ms)
-    @ui.dispatch TextInput.new(from_wide(pointerof(pair).as(UInt16*), 2))
+    @ui.dispatch TextInput.new(s)
+  end
+
+  # WM_IME_COMPOSITION: text the IME is done with, text it still composes, or both, as when a
+  # Korean syllable ends with the next one's first letter. No flag at all: it was cancelled.
+  def compose(flags : Int64) : Nil
+    return if flags != 0 && flags & (GCS_RESULTSTR | GCS_COMPSTR) == 0
+    himc = LibImm.ImmGetContext(@handle)
+    return if himc.address == 0
+    done = flags & GCS_RESULTSTR != 0 ? ime_text(himc, GCS_RESULTSTR) : ""
+    left = flags & GCS_COMPSTR != 0 ? ime_text(himc, GCS_COMPSTR) : ""
+    LibImm.ImmReleaseContext(@handle, himc)
+    @ui.preedit = ""
+    type(done) if !done.empty? && @ui.types?
+    @composing = left
+    @ui.preedit = left
+  end
+
+  def ime_text(himc : Void*, what : Int64) : String
+    bytes = LibImm.ImmGetCompositionStringW(himc, what.to_u32, null, 0_u32)
+    return "" if bytes <= 0
+    buf = Array(UInt16).new(bytes // 2, 0_u16)
+    LibImm.ImmGetCompositionStringW(himc, what.to_u32, buf.to_unsafe.as(Void*), bytes.to_u32)
+    from_wide(buf.to_unsafe, buf.size)
+  end
+
+  # Ends the composition; the IME answers with a WM_IME_COMPOSITION before this returns.
+  def notify_ime(how : UInt32) : Nil
+    himc = LibImm.ImmGetContext(@handle)
+    return if himc.address == 0
+    LibImm.ImmNotifyIME(himc, NI_COMPOSITIONSTR, how, 0_u32)
+    LibImm.ImmReleaseContext(@handle, himc)
   end
 
   # Whatever the size, the whole window is redrawn.
@@ -908,14 +957,20 @@ pub class WinWindow < OpenWindow
   # (shortcuts, Space on a button) are not composed. Not in a password field: an IME shows
   # what it composes, and remembers it.
   def sync_text_input : Nil
+    # Ui dropped what was composed (the focus moved): the IME drops it too.
+    if !@composing.empty? && @ui.preedit != @composing
+      @composing = ""
+      notify_ime(CPS_CANCEL)
+    end
     want = @ui.wants_text_input? && !@ui.secret?
     return if want == @text_input
     @text_input = want
     LibImm.ImmAssociateContextEx(@handle, null, want ? IACE_DEFAULT : 0_u32)
   end
 
-  # Puts the IME's composition window at the caret and keeps its candidate list from
-  # covering the line being typed. Layout and edits only change the caret in a frame.
+  # Keeps the IME's candidate list at the caret and from covering the line being typed; some
+  # IMEs go by the composition window's place, though it is not shown. Layout and edits only
+  # change the caret in a frame.
   def place_ime : Nil
     return unless @text_input
     r = @ui.caret_rect
@@ -1048,6 +1103,8 @@ pub class WinWindow < OpenWindow
   @file_replies : Inbox(FileReply)?
   @file_dialog : WinFileDialog?
   @high_surrogate : UInt16
+  # What the IME composes, as Ui was given it.
+  @composing : String = ""
   @box : Void*
   # Where a screen reader finds what it is told, from the first text on.
   @label : Void*? = nil

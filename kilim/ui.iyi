@@ -841,7 +841,7 @@ pub class Ui < Context
     @paint_pending = true
   end
 
-  # Over the text after the caret, underlined, as the composition window Windows draws there.
+  # Over the text after the caret, underlined.
   def draw_preedit(c : Canvas) : Nil
     return if @preedit.empty?
     r = caret_rect

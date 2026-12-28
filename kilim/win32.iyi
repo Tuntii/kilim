@@ -210,6 +210,8 @@ lib ::LibImm
   fun ImmSetCompositionWindow(himc : Void*, form : CompositionForm*) : Int32
   fun ImmGetCompositionWindow(himc : Void*, form : CompositionForm*) : Int32
   fun ImmSetCandidateWindow(himc : Void*, form : CandidateForm*) : Int32
+  fun ImmGetCompositionStringW(himc : Void*, what : UInt32, buf : Void*, bytes : UInt32) : Int32
+  fun ImmNotifyIME(himc : Void*, action : UInt32, index : UInt32, value : UInt32) : Int32
 
   # COMPOSITIONFORM: a POINT and a RECT, flattened; client pixels.
   struct CompositionForm
@@ -422,6 +424,9 @@ pub WM_KEYDOWN       = 0x0100_u32
 pub WM_CHAR          = 0x0102_u32
 pub WM_SYSKEYDOWN    = 0x0104_u32
 pub WM_SYSCHAR       = 0x0106_u32
+pub WM_IME_STARTCOMPOSITION = 0x010D_u32
+pub WM_IME_ENDCOMPOSITION   = 0x010E_u32
+pub WM_IME_COMPOSITION      = 0x010F_u32
 pub WM_TIMER         = 0x0113_u32
 pub WM_MOUSEMOVE     = 0x0200_u32
 pub WM_LBUTTONDOWN   = 0x0201_u32
@@ -443,6 +448,7 @@ pub WM_EXITMENULOOP   = 0x0212_u32
 pub WM_CAPTURECHANGED = 0x0215_u32
 pub WM_ENTERSIZEMOVE  = 0x0231_u32
 pub WM_EXITSIZEMOVE   = 0x0232_u32
+pub WM_IME_SETCONTEXT = 0x0281_u32
 pub WM_MOUSELEAVE    = 0x02A3_u32
 pub TME_LEAVE        = 2_u32
 pub WM_DPICHANGED    = 0x02E0_u32
@@ -533,6 +539,12 @@ pub DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4_i64
 pub IACE_DEFAULT        = 0x0010_u32
 pub CFS_POINT           = 0x0002_u32
 pub CFS_EXCLUDE         = 0x0080_u32
+pub ISC_SHOWUICOMPOSITIONWINDOW = 0x8000_0000_i64
+pub GCS_COMPSTR         = 0x0008_i64
+pub GCS_RESULTSTR       = 0x0800_i64
+pub NI_COMPOSITIONSTR   = 0x0015_u32
+pub CPS_COMPLETE        = 0x0001_u32
+pub CPS_CANCEL          = 0x0004_u32
 
 pub D2DERR_RECREATE_TARGET = -2003238900 # 0x8899000C
 pub DXGI_ERROR_DEVICE_REMOVED = -2005270523 # 0x887A0005

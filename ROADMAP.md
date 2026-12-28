@@ -38,7 +38,7 @@ what was planned up to July 2027. What shipped, release by release, is under
   Several windows at once, which one `run` looks after.
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
-  DXGI swap chain), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
+  DXGI swap chain, inline IME), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
   Linux (Xlib + Cairo + FreeType + HarfBuzz).
 - Partial layout and redraw: only changed subtrees are laid out, and only the
   area that looks different is drawn again.
@@ -131,11 +131,9 @@ month whose items run out early starts the next one.
 
 ### February 2027: text input complete
 
-1. feat(win32): inline IME composition (the text being composed is drawn in
-   the field).
-2. feat(x11): inline IME composition (macOS has it).
-3. test: text editing on every backend, including Turkish, emoji and CJK.
-4. docs: a text-input guide.
+1. feat(x11): inline IME composition (Windows and macOS have it).
+2. test: text editing on every backend, including Turkish, emoji and CJK.
+3. docs: a text-input guide.
 
 ### March 2027: rich text
 
