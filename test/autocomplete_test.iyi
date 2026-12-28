@@ -40,6 +40,17 @@ def key(ui : Ui, k : Key, mods : Mods = Mods.new) : Nil
   ui.frame
 end
 
+# A click on the first row of the list, if one is open.
+def click_first(ui : Ui) : Nil
+  if o = ui.overlay
+    x = o.bounds.x + 20
+    y = o.bounds.y + 10
+    ui.dispatch MouseMove.new(x, y)
+    ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+    ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  end
+end
+
 def names(a : Autocomplete) : Array(String)
   a.offered.map { |i| a.options[i] }
 end
@@ -118,17 +129,44 @@ test "a click picks and leaves the focus" do
   log = Log.new
   a, _, ui = setup(log)
   type(ui, "k")
-  o = ui.overlay
-  if o
-    x = o.bounds.x + 20
-    y = o.bounds.y + 10
-    ui.dispatch MouseMove.new(x, y)
-    ui.dispatch MouseDown.new(x, y, MouseButton::Left)
-    ui.dispatch MouseUp.new(x, y, MouseButton::Left)
-  end
+  click_first(ui)
   expect_eq a.text, "Kırıkkale", "text"
   expect_eq log.picks, [5], "picked"
   expect_eq ui.focused, a, "focus"
+end
+
+test "the app moving the focus closes the list" do
+  log = Log.new
+  a, other, ui = setup(log)
+  type(ui, "an")
+  ui.focus(other)
+  expect !a.open?(ui), "closed"
+  expect_eq ui.focused, other, "the focus is where the app put it"
+  a.options = ["Bursa"]
+  ui.frame
+  click_first(ui)
+  expect_eq a.text, "an", "the text stays"
+  expect log.picks.empty?, "nothing picked"
+end
+
+test "a line break in an option becomes a space in the field" do
+  log = Log.new
+  a, _, ui = setup(log, ["New\nYork", "New\r\nDelhi"])
+  type(ui, "new")
+  key(ui, Key::Down)
+  key(ui, Key::Enter)
+  expect_eq a.text, "New York", "text"
+  expect_eq log.texts.last, "New York", "on_change"
+end
+
+test "a field made read-only while the list is open keeps its text" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "an")
+  a.read_only = true
+  click_first(ui)
+  expect_eq a.text, "an", "text"
+  expect log.picks.empty?, "nothing picked"
 end
 
 test "Escape, leaving and an empty field close it; the text stays" do

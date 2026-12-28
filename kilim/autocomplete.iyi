@@ -8,6 +8,7 @@ import kilim/event::*
 import kilim/textbox::{Textbox}
 import kilim/type_ahead::{TypeAhead}
 import kilim/widget::*
+import kilim/wrap
 
 # What apps name. The rest is in AutocompleteBody, which only comes along where one is made.
 pub abstract class Autocomplete < Textbox
@@ -129,6 +130,10 @@ class AutocompleteBody(T) < Autocomplete
   pub def focus_changed : Nil
     super
     @waiting = false
+    # The app may have moved the focus.
+    if !focused && (ui = @ui) && open?(ui)
+      ui.hide_overlay
+    end
   end
 
   # The options that start with s, then those with it further in.
@@ -154,12 +159,13 @@ class AutocompleteBody(T) < Autocomplete
   end
 
   pub def take(i : Int32) : Nil
+    return if read_only
     return unless at = @offered[i]?
     s = @options[at]
     @waiting = false
     # As if typed: Ctrl+Z brings back what was there.
     @edit.select_all
-    @edit.insert(s)
+    @edit.insert(Kilim::Wrap.lf(s, ' '))
     # Before on_change, which may give other options.
     if f = @on_pick
       f.call(at)
