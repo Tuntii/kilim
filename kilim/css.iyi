@@ -1144,6 +1144,7 @@ pub PARTS = {
   "color-picker" => ["plane", "bar", "thumb"],
   "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
   "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"], "split-divider" => ["line", "grip"],
+  "table-heading" => ["arrow"], "table-rows" => ["row"],
   "markdown" => ["h1", "h2", "h3", "code", "link", "quote", "marker", "box", "rule", "selection"],
 }
 
@@ -1160,7 +1161,8 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "number", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
-                   "split", "split-divider", "form", "color-field", "color-picker", "toast"]
+                   "split", "split-divider", "form", "color-field", "color-picker", "toast",
+                   "table", "table-heading", "table-rows"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8

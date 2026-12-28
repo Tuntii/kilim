@@ -20,6 +20,7 @@ import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
 import kilim/radio_group::{RadioGroup}
+import kilim/table::{Table, Column, Cell}
 import kilim/tabs::{Tabs}
 import kilim/testing::{MemoryClipboard, expect}
 import kilim/textbox::{Textbox}
@@ -186,6 +187,30 @@ pub def wrong_number : String?
   # Macs made 3), but the second step is there only if a held arrow repeats.
   wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 8.5 || f.value > 15
   wrong
+end
+
+# A table in a window: a press on a heading sorts, a double click opens the row that is
+# there then. What is wrong, or nil.
+pub def wrong_table : String?
+  opened = [] of Int32
+  t = Table.new([Column.new("Name", 2_f32), Column.new("Size", right: true)], on_open: ->(i : Int32) { opened << i; nil })
+  t.rows = [[Cell.new("Çınar"), Cell.new("₺30", 30.0)], [Cell.new("Bora"), Cell.new("₺4", 4.0)], [Cell.new("Ada"), Cell.new("₺100", 100.0)]]
+  w = Window.new("smoke table", 300, 200, Box.new(Axis::Column, [t] of Widget))
+  w.step
+  press = ->(x : Float32, y : Float32, n : Int32) do
+    w.inject MouseDown.new(x, y, MouseButton::Left, clicks: n)
+    w.inject MouseUp.new(x, y, MouseButton::Left)
+    w.step
+  end
+  h = t.children[1].bounds
+  press.call(h.x + h.w / 2, h.y + h.h / 2, 1)
+  order = t.order
+  r = t.body.row_bounds(2)
+  press.call(r.x + 20, r.y + r.h / 2, 1)
+  press.call(r.x + 20, r.y + r.h / 2, 2)
+  w.close
+  return "sorted by size the table's rows are #{order}" unless order == [1, 0, 2]
+  opened == [2] ? nil : "a double click on the table's last row opened #{opened}"
 end
 
 # One of each widget that is as wide as its text.

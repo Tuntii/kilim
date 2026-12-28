@@ -1,0 +1,199 @@
+# The table: sorting, selection, keys, what it draws, and what a screen reader is told.
+
+module test/table_test
+
+import kilim/access::{Spot, Role, focus}
+import kilim/box::*
+import kilim/event::*
+import kilim/table::{Table, Column, Cell}
+import kilim/testing::*
+import kilim/ui::{Ui}
+import kilim/widget::*
+
+class Case
+  getter picks : Array(Int32) = [] of Int32
+  getter opened : Array(Int32) = [] of Int32
+  getter table : Table
+  getter rc : RecordCanvas = RecordCanvas.new
+  getter ui : Ui
+
+  def initialize(rows : Array(Array(Cell)) = SALES)
+    picks = @picks
+    opened = @opened
+    @table = Table.new([Column.new("Customer", 2_f32), Column.new("Amount", right: true)],
+      ->(i : Int32) { picks << i; nil }, ->(i : Int32) { opened << i; nil })
+    @table.rows = rows
+    @ui = Ui.new(Box.new(Axis::Column, [@table] of Widget), @rc, MemoryClipboard.new)
+    # The rows are 300 wide beside the scrollbar, and 24 high under headings of 30.
+    @ui.resize(306_f32, 126_f32)
+    @ui.frame
+  end
+
+  def click(x : Float32, y : Float32, clicks : Int32 = 1, button : MouseButton = MouseButton::Left) : Nil
+    @ui.dispatch MouseMove.new(x, y)
+    @ui.dispatch MouseDown.new(x, y, button, clicks: clicks)
+    @ui.dispatch MouseUp.new(x, y, button)
+    @ui.frame
+  end
+
+  def key(k : Key) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new)
+    @ui.frame
+  end
+
+  def names : Array(String)
+    @table.order.map { |i| @table.rows[i][0].text }
+  end
+
+  def drawn(s : String) : Bool
+    @rc.calls.clear
+    @ui.repaint_all
+    @ui.frame
+    @rc.calls.any? { |c| c.starts_with?("text") && c.includes?(s) }
+  end
+end
+
+SALES = [
+  [Cell.new("Zeytin"), Cell.new("90", 90.0)],
+  [Cell.new("cem"), Cell.new("1,250", 1250.0)],
+  [Cell.new("Bora"), Cell.new("90", 90.0)],
+  [Cell.new("ayla"), Cell.new("300", 300.0)],
+]
+
+def many(n : Int32) : Array(Array(Cell))
+  Array(Array(Cell)).new(n) { |i| [Cell.new("row #{i}"), Cell.new("#{i}", i.to_f64)] }
+end
+
+test "a press on a heading sorts up, then down, then as given" do
+  c = Case.new
+  expect_eq c.names, ["Zeytin", "cem", "Bora", "ayla"], "as given"
+  c.click(20_f32, 10_f32)
+  expect_eq c.names, ["ayla", "Bora", "cem", "Zeytin"], "whatever the capitals"
+  c.click(20_f32, 10_f32)
+  expect_eq c.names, ["Zeytin", "cem", "Bora", "ayla"], "down"
+  expect c.table.sorted_down?, "says so"
+  c.click(20_f32, 10_f32)
+  expect_eq c.table.sorted_by, nil, "as given again"
+end
+
+test "numbers sort as numbers, and equal rows keep their order" do
+  c = Case.new
+  c.click(290_f32, 10_f32)
+  expect_eq c.names, ["Zeytin", "Bora", "ayla", "cem"], "up"
+  c.click(290_f32, 10_f32)
+  expect_eq c.names, ["cem", "ayla", "Zeytin", "Bora"], "down"
+  c.table.rows = [[Cell.new("a"), Cell.new("none")], [Cell.new("b")], [Cell.new("c"), Cell.new("?", 0.0 / 0.0)], [Cell.new("d"), Cell.new("5", 5.0)]]
+  c.table.sort_by(1)
+  expect_eq c.names, ["d", "b", "c", "a"], "numbers, then texts; a missing cell and one that is no number, too"
+end
+
+test "the app may give the order of its alphabet" do
+  c = Case.new([[Cell.new("d")], [Cell.new("ç")], [Cell.new("c")]])
+  c.table.sort_by(0)
+  expect_eq c.names, ["c", "d", "ç"], "without"
+  c.table.sort_key = ->(s : String) { s.gsub('ç', "c~") }
+  expect_eq c.names, ["c", "ç", "d"], "with"
+end
+
+test "the selection is a row of the app's, and stays on it" do
+  c = Case.new
+  c.click(20_f32, 60_f32)
+  expect_eq c.picks, [1], "the second row"
+  c.table.sort_by(0)
+  expect_eq c.table.selected, 1, "sorted, it is the same row"
+  expect_eq c.table.body.chosen, 2, "in another place"
+  c.key(Key::Down)
+  expect_eq c.picks, [1, 0], "the one below on the screen"
+  c.table.selected = 3
+  expect_eq c.table.selected, 3, "from code"
+  c.table.selected = 9
+  expect_eq c.table.selected, 3, "no such row"
+  expect_eq c.picks.size, 2, "on_select is for the user"
+  c.table.rows = SALES
+  expect_eq c.table.selected, nil, "other rows"
+  expect_eq c.names, ["ayla", "Bora", "cem", "Zeytin"], "sorted as before"
+end
+
+test "a double click and Enter open" do
+  c = Case.new
+  c.table.sort_by(0)
+  c.click(20_f32, 40_f32)
+  c.click(20_f32, 40_f32, 2)
+  c.key(Key::Enter)
+  expect_eq c.opened, [3, 3], "the row's number"
+end
+
+test "keys move it and scroll, letters go to a row" do
+  c = Case.new(many(50))
+  c.ui.focus(c.table.body)
+  c.key(Key::End)
+  expect_eq c.table.selected, 49, "End"
+  expect c.drawn("row 49") && !c.drawn("row 0"), "scrolled"
+  c.key(Key::Home)
+  expect c.drawn("row 0") && !c.drawn("row 9"), "only the rows in view are drawn"
+  c.key(Key::PageDown)
+  expect_eq c.table.selected, 3, "a page of four, less one"
+  c.key(Key::Up)
+  expect_eq c.table.selected, 2, "Up"
+  d = Case.new
+  d.ui.focus(d.table.body)
+  d.ui.dispatch TextInput.new("B")
+  expect_eq d.table.selected, 2, "a letter"
+  d.table.sort_by(1)
+  d.ui.dispatch TextInput.new("3")
+  expect_eq d.table.selected, 2, "still the word that began"
+end
+
+test "sorting keeps the selected row in view" do
+  c = Case.new(many(50))
+  c.click(20_f32, 40_f32)
+  c.click(290_f32, 10_f32)
+  c.click(290_f32, 10_f32)
+  expect_eq c.table.body.chosen, 49, "the last one now"
+  expect c.drawn("row 0"), "and shown"
+end
+
+test "without rows or columns nothing breaks" do
+  c = Case.new([] of Array(Cell))
+  c.ui.focus(c.table.body)
+  [Key::Down, Key::End, Key::Enter].each { |k| c.key(k) }
+  c.click(20_f32, 60_f32)
+  c.click(20_f32, 10_f32)
+  expect_eq c.table.selected, nil, "nothing"
+  t = Table.new([] of Column)
+  t.rows = SALES
+  ui = Ui.new(Box.new(Axis::Column, [t] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(100_f32, 100_f32)
+  ui.frame
+  odd = Table.new([Column.new("a", 0_f32), Column.new("b", -1_f32), Column.new("c", (0.0 / 0.0).to_f32), Column.new("d", (1.0 / 0.0).to_f32)])
+  expect_eq odd.edge(3, 100_f32), 0_f32, "a weight that is none"
+  expect_eq odd.edge(4, 100_f32), 100_f32, "all is the last one's"
+end
+
+test "a screen reader is told of the rows and can choose one" do
+  c = Case.new
+  c.table.spoken_name = "Sales"
+  c.table.sort_by(0)
+  s = Spot.new(c.table.body)
+  expect_eq s.role, Role::List, "role"
+  expect_eq s.name, "Sales", "the table's name"
+  expect_eq s.parts, 4, "rows"
+  expect_eq s.part(0).role, Role::Row, "a row"
+  expect_eq s.part(0).name, "Customer: ayla, Amount: 300", "its cells, in the order on the screen"
+  expect_eq s.part(0).position, {1, 4}, "which of how many"
+  expect s.part(2).choose(c.ui), "chosen"
+  expect_eq c.picks, [1], "the app hears of it"
+  at = focus(c.ui)
+  expect_eq at ? at.row : nil, 2, "the user is at it"
+end
+
+test "a row that shows already is selected without scrolling" do
+  c = Case.new(many(50))
+  c.click(290_f32, 10_f32)
+  top = c.table.body.bounds.y
+  expect Spot.new(c.table.body).part(2).choose(c.ui), "chosen"
+  c.ui.frame
+  expect_eq c.table.body.bounds.y, top, "by a reader"
+  c.click(20_f32, 60_f32)
+  expect_eq c.table.body.bounds.y, top, "by a press"
+end

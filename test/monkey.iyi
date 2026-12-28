@@ -36,6 +36,7 @@ import kilim/tabs::{Tabs}
 import kilim/panel::{Panel}
 import kilim/image_view::{ImageView}
 import kilim/split_pane::{SplitPane}
+import kilim/table::{Table, Column, Cell}
 import kilim/markdown_view::{MarkdownView}
 import kilim/list_view::{ListView, ListRow}
 import kilim/form::{Form}
@@ -303,6 +304,10 @@ pub class Monkey
     Array(ListRow).new(@d.below(14)) { |i| ListRow.new(text, @d.one?(3) ? text : "", header: @d.one?(5), key: @d.one?(4) ? "" : "k#{i}") }
   end
 
+  def cells : Array(Array(Cell))
+    Array(Array(Cell)).new(@d.below(14)) { Array(Cell).new(@d.below(5)) { Cell.new(text, @d.one?(2) ? @d.num : nil) } }
+  end
+
   def picture : Image
     w = 1 + @d.below(40)
     h = 1 + @d.below(40)
@@ -359,7 +364,7 @@ pub class Monkey
   end
 
   def leaf : Widget
-    case @d.below(17)
+    case @d.below(18)
     when 0  then Button.new(text, -> { mess }).as(Widget)
     when 1  then Checkbox.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
     when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
@@ -379,6 +384,10 @@ pub class Monkey
     when 12 then ImageView.new(@d.one?(4) ? nil : picture, @d.one?(2) ? Size.new(30_f32, 20_f32) : nil).as(Widget)
     when 13 then MarkdownView.new(markdown, ->(s : String) { mess }).as(Widget)
     when 14 then MaskField.new(pattern, @d.one?(2) ? text : "", ->(s : String) { mess }).as(Widget)
+    when 15
+      t = Table.new(Array(Column).new(@d.below(5)) { Column.new(text, f32, @d.one?(3)) }, ->(i : Int32) { mess }, ->(i : Int32) { mess })
+      t.rows = cells
+      t.as(Widget)
     else
       l = ListView.new(->(i : Int32) { mess }, ->(i : Int32) { mess })
       l.rows = rows
@@ -493,6 +502,13 @@ pub class Monkey
       when 0 then w.rows = rows
       when 1 then w.selected = @d.below(12) - 1
       else        w.choose(@d.below(12) - 1)
+      end
+    when Table
+      case @d.below(4)
+      when 0 then w.rows = cells
+      when 1 then w.selected = @d.below(12) - 1
+      when 2 then w.sort_by(@d.one?(3) ? nil : @d.below(5), @d.one?(2))
+      else        w.body.choose(@d.below(12) - 1)
       end
     when SplitPane then w.position = f32
     when Tabs

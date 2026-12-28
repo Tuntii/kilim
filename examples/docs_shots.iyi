@@ -308,6 +308,19 @@ def main : Int32
   seen.shown = true
   shoot(dir, "password", 340, 140, Kilim.form(["Hidden", "Shown"], [hidden, seen] of Widget, padding: 16)) { |win| nil }
 
+  # A table, sorted.
+  sales = Kilim.table([Kilim.table_column("Customer", 2_f32), Kilim.table_column("City", 1.4_f32), Kilim.table_column("Amount", right: true)])
+  sales.rows = [
+    [Kilim.cell("Cem Motors"), Kilim.cell("Ankara"), Kilim.cell("₺3,175", 3175.0)],
+    [Kilim.cell("Zeytin Café"), Kilim.cell("İzmir"), Kilim.cell("₺2,090", 2090.0)],
+    [Kilim.cell("Blue Harbour Books"), Kilim.cell("Antalya"), Kilim.cell("₺12,400", 12400.0)],
+    [Kilim.cell("Ada Print"), Kilim.cell("İstanbul"), Kilim.cell("₺860", 860.0)],
+    [Kilim.cell("Workshop 14"), Kilim.cell("Bursa"), Kilim.cell("₺5,520", 5520.0)],
+  ]
+  sales.sort_by(2, down: true)
+  sales.selected = 0
+  shoot(dir, "table", 440, 200, Kilim.column([sales] of Widget, padding: 12)) { |win| nil }
+
   # A colour field, its picker open.
   shade = Kilim.color("#30a46ccc", alpha: true)
   shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|
