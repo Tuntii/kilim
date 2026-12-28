@@ -139,9 +139,10 @@ pub def several_windows(&by_user : Window -> Nil) : String?
     seen = 0
     c.every(20) { seen += 1; nil }
     d = Window.new("smoke inner", 200, 100, Label.new("inner"))
-    d.after(100) { d.close }
+    # Until another window's timer has run twice; if it never does, the 5 s below end it.
+    d.every(20) { d.close if seen > 1; nil }
     d.run
-    log << "inner" if seen > 1
+    log << "inner"
     a.close
     nil
   end
