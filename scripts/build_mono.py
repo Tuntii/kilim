@@ -17,25 +17,25 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
-from build_font import (ASC, CAP, DESC, FONTS, NAMES, SPECIAL, TOUCHING, VERSION, WEIGHTS, XH, Drawing, add, box,
+from build_font import (ASC, CAP, DESC, FONTS, NAMES, OV, SPECIAL, TOUCHING, VERSION, WEIGHTS, XH, Drawing, add, box,
                         clip, composed, disc, flip, glyf, limb, move, poly, stroke, sub, turn)
 
 FAMILY = "Kilim Mono"
 W = 600
 EDGE = 10     # the least room beside an accented letter
 
-OWN = {"i", "l", "j", "I", "one", "dotlessi", "dotlessj", "lslash"}      # drawn below, from nothing
+OWN = {"i", "l", "j", "m", "r", "I", "one", "dotlessi", "dotlessj", "lslash"}      # drawn below, from nothing
 # As wide as in Kilim Sans, in the middle of the cell.
 KEEP = {"period", "comma", "colon", "semicolon", "periodcentered", "bullet", "exclam", "exclamdown", "quotesingle",
         "quotedbl", "quoteleft", "quoteright", "quotedblleft", "quotedblright", "quotesinglbase", "quotedblbase",
         "parenleft", "parenright", "bracketleft", "bracketright", "braceleft", "braceright", "bar", "hyphen", "grave",
         "degree", "guilsinglleft", "guilsinglright", "asterisk", "slash", "backslash"}
 # How wide the ink of a letter is; 480 for the others.
-ROOM = {"m": 524, "J": 400, **dict.fromkeys("AVvXxYyTKkZz", 540), **dict.fromkeys("csea", 470),
-        **dict.fromkeys(["r", "f", "t", "tbar", "E", "F", "L"], 440),
+ROOM = {"J": 400, **dict.fromkeys("AVvXxYyTKkZz", 540), **dict.fromkeys("csea", 470),
+        **dict.fromkeys(["f", "t", "tbar", "E", "F", "L"], 440),
         **dict.fromkeys(["w", "W", "M", "at", "percent", "AE", "ae", "OE", "oe", "ellipsis"], 560)}
 # Stems of letters with more strokes than fit side by side, against the weight's.
-THIN = {"m": .84, "w": .9, "W": .84, "M": .92, "N": .88, "at": .86, "percent": .9, "AE": .88, "ae": .84, "OE": .88, "oe": .84}
+THIN = {"w": .9, "W": .84, "M": .92, "N": .88, "at": .86, "percent": .9, "AE": .88, "ae": .84, "OE": .88, "oe": .84}
 # Taken from Kilim Sans's files.
 SIGNS = [*range(0xA1, 0x180), *map(ord, "Əə‒―†‡‰′″⁄™№℃℉ℓΩ₹₽₴₩₫₿⅓⅔⅛⅜⅝⅞⁰ⁱ⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉")]
 
@@ -113,8 +113,34 @@ class Mono:
         half = add(box(48, 0, 48 + c * .88 - g * .27, CAP), limb(300 - c * .46, 290, c * .75 - g * .27, 48, CAP, c * .85 - g * .33))
         G["M"] = add(half, flip(half, W)), W
 
+        self.m_and_r()
+
+    def m_and_r(self):
+        """Narrowed, n's round shoulder is a point and r's short arm a long bar: both are drawn for the cell."""
+        w, g, top = self.w, self.g, XH + OV
+        s, t = w["s"] * (.9 - g * .0008), w["t"] * (.86 - g * .0012)
+        x0, deep = 44 - g * .15, 150 + g * .2
+        x2 = W - x0 - s
+        x1 = (x0 + x2) / 2
+
+        def leg(x, to):
+            """From the stem at x over to a leg at to."""
+            a, y = x + s + (to - x - s) * .52, top - deep
+            return add(stroke((x + s * .6, top - deep * .86), t * .55,
+                              ((x + s * .66, top - deep * .42), (a - (a - x - s * .6) * .55, top - t / 2), (a, top - t / 2), t),
+                              ((to + s / 2, top - t / 2), (to + s / 2, y), s)),
+                       box(to, 0, to + s, y + 1))
+        self.G["m"] = add(box(x0, 0, x0 + s, XH), leg(x0, x1), leg(x1, x2)), W
+
+        s, t = w["s"], w["t"]
+        x, end, y = 170 - g * .4, 500 + g * .2, top - t / 2
+        arm = end - x - s
+        self.G["r"] = add(box(x, 0, x + s, XH), clip(stroke(
+            (x + s * .62, top - 196), t * .52, ((x + s * .7, top - 96), (x + s + arm * .22, y), (x + s + arm * .62, y), t),
+            ((x + s + arm * .8, y), (end - 10, y - 4), (end + 30, y - 16), t * 1.05)), x1=end)), W
+
     def axis(self, base, below):
-        own = {"l": 312, "I": 300, "i": 312, "j": 372}
+        own = {"l": 312, "I": 300, "i": 312, "j": 372, "m": 300, "r": 214 if below else 320}
         if base in own:
             return own[base]
         D, k, dx = self.at[base]
