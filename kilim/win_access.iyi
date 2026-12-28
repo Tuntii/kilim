@@ -153,6 +153,7 @@ class Element
     when 30010 then bool(to, s.enabled?)
     # In the views without decoration.
     when 30016, 30017 then bool(to, true)
+    when 30019        then bool(to, s.widget.secret?)
     when 30103        then bool(to, !s.invalid?)
     # A dialog?
     when 30174 then bool(to, s.role == Role::Dialog)

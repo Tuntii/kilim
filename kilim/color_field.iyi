@@ -250,7 +250,7 @@ class ColorFieldBody(T) < ColorField
   # As wide as its longest colour.
   pub def preferred(c : Canvas) : Size
     n = @alpha ? 8 : 6
-    w = Math.max(c.measure("##{"0" * n}").w, c.measure("##{"d" * n}").w)
+    w = Math.max(c.measure("##{"0" * n}", font).w, c.measure("##{"d" * n}", font).w)
     p = style.padding
     Size.new(Math.max(style.min_width, p.l + w.ceil + 1 + p.r + tail), style.height)
   end

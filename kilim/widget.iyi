@@ -3,7 +3,7 @@
 module kilim/widget
 
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color}
+import kilim/canvas::{Canvas, Color, Font}
 import kilim/theme::{PADDING, SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
@@ -683,9 +683,24 @@ pub abstract class Widget
     false
   end
 
+  # Is what is typed into it for no one to see? A screen reader says that it is a password.
+  pub def secret? : Bool
+    false
+  end
+
   # Does it take typed letters without being a text field, as a list does to find a row?
   pub def wants_letters? : Bool
     wants_text_input?
+  end
+
+  # The font typed text is in: an input method's is drawn in it, too.
+  pub def input_font : Font
+    Font.new
+  end
+
+  # Is Tab a key of its own, and not the way to the next widget? Ctrl+Tab still is that.
+  pub def wants_tab? : Bool
+    false
   end
 
   # Where text is inserted, in logical units (the IME places its windows there).

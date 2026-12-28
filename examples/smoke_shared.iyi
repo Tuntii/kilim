@@ -15,10 +15,12 @@ import kilim/css::{Stylesheet}
 import kilim/dropdown::{Dropdown}
 import kilim/event::*
 import kilim/geom::{Rect}
+import kilim/image::{Image}
 import kilim/label::{Label}
 import kilim/list_view::{ListView, ListRow}
 import kilim/number_field::{NumberField}
 import kilim/radio_group::{RadioGroup}
+import kilim/table::{Table, Column, Cell}
 import kilim/tabs::{Tabs}
 import kilim/testing::{MemoryClipboard, expect}
 import kilim/textbox::{Textbox}
@@ -42,10 +44,13 @@ end
 pub def restless_loop : String?
   fired = 0
   w = CountedWindow.new("smoke timers", 200, 100, Label.new("timers"), show: false)
+  # One that waits for nothing must not wake it either.
+  idle = Window.new("smoke idle", 200, 100, Label.new("idle"), show: false)
   w.every(20) { fired += 1; w.close if fired == 20; nil }
   t0 = Time.monotonic_nanoseconds
   w.run
   took = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+  idle.close
   puts "timer passes: #{w.passes} for #{fired} timers of 20 ms, in #{took} ms"
   w.passes > 3 * fired ? "the loop turned #{w.passes} times for #{fired} timers" : nil
 end
@@ -106,6 +111,53 @@ pub def run_closed : Nil
   puts "run after close: ok"
 end
 
+# Several windows and one `run`: each has its timers, its inbox and its frames, a window closes
+# alone, one opens later, `run` works inside a handler, and what is left over goes on with a
+# `run` of its own. The block closes a window as its user would. What is wrong, or nil.
+pub def several_windows(&by_user : Window -> Nil) : String?
+  said = Label.new("before")
+  a = Window.new("smoke first", 200, 100, said)
+  b = Window.new("smoke second", 200, 100, Label.new("second"))
+  log = [] of String
+  box = b.inbox(String) { |s| log << s; said.text = "after"; nil }
+  ticks = 0
+  b.every(20) do
+    ticks += 1
+    box.send("inbox") if ticks == 3
+    # Changed by b's handler in the pass before: drawn at its end.
+    log << "the first window's change waits for its frame" if ticks == 4 && a.ui.needs_frame?
+    by_user.call(b) if ticks == 5
+    nil
+  end
+  rest = [] of Window
+  # Long after the five ticks: a slow runner has taken 400 ms for them.
+  a.after(2000) do
+    log << "the second takes values" if box.send("late")
+    log << "ticks" if ticks == 5
+    c = Window.new("smoke third", 200, 100, Label.new("third"))
+    rest << c
+    seen = 0
+    c.every(20) { seen += 1; nil }
+    d = Window.new("smoke inner", 200, 100, Label.new("inner"))
+    # Until another window's timer has run twice; if it never does, the 5 s below end it.
+    d.every(20) { d.close if seen > 1; nil }
+    d.run
+    log << "inner"
+    a.close
+    nil
+  end
+  a.after(5000) { expect(false, "with two windows run went on: #{log}, #{ticks} ticks") }
+  a.run
+  return "several windows: #{log}, #{ticks} ticks" unless log == ["inbox", "ticks", "inner"]
+  c = rest[0]
+  c.after(20) { log << "left over"; c.close }
+  c.after(5000) { expect(false, "the window that was left over went on") }
+  c.run
+  return "the window that was left over did not go on" unless log.last == "left over"
+  puts "several windows: ok"
+  nil
+end
+
 # A number field in a window: what is typed, an arrow held for 900 ms of the window's own
 # timers, and a text it does not take, said to a screen reader. What is wrong, or nil.
 pub def wrong_number : String?
@@ -137,6 +189,30 @@ pub def wrong_number : String?
   # Macs made 3), but the second step is there only if a held arrow repeats.
   wrong = "a held arrow went from 7.5 to #{f.value}" if f.value < 8.5 || f.value > 15
   wrong
+end
+
+# A table in a window: a press on a heading sorts, a double click opens the row that is
+# there then. What is wrong, or nil.
+pub def wrong_table : String?
+  opened = [] of Int32
+  t = Table.new([Column.new("Name", 2_f32), Column.new("Size", right: true)], on_open: ->(i : Int32) { opened << i; nil })
+  t.rows = [[Cell.new("Çınar"), Cell.new("₺30", 30.0)], [Cell.new("Bora"), Cell.new("₺4", 4.0)], [Cell.new("Ada"), Cell.new("₺100", 100.0)]]
+  w = Window.new("smoke table", 300, 200, Box.new(Axis::Column, [t] of Widget))
+  w.step
+  press = ->(x : Float32, y : Float32, n : Int32) do
+    w.inject MouseDown.new(x, y, MouseButton::Left, clicks: n)
+    w.inject MouseUp.new(x, y, MouseButton::Left)
+    w.step
+  end
+  h = t.children[1].bounds
+  press.call(h.x + h.w / 2, h.y + h.h / 2, 1)
+  order = t.order
+  r = t.body.row_bounds(2)
+  press.call(r.x + 20, r.y + r.h / 2, 1)
+  press.call(r.x + 20, r.y + r.h / 2, 2)
+  w.close
+  return "sorted by size the table's rows are #{order}" unless order == [1, 0, 2]
+  opened == [2] ? nil : "a double click on the table's last row opened #{opened}"
 end
 
 # One of each widget that is as wide as its text.
@@ -175,7 +251,36 @@ pub def sizes_off : String?
   got = late.map { |x| x.bounds.w }
   w.close
   puts "widths: #{got}"
-  got == want ? nil : "widgets that came later are #{got} wide, not #{want}"
+  got == want ? wrong_text_size : "widgets that came later are #{got} wide, not #{want}"
+end
+
+# Text that names no size, a label's and a list's, is as high as one that names the app's;
+# one that does keeps its own. What is wrong, or nil.
+def wrong_text_size : String?
+  high = [15_f32, 30_f32].map do |size|
+    Font.default_size = size
+    labels = [Label.new("In progress")]
+    [15_f32, 30_f32].each { |own| labels << Label.new("In progress", font: Font.new(own)) }
+    list = ListView.new
+    list.rows = [ListRow.new("one line"), ListRow.new("two", "lines")]
+    list.sizing = Sizing.fixed(200_f32)
+    col = Box.new(Axis::Column, [] of Widget)
+    labels.each { |l| col.add(l) }
+    col.add(list)
+    w = Window.new("smoke text size", 400, 400, col)
+    w.step
+    rows = [0, 1].map { |i| (b = list.row_bounds(i)) ? b.h : 0_f32 }
+    w.close
+    labels.map { |l| l.bounds.h } << rows[1] - rows[0]
+  end
+  Font.default_size = 15_f32
+  puts "text sizes: #{high}"
+  small = high[0][1]
+  large = high[0][2]
+  want = [[small, small, large, small], [large, small, large, large]]
+  right = small > 0 && large > small * 1.5
+  2.times { |i| 4.times { |k| right = false if (high[i][k] - want[i][k]).abs > 0.01 } }
+  right ? nil : "heights of text, by the app's size: #{high}, not #{want}"
 end
 
 # A window goes where it is told and has the size it is told, and says so. What is wrong,
@@ -205,6 +310,38 @@ pub def wrong_place(& : -> Nil) : String?
   return "the move made it #{w.size}" unless w.size == {420, 260}
   w.close
   nil
+end
+
+# Whether the window has this size, some steps from now at most. The block waits a moment.
+def settles?(w : Window, want : Tuple(Int32, Int32), & : -> Nil) : Bool
+  100.times do
+    w.step
+    break if w.size == want
+    yield
+  end
+  w.size == want
+end
+
+# A window is no smaller than it may be, and has the title it is given. What is wrong, or
+# nil. The block waits a moment.
+pub def wrong_least(& : -> Nil) : String?
+  w = Window.new("smoke least", 300, 200, Box.new(Axis::Column, [Label.new("here")] of Widget))
+  w.step
+  w.min_size = {200, 150}
+  return "a smallest size below its own made it #{w.size}" unless settles?(w, {300, 200}) { yield }
+  w.min_size = {360, 150}
+  return "it is #{w.size}, and may not be narrower than 360" unless settles?(w, {360, 200}) { yield }
+  w.resize(100, 100)
+  return "resized below its smallest size it is #{w.size}" unless settles?(w, {360, 150}) { yield }
+  w.title = "smoke ğ"
+  return "its title is #{w.title}" unless w.title == "smoke ğ"
+  w.close
+  nil
+end
+
+# Wide and half see-through, larger than an icon.
+pub def icon_picture : Image
+  Image.new(600, 300, String.build { |io| 180_000.times { 4.times { io.write_byte(128_u8) } } })
 end
 
 # Two rows of about 28, r0 and r1, in 60: r0 grabbed at its top and dropped at the list's

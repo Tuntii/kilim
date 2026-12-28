@@ -1,0 +1,514 @@
+# A text field that keeps what is typed in a pattern: "(999) 999-9999" for a phone number,
+# or "$#,##0.00" for an amount of money.
+
+module kilim/mask_field
+
+import std/math::{Math}
+import kilim/event::*
+import kilim/widget::*
+import kilim/textbox::{Textbox}
+
+# 9 is a digit, a is a letter, * is either.
+SLOTS = ['9', 'a', '*']
+# An amount and its decimals together: every such count fits an Int64, and a Float64.
+MOST_DIGITS = 15
+# Texts kept for undo; the oldest goes first.
+STEPS = 200
+
+def digit?(ch : Char) : Bool
+  ch >= '0' && ch <= '9'
+end
+
+# 10 to the n.
+def tens(n : Int32) : Int64
+  t = 1_i64
+  n.times { t *= 10 }
+  t
+end
+
+# shortcut: iyi's Char#letter? knows only ASCII; beyond it, only Latin letters count. Use a
+# real Unicode letter test once iyi has one.
+def letter?(ch : Char) : Bool
+  o = ch.ord
+  ch.letter? || (o >= 0xc0 && o <= 0x24f && o != 0xd7 && o != 0xf7)
+end
+
+def fills?(slot : Char, ch : Char) : Bool
+  case slot
+  when '9' then digit?(ch)
+  when 'a' then letter?(ch)
+  else          digit?(ch) || letter?(ch)
+  end
+end
+
+# What a pattern makes of a text.
+pub abstract class Pattern
+  # An amount has a #, which no other pattern can.
+  pub def self.read(s : String) : Pattern
+    s.includes?("#") ? AmountPattern.new(s).as(Pattern) : SignPattern.new(s).as(Pattern)
+  end
+
+  # s in the pattern, and where a caret at `caret` in s is then.
+  pub abstract def fit(s : String, caret : Int32) : Tuple(String, Int32)
+  # Did the pattern put character i of the fitted text s there, rather than the user?
+  pub abstract def own?(s : Array(Char), i : Int32) : Bool
+  # Shown while the field is empty.
+  pub abstract def hint : String
+end
+
+pub class SignPattern < Pattern
+  def initialize(pattern : String)
+    @signs = pattern.chars
+  end
+
+  pub def hint : String
+    @signs.map { |m| SLOTS.includes?(m) ? "_" : m.to_s }.join
+  end
+
+  pub def full?(s : String) : Bool
+    s.size == @signs.size
+  end
+
+  pub def own?(s : Array(Char), i : Int32) : Bool
+    !SLOTS.includes?(@signs[i])
+  end
+
+  # What does not fit is left out. A sign of the pattern's own goes in only once something
+  # follows it.
+  pub def fit(s : String, caret : Int32) : Tuple(String, Int32)
+    chars = s.chars
+    kept = ""
+    waiting = ""
+    at = 0
+    i = 0
+    @signs.each do |m|
+      if SLOTS.includes?(m)
+        while i < chars.size && !fills?(m, chars[i])
+          i += 1
+        end
+        break if i >= chars.size
+      else
+        # Past the punctuation of another way to write it, as in 0(532).
+        j = i
+        while j < chars.size && chars[j] != m && !fills?('*', chars[j])
+          j += 1
+        end
+        if j >= chars.size || chars[j] != m
+          waiting += m.to_s
+          next
+        end
+        i = j
+      end
+      kept += waiting + chars[i].to_s
+      waiting = ""
+      i += 1
+      at = kept.size if i <= caret
+    end
+    {kept, at}
+  end
+
+  @signs : Array(Char)
+end
+
+# What stands before the first # and after the last 0 is the currency's. Between them, a
+# sign with only zeros after it is the decimal one, any other parts the thousands.
+pub class AmountPattern < Pattern
+  getter decimals : Int32 = 0
+  getter point : Char? = nil
+  getter comma : Char? = nil
+
+  def initialize(pattern : String)
+    # Bytes, as iyi's String counts places; the signs looked for here have one each.
+    from = pattern.index('#') || 0
+    upto = (pattern.rindex('0') || from) + 1
+    @before = pattern[0, from]
+    @after = pattern[upto, pattern.bytesize - upto]
+    middle = pattern[from, upto - from].chars
+    signs = (0...middle.size).to_a.reject { |i| middle[i] == '#' || middle[i] == '0' }
+    if last = signs.last?
+      zeros = middle[last + 1, middle.size - last - 1]
+      if zeros.all? { |ch| ch == '0' }
+        @point = middle[last]
+        @decimals = zeros.size
+        signs.pop
+      end
+    end
+    @comma = middle[signs[0]] if signs.size > 0
+    if middle.last? != '0' || signs.size > 1 || @comma == @point && !@comma.nil? || @decimals > 9 || middle.any? { |ch| ch.alphanumeric? && ch != '0' }
+      raise "not a pattern for an amount: #{pattern}"
+    end
+  end
+
+  pub def hint : String
+    write(0_i64)
+  end
+
+  pub def own?(s : Array(Char), i : Int32) : Bool
+    !digit?(s[i]) && s[i] != '-' && s[i] != @point || i < @before.size || i >= s.size - @after.size
+  end
+
+  def grouped(whole : String) : String
+    c = @comma
+    return whole unless c
+    s = ""
+    whole.chars.each_with_index do |ch, i|
+      s += c.to_s if i > 0 && (whole.size - i) % 3 == 0
+      s += ch.to_s
+    end
+    s
+  end
+
+  # n of the smallest unit, as cents.
+  pub def write(n : Int64) : String
+    scale = tens(@decimals)
+    a = n.abs
+    rest = @decimals == 0 ? "" : "#{@point}#{(a % scale).to_s.rjust(@decimals, '0')}"
+    "#{n < 0 ? "-" : ""}#{@before}#{grouped((a // scale).to_s)}#{rest}#{@after}"
+  end
+
+  # A text from `fit` or `write`, in the smallest unit; nil without a digit.
+  pub def count(s : String) : Int64?
+    minus, whole, _, rest, _ = parts(s, 0)
+    return nil if whole.empty? && rest.empty?
+    n = 0_i64
+    (whole + rest.ljust(@decimals, '0')).each_char { |ch| n = n * 10 + (ch.ord - 48) }
+    minus ? -n : n
+  end
+
+  # The minus, the digits before the decimal sign, whether that is there, the digits after
+  # it, and how many of all these are behind the caret.
+  def parts(s : String, caret : Int32) : Tuple(Bool, String, Bool, String, Int32)
+    minus = false
+    whole = ""
+    pointed = false
+    rest = ""
+    behind = 0
+    minus_first = s.starts_with?("-")
+    from = minus_first ? 1 : 0
+    # The currency's own signs are none of the number's, as the points of "S/." and "kr.".
+    skip_to = from + ((minus_first ? s.lstrip('-') : s).starts_with?(@before) ? @before.size : 0)
+    skip_from = s.size - (s.ends_with?(@after) ? @after.size : 0)
+    s.chars.each_with_index do |ch, i|
+      own = i < skip_from && i >= skip_to
+      if ch == '-' && whole.empty? && !pointed
+        minus = true
+        next
+      elsif own && ch == @point && !pointed && @decimals > 0
+        pointed = true
+      elsif own && digit?(ch) && pointed && rest.size < @decimals
+        rest += ch.to_s
+      elsif (own || i >= skip_from) && digit?(ch) && !pointed && whole.size < MOST_DIGITS - @decimals
+        whole += ch.to_s
+      else
+        next
+      end
+      behind += 1 if i >= caret
+    end
+    {minus, whole, pointed, rest, behind}
+  end
+
+  # Has s its decimal sign?
+  pub def pointed?(s : String) : Bool
+    parts(s, 0)[2]
+  end
+
+  # The signs that part the thousands are put in, not read.
+  pub def fit(s : String, caret : Int32) : Tuple(String, Int32)
+    minus, whole, pointed, rest, behind = parts(s, caret)
+    return {minus ? "-" : "", minus ? 1 : 0} if whole.empty? && !pointed
+    whole = whole.lstrip('0')
+    whole = "0" if whole.empty?
+    front = "#{minus ? "-" : ""}#{@before}"
+    text = "#{front}#{grouped(whole)}#{pointed ? @point.to_s : ""}#{rest}"
+    signs = text.chars
+    at = signs.size
+    while at > front.size && behind > 0
+      at -= 1
+      behind -= 1 unless signs[at] == @comma
+    end
+    {text + @after, at}
+  end
+
+  # An amount copied from somewhere else, "$1,250.50" or "1.250,50 TL", as this pattern
+  # writes its digits. Nil when it is none, has more decimals than the pattern, or could
+  # mean two amounts: "1,250" where a comma is the decimal sign.
+  pub def read(s : String) : String?
+    t = ""
+    minus = false
+    s = s.strip
+    s.each_char do |ch|
+      if digit?(ch) || ch == '.' || ch == ','
+        t += ch.to_s
+      elsif ch == '-' || ch == '\u2212'
+        return nil unless t.empty? && !minus
+        minus = true
+      elsif ch == '(' || ch == ')' || ch == '/' || ch == ':' || ch == '%' || ch == '+'
+        # A negative amount to an accountant, a date, a time, a share: not this number.
+        return nil
+      end
+    end
+    points = t.count('.')
+    commas = t.count(',')
+    decimal : Char? = nil
+    if points > 0 && commas > 0
+      decimal = (t.rindex(',') || 0) > (t.rindex('.') || 0) ? ',' : '.'
+    elsif points + commas == 1
+      sign = points == 1 ? '.' : ','
+      thousands = t.size - (t.index(sign) || 0) == 4
+      return nil if thousands && sign != @comma
+      decimal = sign unless thousands
+    end
+    halves = decimal ? t.split(decimal) : [t]
+    return nil if halves.size > 2
+    groups = halves[0].split(decimal == '.' || (decimal.nil? && commas > 0) ? ',' : '.')
+    groups.each_with_index { |g, i| return nil if groups.size > 1 && (i == 0 ? g.empty? || g.size > 3 : g.size != 3) }
+    whole = groups.join
+    rest = halves.size > 1 ? halves[1] : ""
+    rest = rest.rstrip('0') if rest.size > @decimals
+    return nil if rest.size > @decimals || whole.size > MOST_DIGITS - @decimals || whole.empty? && rest.empty?
+    return nil unless (whole + rest).chars.all? { |ch| digit?(ch) }
+    "#{minus ? "-" : ""}#{whole}#{rest.empty? ? "" : @point.to_s}#{rest}"
+  end
+
+  @before : String
+  @after : String
+end
+
+# What apps name. The rest is in MaskFieldBody, which only comes along where one is made.
+pub abstract class MaskField < Textbox
+  # Says in the app's words that a pasted text (the argument) is no amount.
+  property explain : (String -> String)? = nil
+
+  pub def self.new(pattern : String, placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil) : MaskField forall T
+    MaskFieldBody(Nil).new(pattern, placeholder, on_change, on_submit)
+  end
+
+  getter pattern : String = ""
+
+  # Another pattern, as when the user picks another currency: an amount stays the same
+  # amount (rounded, if there are fewer decimals now). on_change is not called.
+  pub abstract def pattern=(s : String) : Nil
+  # Nothing is left to type.
+  pub abstract def complete? : Bool
+  # An amount, counted in the pattern's smallest unit: 125050 for $1,250.50. A Float64
+  # cannot hold 0.10 exactly. Nil while nothing is typed, and for any other pattern.
+  pub abstract def amount : Int64?
+  # on_change is not called.
+  pub abstract def amount=(n : Int64?) : Nil
+end
+
+class MaskFieldBody(T) < MaskField
+  def initialize(pattern : String, placeholder : String, on_change : (String -> Nil)?, on_submit : (String -> Nil)?)
+    @fitter = Pattern.read(pattern)
+    @past = [] of Tuple(String, Int32)
+    @future = [] of Tuple(String, Int32)
+    @own_hint = placeholder.empty?
+    super(placeholder.empty? ? @fitter.hint : placeholder, "", on_change, on_submit)
+    @pattern = pattern
+  end
+
+  pub def pattern=(s : String) : Nil
+    return if s == @pattern
+    old = @fitter
+    n = amount
+    now = Pattern.read(s)
+    @fitter = now
+    @pattern = s
+    self.placeholder = now.hint if @own_hint
+    if n && old.is_a?(AmountPattern) && now.is_a?(AmountPattern)
+      more = now.decimals - old.decimals
+      if more > 0
+        n = Math.min(n.abs, tens(MOST_DIGITS - more) - 1) * tens(more) * (n < 0 ? -1 : 1)
+      elsif more < 0
+        by = tens(-more)
+        n = (n.abs + by // 2) // by * (n < 0 ? -1 : 1)
+      end
+      self.amount = n
+    else
+      self.text = text
+    end
+  end
+
+  pub def complete? : Bool
+    f = @fitter
+    f.is_a?(SignPattern) ? f.full?(text) : !amount.nil?
+  end
+
+  pub def amount : Int64?
+    f = @fitter
+    f.is_a?(AmountPattern) ? f.count(text) : nil
+  end
+
+  pub def amount=(n : Int64?) : Nil
+    f = @fitter
+    raise "mask-field: #{@pattern} is no pattern for an amount" unless f.is_a?(AmountPattern)
+    most = tens(MOST_DIGITS) - 1
+    self.text = n ? f.write(n.clamp(-most, most)) : ""
+  end
+
+  pub def text=(s : String) : Nil
+    @past.clear
+    @future.clear
+    @guess = false
+    super(@fitter.fit(s, 0)[0])
+  end
+
+  def own?(i : Int32) : Bool
+    @fitter.own?(text.chars, i)
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    return super if read_only
+    f = @fitter
+    case e
+    when KeyDown
+      if e.mods.primary && (e.key.z? || e.key.y?)
+        # The texts TextEdit knows are those from before they were fitted.
+        e.key.z? && !e.mods.shift ? travel(@past, @future) : travel(@future, @past)
+        return true
+      end
+      if e.key.v? && e.mods.primary && f.is_a?(AmountPattern)
+        return paste_amount(f, ui.clipboard.get, ui)
+      end
+      return true if (e.key.backspace? || e.key.delete?) && @edit.selection.nil? && !reach(e.key.delete?)
+    when TextInput
+      if f.is_a?(AmountPattern)
+        # A whole number at once, as from dictation.
+        return paste_amount(f, e.text, ui) if e.text.size > 1
+        ch = e.text.chars.first?
+        return super if ch.nil?
+        return true if point_typed(f, ch)
+        thousands(f) if digit?(ch)
+      end
+    end
+    super
+  end
+
+  # Backspace and Delete pass over the pattern's own signs, which would only come back, to
+  # what the user typed. False: there is nothing to take away there.
+  def reach(forward : Bool) : Bool
+    i = caret
+    if forward
+      while i < @edit.size && own?(i)
+        i += 1
+      end
+      return false if i == @edit.size
+    else
+      while i > 0 && own?(i - 1)
+        i -= 1
+      end
+      if i == 0
+        # Only the pattern's own first signs, typed by the user.
+        clear if (0...@edit.size).to_a.all? { |k| own?(k) }
+        return false
+      end
+    end
+    @edit.move_to(i, false)
+    true
+  end
+
+  def clear : Nil
+    @edit.select_all
+    @edit.delete_selection
+    changed
+  end
+
+  # The point and the comma both type the decimal sign: which of them a keypad has is the
+  # keyboard's choice, not the currency's.
+  def point_typed(f : AmountPattern, ch : Char) : Bool
+    return false unless ch == '.' || ch == ','
+    point = f.point
+    return true if point.nil? || f.pointed?(text) && !@edit.selected_text.includes?(point.to_s)
+    @edit.insert(point.to_s)
+    changed
+    @guess = ch == f.comma
+    true
+  end
+
+  # 1.25 was read as 1,25, and now a third digit comes: the point was one between thousands.
+  def thousands(f : AmountPattern) : Nil
+    return unless @guess && f.decimals == 2 && @edit.selection.nil?
+    chars = text.chars
+    at = caret - 3
+    return if at < 0 || chars[at] != f.point
+    @guess = false
+    chars.delete_at(at)
+    s, i = f.fit(chars.join, caret - 1)
+    @edit.set(s)
+    @edit.move_to(i, false)
+  end
+
+  def paste_amount(f : AmountPattern, s : String, ui : Context) : Bool
+    return true if s.strip.empty?
+    unless n = f.read(s)
+      s = s.strip
+      s = "#{s.chars.first(24).join}…" if s.size > 25
+      why = @explain
+      ui.tell(self, why ? why.call(s) : "\"#{s}\" is not an amount this field takes.")
+      return true
+    end
+    # An amount in the middle of another would be a third one.
+    @edit.select_all if @edit.selection.nil?
+    @edit.insert(n)
+    changed
+    true
+  end
+
+  # X11's middle button.
+  def paste_selected(e : MouseDown, ui : Context) : Bool
+    f = @fitter
+    return super unless f.is_a?(AmountPattern) && e.button.middle? && !read_only
+    paste_amount(f, ui.clipboard.selected, ui)
+    false
+  end
+
+  # Leaving the field writes the decimals: 1,250 becomes 1,250.00.
+  pub def settle(ui : Context) : Nil
+    f = @fitter
+    return unless f.is_a?(AmountPattern)
+    n = f.count(text)
+    s = n ? f.write(n) : ""
+    put(s, s.size) if s != text
+  end
+
+  def travel(from : Array(Tuple(String, Int32)), to : Array(Tuple(String, Int32))) : Nil
+    return if from.empty?
+    to << {text, caret}
+    s, i = from.pop
+    put(s, i)
+  end
+
+  # s is fitted already, and no step of its own to undo.
+  def put(s : String, i : Int32) : Nil
+    @edit.set(s)
+    @edit.move_to(i, false)
+    @putting = true
+    changed
+    @putting = false
+  end
+
+  # Every edit by the user ends here.
+  def changed : Nil
+    now = @edit.text
+    @guess = false if @putting
+    if now != @last && !@putting
+      s, i = @fitter.fit(now, caret)
+      @edit.set(s) if s != now
+      @edit.move_to(i, false)
+      if s != @last
+        @past << {@last, @last.size}
+        @past.shift if @past.size > STEPS
+        @future.clear
+      end
+    end
+    super
+  end
+
+  @fitter : Pattern
+  @own_hint : Bool
+  @past : Array(Tuple(String, Int32))
+  @future : Array(Tuple(String, Int32))
+  @putting : Bool = false
+  # The decimal sign there was typed as the one that parts the thousands.
+  @guess : Bool = false
+end

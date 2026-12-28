@@ -55,7 +55,8 @@ python3 scripts/perf_chart.py                           # performance-{light,dar
 ```
 
 Kilim Sans is drawn by `scripts/build_font.py`; its Greek, Cyrillic and symbols come
-from Noto Sans v2.015.
+from Noto Sans v2.015. `scripts/build_mono.py` makes Kilim Mono of the same drawings, so
+run it, too, after a change to them.
 
 Tests under `test/` must not import the `kilim` facade: it pulls in the
 platform backend, which the test runner on Linux cannot link before the X11

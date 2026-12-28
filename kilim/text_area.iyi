@@ -29,6 +29,22 @@ pub class TextArea < Widget
     @sizing = Sizing.fill
   end
 
+  # The font of its text and placeholder, also one typeface and size of its own:
+  # `field.font = Font.new(13_f32, face: MINE)`. It stays as high as its style says.
+  pub def font : Font
+    @edit.font
+  end
+
+  pub def input_font : Font
+    font
+  end
+
+  pub def font=(f : Font) : Nil
+    @edit.font = f
+    drop_caches
+    invalidate
+  end
+
   # Read, selected and copied, but not changed by the user.
   getter read_only : Bool = false
 
@@ -64,6 +80,16 @@ pub class TextArea < Widget
     @want_x = nil
     rewrap(@edit.text)
     moved
+  end
+
+  # What Tab puts in, "\t" or spaces; nil: Tab goes to the next widget. With it Tab and
+  # Shift+Tab move the lines selected, and Enter starts a line as far in as the last one.
+  # Ctrl+Tab still goes to the next widget.
+  property indent : String? = nil
+
+  pub def wants_tab? : Bool
+    s = @indent
+    !@read_only && !s.nil? && !s.empty?
   end
 
   # The caret as a character index.
@@ -102,6 +128,29 @@ pub class TextArea < Widget
     @edit.select(from, upto)
     @upstream = false
     horizontal
+  end
+
+  # Selects the next place of s, in any case of its letters, and scrolls it into view; after
+  # the last one comes the first. False if there is none: the selection stays. Not a user
+  # edit. `find` stays at a selection that begins with s, for a search while s is typed.
+  # `forall T` here and below, as not every app searches: see kilim/aloud.
+  pub def find(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {caret, 0})[0], false))
+  end
+
+  pub def find_next(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {0, caret})[1], false))
+  end
+
+  pub def find_previous(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {caret, 0})[0], true))
+  end
+
+  def found(at : Tuple(Int32, Int32)?) : Bool forall T
+    return false unless at
+    self.select(at[0], at[1])
+    reveal(line_of(at[0]))
+    true
   end
 
   # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
@@ -195,7 +244,7 @@ pub class TextArea < Widget
   end
 
   pub def text_middle(c : Canvas) : Float32
-    bounds.y + style.padding.t + c.line_height / 2
+    bounds.y + style.padding.t + c.line_height(font) / 2
   end
 
   # Rewraps only when the width changed; edits rewrap on their own.
@@ -205,7 +254,7 @@ pub class TextArea < Widget
     first = @canvas.nil?
     @bounds = r
     @canvas = c
-    @lh = c.line_height
+    @lh = c.line_height(font)
     if first
       rewrap(@edit.text)
       reveal_caret if @caret_set
@@ -257,7 +306,7 @@ pub class TextArea < Widget
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      words = fresh[p]? || @memo[p]? || Words.new(c, p, Font.new)
+      words = fresh[p]? || @memo[p]? || Words.new(c, p, font)
       fresh[p] = words
       words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
@@ -310,7 +359,7 @@ pub class TextArea < Widget
     end
     s0 = @lines[ka].start
     delta = new_len - old_len
-    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, Font.new).map { |l| Line.new(l.start + s0, l.stop + s0) }
+    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, font).map { |l| Line.new(l.start + s0, l.stop + s0) }
     @lines[ka, kb - ka + 1] = fresh
     k = ka + fresh.size
     while k < @lines.size
@@ -363,7 +412,7 @@ pub class TextArea < Widget
     c.push_clip(clip)
     x0 = @bounds.x + style.padding.l
     if @edit.size == 0
-      c.text(x0, line_y(0), @placeholder, st.muted)
+      c.text(x0, line_y(0), @placeholder, st.muted, font)
     else
       # Lines are fixed height: only the ones inside the clip are drawn.
       first = ((clip.y - line_y(0)) / @lh).floor.to_i
@@ -380,7 +429,7 @@ pub class TextArea < Widget
           b = s[1] < l.stop ? s[1] : l.stop
           if a <= b
             # A selected line break shows as a space's width, so empty lines show too.
-            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ").w : 0_f32
+            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ", font).w : 0_f32
             sp = part_style("selection")
             spans = @edit.spans(c.as(Canvas), l.start, l.stop, a, b)
             spans.each_with_index do |q, i|
@@ -389,7 +438,7 @@ pub class TextArea < Widget
             end
           end
         end
-        c.text(x0, y, @edit.join(l.start, l.stop), st.color)
+        c.text(x0, y, @edit.join(l.start, l.stop), st.color, font)
         k += 1
       end
     end
@@ -447,7 +496,10 @@ pub class TextArea < Widget
       shift = e.mods.shift
       case e.key
       when Key::Enter
-        @edit.insert("\n")
+        wants_tab? ? @edit.new_line : @edit.insert("\n")
+      when Key::Tab
+        return false unless wants_tab?
+        @edit.tab(@indent || "", shift)
       when Key::Backspace, Key::Delete
         @edit.erase(e, @lines[caret_line].start)
       when Key::Up
@@ -637,13 +689,17 @@ pub class TextArea < Widget
     end
   end
 
-  # Scrolls the least amount that shows the caret's whole line.
+  # Scrolls the least amount that shows the caret's whole line; below, line k.
   def reveal_caret : Nil
     unless @canvas
       @caret_set = true
       return
     end
-    top = caret_line * @lh
+    reveal(caret_line)
+  end
+
+  def reveal(k : Int32) : Nil
+    top = k * @lh
     @offset = top + @lh - view_h if top + @lh - @offset > view_h
     @offset = top if top < @offset
     clamp

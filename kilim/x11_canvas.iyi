@@ -50,6 +50,8 @@ class FtFont
   getter face : Void*
   getter cairo_face : Void*
   getter hb_font : Void*
+  # The glyph of a space; 0: the face has none.
+  getter blank : UInt64 = 0_u64
   property px : UInt32 = 0_u32
   property ascent : Float64 = 0.0
   property line_h : Float64 = 0.0
@@ -66,6 +68,7 @@ class FtFont
     x11_fatal("FT_New_Memory_Face") if face.address == 0 || drawn.address == 0
     @synthetic = bold && @source.bold.nil?
     @face = face
+    @blank = LibX11.FT_Get_Char_Index(@face, 32_u64).to_u64
     @px = (@size * density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
     @cairo_face = LibX11.cairo_ft_font_face_create_for_ft_face(drawn, 0)
@@ -125,7 +128,7 @@ pub class X11Canvas < Canvas
     @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
-    @font = FtFont.new(FONT_SIZE, false, @density, Face.default)
+    @font = FtFont.new(Font.default_size, false, @density, Face.default)
     @fonts = {} of Tuple(Float32, Bool, Face?) => FtFont
     @set = @font
     apply_font
@@ -215,7 +218,9 @@ pub class X11Canvas < Canvas
     return spaced_text(x, y, s, c, font) unless font.plain?
     return if s.empty?
     f = ft(font)
-    return unless cnt = place(s, f, (x * @density).round.to_f64, (y * @density).round.to_f64)
+    top = (y * @density).round.to_f64
+    return unless cnt = place(s, f, (x * @density).round.to_f64, top)
+    cnt = widened(cnt, f, top)
     color(c)
     px = f.px.to_f64
     if font.italic
@@ -245,8 +250,9 @@ pub class X11Canvas < Canvas
     run = shaped(s, f)
     cnt = run.size // 3
     return nil if cnt == 0
-    if cnt > @glyph_cap
-      @glyph_cap = cnt * 2
+    # Two more, for widened.
+    if cnt + 2 > @glyph_cap
+      @glyph_cap = (cnt + 2) * 2
       @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64)
     end
     base = top + f.ascent
@@ -259,6 +265,24 @@ pub class X11Canvas < Canvas
     end
     use(f)
     cnt
+  end
+
+  # Under a clip, Cairo (1.18) draws a text only within the box of its glyphs, as measured
+  # before it moves them to quarter pixels and fits them to the rows: up to a pixel short, so
+  # a letter's edge went missing in a partial repaint. A space at two corners of the line
+  # draws nothing and widens that box. How many glyphs there are then.
+  # shortcut: glyphs outside their line get no such room; measure them if one is seen cut.
+  def widened(cnt : Int32, f : FtFont, top : Float64) : Int32
+    return cnt if f.blank == 0
+    blank = f.blank
+    index = pointerof(blank).as(Float64*).value
+    n = cnt * 3
+    @glyphs[n] = @glyphs[n + 3] = index
+    @glyphs[n + 1] = @glyphs[1] - f.px
+    @glyphs[n + 2] = top - 1
+    @glyphs[n + 4] = @glyphs[n - 2] + 2 * f.px
+    @glyphs[n + 5] = top + f.line_h + 1
+    cnt + 2
   end
 
   # s shaped in f: for each glyph its index (a UInt64's bits, as cairo_glyph_t has it)
@@ -608,6 +632,9 @@ class Sending
   end
 end
 
+# Those of the open windows.
+CLIPBOARDS = [] of X11Clipboard
+
 pub class X11Clipboard < Clipboard
   def initialize(@dpy : Void*, @win : UInt64)
     @clipboard = LibX11.XInternAtom(@dpy, "CLIPBOARD", 0)
@@ -617,6 +644,7 @@ pub class X11Clipboard < Clipboard
     @incr = LibX11.XInternAtom(@dpy, "INCR", 0)
     @text = ""
     @sending = [] of Sending
+    CLIPBOARDS << self
     # shortcut: process-global handler. Xlib's default exits on any protocol error, and
     # serving a selection races with the requestor destroying its window (BadWindow) or
     # its property (BadValue). Those two are ignored; every other error exits like the
@@ -650,11 +678,28 @@ pub class X11Clipboard < Clipboard
     read(PRIMARY, @selected)
   end
 
+  # Before its window goes: the server may give the window's id to another program's.
+  pub def close : Nil
+    CLIPBOARDS.delete(self)
+  end
+
+  def win : UInt64
+    @win
+  end
+
+  def held(selection : UInt64) : String
+    selection == PRIMARY ? @selected : @text
+  end
+
   # The selection's text; `own` if it is ours.
   def read(selection : UInt64, own : String) : String
     owner = LibX11.XGetSelectionOwner(@dpy, selection)
     return "" if owner == 0_u64
     return own if owner == @win
+    # Another window of this program: it could not answer while this one waits for it.
+    if c = CLIPBOARDS.find { |x| x.win == owner }
+      return c.held(selection)
+    end
     # A window for this one paste: what a late owner still sends to an earlier one is not
     # taken for its answer.
     win = LibX11.XCreateSimpleWindow(@dpy, @win, 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
@@ -715,7 +760,7 @@ pub class X11Clipboard < Clipboard
     requestor = w[5]
     target = w[7]
     prop = w[8] == 0_u64 ? target : w[8]
-    text = w[6] == PRIMARY ? @selected : @text
+    text = held(w[6])
     if w[6] != @clipboard && w[6] != PRIMARY
       prop = 0_u64
     elsif target == @targets

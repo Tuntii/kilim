@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.29.1](https://github.com/Tuntii/kilim/compare/v0.29.0...v0.29.1) (2026-12-28)
+
+### Bug Fixes
+
+* **font:** Kilim Mono's m and r are drawn for their cell ([89be2fb](https://github.com/Tuntii/kilim/commit/89be2fbf243ad6aa2db3906e099c56c79514b6f2))
+
+## [0.29.0](https://github.com/Tuntii/kilim/compare/v0.28.0...v0.29.0) (2026-12-28)
+
+### Features
+
+* Kilim Mono, a monospace typeface to choose ([f8d18fc](https://github.com/Tuntii/kilim/commit/f8d18fc81908dfce60fcca1bc87102ecc9b80798))
+* **text-area:** indent, for Tab and Shift+Tab in the text ([1c926a3](https://github.com/Tuntii/kilim/commit/1c926a3398af8ba58bce84c3e2226aaa9cf008d5))
+* **text:** a size and a typeface for one text field or area ([4f31197](https://github.com/Tuntii/kilim/commit/4f311970cae289dadbda01ae420a82c04bce4f8c))
+
+### Bug Fixes
+
+* **macos:** Control+Tab reaches the window, and goes on from a text with indent ([5326f13](https://github.com/Tuntii/kilim/commit/5326f133da1baf0a83b1cbf0bc10db4fb2ed261c))
+
+## [0.28.0](https://github.com/Tuntii/kilim/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+### Features
+
+* **password-field:** a text field that shows dots ([2480e6f](https://github.com/Tuntii/kilim/commit/2480e6f063fbad73ec64f74386d735c9fb6b4d81))
+* **table:** a table with columns that sort ([60777c9](https://github.com/Tuntii/kilim/commit/60777c99410557df80b1eae7f2c67281276ec879))
+* **text-area:** find a text, on and back ([4d3747f](https://github.com/Tuntii/kilim/commit/4d3747fbc39323667031651e767ae4874c5519ae))
+
+## [0.27.0](https://github.com/Tuntii/kilim/compare/v0.26.0...v0.27.0) (2026-12-27)
+
+### Features
+
+* **text:** Kilim.font_size, the size of all text ([3cb60da](https://github.com/Tuntii/kilim/commit/3cb60da4fed350bcb0c61111eaa3070c74cc8c43))
+* **window:** several windows, looked after by one run ([ba11d09](https://github.com/Tuntii/kilim/commit/ba11d09cca682d97d5f02dd6263000dbe46765ff))
+
+## [0.26.0](https://github.com/Tuntii/kilim/compare/v0.25.4...v0.26.0) (2026-12-27)
+
+### Features
+
+* **mask-field:** a text field that keeps a pattern, amounts of money included ([577e275](https://github.com/Tuntii/kilim/commit/577e275c39d27f98bddb71f825a5986eb1e07f0a))
+* **window:** an icon, a smallest size, on top, and windows without a frame, a taskbar button or the focus ([9dce01c](https://github.com/Tuntii/kilim/commit/9dce01cfd13065a51264d5d3001b6556e40349e4))
+
+### Bug Fixes
+
+* **macos:** a window's own class names no new fatal reason ([7fa2005](https://github.com/Tuntii/kilim/commit/7fa200597a6d3a0785a7a242bef38070e086b5b6))
+* **ui:** a note is drawn at once, also when nothing else changed ([33df2a5](https://github.com/Tuntii/kilim/commit/33df2a5dddcfc47a1d6851b2a0aa08a373371336))
+* **x11:** a letter keeps its edge when only a part of the window is painted ([0ab321a](https://github.com/Tuntii/kilim/commit/0ab321a1cba1549be5689bba3c55a4434a9045b7))
+
 ## [0.25.4](https://github.com/Tuntii/kilim/compare/v0.25.3...v0.25.4) (2026-12-25)
 
 ### Bug Fixes

@@ -7,11 +7,13 @@ module kilim/mac_window
 
 import std/float
 import std/int
+import std/math::{Math}
 import std/box::{Box}
 import kilim/cocoa::*
 import kilim/cg_canvas::{CgCanvas, MacClipboard}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette}
+import kilim/image::{Image}
 import kilim/bmp::{save_bmp}
 import kilim/browser::{browse}
 import kilim/mac_announce::{announce}
@@ -23,6 +25,7 @@ import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox, SLICE_MS}
+import kilim/open_windows::{OpenWindow, WINDOWS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
@@ -52,6 +55,8 @@ MOD_COMMAND = 1_u64 << 20
 
 # Titled, closable, miniaturizable, resizable; buffered backing.
 WINDOW_STYLE = 15_u64
+# A panel that a click does not bring its app forward with.
+NONACTIVATING = 128_u64
 BACKING_BUFFERED = 2_u64
 # NSTrackingArea: enter and exit, always active, the view's visible part.
 TRACKING = 0x281_u64
@@ -85,6 +90,14 @@ def on_mouse(v : Void*, e : Void*) : Nil
   if w = window_of(v)
     w.mouse(e)
   end
+end
+
+# Control+Tab: AppKit keeps it from keyDown: for its own views' focus.
+def on_key_equivalent(v : Void*, e : Void*) : Bool
+  w = window_of(v)
+  return false unless w && w.control_tab?(e)
+  w.key_down(e)
+  true
 end
 
 def on_wheel(v : Void*, e : Void*) : Nil
@@ -136,6 +149,37 @@ def on_should_close(v : Void*) : Bool
     return w.may_close?
   end
   true
+end
+
+# performClose: in a window without a close button, which AppKit would only beep at.
+def on_perform_close(win : Void*) : Nil
+  send(win, "close") if on_should_close(send(win, "contentView"))
+end
+
+# AppKit gives a window without a title bar neither the keyboard nor performClose:. This one
+# has both.
+def frameless_class : Void*
+  c = cls("KilimFrameless")
+  return c if c.address != 0
+  c = LibMac.objc_allocateClassPair(cls("NSWindow"), "KilimFrameless", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  yes = imp(->(w : Void*, s : Void*) { true })
+  LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), yes, "B@:")
+  LibMac.class_addMethod(c, sel("canBecomeMainWindow"), yes, "B@:")
+  LibMac.class_addMethod(c, sel("performClose:"), imp(->(w : Void*, s : Void*, from : Void*) { on_perform_close(w); nil }), "v@:@")
+  LibMac.objc_registerClassPair(c)
+  c
+end
+
+# A window that never takes the keyboard.
+def quiet_class : Void*
+  c = cls("KilimQuiet")
+  return c if c.address != 0
+  c = LibMac.objc_allocateClassPair(cls("NSPanel"), "KilimQuiet", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), imp(->(w : Void*, s : Void*) { false }), "B@:")
+  LibMac.objc_registerClassPair(c)
+  c
 end
 
 def on_will_close(v : Void*) : Nil
@@ -190,8 +234,29 @@ def on_panel_end(block : Void*, response : Int64) : Nil
   send(v, "release")
 end
 
-# NSApplication with a menu whose Quit (Cmd+Q) closes the key window, so `run`
-# returns and the program ends the way the close button ends it.
+# Cmd+Q: closes every window, so `run` returns and the program ends the way the close button
+# ends it. The first whose on_close says no keeps them all, and shows what it may ask.
+def on_quit : Nil
+  open = [] of MacWindow
+  WINDOWS.each { |w| open << w if w.is_a?(MacWindow) }
+  open.each do |w|
+    next if w.may_close?
+    w.show if w.visible?
+    return
+  end
+  open.each { |w| send(w.handle, "close") }
+end
+
+# What the menu's Quit calls. Not a window: none may be key.
+def quitter : Void*
+  c = LibMac.objc_allocateClassPair(cls("NSObject"), "KilimQuitter", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  LibMac.class_addMethod(c, sel("quit:"), imp(->(o : Void*, s : Void*, from : Void*) { on_quit; nil }), "v@:@")
+  LibMac.objc_registerClassPair(c)
+  send(send(c, "alloc"), "init")
+end
+
+# NSApplication with a menu that has Quit (Cmd+Q).
 def setup_app : Nil
   return if SHARED.view_class.address != 0
   app = send(cls("NSApplication"), "sharedApplication")
@@ -201,7 +266,8 @@ def setup_app : Nil
   send(bar, "addItem:", app_item)
   app_menu = send(send(cls("NSMenu"), "alloc"), "init")
   quit = msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*)).call(send(cls("NSMenuItem"), "alloc"),
-    sel("initWithTitle:action:keyEquivalent:"), nsstring("Quit"), sel("performClose:"), nsstring("q"))
+    sel("initWithTitle:action:keyEquivalent:"), nsstring("Quit"), sel("quit:"), nsstring("q"))
+  send(quit, "setTarget:", quitter)
   send(app_menu, "addItem:", quit)
   send(app_item, "setSubmenu:", app_menu)
   send(app, "setMainMenu:", bar)
@@ -222,6 +288,7 @@ def setup_app : Nil
     ok &&= LibMac.class_addMethod(vc, sel(name), mouse, "v@:@")
   end
   ok &&= LibMac.class_addMethod(vc, sel("scrollWheel:"), imp(->(v : Void*, s : Void*, e : Void*) { on_wheel(v, e); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("performKeyEquivalent:"), imp(->(v : Void*, s : Void*, e : Void*) { on_key_equivalent(v, e) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("keyDown:"), imp(->(v : Void*, s : Void*, e : Void*) { on_key(v, e); nil }), "v@:@")
   # NSTextInputClient: keyboard layouts, dead keys, input methods and the emoji picker
   # type through it. An NSRange argument is two UInt64s (the arm64 ABI passes it in two
@@ -294,7 +361,7 @@ def post_wake(number : Int64) : Nil
   LibMac.objc_autoreleasePoolPop(pool)
 end
 
-pub class MacWindow
+pub class MacWindow < OpenWindow
   getter ui : Ui
   # Raw NSWindow*; for AppKit calls kilim does not bind.
   getter handle : Void*
@@ -302,7 +369,11 @@ pub class MacWindow
 
   # show false: the window starts hidden (see `show`). app_id is for Linux: macOS tells apps
   # apart by their bundle.
-  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "")
+  #
+  # frame false: no title bar and no borders. focus false: neither showing it nor a click in
+  # it takes the keyboard from another window. taskbar is for Windows and Linux: the Dock
+  # shows apps, not their windows.
+  def initialize(title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "", frame : Bool = true, taskbar : Bool = true, focus : Bool = true)
     # shortcut: see-through windows exist only on Windows for now; here it stays opaque.
     {% unless flag?(:release) %}
       STDERR.puts "kilim: transparent windows are drawn opaque on this platform" if transparent
@@ -312,8 +383,6 @@ pub class MacWindow
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
     @ui.opener = ->(url : String) { browse(url) }
-    @quit = false
-    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -328,6 +397,9 @@ pub class MacWindow
     @marked = ""
     @ctrl_click = false
     @cursor = Cursor::Default
+    @title = title
+    @focus = focus
+    @min_size = {0, 0}
     # Every ivar must be filled before handing out self. The box lives in this ivar:
     # the view's copy is invisible to the GC.
     @box = null
@@ -335,10 +407,14 @@ pub class MacWindow
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
     @ui.announcer = ->(text : String) { announce(@handle, text) }
 
-    @handle = send_rect_3(send(cls("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:",
-      cgrect(0.0, 0.0, width.to_f64, height.to_f64), WINDOW_STYLE, BACKING_BUFFERED, 0_u64)
+    kind = focus ? frame ? cls("NSWindow") : frameless_class : quiet_class
+    style = (frame ? WINDOW_STYLE : 0_u64) | (focus ? 0_u64 : NONACTIVATING)
+    @handle = send_rect_3(send(kind, "alloc"), "initWithContentRect:styleMask:backing:defer:",
+      cgrect(0.0, 0.0, width.to_f64, height.to_f64), style, BACKING_BUFFERED, 0_u64)
     mac_fatal("NSWindow initWithContentRect") if @handle.address == 0
     send_bool(@handle, "setReleasedWhenClosed:", false)
+    # A panel would go whenever another app is used.
+    send_bool(@handle, "setHidesOnDeactivate:", false) unless focus
     send(@handle, "setTitle:", nsstring(title))
     @view = send_rect(send(SHARED.view_class, "alloc"), "initWithFrame:", cgrect(0.0, 0.0, width.to_f64, height.to_f64))
     mac_fatal("KilimView initWithFrame") if @view.address == 0
@@ -355,25 +431,66 @@ pub class MacWindow
     send_bool(@handle, "setAcceptsMouseMovedEvents:", true)
     send(@handle, "makeFirstResponder:", @view)
     send(@handle, "center")
-    if show
-      send(@handle, "makeKeyAndOrderFront:", null)
-      send_bool(ns_app, "activateIgnoringOtherApps:", true)
-    end
-    @ui.active = show
+    @ui.active = false
+    self.show if show
     @number = send_i64(@handle, "windowNumber")
     @canvas.set_density(send_f64(@handle, "backingScaleFactor").to_f32)
     read_settings
     observe(workspace_center, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", "motionChanged:")
     observe(send(cls("NSNotificationCenter"), "defaultCenter"), "NSApplicationWillTerminateNotification", "appWillTerminate:")
     relayout
+    WINDOWS.add(self)
     LibMac.objc_autoreleasePoolPop(pool)
   end
 
-  # Brings the window to the front, key, and activates the app.
+  # Brings the window to the front, key, and activates the app; to the front only, if it was
+  # made with focus: false.
   pub def show : Nil
+    return send(@handle, "orderFrontRegardless") unless @focus
     @ui.active = true
     send(@handle, "makeKeyAndOrderFront:", null)
     send_bool(ns_app, "activateIgnoringOtherApps:", true)
+  end
+
+  pub def title : String
+    @title
+  end
+
+  pub def title=(s : String) : Nil
+    @title = s
+    send(@handle, "setTitle:", nsstring(s))
+  end
+
+  # The app's picture in the Dock while it runs: macOS has none for a window. A square one
+  # fills it: 256 pixels a side are enough.
+  pub def icon=(img : Image) : Nil
+    cg = @canvas.cg_image(img, img.width, img.height)
+    return if cg.address == 0
+    pic = msg(Proc(Void*, Void*, Void*, Float64, Float64, Void*)).call(send(cls("NSImage"), "alloc"), sel("initWithCGImage:size:"), cg, img.width.to_f64, img.height.to_f64)
+    send(ns_app, "setApplicationIconImage:", pic)
+    send(pic, "release")
+  end
+
+  # Above the windows of other apps, whichever is in use.
+  pub def on_top? : Bool
+    send_i64(@handle, "level") > 0
+  end
+
+  pub def on_top=(on : Bool) : Nil
+    # NSFloatingWindowLevel, NSNormalWindowLevel.
+    msg(Proc(Void*, Void*, Int64, Nil)).call(@handle, sel("setLevel:"), on ? 3_i64 : 0_i64)
+  end
+
+  # What `size` is at least, whether the user or `resize` changes it; {0, 0} at first.
+  pub def min_size : Tuple(Int32, Int32)
+    @min_size
+  end
+
+  pub def min_size=(s : Tuple(Int32, Int32)) : Nil
+    @min_size = s
+    msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentMinSize:"), s[0].to_f64, s[1].to_f64)
+    w, h = size
+    resize(w, h) if w < s[0] || h < s[1]
   end
 
   # The size of what is inside the frame, in logical units, as Kilim.window takes it.
@@ -397,6 +514,8 @@ pub class MacWindow
   pub def resize(width : Int32, height : Int32) : Nil
     return if maximized? || fullscreen?
     x, y = position
+    width = Math.max(width, @min_size[0])
+    height = Math.max(height, @min_size[1])
     msg(Proc(Void*, Void*, Float64, Float64, Nil)).call(@handle, sel("setContentSize:"), width.to_f64, height.to_f64)
     # AppKit counts from the bottom: the top left corner stays.
     move(x, y)
@@ -516,40 +635,52 @@ pub class MacWindow
     -1
   end
 
-  # Waits for and handles events until closed, then closes.
+  # Waits for and handles events until closed, then closes. Looks after every open window.
   pub def run : Nil
     # Closed before: no event would come to end the loop.
     return if @closed
     Report.notice_once
-    present
-    @running = true
-    # Another window's loop may have taken the wakes of what was sent before.
-    @more = true
-    until @quit
+    pool = LibMac.objc_autoreleasePoolPush
+    WINDOWS.enter(self)
+    LibMac.objc_autoreleasePoolPop(pool)
+    until leaving
       pool = LibMac.objc_autoreleasePoolPush
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
-      wait = 0 if @more
+      wait = WINDOWS.rest(clock_ms)
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
-      idle = e.address == 0
-      handle_event(e) unless idle
-      now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
-      @pacer.timers.fire(now)
+      handle_event(e) unless e.address == 0
+      WINDOWS.beat(clock_ms)
       drain
-      deliver
-      present
+      WINDOWS.deliver
+      WINDOWS.refresh
       LibMac.objc_autoreleasePoolPop(pool)
     end
-    # What was sent until here is still handed over.
-    @gone.update { |_g| true }
     pool = LibMac.objc_autoreleasePoolPush
-    deliver
+    WINDOWS.exit(self)
     LibMac.objc_autoreleasePoolPop(pool)
-    @running = false
-    close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
+  end
+
+  pub def rest(now : Int64) : Int32
+    @more ? 0 : @ui.frame_wait(@pacer.wait_ms(now, @ui.blinks?))
+  end
+
+  pub def beat(now : Int64) : Nil
+    @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
+    @pacer.timers.fire(now)
+  end
+
+  pub def refresh : Nil
+    present
+  end
+
+  pub def finish : Nil
+    return if @closed
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
+    shut
   end
 
   # Drains the queue without waiting and draws a frame if needed.
@@ -588,9 +719,9 @@ pub class MacWindow
   # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
   # After any handler the loop looks once more before it waits: an alert takes the wakes that
   # come while it is open.
-  def deliver : Nil
+  pub def deliver : Nil
     @more = false
-    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
+    @inboxes.each { |d| @more = true if d.call(WINDOWS.looping? && !leaving) }
     if paths = @picked
       @picked = nil
       file_dialog_done(paths)
@@ -666,7 +797,7 @@ pub class MacWindow
     @on_end = fn
   end
 
-  def ending : Nil
+  pub def ending : Nil
     if f = @on_end
       f.call
     end
@@ -680,11 +811,14 @@ pub class MacWindow
   # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
-    if @running
-      @quit = true
-      return
-    end
+    WINDOWS.looping? ? leave : shut
+  end
+
+  def shut : Nil
+    return if @closed
     @closed = true
+    leave
+    WINDOWS.delete(self)
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
     # Callbacks from here on find no window behind the view.
@@ -706,7 +840,7 @@ pub class MacWindow
 
   # windowWillClose: the close button, Cmd+Q, or performClose:.
   def closing : Nil
-    @quit = true
+    leave
   end
 
   # From drawRect: copies the last frame to the screen.
@@ -778,16 +912,17 @@ pub class MacWindow
     @ui.resize(b.size.w.to_f32, b.size.h.to_f32)
   end
 
-  # Handles the events that wait. While `run` runs, for SLICE_MS: a stream of them must not
-  # keep the loop from the rest of its pass.
+  # Handles the events that wait, of every window. In a loop, for SLICE_MS: a stream of them
+  # must not keep it from the rest of its pass.
   def drain : Nil
     past = send(cls("NSDate"), "distantPast")
     stop = clock_ms + SLICE_MS
-    while !@quit
+    looping = WINDOWS.looping?
+    until leaving || (looping && WINDOWS.left)
       e = next_event(past)
       break if e.address == 0
       handle_event(e)
-      break if @running && clock_ms >= stop
+      break if looping && clock_ms >= stop
     end
   end
 
@@ -862,6 +997,10 @@ pub class MacWindow
     msg(Proc(Void*, Void*, UInt64)).call(e, sel("modifierFlags"))
   end
 
+  def control_tab?(e : Void*) : Bool
+    modifiers(e) & MOD_CONTROL != 0 && msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode")) == 48
+  end
+
   # A key, then the text it types: the view's input context (keyboard layout, dead
   # keys, input methods) turns it into insertText:, setMarkedText: or a command.
   def key_down(e : Void*) : Nil
@@ -870,6 +1009,8 @@ pub class MacWindow
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
     mods = mods_of(flags)
+    # It goes on from a text that takes Tab, as in AppKit's own.
+    mods = Mods.new(shift: mods.shift, primary: primary, word: true) if control_tab?(e)
     @pacer.restart_blink(clock_ms)
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
@@ -1002,11 +1143,13 @@ pub class MacWindow
 
   @canvas : CgCanvas
   @view : Void*
+  @title : String
+  # May it take the keyboard?
+  @focus : Bool
+  @min_size : Tuple(Int32, Int32)
   @number : Int64
   @on_close : (-> Bool)? = nil
   @dark_watch : DarkWatch? = nil
-  @quit : Bool
-  @running : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

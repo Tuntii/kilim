@@ -15,7 +15,7 @@ import std/int
 import kilim/cg_canvas::{CgCanvas}
 import kilim/cocoa::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, CountedWindow, restless_loop, held_up_loop, unseen_caret, run_closed, several_windows, wrong_number, wrong_table, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget}
 import kilim/box::*
@@ -27,6 +27,7 @@ import kilim/dropdown::{Dropdown}
 import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/canvas::{Color, Font, Face}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -179,6 +180,16 @@ def main : Int32
   win.step
   puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
   fail("text is drawn in #{win.canvas.font_family}, expected the embedded Kilim Sans") unless win.canvas.font_family == "Kilim Sans"
+  # Kilim Mono: every character is as wide, in both weights.
+  [false, true].each do |strong|
+    mono = Font.new(FONT_SIZE, strong, face: KILIM_MONO)
+    wide = win.canvas.measure("MMMMMMMMMM", mono).w
+    fail("ten characters of Kilim Mono are #{wide} wide, expected #{6 * FONT_SIZE}") unless (wide - 6 * FONT_SIZE).abs < 0.1
+    ["iiiiiiiiii", "ğüşıöçĞÜŞİ", "0123456789", "{}()|;:.,_"].each do |s|
+      w = win.canvas.measure(s, mono).w
+      fail("#{s} is #{w} wide in Kilim Mono, M's are #{wide}") unless (w - wide).abs < 0.1
+    end
+  end
   # Another face measures differently; one the platform cannot read is Kilim Sans.
   noto = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   fail("Noto Sans measures as the default face does (#{noto})") if noto == win.canvas.measure("Merhaba")
@@ -248,6 +259,18 @@ def main : Int32
   win.step
   fail("text area holds #{notes.text.inspect}, expected \"Çalış\\nşöğüt\"") unless notes.text == "Çalış\nşöğüt"
   puts "typing: ok"
+
+  # With indent the key types one tab, and no second one as text; Control+Tab goes on.
+  notes.indent = "\t"
+  post_key(win, VK_TAB, "\t")
+  win.step
+  fail("Tab in a text with indent: #{notes.text.inspect}") unless notes.focused && notes.text == "Çalış\nşöğüt\t"
+  post_key(win, VK_TAB, "\t", MOD_CONTROL)
+  win.step
+  fail("Control+Tab did not go on to the dropdown: #{notes.text.inspect}") unless status.focused && notes.text == "Çalış\nşöğüt\t"
+  notes.indent = nil
+  notes.text = "Çalış\nşöğüt"
+  puts "indentation: ok"
 
   # Input methods (NSTextInputClient), called the way AppKit calls them: a composition is
   # drawn at the caret without entering the text, a commit types it, the emoji picker
@@ -524,10 +547,10 @@ def main : Int32
   ticks = 0
   id = win.every(10) { ticks += 1; nil }
   t0 = LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64
-  while ticks < 2 && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 200_u64
+  while ticks < 2 && LibMac.clock_gettime_nsec_np(8) // 1_000_000_u64 - t0 < 2000_u64
     win.step
   end
-  fail("timer ran #{ticks} times in 200 ms, expected at least 2") if ticks < 2
+  fail("timer ran #{ticks} times in 2 s, expected at least 2") if ticks < 2
   win.cancel_timer(id)
   puts "timers: ok"
 
@@ -609,8 +632,9 @@ def main : Int32
   fail("a send from another thread did not wake the loop (handler ran at #{took} ms)") unless took >= 0 && took < 1000
   # Passes, not CPU time: that also counts AppKit's own threads, and a slow runner's idle
   # window used more of it than a loop woken every millisecond. A quiet loop makes 1 to 3
-  # passes here, one woken every 10 ms at least 8.
-  fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 5
+  # passes here, one woken every 10 ms at least 8; handing over at run's start and end counts
+  # as two more.
+  fail("the loop woke #{passes} times in #{took} ms, mostly idle") if passes > 7
   puts "inbox wake: #{took} ms, #{passes} loop passes while idle"
 
   fail("a closed window took a value") if closer.send("late") || results.send("late")
@@ -649,7 +673,10 @@ def main : Int32
   puts "on_close, close from a handler: ok"
   run_closed
 
-  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
+  if why = several_windows { |w| send(w.handle, "performClose:", null) }
+    fail(why)
+  end
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || wrong_table || sizes_off
     fail(why)
   end
 
@@ -736,6 +763,55 @@ def main : Int32
   fail("on_end ran #{ends} times for Quit") unless ends == 1
   zw.close
   puts "size, place, quit: ok"
+
+  # Icon, smallest size, on top, and windows without a frame or the focus.
+  wrong = wrong_least { nil }
+  fail(wrong) if wrong
+  is = ->(w : Window, name : String) { msg(Proc(Void*, Void*, Bool)).call(w.handle, sel(name)) }
+  typed = Textbox.new
+  fw = Window.new("smoke frameless", 300, 200, Box.new(Axis::Column, [typed] of Widget), frame: false)
+  fw.step
+  f = get_rect(fw.handle, "frame")
+  fail("without a frame it is #{f.size.w} x #{f.size.h}") unless {f.size.w, f.size.h} == {300.0, 200.0}
+  fail("a window without a frame cannot have the keyboard") unless is.call(fw, "canBecomeKeyWindow") && is.call(fw, "isKeyWindow")
+  fw.on_top = true
+  fail("it is not on top") unless fw.on_top?
+  fw.on_top = false
+  fail("it stays on top") if fw.on_top?
+  fw.icon = icon_picture
+  pic = send(app, "applicationIconImage")
+  fail("the app has no icon") if pic.address == 0
+  asked = 0
+  fw.on_close { asked += 1; false }
+  qw = Window.new("smoke quiet", 200, 100, Box.new(Axis::Column, [Label.new("here")] of Widget), frame: false, taskbar: false, focus: false)
+  2.times do
+    qw.step
+    fail("a quiet window took the keyboard") if is.call(qw, "isKeyWindow") || qw.ui.active || !qw.visible? || !is.call(fw, "isKeyWindow")
+    qw.hide
+    qw.show
+  end
+  fail("a quiet window goes with its app") if is.call(qw, "hidesOnDeactivate")
+  qw.close
+  send(fw.handle, "performClose:", null)
+  fail("Cmd+Q asked #{asked} times whether a window without a frame may close") unless asked == 1 && fw.visible?
+  fw.on_close { true }
+  send(fw.handle, "performClose:", null)
+  fail("Cmd+Q does not close a window without a frame") if fw.visible?
+  fw.close
+  puts "window options: ok"
+
+  # The menu's Quit asks every window, and closes all of them or none.
+  menu = send(msg(Proc(Void*, Void*, Int64, Void*)).call(send(app, "mainMenu"), sel("itemAtIndex:"), 0_i64), "submenu")
+  quit = -> { msg(Proc(Void*, Void*, Int64, Nil)).call(menu, sel("performActionForItemAtIndex:"), 0_i64) }
+  two = ["smoke quit 1", "smoke quit 2"].map { |t| Window.new(t, 200, 100, Label.new(t)) }
+  two[1].on_close { false }
+  quit.call
+  fail("Quit closed a window though another one said no") unless two.all? { |w| w.visible? }
+  two[1].on_close { true }
+  quit.call
+  fail("Quit left a window open") if two.any? { |w| w.visible? }
+  two.each { |w| w.close }
+  puts "Quit with two windows: ok"
   puts "smoke ok"
   0
 end

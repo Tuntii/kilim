@@ -28,6 +28,7 @@ import kilim/radio_group::{RadioGroup}
 import kilim/scroll::{Scroll}
 import kilim/slider::{Slider}
 import kilim/split_pane::{SplitPane}
+import kilim/table::{Table, Column, Cell}
 import kilim/form::{Form}
 import kilim/tabs::{Tabs}
 import kilim/text_area::{TextArea}
@@ -78,6 +79,12 @@ def shown(w : Widget) : Widget
   w
 end
 
+def table : Widget
+  t = Table.new([Column.new("Name"), Column.new("Size", right: true)])
+  t.rows = [[Cell.new("One"), Cell.new("1")], [Cell.new("Two"), Cell.new("2")]]
+  shown(t)
+end
+
 def two : Array(Widget)
   [Button.new("Save"), Label.new("Hello")] of Widget
 end
@@ -104,6 +111,9 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
     l = ListView.new
     l.rows = [ListRow.new("Head", header: true), ListRow.new("One"), ListRow.new("Two", "with a detail")]
     {shown(l), 120_f32, 24_f32 + 24 + 40}
+  when "table"          then {table, 120_f32 + 6, 30_f32 + 30}
+  when "table-heading"  then {table.children[0], 32_f32 + 2 * 8, 30_f32}
+  when "table-rows"     then {table.as(Table).body, 120_f32, 2_f32 * 24}
   when "scroll"          then {shown(Scroll.new(Label.new("Hello"))), 40_f32 + 6, 30_f32}
   when "row"             then {shown(Box.new(Axis::Row, two, 10_f32, 4_f32)), 48_f32 + 4 + 40 + 2 * 10, 30_f32 + 2 * 10}
   when "column"          then {shown(Box.new(Axis::Column, two, 10_f32, 4_f32)), 48_f32 + 2 * 10, 30_f32 + 4 + 16 + 2 * 10}

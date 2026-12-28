@@ -1,0 +1,148 @@
+# The windows that are open and the order in which the loop, any window's `run`, looks after
+# them. Backend-free: a window supplies the steps, `run` the wait and the events.
+
+module kilim/open_windows
+
+# A window, as the loop sees it.
+pub abstract class OpenWindow
+  # Closing: nothing more is done for it, and it goes at the end of the pass.
+  getter leaving : Bool = false
+  # How many of its own `run`s are going on.
+  property runs : Int32 = 0
+  # Inside a pass made while the system runs a loop of its own.
+  property turning : Bool = false
+
+  # How long the loop may wait for it, in ms; -1 for no limit.
+  pub abstract def rest(now : Int64) : Int32
+  # Timers and caret.
+  pub abstract def beat(now : Int64) : Nil
+  # What other threads sent.
+  pub abstract def deliver : Nil
+  # A frame, if one is due.
+  pub abstract def refresh : Nil
+  # Hands over what was sent until now, and closes for good.
+  pub abstract def finish : Nil
+  pub abstract def close : Nil
+  pub abstract def hide : Nil
+  pub abstract def visible? : Bool
+  # The app's last moment to save.
+  pub abstract def ending : Nil
+
+  pub def leave : Nil
+    @leaving = true
+    WINDOWS.left = true
+  end
+end
+
+pub class OpenWindows
+  # A window has closed in this pass. The rest of the events wait for the next one: some may
+  # be for that window.
+  property left : Bool = false
+
+  def initialize
+    @list = [] of OpenWindow
+    @loops = 0
+    @news = false
+  end
+
+  # From here on `run` looks after it. The list is also what keeps it from the GC: the system
+  # knows the window by an address the GC does not see.
+  pub def add(w : OpenWindow) : Nil
+    @list << w
+    @news = true
+  end
+
+  pub def delete(w : OpenWindow) : Nil
+    @list.delete(w)
+  end
+
+  # A `run` is going on: what is closed goes at the end of its pass, not at once.
+  pub def looping? : Bool
+    @loops > 0
+  end
+
+  # All but those that are closing. A copy: a handler may open and close windows.
+  pub def each(& : OpenWindow -> Nil) : Nil
+    @list.dup.each { |w| yield w unless w.leaving }
+  end
+
+  # w's `run` begins.
+  pub def enter(w : OpenWindow) : Nil
+    @loops += 1
+    w.runs += 1
+    # Another loop, a message box's say, may have taken the wakes of what was sent before.
+    deliver
+    refresh
+  end
+
+  pub def rest(now : Int64) : Int32
+    # One opened by the last handler of a pass has had no frame yet.
+    return 0 if @news
+    least = -1
+    each do |w|
+      r = w.rest(now)
+      least = r if r >= 0 && (least < 0 || r < least)
+    end
+    least
+  end
+
+  pub def beat(now : Int64) : Nil
+    @news = false
+    each { |w| w.beat(now) }
+  end
+
+  pub def deliver : Nil
+    each { |w| w.deliver }
+  end
+
+  # The end of a pass. Every handler has run: one window's may change another's widgets.
+  pub def refresh : Nil
+    each { |w| w.refresh }
+    clear
+  end
+
+  # A pass while the system runs a loop of its own. Not for a window whose handler, called in
+  # an earlier one, is still busy, in a message box say.
+  pub def turn(now : Int64) : Nil
+    free = @list.reject { |w| w.leaving || w.turning }
+    free.each { |w| w.turning = true }
+    free.each { |w| w.beat(now) unless w.leaving }
+    free.each { |w| w.deliver unless w.leaving }
+    free.each { |w| w.refresh unless w.leaving }
+    free.each { |w| w.turning = false }
+    out_of_sight
+  end
+
+  # w's `run` ends: w goes, and so does what else was closed.
+  pub def exit(w : OpenWindow) : Nil
+    w.finish
+    w.runs -= 1
+    clear
+    @loops -= 1
+  end
+
+  # Windows whose `run` is about to end.
+  pub def ending_run? : Bool
+    @list.any? { |w| w.leaving && w.runs > 0 }
+  end
+
+  # The closed ones go. Only the outermost loop may do it: inside another one the handler
+  # that called `run` may be that window's own.
+  def clear : Nil
+    @left = false
+    return out_of_sight if @loops > 1
+    @list.dup.each { |w| w.finish if w.leaving && w.runs == 0 }
+  end
+
+  def out_of_sight : Nil
+    @list.dup.each { |w| w.hide if w.leaving && w.visible? }
+  end
+
+  @list : Array(OpenWindow)
+  # How many `run`s are going on, one inside another.
+  @loops : Int32
+  # A window was opened since the last pass.
+  @news : Bool
+end
+
+pub WINDOWS = OpenWindows.new

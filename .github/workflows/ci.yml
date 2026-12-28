@@ -68,8 +68,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # The tests need no window library, so they run before Linux's are installed.
+      # test/monkey takes most of the usual 60 s on a slow Windows runner.
       - name: Test
-        run: iyi test
+        run: iyi test --timeout 120
 
       - name: Build deps (Linux)
         if: runner.os == 'Linux'

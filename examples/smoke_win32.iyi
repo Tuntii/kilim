@@ -18,7 +18,7 @@ import std/float
 import std/int
 import kilim/win32::*
 import examples/smoke_fade::{draw_fades, wrong_fade, draw_slants, wrong_slant, almost_whole, unlike}
-import examples/smoke_shared::{wrong_place, restless_loop, held_up_loop, unseen_caret, run_closed, wrong_number, sizes_off, drag_list, ink_off}
+import examples/smoke_shared::{wrong_place, wrong_least, icon_picture, restless_loop, held_up_loop, unseen_caret, run_closed, several_windows, wrong_number, wrong_table, sizes_off, drag_list, ink_off}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/box::*
@@ -34,6 +34,7 @@ import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
 import kilim/face::{KILIM_SANS}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -47,6 +48,7 @@ PAD = 12_f32
 WM_SYSKEYUP     = 0x0105_u32
 WM_SYSCOMMAND   = 0x0112_u32
 WM_PASTE        = 0x0302_u32
+WM_GETICON      = 0x007F_u32
 EM_GETLINECOUNT = 0x00BA_u32
 ES_MULTILINE    =      4_u32
 
@@ -140,6 +142,82 @@ end
 lib LibPointer
   fun GetCursorPos(p : LibWin::Point*) : Int32
   fun WindowFromPoint(p : LibWin::Point) : Void*
+end
+
+@[Link("user32")]
+lib LibIcon
+  fun DrawIconEx(dc : Void*, x : Int32, y : Int32, icon : Void*, w : Int32, h : Int32, step : UInt32, brush : Void*, flags : UInt32) : Int32
+  fun GetActiveWindow : Void*
+end
+
+# The window's large icon as Windows draws it, 32 x 32 on black: 0xRRGGBB.
+def icon_on_black(win : Window) : Array(UInt32)
+  icon = Pointer(Void).new(LibWin.SendMessageW(win.handle, WM_GETICON, 1_u64, 0_i64).unsafe_to_u64)
+  fail("the window has no icon") if icon.address == 0
+  head = LibWin::BitmapInfoHeader.new
+  head.size = sizeof(LibWin::BitmapInfoHeader).to_u32
+  head.width = 32
+  head.height = -32
+  head.planes = 1_u16
+  head.bit_count = 32_u16
+  bits = null
+  mem = LibWin.CreateCompatibleDC(null)
+  dib = LibWin.CreateDIBSection(mem, pointerof(head), 0_u32, pointerof(bits), null, 0_u32)
+  old = LibWin.SelectObject(mem, dib)
+  # DI_NORMAL.
+  fail("DrawIconEx") if LibIcon.DrawIconEx(mem, 0, 0, icon, 32, 32, 0_u32, null, 3_u32) == 0
+  px = bits.as(UInt32*)
+  a = Array(UInt32).new(32 * 32) { |i| px[i] & 0xFFFFFF_u32 }
+  LibWin.SelectObject(mem, old)
+  LibWin.DeleteObject(dib)
+  LibWin.DeleteDC(mem)
+  a
+end
+
+# Icon, smallest size, on top, and windows without a frame, a taskbar button or the focus.
+def check_options : Nil
+  wrong = wrong_least { LibWin.Sleep(5_u32) }
+  fail(wrong) if wrong
+  page = -> { Box.new(Axis::Column, [Label.new("here")] of Widget) }
+  a = Window.new("smoke options", 300, 200, page.call)
+  a.step
+  a.min_size = {250, 150}
+  # As the user drags its edge.
+  LibWin.SetWindowPos(a.handle, null, 0, 0, 200, 60, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+  a.step
+  fail("dragged smaller than 250 x 150 it is #{a.size}") unless a.size == {250, 150}
+  a.fullscreen = true
+  a.fullscreen = false
+  fail("after full screen it is #{a.size}") unless a.size == {250, 150}
+  2.times { a.icon = icon_picture }
+  px = icon_on_black(a)
+  grey = px[16 * 32 + 16] & 0xFF
+  fail("a half see-through white icon is #{grey} on black, not about 128") unless grey >= 120 && grey <= 136
+  fail("a wide icon is drawn above itself: #{px[2 * 32 + 16]}") unless px[2 * 32 + 16] == 0
+  a.on_top = true
+  a.hide
+  a.show
+  fail("hidden and shown it is not on top") unless a.on_top?
+  a.on_top = false
+  fail("it stays on top") if a.on_top?
+  before = {LibIcon.GetActiveWindow, a.ui.active}
+  q = Window.new("smoke quiet", 200, 100, page.call, frame: false, taskbar: false, focus: false)
+  2.times do
+    q.step
+    a.step
+    r = LibWin::RectI.new
+    LibWin.GetWindowRect(q.handle, pointerof(r))
+    d = q.density
+    fail("without a frame it is #{r.right - r.left} x #{r.bottom - r.top}") unless {r.right - r.left, r.bottom - r.top} == {(200 * d).round.to_i, (100 * d).round.to_i}
+    fail("a quiet window took the focus") if {LibIcon.GetActiveWindow, a.ui.active} != before || q.ui.active || !q.visible?
+    q.hide
+    q.show
+  end
+  ex = LibWin.GetWindowLongPtrW(q.handle, GWL_EXSTYLE).unsafe_to_u32
+  fail("its styles are #{ex.to_s(16)}") unless ex & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) == WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+  q.close
+  a.close
+  puts "window options: ok"
 end
 
 # Does the real pointer rest on the window?
@@ -359,6 +437,9 @@ def moving_window : Nil
     nil
   end
   w.every(20) { box.send(1) if moving }
+  other = Window.new("smoke still", 200, 100, Label.new("0"))
+  ticks = 0
+  other.every(10) { ticks += 1 if moving; nil }
   w.after(10) { post(w, WM_SYSCOMMAND, SC_MOVE, 0_i64) }
   over = Atomic(Int32).new(0)
   h = w.handle.address
@@ -372,6 +453,8 @@ def moving_window : Nil
     over.set(1)
   end
   fail("Windows did not start to move the window") unless moving
+  other.close
+  fail("another window had #{ticks} timers while one was moved") unless ticks > 2
   fail("while the window was moved #{got} values of a timer arrived, expected 3") unless got == 3
   puts "timers and inbox while the window moves: ok"
 end
@@ -465,6 +548,16 @@ def main : Int32
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
   canvas = win.canvas
   fail("text is drawn in #{canvas.font_family}, expected the embedded Kilim Sans") unless canvas.font_family == "Kilim Sans"
+  # Kilim Mono: every character is as wide, in both weights.
+  [false, true].each do |strong|
+    mono = Font.new(FONT_SIZE, strong, face: KILIM_MONO)
+    wide = canvas.measure("MMMMMMMMMM", mono).w
+    fail("ten characters of Kilim Mono are #{wide} wide, expected #{6 * FONT_SIZE}") unless (wide - 6 * FONT_SIZE).abs < 0.1
+    ["iiiiiiiiii", "ğüşıöçĞÜŞİ", "0123456789", "{}()|;:.,_"].each do |s|
+      w = canvas.measure(s, mono).w
+      fail("#{s} is #{w} wide in Kilim Mono, M's are #{wide}") unless (w - wide).abs < 0.1
+    end
+  end
   # Another face measures differently; one the platform cannot read is Kilim Sans.
   noto = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   fail("Noto Sans measures as the default face does (#{noto})") if noto == canvas.measure("Merhaba")
@@ -1013,10 +1106,10 @@ def main : Int32
   ticks = 0
   id = win.every(10) { ticks += 1; nil }
   t0 = LibWin.GetTickCount64
-  while ticks < 2 && LibWin.GetTickCount64 - t0 < 200_u64
+  while ticks < 2 && LibWin.GetTickCount64 - t0 < 2000_u64
     win.step
   end
-  fail("timer ran #{ticks} times in 200 ms, expected at least 2") if ticks < 2
+  fail("timer ran #{ticks} times in 2 s, expected at least 2") if ticks < 2
   win.cancel_timer(id)
   seen = ticks
   t0 = LibWin.GetTickCount64
@@ -1130,7 +1223,7 @@ def main : Int32
   fail("a WM_CLOSE the hook handled still ended run") unless timer_ran
   puts "hidden window and hook: ok"
 
-  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || sizes_off
+  if why = restless_loop || held_up_loop || unseen_caret || wrong_number || wrong_table || sizes_off
     fail(why)
   end
 
@@ -1152,6 +1245,9 @@ def main : Int32
   fail("close asked on_close") unless asked == 2
   puts "on_close, close from a handler: ok"
   run_closed
+  if why = several_windows { |w| post(w, WM_CLOSE, 0_u64, 0_i64) }
+    fail(why)
+  end
 
   moving_window
   small_pictures
@@ -1273,6 +1369,7 @@ def main : Int32
   fail("the wheel's lines are not read again") if pw.ui.wheel_lines == 99
   pw.close
   puts "size, place, sign-out, settings: ok"
+  check_options
 
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new

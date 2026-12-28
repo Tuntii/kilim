@@ -52,12 +52,12 @@ pub class CgCanvas < Canvas
   def initialize
     @face = Face.default
     @descs = {} of Face => Void*
-    f = open_face(@face, FONT_SIZE, false)
+    f = open_face(@face, Font.default_size, false)
     @font = f ? f.font : null
     unless f
       # The embedded font did not load: the system UI font keeps text on screen.
       name = cfstring(".AppleSystemUIFont")
-      @font = LibMac.CTFontCreateWithName(name, FONT_SIZE.to_f64, null)
+      @font = LibMac.CTFontCreateWithName(name, Font.default_size.to_f64, null)
       LibMac.CFRelease(name)
     end
     mac_fatal("no font") if @font.address == 0
@@ -297,7 +297,7 @@ pub class CgCanvas < Canvas
 
   # The font's face at its size, made on first use and kept until close.
   def ct(font : Font) : CtFont
-    return CtFont.new(@font, false) if font.size == FONT_SIZE && !font.bold && font.face.nil?
+    return CtFont.new(@font, false) if font.size == Font.default_size && !font.bold && font.face.nil?
     key = {font.size, font.bold, font.face}
     if f = @fonts[key]?
       return f

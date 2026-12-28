@@ -9,7 +9,7 @@ win.run
 
 `Kilim.window(title, width, height, root)` opens a window around the root
 widget; `run` waits for and handles events until the window is closed, then
-closes it. Everything happens on this one UI thread: event handlers, timers
+closes it. Everything happens on the one UI thread: event handlers, timers
 and inbox handlers all run there and may change any widget. kilim redraws only
 when something changed, so an idle window uses no CPU.
 
@@ -20,6 +20,63 @@ A Linux desktop tells apps apart by a name that their windows carry (`WM_CLASS`)
 finds an app's `.desktop` file, with its icon, by it. It is the program's file name: a
 program `notes` goes with `notes.desktop`. For another one, say
 `Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
+
+## Several windows
+
+```iyi
+win = Kilim.window("Notes", 760, 480, root)
+settings = Kilim.window("Settings", 360, 300, form)
+win.run        # both work; returns once win has closed
+```
+
+`run` looks after every window that is open, and a window may be opened at any time, from a
+button's handler too. Closing `settings` closes only that one; `run` returns when the window it
+was called on closes, whatever else is open. For windows that are equals, call it on each:
+`win.run`, then `settings.run`, which goes on with what is left, or returns at once if that
+window has closed already.
+
+A handler may change the widgets of any window. Focus, shortcuts, palette, stylesheet, timers,
+inboxes and dialogs belong to one window: a `Kilim.confirm` in one leaves the others usable.
+
+`close` in a handler closes the window once the handler and the others of that moment have run.
+To keep a settings window for the next time, hide it:
+`settings.on_close { settings.hide; false }`. The app ends with `win` all the same.
+
+On macOS, Cmd+Q closes every window; if the `on_close` of one says no, all of them stay.
+
+## Icon, title and kind of window
+
+```iyi
+img = Kilim::Image::Image.from_png(File.read("icon.png"))
+win.icon = img if img
+win.title = "Notes (3)"
+win.on_top = true                    # above other apps' windows; win.on_top? reads it
+win.min_size = {480, 320}            # the inside, in logical units
+```
+
+- **`icon`** takes an [image](images.md); a square one of 256 pixels is enough. Windows shows
+  it in the title bar, the taskbar and Alt+Tab, Linux in the taskbar and the window list,
+  where a desktop that knows the app's `.desktop` file may show that one's. macOS has no icon
+  for a window: there it is the app's, in the Dock, while the app runs.
+- **`min_size`** holds for the user's hand and for `resize`. A window that is smaller grows.
+
+What a window is for is said as it is made:
+
+```iyi
+Kilim.window("Now playing", 360, 96, pill, frame: false, taskbar: false, focus: false)
+```
+
+- **`frame: false`**: no title bar and no borders. The user can neither move nor size it, so
+  the app places it with `move`: on Windows it opens in the corner of the screen. On macOS
+  it has no full screen.
+- **`taskbar: false`**: no button in the taskbar. On Windows such a window with a frame has a
+  narrow title bar, without the buttons that minimize and maximize. On macOS it changes
+  nothing: the Dock shows apps, not windows.
+- **`focus: false`**: neither showing the window nor a click in it takes the keyboard from
+  the window the user is in. Buttons work; text fields get no keys. For what shows itself
+  while the user does something else. On Windows `maximize` and full screen still take it.
+
+On Linux the window manager is asked for all of these, and a few do not listen.
 
 ## Closing
 
@@ -44,7 +101,8 @@ for `win.close`, when the user signs out, or for Quit in the macOS Dock. For tho
 win.on_end { save_draft }
 ```
 
-On Linux it runs for SIGTERM, which a session sends as it ends.
+On Linux it runs for SIGTERM, which a session sends as it ends. With several windows, each
+one's block runs.
 
 To hide the window instead of closing it: `win.on_close { win.hide; false }`.
 
@@ -227,10 +285,9 @@ win = Kilim.window("Now playing", 360, 96, pill, transparent: true)
   nothing painted.
 - **Use.** Floating pills, notifications and overlays. Give the root a
   background with a `radius`, and leave room around it for a `shadow`.
-- **Moving and showing it.** The window has no title bar, so the app moves it:
-  through `win.handle` on Windows. To keep it from taking the focus or a taskbar
-  button, set the extended styles you want there. Keep `WS_EX_LAYERED`, which
-  makes it see-through.
+- **Moving and showing it.** The window has no title bar, so the app moves it with
+  `move`. `focus: false` and `taskbar: false` keep it from taking the focus and a
+  taskbar button.
 - **Platforms.** On Windows it is a layered window that Direct2D draws into, with
   per-pixel alpha. On macOS and Linux the window is opaque for now, and a
   debug build says so on stderr.

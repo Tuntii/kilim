@@ -10,7 +10,7 @@ module test/monkey
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Palette}
+import kilim/canvas::{Canvas, Color, Font, Palette}
 import kilim/image::{Image}
 import kilim/event::*
 import kilim/widget::*
@@ -26,6 +26,8 @@ import kilim/scroll::{Scroll}
 import kilim/text_area::{TextArea}
 import kilim/number_field::{NumberField}
 import kilim/color_field::{ColorField}
+import kilim/mask_field::{MaskField}
+import kilim/password_field::{PasswordField}
 import kilim/slider::{Slider}
 import kilim/progress_bar::{ProgressBar}
 import kilim/toggle::{Toggle}
@@ -34,6 +36,7 @@ import kilim/tabs::{Tabs}
 import kilim/panel::{Panel}
 import kilim/image_view::{ImageView}
 import kilim/split_pane::{SplitPane}
+import kilim/table::{Table, Column, Cell}
 import kilim/markdown_view::{MarkdownView}
 import kilim/list_view::{ListView, ListRow}
 import kilim/form::{Form}
@@ -301,6 +304,10 @@ pub class Monkey
     Array(ListRow).new(@d.below(14)) { |i| ListRow.new(text, @d.one?(3) ? text : "", header: @d.one?(5), key: @d.one?(4) ? "" : "k#{i}") }
   end
 
+  def cells : Array(Array(Cell))
+    Array(Array(Cell)).new(@d.below(14)) { Array(Cell).new(@d.below(5)) { Cell.new(text, @d.one?(2) ? @d.num : nil) } }
+  end
+
   def picture : Image
     w = 1 + @d.below(40)
     h = 1 + @d.below(40)
@@ -352,12 +359,20 @@ pub class Monkey
     end
   end
 
+  def pattern : String
+    ["(999) 999-9999", "99 aaa **", "$#,##0.00", "#.##0,00 €", "¥#,##0", "S/.#0.00"][@d.below(6)]
+  end
+
   def leaf : Widget
-    case @d.below(16)
+    case @d.below(18)
     when 0  then Button.new(text, -> { mess }).as(Widget)
     when 1  then Checkbox.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
     when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
-    when 3  then Textbox.new(text, text, ->(s : String) { mess }, ->(s : String) { mess }).as(Widget)
+    when 3
+      return Textbox.new(text, text, ->(s : String) { mess }, ->(s : String) { mess }).as(Widget) unless @d.one?(3)
+      p = PasswordField.new(text, ->(s : String) { mess }, ->(s : String) { mess })
+      p.text = text
+      p.as(Widget)
     when 4  then Dropdown.new(words, @d.below(4) - 1, ->(i : Int32) { mess }).as(Widget)
     when 5  then TextArea.new(text, text + text, ->(s : String) { mess }).as(Widget)
     when 6  then NumberField.new(@d.num, @d.one?(2) ? @d.num : nil, @d.one?(2) ? @d.num : nil, @d.num, on_value: ->(v : Float64) { mess }).as(Widget)
@@ -368,6 +383,11 @@ pub class Monkey
     when 11 then RadioGroup.new(words, @d.below(4) - 1, ->(i : Int32) { mess }).as(Widget)
     when 12 then ImageView.new(@d.one?(4) ? nil : picture, @d.one?(2) ? Size.new(30_f32, 20_f32) : nil).as(Widget)
     when 13 then MarkdownView.new(markdown, ->(s : String) { mess }).as(Widget)
+    when 14 then MaskField.new(pattern, @d.one?(2) ? text : "", ->(s : String) { mess }).as(Widget)
+    when 15
+      t = Table.new(Array(Column).new(@d.below(5)) { Column.new(text, f32, @d.one?(3)) }, ->(i : Int32) { mess }, ->(i : Int32) { mess })
+      t.rows = cells
+      t.as(Widget)
     else
       l = ListView.new(->(i : Int32) { mess }, ->(i : Int32) { mess })
       l.rows = rows
@@ -455,6 +475,13 @@ pub class Monkey
     when Label        then @d.one?(4) ? (w.wrap = @d.one?(2)) : (w.text = text)
     when Checkbox     then @d.one?(2) ? (w.text = text) : (w.checked = !w.checked)
     when Button       then w.text = text
+    when MaskField
+      case @d.below(3)
+      when 0 then w.pattern = pattern
+      when 1 then w.amount = @d.below(1_000_000).to_i64 if w.pattern.includes?("#")
+      else        field(w)
+      end
+    when PasswordField then @d.one?(3) ? (w.shown = !w.shown?) : field(w)
     when Textbox      then field(w)
     when TextArea     then area(w)
     when Dropdown     then @d.one?(2) ? (w.options = words) : (w.selected = @d.below(6) - 1)
@@ -475,6 +502,13 @@ pub class Monkey
       when 0 then w.rows = rows
       when 1 then w.selected = @d.below(12) - 1
       else        w.choose(@d.below(12) - 1)
+      end
+    when Table
+      case @d.below(4)
+      when 0 then w.rows = cells
+      when 1 then w.selected = @d.below(12) - 1
+      when 2 then w.sort_by(@d.one?(3) ? nil : @d.below(5), @d.one?(2))
+      else        w.body.choose(@d.below(12) - 1)
       end
     when SplitPane then w.position = f32
     when Tabs
@@ -522,12 +556,15 @@ pub class Monkey
   end
 
   def area(w : TextArea) : Nil
-    case @d.below(6)
+    case @d.below(9)
     when 0 then w.text = text + "\n" + text
     when 1 then w.caret = @d.below(90) - 3
     when 2 then w.select(@d.below(90) - 3, @d.below(90) - 3)
     when 3 then w.max_length = @d.one?(2) ? @d.below(20) : nil
     when 4 then w.read_only = !w.read_only
+    when 5 then @d.one?(2) ? w.find_next(text[0, 2]) : w.find_previous(text[0, 2])
+    when 7 then w.font = Font.new(8_f32 + @d.below(20))
+    when 6 then w.indent = @d.one?(3) ? nil : (@d.one?(2) ? "\t" : "  ")
     else        w.placeholder = text
     end
   end

@@ -18,6 +18,7 @@ import kilim/geom::{Rect, Size}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/image::{Image}
 import std/file::{File}
 import examples/notes_app::{NotesApp}
@@ -292,6 +293,35 @@ def main : Int32
     nil
   end
 
+  phone = Kilim.masked("(999) 999-9999")
+  phone.text = "555123"
+  dollars = Kilim.masked("$#,##0.00")
+  dollars.amount = 125050_i64
+  euros = Kilim.masked("#.##0,00 €")
+  euros.amount = 125050_i64
+  shoot(dir, "masked", 340, 190, Kilim.form(["Phone", "Dollars", "Euros"], [phone, dollars, euros] of Widget, padding: 16)) { |win| nil }
+
+  # Passwords, one of them shown.
+  hidden = Kilim.password
+  hidden.text = "correct horse"
+  seen = Kilim.password
+  seen.text = "correct horse"
+  seen.shown = true
+  shoot(dir, "password", 340, 140, Kilim.form(["Hidden", "Shown"], [hidden, seen] of Widget, padding: 16)) { |win| nil }
+
+  # A table, sorted.
+  sales = Kilim.table([Kilim.table_column("Customer", 2_f32), Kilim.table_column("City", 1.4_f32), Kilim.table_column("Amount", right: true)])
+  sales.rows = [
+    [Kilim.cell("Cem Motors"), Kilim.cell("Ankara"), Kilim.cell("₺3,175", 3175.0)],
+    [Kilim.cell("Zeytin Café"), Kilim.cell("İzmir"), Kilim.cell("₺2,090", 2090.0)],
+    [Kilim.cell("Blue Harbour Books"), Kilim.cell("Antalya"), Kilim.cell("₺12,400", 12400.0)],
+    [Kilim.cell("Ada Print"), Kilim.cell("İstanbul"), Kilim.cell("₺860", 860.0)],
+    [Kilim.cell("Workshop 14"), Kilim.cell("Bursa"), Kilim.cell("₺5,520", 5520.0)],
+  ]
+  sales.sort_by(2, down: true)
+  sales.selected = 0
+  shoot(dir, "table", 440, 200, Kilim.column([sales] of Widget, padding: 12)) { |win| nil }
+
   # A colour field, its picker open.
   shade = Kilim.color("#30a46ccc", alpha: true)
   shoot(dir, "color", 340, 290, Kilim.form(["Text", "Shade"], [Kilim.color("#e5484d"), shade] of Widget, padding: 16)) do |win|
@@ -393,6 +423,17 @@ def main : Int32
     area,
   ] of Widget, padding: 16, spacing: 8)
   shoot(dir, "text", 440, 280, text) { |win| win.ui.focus(area); nil }
+
+  # Code in Kilim Mono.
+  code = Kilim.text_area("Code", size: 13, face: KILIM_MONO, indent: "  ")
+  code.text = "# Pencereyi açar, başlığını yazar.\n" +
+              "def open(title : String, width = 640) : Window\n" +
+              "  root = Kilim.column([MENU, memo, JOBS] of Widget)\n" +
+              "  win = Kilim.window(title, width, 480, root)\n" +
+              "  win.title = \"\#{title} | 10%\" if width >= 100 && !title.empty?\n" +
+              "  win\nend"
+  mono = Kilim.column([code, Kilim.label("Il1| O0 {}[]() MmWw çğıİöşü ₺", bold: true, face: KILIM_MONO)] of Widget, padding: 16, spacing: 8)
+  shoot(dir, "mono", 500, 220, mono) { |win| win.ui.focus(code); nil }
 
   # Confirmation dialog over a window.
   behind = Kilim.column([Kilim.label("Tasks", size: 20, bold: true), Kilim.checkbox("Water the plants"),

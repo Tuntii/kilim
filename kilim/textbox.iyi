@@ -4,7 +4,7 @@ module kilim/textbox
 
 import std/float
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas}
+import kilim/canvas::{Canvas, Font}
 import kilim/event::*
 import kilim/widget::*
 import kilim/theme::*
@@ -26,6 +26,21 @@ pub class Textbox < Widget
     @canvas = nil
     @last = @edit.text
     @sizing = Sizing.fill
+  end
+
+  # The font of its text and placeholder, also one typeface and size of its own:
+  # `field.font = Font.new(13_f32, face: MINE)`. It stays as high as its style says.
+  pub def font : Font
+    @edit.font
+  end
+
+  pub def input_font : Font
+    font
+  end
+
+  pub def font=(f : Font) : Nil
+    @edit.font = f
+    invalidate
   end
 
   # Read, selected and copied, but not changed by the user.
@@ -134,8 +149,8 @@ pub class Textbox < Widget
 
   pub def text_rects(from : Int32, upto : Int32) : Array(Rect)
     return [] of Rect unless c = @canvas
-    y = bounds.y + (bounds.h - c.line_height) / 2
-    @edit.spans(c, 0, @edit.size, from, upto).map { |s| Rect.new(text_x + s[0], y, s[1], c.line_height) }
+    y = bounds.y + (bounds.h - c.line_height(font)) / 2
+    @edit.spans(c, 0, @edit.size, from, upto).map { |s| Rect.new(text_x + s[0], y, s[1], c.line_height(font)) }
   end
 
   # Where the text starts.
@@ -192,19 +207,19 @@ pub class Textbox < Widget
     draw_shadow(c, bounds, s.radius, s)
     s.paint_background(c, bounds, s.radius)
     draw_border(c, bounds, s.radius, s.border_color, s)
-    ty = bounds.y + (bounds.h - c.line_height) / 2
+    ty = bounds.y + (bounds.h - c.line_height(font)) / 2
     clip = bounds.inset(style.padding.l / 2)
     c.push_clip(Rect.new(clip.x, clip.y, clip.w - tail, clip.h))
     if sel = @edit.selection
       sp = part_style("selection")
       @edit.spans(c.as(Canvas), 0, @edit.size, sel[0], sel[1]).each do |q|
-        sp.faded(c) { c.fill_rect(Rect.new(text_x + q[0], ty, q[1], c.line_height), sp.background) }
+        sp.faded(c) { c.fill_rect(Rect.new(text_x + q[0], ty, q[1], c.line_height(font)), sp.background) }
       end
     end
     if @edit.size == 0
-      c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted)
+      c.text(bounds.x + style.padding.l, ty, @placeholder, s.muted, font)
     else
-      c.text(text_x, ty, @edit.text, s.color)
+      c.text(text_x, ty, @edit.seen(0, @edit.size), s.color, font)
     end
     if focused && @caret_visible && (r = caret_rect)
       draw_caret(c, r)
@@ -214,8 +229,8 @@ pub class Textbox < Widget
 
   pub def caret_rect : Rect?
     if c = @canvas
-      ty = bounds.y + (bounds.h - c.line_height) / 2
-      return Rect.new(text_x + @edit.x_of(c, 0, @edit.size, @edit.cursor), ty, 1_f32, c.line_height)
+      ty = bounds.y + (bounds.h - c.line_height(font)) / 2
+      return Rect.new(text_x + @edit.x_of(c, 0, @edit.size, @edit.cursor), ty, 1_f32, c.line_height(font))
     end
     nil
   end
@@ -362,7 +377,7 @@ pub class Textbox < Widget
     @scroll_x = cx - right if cx - @scroll_x > right
     @scroll_x = cx - style.padding.l if cx - @scroll_x < style.padding.l
     # Text that got shorter leaves no blank strip on the right while it is scrolled.
-    over = style.padding.l + c.measure(@edit.text).w - right
+    over = style.padding.l + c.measure(@edit.seen(0, @edit.size), font).w - right
     @scroll_x = over if @scroll_x > over
     @scroll_x = 0_f32 if @scroll_x < 0
   end
