@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0](https://github.com/Tuntii/kilim/compare/v0.28.0...v0.29.0) (2026-12-28)
+
+### Features
+
+* Kilim Mono, a monospace typeface to choose ([f8d18fc](https://github.com/Tuntii/kilim/commit/f8d18fc81908dfce60fcca1bc87102ecc9b80798))
+* **text-area:** indent, for Tab and Shift+Tab in the text ([1c926a3](https://github.com/Tuntii/kilim/commit/1c926a3398af8ba58bce84c3e2226aaa9cf008d5))
+* **text:** a size and a typeface for one text field or area ([4f31197](https://github.com/Tuntii/kilim/commit/4f311970cae289dadbda01ae420a82c04bce4f8c))
+
+### Bug Fixes
+
+* **macos:** Control+Tab reaches the window, and goes on from a text with indent ([5326f13](https://github.com/Tuntii/kilim/commit/5326f133da1baf0a83b1cbf0bc10db4fb2ed261c))
+
 ## [0.28.0](https://github.com/Tuntii/kilim/compare/v0.27.0...v0.28.0) (2026-12-28)
 
 ### Features
