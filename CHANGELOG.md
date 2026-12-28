@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/Tuntii/kilim/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+### Features
+
+* **password-field:** a text field that shows dots ([2480e6f](https://github.com/Tuntii/kilim/commit/2480e6f063fbad73ec64f74386d735c9fb6b4d81))
+* **table:** a table with columns that sort ([60777c9](https://github.com/Tuntii/kilim/commit/60777c99410557df80b1eae7f2c67281276ec879))
+* **text-area:** find a text, on and back ([4d3747f](https://github.com/Tuntii/kilim/commit/4d3747fbc39323667031651e767ae4874c5519ae))
+
 ## [0.27.0](https://github.com/Tuntii/kilim/compare/v0.26.0...v0.27.0) (2026-12-27)
 
 ### Features
