@@ -290,9 +290,9 @@ def soften(shape, r):
 class Drawing:
     """One weight. s, t: a lowercase stem and its horizontals; c, h: a capital's."""
 
-    def __init__(self, s, t, c, h, soft, dot):
+    def __init__(self, s, t, c, h, soft, dot, g=None):
         self.s, self.t, self.c, self.h, self.soft, self.dot = s, t, c, h, soft, dot
-        self.g = s - 88               # how much heavier than Regular
+        self.g = s - 88 if g is None else g     # how much heavier than Regular
         self.G = {}                   # name -> (shape, advance)
         self.lowercase()
         self.capitals()

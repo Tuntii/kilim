@@ -18,6 +18,7 @@ import kilim/testing::{expect}
 import std/time::{Time}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/face::{KILIM_SANS}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
@@ -435,6 +436,16 @@ def main : Int32
   large = ink("Merhaba", big)
   expect(heavy > regular + regular // 8, "bold ink #{heavy}, regular #{regular}")
   expect(large > regular * 3, "ink at twice the size #{large}, regular #{regular}")
+  # Kilim Mono: every character is as wide, in both weights.
+  [false, true].each do |strong|
+    mono = Font.new(FONT_SIZE, strong, face: KILIM_MONO)
+    wide = canvas.measure("MMMMMMMMMM", mono).w
+    expect((wide - 6 * FONT_SIZE).abs < 0.1, "ten characters of Kilim Mono are #{wide} wide, expected #{6 * FONT_SIZE}")
+    ["iiiiiiiiii", "ğüşıöçĞÜŞİ", "0123456789", "{}()|;:.,_"].each do |s|
+      w = canvas.measure(s, mono).w
+      expect((w - wide).abs < 0.1, "#{s} is #{w} wide in Kilim Mono, M's are #{wide}")
+    end
+  end
   # Another face measures differently; one FreeType cannot read is Kilim Sans.
   noto = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   expect(noto != m, "Noto Sans measures as the default face does (#{noto})")

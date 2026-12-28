@@ -20,6 +20,7 @@ In a textbox and a text area:
 | Cmd + an arrow, on macOS | Left and Right go to the ends of the line, Up and Down to those of the text; Cmd+Backspace deletes to the start of the line. |
 | Double-click, third click | Select the word, and the paragraph, under the pointer; a drag from there goes on by words or paragraphs. |
 | Tab into a textbox | Selects its text, so typing replaces it. A text area keeps its caret. |
+| Tab in a text area | Goes to the next widget, unless the text area has an [`indent`](#tab-and-indentation). |
 | Ctrl/Cmd+A | Selects all. |
 | Ctrl/Cmd+C, X, V | Copy, cut and paste the selection (nothing is copied when it is empty). |
 | The middle mouse button, on Linux | Pastes what was selected last, in any program, where the pointer is. |
@@ -92,6 +93,21 @@ return false, and leave the selection, where there is nothing to find. Capital a
 letters are the same, and so are the Turkish i's; an accent counts: "cafe" does not find
 "café".
 
+### Tab and indentation
+
+Tab goes on to the next widget, as everywhere. In a text area for code or notes it can
+type instead:
+
+```iyi
+code = Kilim.text_area("Code", indent: "    ")   # or "\t"
+```
+
+Tab then puts that text in at the caret, and moves all the lines a selection goes over;
+Shift+Tab takes as many spaces, or a tab, off the start of the lines. Enter starts a line as
+far in as the one before it. Ctrl+Tab still goes to the next widget and Ctrl+Shift+Tab to the
+one before, so that nobody is stuck in the text without a mouse; tell your users, for example
+in the placeholder. `code.indent = nil` gives Tab back.
+
 ## Input methods (IME)
 
 On macOS the text being composed is drawn in the field, underlined at the
@@ -134,6 +150,22 @@ win = Kilim.window("Notes", 800, 600, root)
 A `size:` or a `font-size` of its own still wins. Only text changes: a button stays 30
 units high until a [stylesheet](styling.md) gives it another `height`.
 
+### The font of one text field
+
+A text field and a text area take a size and a typeface of their own, for code in
+[Kilim Mono](#kilim-mono):
+
+```iyi
+import github.com/tuntii/kilim/kilim/kilim_mono::{KILIM_MONO}
+
+code = Kilim.text_area("Code", size: 13, face: KILIM_MONO, indent: "    ")
+code.font = Kilim::Canvas::Font.new(16_f32, face: KILIM_MONO)   # later, to zoom
+```
+
+The placeholder is in that font, too. The other fields made of a text field (number, password,
+masked, colour) have `font =`. A one-line field stays as high as its style says; for large
+text give it a `height`.
+
 ### Typefaces
 
 Text is drawn in Kilim Sans, a typeface drawn for kilim: a soft humanist sans
@@ -158,6 +190,20 @@ on macOS such a bold measures as wide as regular. Make each face once and keep i
 file the platform cannot read is drawn in Kilim Sans. Before Windows 10 1703
 no font can be loaded from memory and text is in Segoe UI. A stylesheet cannot
 set the typeface yet.
+
+### Kilim Mono
+
+<!-- shot: mono | A text area with code in Kilim Mono, above a label in its bold -->
+
+`KILIM_MONO` is Kilim Sans's monospace sibling, for code, logs and columns: every character
+is as wide, the zero has a dot, and `l`, `1`, `I` and `|` are told apart. It has a regular
+and a bold. Only a program that imports `kilim/kilim_mono`, as above, carries it (about
+200 KB).
+
+It has the letters of the languages of Europe in Latin script, Turkish among them, of
+Azerbaijani and Vietnamese, and common punctuation, currency and number signs, but no Greek,
+no Cyrillic, no arrows and no box drawing. Those come from the system's fonts on Windows and macOS, often in another width, and are empty
+boxes on Linux.
 
 ### Characters a typeface lacks
 

@@ -1,0 +1,181 @@
+# TextArea#indent: Tab and Shift+Tab in the text, Enter that keeps a line's indentation, and
+# the ways out of the text by keyboard.
+
+module test/text_area_tab_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/theme::*
+import kilim/testing::*
+
+class Log
+  property changes : Int32 = 0
+end
+
+# An app's own kind of text area.
+class Notes < TextArea
+end
+
+def tab(ui : Ui, shift : Bool = false, ctrl : Bool = false, repeat : Bool = false) : Nil
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new(shift: shift, primary: ctrl, word: ctrl), repeat)
+end
+
+def press(ui : Ui, key : Key, primary : Bool = false) : Nil
+  ui.dispatch KeyDown.new(key, Mods.new(primary: primary))
+end
+
+# The text with [ ] around the selection, or | at the caret.
+def shown(a : TextArea) : String
+  s = a.edit.selection
+  return a.edit.join(0, a.caret) + "|" + a.edit.join(a.caret, a.edit.size) unless s
+  a.edit.join(0, s[0]) + "[" + a.edit.join(s[0], s[1]) + "]" + a.edit.join(s[1], a.edit.size)
+end
+
+def main : Int32
+  lg = Log.new
+  before = Textbox.new("")
+  a = Notes.new("", "", ->(s : String) { lg.changes += 1; nil })
+  after = Textbox.new("")
+  root = Box.new(Axis::Column, [before, a, after] of Widget)
+  ui = Ui.new(root, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 300_f32)
+  ui.frame
+
+  # Without indent Tab goes on, as everywhere.
+  a.text = "one"
+  ui.focus(a)
+  tab(ui)
+  expect after.focused, "Tab goes on"
+  expect_eq a.text, "one", "nothing typed"
+
+  # With it, it is typed, and Shift+Tab takes it from the line's start.
+  a.indent = "  "
+  ui.focus(a)
+  a.caret = 1
+  lg.changes = 0
+  tab(ui)
+  expect a.focused, "Tab stays"
+  expect_eq shown(a), "o  |ne", "typed at the caret"
+  expect_eq lg.changes, 1, "on_change"
+  a.text = "x\n   one"
+  a.caret = 6
+  tab(ui, shift: true)
+  expect_eq shown(a), "x\n o|ne", "two spaces off, the caret stays at its letter"
+  tab(ui, shift: true)
+  expect_eq shown(a), "x\no|ne", "the one that is left"
+  lg.changes = 0
+  tab(ui, shift: true)
+  expect_eq shown(a), "x\no|ne", "nothing left to take"
+  expect_eq lg.changes, 0, "no on_change without a change"
+  expect a.focused, "and it stays"
+  a.text = "    one"
+  a.caret = 1
+  tab(ui, shift: true)
+  expect_eq shown(a), "|  one", "a caret in what goes, to the line's start"
+
+  # A selection in one line is typed over; one over several moves all of them, but for an
+  # empty line and one it only ends at the start of.
+  a.text = "one two"
+  a.select(0, 3)
+  tab(ui)
+  expect_eq shown(a), "  | two", "typed over"
+  a.text = "one\n\ntwo\nsix"
+  a.select(1, 9)
+  lg.changes = 0
+  tab(ui)
+  expect_eq shown(a), "  o[ne\n\n  two\n]six", "the lines selected"
+  expect_eq lg.changes, 1, "one change"
+  tab(ui)
+  expect_eq shown(a), "    o[ne\n\n    two\n]six", "again"
+  press(ui, Key::Z, true)
+  expect_eq shown(a), "  o[ne\n\n  two\n]six", "one step back"
+  tab(ui, shift: true)
+  expect_eq shown(a), "o[ne\n\ntwo\n]six", "and off again"
+  a.select(0, 9)
+  tab(ui)
+  expect_eq shown(a), "[  one\n\n  two\n]six", "whole lines stay whole"
+  ui.frame
+  expect_eq a.lines.size, 4, "the lines on screen"
+  expect_eq a.lines[3].start, 13, "and where the last one starts"
+
+  # The caret at the selection's start stays there.
+  a.text = "one\ntwo"
+  a.caret = 7
+  ui.dispatch KeyDown.new(Key::Up, Mods.new(shift: true))
+  tab(ui)
+  expect_eq a.caret, 5, "the caret's end of the selection"
+  expect_eq shown(a), "  one[\n  two]", "the selection"
+
+  # A tab: Shift+Tab takes it, or up to four spaces.
+  a.indent = "\t"
+  a.text = "\tone\n     two"
+  a.select_all
+  tab(ui, shift: true)
+  expect_eq a.text, "one\n two", "a tab, or four spaces"
+  tab(ui)
+  expect_eq a.text, "\tone\n\t two", "tabs"
+
+  # Enter starts the next line as this one starts, up to the caret.
+  a.text = "\t one"
+  a.caret = 5
+  press(ui, Key::Enter)
+  expect_eq shown(a), "\t one\n\t |", "Enter keeps the indentation"
+  a.caret = 1
+  press(ui, Key::Enter)
+  expect_eq shown(a), "\t\n\t| one\n\t ", "what is before the caret"
+  a.indent = nil
+  a.text = "\tone"
+  a.caret = 4
+  press(ui, Key::Enter)
+  expect_eq shown(a), "\tone\n|", "not without indent"
+
+  # More than max_length: the lines stay as they are.
+  a.indent = "  "
+  a.text = "one\ntwo"
+  a.max_length = 10
+  a.select_all
+  tab(ui)
+  expect_eq a.text, "one\ntwo", "no room for all of it"
+  a.max_length = nil
+
+  # Letters of more than one character.
+  a.text = "ığ👨‍👩‍👧\nşü"
+  a.select_all
+  tab(ui)
+  expect_eq a.text, "  ığ👨‍👩‍👧\n  şü", "emoji and Turkish letters"
+  tab(ui, shift: true)
+  expect_eq a.text, "ığ👨‍👩‍👧\nşü", "and back"
+
+  # The ways out: Ctrl+Tab, and Tab where the text cannot be changed.
+  tab(ui, ctrl: true)
+  expect after.focused, "Ctrl+Tab goes on"
+  ui.focus(a)
+  tab(ui, shift: true, ctrl: true)
+  expect before.focused, "with Shift, back"
+  expect_eq a.text, "ığ👨‍👩‍👧\nşü", "the text is as it was"
+  # A Tab held down on its way through the window ends here, not in the text.
+  a.caret = a.edit.size
+  tab(ui)
+  expect a.focused, "Tab comes in"
+  tab(ui, repeat: true)
+  expect_eq a.text, "ığ👨‍👩‍👧\nşü", "the held key types nothing"
+  tab(ui)
+  expect_eq a.text, "ığ👨‍👩‍👧\nşü  ", "a new press does"
+  a.read_only = true
+  tab(ui)
+  expect after.focused, "read_only: Tab goes on"
+  a.read_only = false
+  a.indent = ""
+  ui.focus(a)
+  tab(ui)
+  expect after.focused, "an empty indent is none"
+
+  puts "text_area_tab: ok"
+  0
+end
+
+exit main

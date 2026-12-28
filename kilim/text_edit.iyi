@@ -48,8 +48,22 @@ pub class TextEdit
   # The most characters the user can bring the text to; nil: any number.
   property max : Int32? = nil
 
+  # The font its text is measured in; nil: the app's own.
+  @font : Font? = nil
+
+  pub def font=(f : Font) : Nil
+    @font = f
+  end
+
+  pub def font : Font
+    @font || Font.new
+  end
+
   # Steps kept for undo; the oldest goes first.
   pub UNDO_LIMIT = 200
+
+  # As many spaces as Shift+Tab takes for a tab.
+  TAB_SPACES = 4
 
   # Step kinds: only steps of the same kind that touch each other merge into one.
   KIND_OTHER = 0
@@ -122,6 +136,80 @@ pub class TextEdit
     else
       replace(@cursor, @cursor, add, kind)
     end
+  end
+
+  # A line break and the spaces and tabs the caret's line starts with.
+  pub def new_line : Nil
+    i = (selection || {@cursor, 0})[0]
+    from = line_start(i)
+    upto = from
+    while upto < i && blank?(upto)
+      upto += 1
+    end
+    insert("\n" + join(from, upto))
+  end
+
+  # Tab: s at the caret, or before each line where several are selected. Back: off the start
+  # of the lines, s's worth of spaces or a tab.
+  pub def tab(s : String, back : Bool) : Nil
+    from, upto = selection || {@cursor, @cursor}
+    return insert(s) unless back || selected_text.includes?("\n")
+    # A selection that ends where a line starts has none of that line.
+    upto -= 1 if upto > from && break_at?(upto - 1)
+    from = line_start(from)
+    while upto < @chars.size && !break_at?(upto)
+      upto += 1
+    end
+    add = chars_of(s)
+    most = s == "\t" ? TAB_SPACES : add.size
+    a = @anchor
+    b = @cursor
+    # Where a and b are once the lines before them have moved.
+    a_new = a
+    b_new = b
+    lines = [] of Char
+    i = from
+    while i <= upto
+      off = back ? blanks(i, most) : 0
+      on = back || i == upto || break_at?(i) ? 0 : add.size
+      a_new += on - Math.min(off, a - i) if a && a_new && a > i
+      b_new += on - Math.min(off, b - i) if b > i
+      lines.concat(add) if on > 0
+      i += off
+      while i < upto && !break_at?(i)
+        lines << @chars[i]
+        i += 1
+      end
+      lines << '\n' if i < upto
+      i += 1
+    end
+    grown = lines.size - (upto - from)
+    m = @max
+    return if grown == 0 || (m && grown > 0 && @chars.size + grown > m)
+    replace(from, upto, lines, KIND_OTHER)
+    @anchor = a_new
+    @cursor = b_new
+  end
+
+  # How many characters go from the start i of a line: a tab, or up to most spaces.
+  def blanks(i : Int32, most : Int32) : Int32
+    return 1 if i < @chars.size && @chars[i] == '\t'
+    n = 0
+    while n < most && i + n < @chars.size && @chars[i + n] == ' '
+      n += 1
+    end
+    n
+  end
+
+  def blank?(i : Int32) : Bool
+    @chars[i] == ' ' || @chars[i] == '\t'
+  end
+
+  def line_start(i : Int32) : Int32
+    while i > 0 && !break_at?(i - 1)
+      i -= 1
+    end
+    i
   end
 
   pub def backspace : Nil
@@ -487,7 +575,7 @@ pub class TextEdit
   # nil: a character is where the text before it ends. All callers here and below pass a
   # plain Canvas; for a DisplayList there would be a second copy of each.
   def letters(c : Canvas, from : Int32, upto : Int32) : Letters?
-    @rtl && rtl?(@chars, from, upto) ? c.letters(join(from, upto), Font.new) : nil
+    @rtl && rtl?(@chars, from, upto) ? c.letters(join(from, upto), font) : nil
   end
 
   # x of the place before character i of the line [from, upto), from where the line starts.
@@ -495,7 +583,7 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.x(i - from)
     end
-    c.measure(seen(from, i)).w
+    c.measure(seen(from, i), font).w
   end
 
   # What characters [a, b) of the line [from, upto) cover: {x, width} of each stretch.
@@ -503,8 +591,8 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.spans(a - from, b - from)
     end
-    x = c.measure(seen(from, a)).w
-    [{x, c.measure(seen(from, b)).w - x}]
+    x = c.measure(seen(from, a), font).w
+    [{x, c.measure(seen(from, b), font).w - x}]
   end
 
   # The character of the line [from, upto) under x, past its end the last one.
@@ -514,7 +602,7 @@ pub class TextEdit
       return u ? from + u.start : from
     end
     i = index_near(c, from, upto, x)
-    i > from && (i == upto || c.measure(seen(from, i)).w > x) ? i - 1 : i
+    i > from && (i == upto || c.measure(seen(from, i), font).w > x) ? i - 1 : i
   end
 
   # The left or the right arrow in the line [from, upto), by a word if so. Among
@@ -541,10 +629,10 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return from + l.near(x)
     end
-    i = last_fit(@chars, from, upto) { |k| c.measure(seen(from, k)).w <= x }
+    i = last_fit(@chars, from, upto) { |k| c.measure(seen(from, k), font).w <= x }
     return i if i >= upto
     k = grapheme_after(@chars, i)
-    x - c.measure(seen(from, i)).w < c.measure(seen(from, k)).w - x ? i : k
+    x - c.measure(seen(from, i), font).w < c.measure(seen(from, k), font).w - x ? i : k
   end
 
   # Those characters as they are shown and read aloud: dots in a password field.

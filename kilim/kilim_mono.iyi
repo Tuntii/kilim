@@ -1,0 +1,12 @@
+# Kilim Mono (OFL: assets/fonts/OFL.txt), Kilim Sans's monospace sibling, for code;
+# scripts/build_mono.py draws it. Only a program that imports this module carries it
+# (about 200 KB).
+
+module kilim/kilim_mono
+
+import kilim/face::{Face}
+
+pub KILIM_MONO = Face.new(
+  {{ read_file("#{__DIR__}/../assets/fonts/KilimMono-Regular.ttf") }},
+  bold: Face.new({{ read_file("#{__DIR__}/../assets/fonts/KilimMono-Bold.ttf") }})
+)

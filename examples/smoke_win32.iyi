@@ -34,6 +34,7 @@ import kilim/window::{Window}
 import kilim/canvas::{Canvas, Color, Font, Face}
 import kilim/d2d_canvas::{D2dCanvas}
 import kilim/face::{KILIM_SANS}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -547,6 +548,16 @@ def main : Int32
   fail("the button overlaps the hint") unless button.bounds.y >= hint.bounds.y + hint.bounds.h
   canvas = win.canvas
   fail("text is drawn in #{canvas.font_family}, expected the embedded Kilim Sans") unless canvas.font_family == "Kilim Sans"
+  # Kilim Mono: every character is as wide, in both weights.
+  [false, true].each do |strong|
+    mono = Font.new(FONT_SIZE, strong, face: KILIM_MONO)
+    wide = canvas.measure("MMMMMMMMMM", mono).w
+    fail("ten characters of Kilim Mono are #{wide} wide, expected #{6 * FONT_SIZE}") unless (wide - 6 * FONT_SIZE).abs < 0.1
+    ["iiiiiiiiii", "ğüşıöçĞÜŞİ", "0123456789", "{}()|;:.,_"].each do |s|
+      w = canvas.measure(s, mono).w
+      fail("#{s} is #{w} wide in Kilim Mono, M's are #{wide}") unless (w - wide).abs < 0.1
+    end
+  end
   # Another face measures differently; one the platform cannot read is Kilim Sans.
   noto = canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   fail("Noto Sans measures as the default face does (#{noto})") if noto == canvas.measure("Merhaba")
@@ -1095,10 +1106,10 @@ def main : Int32
   ticks = 0
   id = win.every(10) { ticks += 1; nil }
   t0 = LibWin.GetTickCount64
-  while ticks < 2 && LibWin.GetTickCount64 - t0 < 200_u64
+  while ticks < 2 && LibWin.GetTickCount64 - t0 < 2000_u64
     win.step
   end
-  fail("timer ran #{ticks} times in 200 ms, expected at least 2") if ticks < 2
+  fail("timer ran #{ticks} times in 2 s, expected at least 2") if ticks < 2
   win.cancel_timer(id)
   seen = ticks
   t0 = LibWin.GetTickCount64

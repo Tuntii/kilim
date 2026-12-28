@@ -277,7 +277,7 @@ class NumberFieldBody(T) < NumberField
     [@low, @high].each do |n|
       n = n // 10_000_000 if n.abs == LIMIT
       s = @decimals == 0 ? "" : ".#{"0" * @decimals}"
-      w = Math.max(w, c.measure("#{n < 0 ? "-" : ""}#{n.abs // @scale}#{s}").w)
+      w = Math.max(w, c.measure("#{n < 0 ? "-" : ""}#{n.abs // @scale}#{s}", font).w)
     end
     p = style.padding
     Size.new(Math.max(style.min_width, p.l + w.ceil + 1 + p.r + tail), style.height)
