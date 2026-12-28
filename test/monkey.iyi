@@ -534,12 +534,13 @@ pub class Monkey
   end
 
   def area(w : TextArea) : Nil
-    case @d.below(6)
+    case @d.below(7)
     when 0 then w.text = text + "\n" + text
     when 1 then w.caret = @d.below(90) - 3
     when 2 then w.select(@d.below(90) - 3, @d.below(90) - 3)
     when 3 then w.max_length = @d.one?(2) ? @d.below(20) : nil
     when 4 then w.read_only = !w.read_only
+    when 5 then @d.one?(2) ? w.find_next(text[0, 2]) : w.find_previous(text[0, 2])
     else        w.placeholder = text
     end
   end

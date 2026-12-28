@@ -1,0 +1,127 @@
+# TextArea: finding a text, on and back, around the ends, in any case of its letters.
+
+module test/text_area_find_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/theme::*
+import kilim/testing::*
+
+class Log
+  property changes : Int32 = 0
+end
+
+# An app's own kind of text area.
+class Notes < TextArea
+end
+
+# Where the selection starts, -1 without one; the caret is at its end.
+def at(a : TextArea) : Int32
+  a.selected_text.empty? ? -1 : a.caret - a.selected_text.size
+end
+
+def main : Int32
+  lg = Log.new
+  a = Notes.new("", "one two One\ntwo ONE", ->(s : String) { lg.changes += 1; nil })
+  a.caret = 0
+
+  # On and back, around the text's ends.
+  expect a.find_next("one"), "found"
+  expect_eq at(a), 0, "at the caret"
+  a.find_next("one")
+  expect_eq a.selected_text, "One", "the next one, in any case"
+  a.find_next("one")
+  expect_eq at(a), 16, "in another line"
+  a.find_next("one")
+  expect_eq at(a), 0, "after the last one the first"
+  a.find_previous("one")
+  expect_eq at(a), 16, "before the first one the last"
+  a.find_previous("one")
+  expect_eq at(a), 8, "back"
+  a.caret = 10
+  a.find_previous("one")
+  expect_eq at(a), 0, "one that the caret is in is not before it"
+  a.caret = 10
+  a.find_next("one")
+  expect_eq at(a), 16, "nor after it"
+  expect a.find_next("One\r\ntwo"), "over a line break, as text= takes it"
+  expect_eq at(a), 8, "there"
+
+  # What is not there changes nothing.
+  a.select(4, 7)
+  ["", "three", "one two one two one two"].each do |s|
+    expect !(a.find(s) || a.find_next(s) || a.find_previous(s)), "#{s.inspect} is not found"
+  end
+  expect_eq a.selected_text, "two", "the selection stays"
+  expect !TextArea.new.find("a"), "nor in an empty text"
+  expect_eq lg.changes, 0, "finding is no edit"
+
+  # While the user types what to find, the selection stays where it still fits.
+  a.text = "a tab, a table, a tablet"
+  ["t", "ta", "tab"].each do |s|
+    a.find(s)
+    expect_eq at(a), 2, "#{s}: the first one"
+  end
+  a.find("tabl")
+  expect_eq at(a), 9, "one more letter, further on"
+  a.find("tab")
+  expect_eq at(a), 9, "one less, still there"
+  a.find_next("tab")
+  expect_eq at(a), 18, "and on from there"
+  a.find_next("tablet")
+  expect_eq at(a), 18, "the only one, again"
+
+  # Other letters: one index for each, whatever its case.
+  a.text = "Çiğdem İZMİR, ılık IŞIK"
+  a.find("izmir")
+  expect_eq a.selected_text, "İZMİR", "a dotted capital"
+  a.find("ışık")
+  expect_eq a.selected_text, "IŞIK", "a dotless one"
+  a.find("çİĞDEM")
+  expect_eq a.selected_text, "Çiğdem", "and back at the start"
+
+  # Never a part of what is seen as one letter.
+  a.text = "cafe\u0301 cafe 👨\u200d👩 👩"
+  a.find("cafe")
+  expect_eq at(a), 6, "not the one with an accent"
+  a.find("👩")
+  expect_eq at(a), a.text.size - 1, "not the one in a family"
+  expect !a.find("\u0301"), "an accent alone is none"
+
+  # The whole place comes into view, also from below and over the end of a line, and shows
+  # while the focus is in the field one searches from. Ten characters a line, three lines.
+  notes = TextArea.new("", (1..9).map { |i| "aaaaaaa #{i}b" }.join("\n") + "\naaaa bbbbb cccc")
+  field = Textbox.new
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [notes, field] of Widget), rc, MemoryClipboard.new)
+  ui.resize(10 * 8 + 2 * PADDING, 3 * 16 + 2 * PADDING + CONTROL_H)
+  ui.frame
+  ui.focus(field)
+  seen = ->(what : String) {
+    s = at(notes)
+    notes.text_rects(s, notes.caret).each do |r|
+      expect r.y >= notes.bounds.y + PADDING && r.y + r.h <= notes.bounds.y + PADDING + 48, "#{what}: in view"
+    end
+    nil
+  }
+  expect notes.find("5b"), "far down"
+  seen.call("down")
+  expect ui.needs_frame?, "it is drawn"
+  expect notes.find_next("bbbb"), "at the end"
+  seen.call("the end")
+  # Its last character is the end of a full line: the caret goes to the line after it.
+  notes.find_previous("7b\n")
+  seen.call("up")
+  notes.find_previous("4b\naaaaaaa 5b\n")
+  seen.call("up, three lines")
+  expect field.focused, "the focus stays"
+
+  puts "text_area_find_test OK"
+  0
+end
+
+exit main

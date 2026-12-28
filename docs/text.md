@@ -74,6 +74,24 @@ area.caret = c
 
 `on_change` runs on every edit the user makes, with the whole text.
 
+### Finding text
+
+A text area finds a text in what it holds, selects it and scrolls it into view:
+
+```iyi
+find = Kilim.textbox("Find", on_change: ->(s : String) { notes.find(s); nil },
+  on_submit: ->(s : String) { notes.find_next(s); nil })
+win.shortcut(Key::F) { win.ui.focus(find) }                      # Ctrl/Cmd+F
+win.shortcut(Key::G) { notes.find_next(find.text) }
+win.shortcut(Key::G, shift: true) { notes.find_previous(find.text) }
+```
+
+`find_next` and `find_previous` go on from the selection, and around the text's ends.
+`find` stays at the selection while it still fits, for a search as the user types. All three
+return false, and leave the selection, where there is nothing to find. Capital and small
+letters are the same, and so are the Turkish i's; an accent counts: "cafe" does not find
+"café".
+
 ## Input methods (IME)
 
 On macOS the text being composed is drawn in the field, underlined at the
