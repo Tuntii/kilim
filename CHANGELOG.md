@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.32.0](https://github.com/Tuntii/kilim/compare/v0.31.0...v0.32.0) (2026-12-28)
+
+### Features
+
+* **win32:** what an IME composes is drawn in the field ([69a4832](https://github.com/Tuntii/kilim/commit/69a483203b5c680997b127732fc2c8e6ae9a0f0a))
+
 ## [0.31.0](https://github.com/Tuntii/kilim/compare/v0.30.0...v0.31.0) (2026-12-28)
 
 ### Features
