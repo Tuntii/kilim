@@ -66,9 +66,9 @@ def main : Int32
   tap(w, 0x6b_u64)
   tap(w, 0x73_u64)
   shows(w, "a syllable", a, "", "한")
-  # g begins the next one: the first is done.
-  tap(w, 0x67_u64)
-  shows(w, "on with the next", a, "한", "ㅎ")
+  # r cannot end this syllable, so it begins the next one: the first is done.
+  tap(w, 0x72_u64)
+  shows(w, "on with the next", a, "한", "ㄱ")
   tap(w, 0xff08_u64) # Backspace
   shows(w, "taken back", a, "한", "")
 
