@@ -4,38 +4,38 @@ kilim's goal is to be **the** GUI library for iyi: everything a desktop app
 needs, with widgets drawn by kilim itself, the same look on every platform,
 and a small declarative API in the spirit of V's `ui`.
 
-It was planned in November 2026 as **one release and about ten pull requests a
-month**, ending with **v1.0.0** in November 2027. Releases ran ahead of that
-plan, so this file keeps what is done and what is left apart.
+It was planned in November 2026 as a year of work, ending with v1.0.0 in
+November 2027. December 2026 alone brought 144 pull requests, so what is left
+is planned over **two months, week by week, with v1.0.0 on 28 February 2027**.
 
 The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
 (planned as pano), a desktop project tracker with GitHub
 sync and an MCP server, built with kilim in its own repository. What
 loser needs and kilim lacks comes first.
 
-## Where we are (v0.22, December 2026)
+## Where we are (v0.32, December 2026)
 
-Releases ran ahead of the plan: by December 2026 kilim had shipped most of
-what was planned up to July 2027. What shipped, release by release, is under
-[Done](#done); what is left is under [Still to do](#still-to-do).
+What shipped, release by release, is under [Done](#done); what is left is under
+[Still to do](#still-to-do).
 
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
   resize. Widgets: label (wrapping, font size and weight), button, checkbox,
   toggle, radio group, slider, progress bar, tabs, panel, split pane, form,
-  text field, password field, number field, colour field and multi-line text area (selection,
-  word moves, undo/redo, finding text), selectable list (hover, drag and drop between lists),
-  dropdown, image view, Markdown view, context menu, confirmation dialog, toast.
+  text field, password field, mask field, autocomplete, number field, colour field and
+  multi-line text area (selection, word moves, undo/redo, finding text), selectable list
+  (hover, drag and drop between lists), table with columns that sort, dropdown, image view,
+  Markdown view, context menu, confirmation dialog, toast.
   Any of them, or a whole form, can be disabled.
 - Screen readers read the widgets on Windows, and hear messages on macOS and Linux.
 - Stylesheets: CSS-like rules with states, variables and widget parts; gradients,
   shadows, uneven corners and borders, opacity and transitions.
-- Kilim Sans, a typeface of its own, or one the app chooses; vector paths;
+- Kilim Sans and Kilim Mono, typefaces of its own, or one the app chooses; vector paths;
   see-through windows on Windows.
 - Timers, window shortcuts, the system's file and folder dialogs, a typed inbox
   for results from background threads, windows that open hidden (`show: false`,
   `show`/`hide`), and `on_close`, which can keep a window open. An icon, a
   smallest size, and windows on top, without a frame, a taskbar button or the focus.
-  Several windows at once, which one `run` looks after.
+  Several windows at once, which one `run` looks after. A tray icon with a menu.
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain, inline IME), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
@@ -72,18 +72,19 @@ what was planned up to July 2027. What shipped, release by release, is under
   and macOS x86-64.
 - **Everything runs in CI**, on every platform, including the benchmarks; a pull
   request that makes kilim slower turns red.
-- **Performance comes before new features**, so the first two months are
-  fixes and speed.
+- **Performance comes before new features.**
+- **v1.0.0 keeps its date.** What is not ready by the feature freeze on
+  14 February moves to 1.1, in the order given under
+  [If time runs short](#if-time-runs-short).
 
 ## How releases work
 
-- **About one minor release a month** (fixes ship as patches in between), then
-  v1.0.0 in November 2027. Version numbers follow from what ships, so the plan
-  below names months and themes, not versions.
 - semantic-release runs after every merge to `master` whose CI passes (since
-  v0.6.1; before that it ran by hand once a month). Before 1.0, `feat` and
-  breaking changes make a minor release and `fix` or `perf` a patch; `docs`,
-  `ci`, `test`, `chore`, `refactor` and `bench` release nothing.
+  v0.6.1; before that it ran by hand once a month). Version numbers follow from
+  what ships, so the plan below names weeks and themes, not versions.
+- Before 1.0, `feat` and breaking changes make a minor release and `fix` or
+  `perf` a patch; `docs`, `ci`, `test`, `chore`, `refactor` and `bench` release
+  nothing.
 - Commit messages stay Conventional Commits, and pull requests are merged
   with a merge commit.
 - Each release appends its notes to `CHANGELOG.md` and bumps the version the
@@ -97,6 +98,16 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.32.0 | Dec 2026 | What an IME composes is drawn in the field on Windows, as on macOS. |
+| v0.31.0 | Dec 2026 | Autocomplete: a text field that offers matching options. |
+| v0.30.0 | Dec 2026 | A tray icon with a menu on Windows, macOS and Linux, in the window's own loop. |
+| v0.29.x | Dec 2026 | **Kilim Mono**, a monospace typeface; a size and a typeface for one text field; `indent` for Tab in a text area. |
+| v0.28.0 | Dec 2026 | A table with columns that sort; a password field; finding a text in a text area. |
+| v0.27.0 | Dec 2026 | Several windows, looked after by one `run`; `Kilim.font_size`. |
+| v0.26.0 | Dec 2026 | A mask field; a window's icon and smallest size, windows on top, and windows without a frame, a taskbar button or the focus. |
+| v0.25.x | Dec 2026 | Window size, place and full screen; typing goes to a list's row; hidden widgets; read-only fields and a longest length; more ways to select text; the system's motion, wheel and caret settings; many fixes. |
+| v0.24.0 | Dec 2026 | Tabs and form rows can be added and removed; the keyboard scrolls; shortcuts with F1 to F12, digits and Alt. |
+| v0.23.0 | Dec 2026 | A list opens a row with a double click or Enter; the wheel's event says which keys are held. |
 | v0.22.0 | Dec 2026 | Messages at the bottom of the window (`Kilim.toast`). |
 | v0.21.0 | Dec 2026 | On Windows screen readers read every widget but the Markdown view, and a text by its letters, words and lines. |
 | v0.20.x | Dec 2026 | A number field, a colour field, a form, a split pane and a Markdown view; screen readers on Windows; the dark setting on Linux; scrolling by parts of a notch and large clipboard texts on Linux; programs start without the Visual C++ package and are smaller; a graphics driver's colour filter no longer breaks the colours. |
@@ -125,97 +136,100 @@ details.
 
 ## Still to do
 
-The plan for 2027, about ten pull requests and one minor release a month,
-ending with v1.0.0 in November 2027. Only what has not shipped is listed; a
-month whose items run out early starts the next one.
+Eight weeks, about five pull requests each. Only what has not shipped is listed;
+a week whose items run out early starts the next one.
 
-### February 2027: text input complete
+### Week 1, to 10 January: text input and alignment
 
 1. feat(x11): inline IME composition (Windows and macOS have it).
 2. test: text editing on every backend, including Turkish, emoji and CJK.
 3. docs: a text-input guide.
+4. feat: cross-axis alignment (start, centre, end, stretch).
+5. feat: minimum and maximum sizes.
 
-### March 2027: rich text
+### Week 2, 11 to 17 January: layout and small widgets
 
-1. feat: styled text spans (bold, italic, colour, monospace).
-2. feat: a rich label that wraps styled spans.
-3. feat: links in rich text (click, hover cursor, keyboard).
-4. feat: selection and copy in rich text.
-5. feat: an italic Kilim Sans next to the regular and the bold.
-6. perf: cache laid-out rich text.
-7. test: rich text on every backend.
-8. example: a Markdown viewer.
-
-### April 2027: layout and theming
-
-1. feat: cross-axis alignment (start, centre, end, stretch).
-2. feat: minimum and maximum sizes.
-3. feat: a grid container.
-4. feat: a stack container (children on top of each other).
-5. feat: follow the system's light or dark setting by itself (today an app
+1. feat: a grid container.
+2. feat: a stack container (children on top of each other).
+3. feat: follow the system's light or dark setting by itself (today an app
    asks `system_dark?` and sets `on_system_dark`).
+4. feat: spinner.
+5. feat: tooltip.
 
-### May 2027: widgets
-
-1. feat: spinner.
-2. feat: tooltip.
-3. example: a widget gallery.
-
-### June 2027: lists and data
+### Week 3, 18 to 24 January: lists and data
 
 1. feat: a virtual list benchmarked at 100,000 rows (rows out of view are
    already skipped when drawing).
 2. feat: multiple selection in lists (keyboard included).
-3. feat: a table with columns.
-4. feat: resizable and sortable columns.
+3. feat: resizable columns in the table.
+4. feat: horizontal and two-axis scrolling.
 5. feat: tree view.
-6. feat: horizontal and two-axis scrolling.
-7. example: a file-browser style app.
 
-### July 2027: pickers
+### Week 4, 25 to 31 January: rich text
 
-1. feat: date picker.
+The Markdown view already has links, selection and copy; this week gives them
+to any text.
 
-### August 2027: app features
+1. feat: styled text spans (bold, italic, colour, monospace), and a rich label
+   that wraps them.
+2. feat: links, selection and copy in the rich label.
+3. feat: a drawn italic Kilim Sans next to the regular and the bold.
+4. perf: cache laid-out rich text.
+5. test: rich text on every backend.
 
-1. feat: menu bar (native on Windows and macOS), and menus inside menus.
+### Week 5, 1 to 7 February: app features
+
+1. feat: menus inside menus, then a menu bar (native on Windows and macOS).
 2. feat: toolbar and status bar.
 3. feat: dropping files onto a window.
 4. feat: an animation frame callback.
-5. feat: a custom-drawing widget (an app draws on a `Canvas` itself).
+5. feat: date picker.
 
-### September 2027: accessibility
+### Week 6, 8 to 14 February: accessibility, then the feature freeze
 
 1. feat(macos): NSAccessibility.
 2. feat(x11): AT-SPI.
 3. feat(win32): UI Automation for the Markdown view.
 4. feat: a high-contrast theme, and a keyboard-only pass over every widget.
+5. docs: the API review, as a list of the last breaking renames.
 
-### October 2027: packaging
+**14 February: feature freeze.** After it only fixes, the renames, packaging and
+docs go in.
 
-1. feat(win32): app icon and manifest in a single exe.
-2. docs: packaging on Windows.
-3. docs: `.app` bundles on macOS (arm64, x86-64, universal).
-4. docs: AppImage on Linux (x86-64, arm64).
+### Week 7, 15 to 21 February: stable API and packaging
+
+1. refactor!: the last breaking renames, and short names from a single import
+   if iyi allows it by then.
+2. chore: move to the newest iyi release (a deliberate, tested upgrade).
+3. feat(win32): app icon and manifest in a single exe.
+4. docs: packaging on Windows, `.app` bundles on macOS (arm64, x86-64,
+   universal) and AppImage on Linux (x86-64, arm64).
 5. ci: build the example apps as packages.
 
-### November 2027: v1.0.0, stable API
+### Week 8, 22 to 28 February: v1.0.0
 
-1. refactor!: API review and the last breaking renames.
-2. feat: short names from a single import, if iyi allows it by then.
-3. docs: a tutorial from an empty folder to a packaged app (the API reference
-   is generated on [kilim.tuntii.com](https://kilim.tuntii.com)).
-4. example: an examples gallery (five apps).
-5. chore: move to the newest iyi release (a deliberate, tested upgrade).
-6. ci: every platform and benchmark gate required for a release.
-7. docs: a migration guide from 0.x and the 1.0 compatibility promise.
-8. release: v1.0.0.
+1. example: an examples gallery of five apps, among them a widget gallery, a
+   Markdown viewer and a file browser.
+2. docs: the tutorial goes on to a packaged app (the API reference is generated
+   on [kilim.tuntii.com](https://kilim.tuntii.com)).
+3. docs: a migration guide from 0.x and the 1.0 compatibility promise.
+4. ci: every platform and benchmark gate required for a release, and breaking
+   changes make a major release.
+5. release: v1.0.0.
 
-## Every month
+### If time runs short
 
-- **Manual checks on real machines**, before the release: Turkish and AltGr
-  typing, a real IME, mouse wheel and natural scrolling, drag-resize, idle CPU,
-  125-150 % scaling, moving between displays.
+These move to 1.1 first, in this order: the drawn italic (the slanted one stays),
+the date picker, toolbar and status bar, AT-SPI on Linux. None of them changes
+the API that 1.0 promises to keep.
+
+## Every week
+
+- **Manual checks on real machines**: Turkish and AltGr typing, a real IME, mouse
+  wheel and natural scrolling, drag-resize, idle CPU, 125-150 % scaling, moving
+  between displays, and what the week brought.
+- **loser moves to the newest kilim**, so that a real app meets each change
+  before the API is frozen.
 - **Housekeeping**: the project board, issues, and the
   [packs.iyi.dev](https://packs.iyi.dev/github.com/tuntii/kilim) listing.
 
