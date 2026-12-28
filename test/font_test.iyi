@@ -48,6 +48,23 @@ def main : Int32
   expect_eq Face.default, other, "the app can choose another default"
   Face.default = KILIM_SANS
 
+  # Another size for every text that names none.
+  Font.default_size = 12_f32
+  expect Font.new.default? && Font.new(12_f32).default?, "the size the app chose is the default"
+  expect !Font.new(FONT_SIZE).default?, "and kilim's own is a size like others"
+  expect_eq Font.new(24_f32).scale, 2_f32, "scale is against the app's"
+  small = Label.new("abcd")
+  title = Label.new("abcd", font: big)
+  sized = Ui.new(Box.new(Axis::Column, [small, title] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  sized.resize(200_f32, 100_f32)
+  sized.frame
+  expect_eq small.style.font_size, 12_f32, "a widget's style starts from it"
+  expect_eq small.bounds.h, 16_f32, "a label is one line of the canvas's own font"
+  expect_eq title.bounds.h, 40_f32, "a text of 30 is two and a half times as high"
+  Font.default_size = 0_f32 / 0_f32
+  expect_eq Font.default_size, 0.01_f32, "no number is kept to what can be set"
+  Font.default_size = FONT_SIZE
+
   # test_file_cut_short: every table that the file lists must be in it.
   data = KILIM_SANS.data
   n = data.bytesize

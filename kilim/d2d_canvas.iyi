@@ -112,7 +112,7 @@ pub class D2dCanvas < Canvas
       hr_fatal(LibDWrite.DWriteCreateFactory(0_u32, pointerof(iid), pointerof(@dwrite)), "DWriteCreateFactory")
     end
     @font_family = face(@face, false).family
-    @format = new_format(FONT_SIZE, false, @face)
+    @format = new_format(Font.default_size, false, @face)
     @line_h = layout(" ").size.h
   end
 

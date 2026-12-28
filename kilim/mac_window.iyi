@@ -25,6 +25,7 @@ import kilim/style::{Cursor}
 import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox, SLICE_MS}
+import kilim/open_windows::{OpenWindow, WINDOWS}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
@@ -142,12 +143,13 @@ def on_should_close(v : Void*) : Bool
   true
 end
 
-# Cmd+Q in a window without a close button, which AppKit would only beep at.
+# performClose: in a window without a close button, which AppKit would only beep at.
 def on_perform_close(win : Void*) : Nil
   send(win, "close") if on_should_close(send(win, "contentView"))
 end
 
-# AppKit gives a window without a title bar no keyboard and no Cmd+Q: this one has both.
+# AppKit gives a window without a title bar neither the keyboard nor performClose:. This one
+# has both.
 def frameless_class : Void*
   c = cls("KilimFrameless")
   return c if c.address != 0
@@ -156,8 +158,6 @@ def frameless_class : Void*
   yes = imp(->(w : Void*, s : Void*) { true })
   LibMac.class_addMethod(c, sel("canBecomeKeyWindow"), yes, "B@:")
   LibMac.class_addMethod(c, sel("canBecomeMainWindow"), yes, "B@:")
-  # For the menu's Quit, its only item.
-  LibMac.class_addMethod(c, sel("validateMenuItem:"), imp(->(w : Void*, s : Void*, i : Void*) { true }), "B@:@")
   LibMac.class_addMethod(c, sel("performClose:"), imp(->(w : Void*, s : Void*, from : Void*) { on_perform_close(w); nil }), "v@:@")
   LibMac.objc_registerClassPair(c)
   c
@@ -226,8 +226,29 @@ def on_panel_end(block : Void*, response : Int64) : Nil
   send(v, "release")
 end
 
-# NSApplication with a menu whose Quit (Cmd+Q) closes the key window, so `run`
-# returns and the program ends the way the close button ends it.
+# Cmd+Q: closes every window, so `run` returns and the program ends the way the close button
+# ends it. The first whose on_close says no keeps them all, and shows what it may ask.
+def on_quit : Nil
+  open = [] of MacWindow
+  WINDOWS.each { |w| open << w if w.is_a?(MacWindow) }
+  open.each do |w|
+    next if w.may_close?
+    w.show if w.visible?
+    return
+  end
+  open.each { |w| send(w.handle, "close") }
+end
+
+# What the menu's Quit calls. Not a window: none may be key.
+def quitter : Void*
+  c = LibMac.objc_allocateClassPair(cls("NSObject"), "KilimQuitter", 0_u64)
+  mac_fatal("objc_allocateClassPair") if c.address == 0
+  LibMac.class_addMethod(c, sel("quit:"), imp(->(o : Void*, s : Void*, from : Void*) { on_quit; nil }), "v@:@")
+  LibMac.objc_registerClassPair(c)
+  send(send(c, "alloc"), "init")
+end
+
+# NSApplication with a menu that has Quit (Cmd+Q).
 def setup_app : Nil
   return if SHARED.view_class.address != 0
   app = send(cls("NSApplication"), "sharedApplication")
@@ -237,7 +258,8 @@ def setup_app : Nil
   send(bar, "addItem:", app_item)
   app_menu = send(send(cls("NSMenu"), "alloc"), "init")
   quit = msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*)).call(send(cls("NSMenuItem"), "alloc"),
-    sel("initWithTitle:action:keyEquivalent:"), nsstring("Quit"), sel("performClose:"), nsstring("q"))
+    sel("initWithTitle:action:keyEquivalent:"), nsstring("Quit"), sel("quit:"), nsstring("q"))
+  send(quit, "setTarget:", quitter)
   send(app_menu, "addItem:", quit)
   send(app_item, "setSubmenu:", app_menu)
   send(app, "setMainMenu:", bar)
@@ -330,7 +352,7 @@ def post_wake(number : Int64) : Nil
   LibMac.objc_autoreleasePoolPop(pool)
 end
 
-pub class MacWindow
+pub class MacWindow < OpenWindow
   getter ui : Ui
   # Raw NSWindow*; for AppKit calls kilim does not bind.
   getter handle : Void*
@@ -352,8 +374,6 @@ pub class MacWindow
     @canvas = CgCanvas.new
     @ui = Ui.new(root, @canvas, MacClipboard.new)
     @ui.opener = ->(url : String) { browse(url) }
-    @quit = false
-    @running = false
     @closed = false
     @pacer = Pacer.new
     @gone = Mutex.new { false }
@@ -410,6 +430,7 @@ pub class MacWindow
     observe(workspace_center, "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification", "motionChanged:")
     observe(send(cls("NSNotificationCenter"), "defaultCenter"), "NSApplicationWillTerminateNotification", "appWillTerminate:")
     relayout
+    WINDOWS.add(self)
     LibMac.objc_autoreleasePoolPop(pool)
   end
 
@@ -605,40 +626,52 @@ pub class MacWindow
     -1
   end
 
-  # Waits for and handles events until closed, then closes.
+  # Waits for and handles events until closed, then closes. Looks after every open window.
   pub def run : Nil
     # Closed before: no event would come to end the loop.
     return if @closed
     Report.notice_once
-    present
-    @running = true
-    # Another window's loop may have taken the wakes of what was sent before.
-    @more = true
-    until @quit
+    pool = LibMac.objc_autoreleasePoolPush
+    WINDOWS.enter(self)
+    LibMac.objc_autoreleasePoolPop(pool)
+    until leaving
       pool = LibMac.objc_autoreleasePoolPush
-      wait = @ui.frame_wait(@pacer.wait_ms(clock_ms, @ui.blinks?))
-      wait = 0 if @more
+      wait = WINDOWS.rest(clock_ms)
       date = wait < 0 ? send(cls("NSDate"), "distantFuture") : msg(Proc(Void*, Void*, Float64, Void*)).call(cls("NSDate"), sel("dateWithTimeIntervalSinceNow:"), wait / 1000.0)
       e = next_event(date)
-      idle = e.address == 0
-      handle_event(e) unless idle
-      now = clock_ms
-      @ui.blink if @pacer.blink?(now, @ui.blinks?, idle)
-      @pacer.timers.fire(now)
+      handle_event(e) unless e.address == 0
+      WINDOWS.beat(clock_ms)
       drain
-      deliver
-      present
+      WINDOWS.deliver
+      WINDOWS.refresh
       LibMac.objc_autoreleasePoolPop(pool)
     end
-    # What was sent until here is still handed over.
-    @gone.update { |_g| true }
     pool = LibMac.objc_autoreleasePoolPush
-    deliver
+    WINDOWS.exit(self)
     LibMac.objc_autoreleasePoolPop(pool)
-    @running = false
-    close
     # The window is gone: what kilim noted while it ran goes out now (docs/telemetry.md).
     Report.send_pending
+  end
+
+  pub def rest(now : Int64) : Int32
+    @more ? 0 : @ui.frame_wait(@pacer.wait_ms(now, @ui.blinks?))
+  end
+
+  pub def beat(now : Int64) : Nil
+    @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
+    @pacer.timers.fire(now)
+  end
+
+  pub def refresh : Nil
+    present
+  end
+
+  pub def finish : Nil
+    return if @closed
+    # What was sent until here is still handed over.
+    @gone.update { |_g| true }
+    deliver
+    shut
   end
 
   # Drains the queue without waiting and draws a frame if needed.
@@ -677,9 +710,9 @@ pub class MacWindow
   # Hands values sent since the last pass to their handlers; while `run` runs, a slice of them.
   # After any handler the loop looks once more before it waits: an alert takes the wakes that
   # come while it is open.
-  def deliver : Nil
+  pub def deliver : Nil
     @more = false
-    @inboxes.each { |d| @more = true if d.call(@running && !@quit) }
+    @inboxes.each { |d| @more = true if d.call(WINDOWS.looping? && !leaving) }
     if paths = @picked
       @picked = nil
       file_dialog_done(paths)
@@ -755,7 +788,7 @@ pub class MacWindow
     @on_end = fn
   end
 
-  def ending : Nil
+  pub def ending : Nil
     if f = @on_end
       f.call
     end
@@ -769,11 +802,14 @@ pub class MacWindow
   # Closes the window. From a handler it ends `run`, which closes the window on its way out.
   pub def close : Nil
     return if @closed
-    if @running
-      @quit = true
-      return
-    end
+    WINDOWS.looping? ? leave : shut
+  end
+
+  def shut : Nil
+    return if @closed
     @closed = true
+    leave
+    WINDOWS.delete(self)
     # Before the window goes: from here sends are dropped, and none is mid-wake.
     @gone.update { |_g| true }
     # Callbacks from here on find no window behind the view.
@@ -795,7 +831,7 @@ pub class MacWindow
 
   # windowWillClose: the close button, Cmd+Q, or performClose:.
   def closing : Nil
-    @quit = true
+    leave
   end
 
   # From drawRect: copies the last frame to the screen.
@@ -867,16 +903,17 @@ pub class MacWindow
     @ui.resize(b.size.w.to_f32, b.size.h.to_f32)
   end
 
-  # Handles the events that wait. While `run` runs, for SLICE_MS: a stream of them must not
-  # keep the loop from the rest of its pass.
+  # Handles the events that wait, of every window. In a loop, for SLICE_MS: a stream of them
+  # must not keep it from the rest of its pass.
   def drain : Nil
     past = send(cls("NSDate"), "distantPast")
     stop = clock_ms + SLICE_MS
-    while !@quit
+    looping = WINDOWS.looping?
+    until leaving || (looping && WINDOWS.left)
       e = next_event(past)
       break if e.address == 0
       handle_event(e)
-      break if @running && clock_ms >= stop
+      break if looping && clock_ms >= stop
     end
   end
 
@@ -1098,8 +1135,6 @@ pub class MacWindow
   @number : Int64
   @on_close : (-> Bool)? = nil
   @dark_watch : DarkWatch? = nil
-  @quit : Bool
-  @running : Bool
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

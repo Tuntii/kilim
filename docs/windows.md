@@ -9,7 +9,7 @@ win.run
 
 `Kilim.window(title, width, height, root)` opens a window around the root
 widget; `run` waits for and handles events until the window is closed, then
-closes it. Everything happens on this one UI thread: event handlers, timers
+closes it. Everything happens on the one UI thread: event handlers, timers
 and inbox handlers all run there and may change any widget. kilim redraws only
 when something changed, so an idle window uses no CPU.
 
@@ -20,6 +20,29 @@ A Linux desktop tells apps apart by a name that their windows carry (`WM_CLASS`)
 finds an app's `.desktop` file, with its icon, by it. It is the program's file name: a
 program `notes` goes with `notes.desktop`. For another one, say
 `Kilim.window("Notes", 800, 600, root, app_id: "org.example.notes")`.
+
+## Several windows
+
+```iyi
+win = Kilim.window("Notes", 760, 480, root)
+settings = Kilim.window("Settings", 360, 300, form)
+win.run        # both work; returns once win has closed
+```
+
+`run` looks after every window that is open, and a window may be opened at any time, from a
+button's handler too. Closing `settings` closes only that one; `run` returns when the window it
+was called on closes, whatever else is open. For windows that are equals, call it on each:
+`win.run`, then `settings.run`, which goes on with what is left, or returns at once if that
+window has closed already.
+
+A handler may change the widgets of any window. Focus, shortcuts, palette, stylesheet, timers,
+inboxes and dialogs belong to one window: a `Kilim.confirm` in one leaves the others usable.
+
+`close` in a handler closes the window once the handler and the others of that moment have run.
+To keep a settings window for the next time, hide it:
+`settings.on_close { settings.hide; false }`. The app ends with `win` all the same.
+
+On macOS, Cmd+Q closes every window; if the `on_close` of one says no, all of them stay.
 
 ## Icon, title and kind of window
 
@@ -78,7 +101,8 @@ for `win.close`, when the user signs out, or for Quit in the macOS Dock. For tho
 win.on_end { save_draft }
 ```
 
-On Linux it runs for SIGTERM, which a session sends as it ends.
+On Linux it runs for SIGTERM, which a session sends as it ends. With several windows, each
+one's block runs.
 
 To hide the window instead of closing it: `win.on_close { win.hide; false }`.
 

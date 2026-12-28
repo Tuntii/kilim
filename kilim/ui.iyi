@@ -846,13 +846,14 @@ pub class Ui < Context
     return if @preedit.empty?
     r = caret_rect
     return unless r
-    w = c.measure(@preedit).w
+    s = secret? ? "•" * @preedit.size : @preedit
+    w = c.measure(s).w
     h = c.line_height
     x = r.x
     x = @w - w if x + w > @w
     x = 0_f32 if x < 0
     c.fill_rect(Rect.new(x, r.y, w, h), c.palette.popup_bg)
-    c.text(x, r.y, @preedit, c.palette.fg)
+    c.text(x, r.y, s, c.palette.fg)
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 
@@ -906,6 +907,11 @@ pub class Ui < Context
       return f.wants_text_input?
     end
     false
+  end
+
+  # Has a field the focus whose text is hidden?
+  pub def secret? : Bool
+    (f = @focused) ? f.secret? : false
   end
 
   # Does the key dispatched last type its text? The window asks before it sends it. A key

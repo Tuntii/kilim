@@ -74,6 +74,24 @@ area.caret = c
 
 `on_change` runs on every edit the user makes, with the whole text.
 
+### Finding text
+
+A text area finds a text in what it holds, selects it and scrolls it into view:
+
+```iyi
+find = Kilim.textbox("Find", on_change: ->(s : String) { notes.find(s); nil },
+  on_submit: ->(s : String) { notes.find_next(s); nil })
+win.shortcut(Key::F) { win.ui.focus(find) }                      # Ctrl/Cmd+F
+win.shortcut(Key::G) { notes.find_next(find.text) }
+win.shortcut(Key::G, shift: true) { notes.find_previous(find.text) }
+```
+
+`find_next` and `find_previous` go on from the selection, and around the text's ends.
+`find` stays at the selection while it still fits, for a search as the user types. All three
+return false, and leave the selection, where there is nothing to find. Capital and small
+letters are the same, and so are the Turkish i's; an accent counts: "cafe" does not find
+"café".
+
 ## Input methods (IME)
 
 On macOS the text being composed is drawn in the field, underlined at the
@@ -89,8 +107,7 @@ letter works with it on.
 ## Fonts
 
 `Font.new(size, bold)` (in `kilim/canvas`) is a size in logical units and
-regular or bold. The default size is `FONT_SIZE` (15). A label takes its font
-from the builder or later:
+regular or bold. A label takes its font from the builder or later:
 
 ```iyi
 title = Kilim.label("Settings", size: 22, bold: true)
@@ -102,6 +119,20 @@ A widget of your own draws and measures in a font with
 without a font they use the default one. Where the letters of a line are drawn,
 right-to-left ones too, `c.letters(s, font)` says: `x(i)` of the place before character
 `i`, `near(x)` for a click and `spans(from, upto)` for a selection.
+
+### The size of all text
+
+Text that names no size is 15 units high. `Kilim.font_size =`, before the window opens,
+changes that for the whole app, text fields, lists and tabs included, which a stylesheet's
+`font-size` does not reach:
+
+```iyi
+Kilim.font_size = 12
+win = Kilim.window("Notes", 800, 600, root)
+```
+
+A `size:` or a `font-size` of its own still wins. Only text changes: a button stays 30
+units high until a [stylesheet](styling.md) gives it another `height`.
 
 ### Typefaces
 

@@ -10,6 +10,7 @@ import kilim/markdown_view::{MarkdownView}
 import kilim/number_field::{NumberField}
 import kilim/color_field::{ColorField}
 import kilim/split_pane::{SplitPane}
+import kilim/table::{Table, Column}
 import kilim/styler::{Styler}
 import kilim/default_sheet::{default_sheet}
 import kilim/testing::*
@@ -23,6 +24,7 @@ def main : Int32
   expect_eq rules("markdown"), 0, "no Markdown view yet"
   expect_eq rules("split-divider"), 0, "no split pane yet"
   expect_eq rules("color-picker"), 0, "no colour field yet"
+  expect_eq rules("table-rows"), 0, "no table yet"
 
   # test_a_styler_older_than_the_widget
   st = Styler.new(default_sheet)
@@ -44,11 +46,13 @@ def main : Int32
   f = NumberField.new(1.0)
   c = ColorField.new(Color.new(229_u8, 72_u8, 77_u8))
   s = SplitPane.new(Label.new("a"), Label.new("b"), 100_f32)
+  t = Table.new([Column.new("a")])
   f.disabled = true
-  st.resolve(Box.new(Axis::Column, [f, c, s] of Widget))
+  st.resolve(Box.new(Axis::Column, [f, c, s, t] of Widget))
   expect_eq f.part_style("arrow").width, 22_f32, "the number field's arrow"
   expect_eq c.part_style("swatch").width, 18_f32, "the colour field's swatch"
   expect_eq s.divider.part_style("grip").height, 24_f32, "the split pane's grip"
+  expect_eq t.body.style.padding.l, 8_f32, "the table's rows"
   expect_eq f.style.min_width, 80_f32, "a rule it shares with others"
 
   puts "default_sheet_test: ok"

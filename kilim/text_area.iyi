@@ -104,6 +104,29 @@ pub class TextArea < Widget
     horizontal
   end
 
+  # Selects the next place of s, in any case of its letters, and scrolls it into view; after
+  # the last one comes the first. False if there is none: the selection stays. Not a user
+  # edit. `find` stays at a selection that begins with s, for a search while s is typed.
+  # `forall T` here and below, as not every app searches: see kilim/aloud.
+  pub def find(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {caret, 0})[0], false))
+  end
+
+  pub def find_next(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {0, caret})[1], false))
+  end
+
+  pub def find_previous(s : String) : Bool forall T
+    found(@edit.find(lf(s), (@edit.selection || {caret, 0})[0], true))
+  end
+
+  def found(at : Tuple(Int32, Int32)?) : Bool forall T
+    return false unless at
+    self.select(at[0], at[1])
+    reveal(line_of(at[0]))
+    true
+  end
+
   # What the user's own keys do, for an Edit menu: `field.paste(win.ui)`.
   pub def cut(ui : Context) : Nil
     handle(KeyDown.new(Key::X, Mods.new(primary: true)), ui)
@@ -637,13 +660,17 @@ pub class TextArea < Widget
     end
   end
 
-  # Scrolls the least amount that shows the caret's whole line.
+  # Scrolls the least amount that shows the caret's whole line; below, line k.
   def reveal_caret : Nil
     unless @canvas
       @caret_set = true
       return
     end
-    top = caret_line * @lh
+    reveal(caret_line)
+  end
+
+  def reveal(k : Int32) : Nil
+    top = k * @lh
     @offset = top + @lh - view_h if top + @lh - @offset > view_h
     @offset = top if top < @offset
     clamp
