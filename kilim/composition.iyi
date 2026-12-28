@@ -1,0 +1,28 @@
+# What an X input method is composing. It tells of each change as a piece to put in place of
+# another (XIM's preedit draw callback); kilim's Ui wants the whole text.
+
+module kilim/composition
+
+pub class Composition
+  getter text : String = ""
+  # Something changed since the window last looked.
+  property changed : Bool = false
+
+  # length characters from first on become s. The input method's numbers are not trusted.
+  pub def draw(first : Int32, length : Int32, s : String) : Nil
+    chars = @text.chars
+    from = first.clamp(0, chars.size)
+    upto = from + length.clamp(0, chars.size - from)
+    put(chars[0, from].join + s + chars[upto, chars.size - upto].join)
+  end
+
+  pub def clear : Nil
+    put("")
+  end
+
+  def put(s : String) : Nil
+    return if s == @text
+    @text = s
+    @changed = true
+  end
+end

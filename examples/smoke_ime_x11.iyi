@@ -1,0 +1,95 @@
+# Hands-off check of inline composition on Linux with a real input method: ibus and its
+# Korean engine, which scripts/smoke_ime_linux.sh starts. On the Korean keyboard g, k and s
+# make 한. Exits 0, or 1 with the reason.
+
+@[Unsafe("sends key events through raw Xlib pointers")]
+module examples/smoke_ime_x11
+
+import std/time::{Time}
+import kilim/x11::*
+import kilim/testing::{expect}
+import kilim/box::*
+import kilim/textbox::{Textbox}
+import kilim/widget::{Widget}
+import kilim/x11_window::{X11Window}
+import examples/smoke_files::{wait_for}
+
+# A press and release of the key that types keysym `sym` (XKeyEvent: window w4, (state,
+# keycode) w10, same_screen w11).
+def tap(w : X11Window, sym : UInt64) : Nil
+  kc = LibX11.XKeysymToKeycode(w.handle, sym).to_u64
+  send(w, 2_u64, 1_i64, kc << 32)
+  send(w, 3_u64, 2_i64, kc << 32)
+end
+
+# A left click at x, y in pixels (XButtonEvent: (x, y) w8, (state, button) w10).
+def click(w : X11Window, x : Int32, y : Int32) : Nil
+  at = (y.to_u64 << 32) | x.to_u64
+  send(w, 4_u64, 4_i64, 1_u64 << 32, at)
+  send(w, 5_u64, 8_i64, (1_u64 << 32) | 0x100_u64, at)
+end
+
+def send(win : X11Window, type : UInt64, mask : Int64, detail : UInt64, at : UInt64 = 0_u64) : Nil
+  ev = uninitialized LibX11::XEvent
+  w = pointerof(ev).as(UInt64*)
+  24.times { |i| w[i] = 0_u64 }
+  w[0] = type
+  w[3] = win.handle.address
+  w[4] = win.window
+  w[5] = win.window
+  w[8] = at
+  w[10] = detail
+  w[11] = 1_u64
+  LibX11.XSendEvent(win.handle, win.window, 1, mask, pointerof(ev))
+end
+
+# Steps the window, 5 s at most, until the field's text and what is composed are these.
+def shows(w : X11Window, what : String, field : Textbox, text : String, composed : String) : Nil
+  t0 = Time.monotonic_nanoseconds
+  until field.text == text && w.ui.preedit == composed
+    expect(Time.monotonic_nanoseconds - t0 < 5_000_000_000_u64, "#{what}: the text is #{field.text.inspect} with #{w.ui.preedit.inspect} composed, not #{text.inspect} with #{composed.inspect}")
+    w.step
+    LibX11.usleep(1000_u32)
+  end
+end
+
+def main : Int32
+  a = Textbox.new("", "")
+  b = Textbox.new("", "")
+  w = X11Window.new("smoke ime", 300, 120, Box.new(Axis::Column, [a, b] of Widget))
+  w.ui.focus(a)
+  w.step
+  han = ->{ [0x67_u64, 0x6b_u64, 0x73_u64].each { |k| tap(w, k) }; nil }
+
+  tap(w, 0x67_u64)
+  shows(w, "one letter", a, "", "ㅎ")
+  tap(w, 0x6b_u64)
+  tap(w, 0x73_u64)
+  shows(w, "a syllable", a, "", "한")
+  # g begins the next one: the first is done.
+  tap(w, 0x67_u64)
+  shows(w, "on with the next", a, "한", "ㅎ")
+  tap(w, 0xff08_u64) # Backspace
+  shows(w, "taken back", a, "한", "")
+
+  han.call
+  shows(w, "before the click", a, "한", "한")
+  r = b.bounds
+  click(w, (r.x + r.w / 2).to_i32, (r.y + r.h / 2).to_i32)
+  shows(w, "a click commits it where it was", a, "한한", "")
+  wait_for(w, "the click focuses the other field") { w.ui.focused == b }
+
+  han.call
+  shows(w, "in the other field", b, "", "한")
+  w.ui.focus(a)
+  shows(w, "the focus moved", a, "한한", "")
+  # What the input method held would come now, if it did.
+  30.times { w.step; LibX11.usleep(10_000_u32) }
+  shows(w, "nothing half-written is typed", a, "한한", "")
+  shows(w, "nor there", b, "", "")
+  tap(w, 0x67_u64)
+  shows(w, "and it goes on", a, "한한", "ㅎ")
+  w.close
+  puts "ime OK: composed, committed, taken back, clicked away and dropped"
+  0
+end

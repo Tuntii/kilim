@@ -141,11 +141,10 @@ a week whose items run out early starts the next one.
 
 ### Week 1, to 10 January: text input and alignment
 
-1. feat(x11): inline IME composition (Windows and macOS have it).
-2. test: text editing on every backend, including Turkish, emoji and CJK.
-3. docs: a text-input guide.
-4. feat: cross-axis alignment (start, centre, end, stretch).
-5. feat: minimum and maximum sizes.
+1. test: text editing on every backend, including Turkish, emoji and CJK.
+2. docs: a text-input guide.
+3. feat: cross-axis alignment (start, centre, end, stretch).
+4. feat: minimum and maximum sizes.
 
 ### Week 2, 11 to 17 January: layout and small widgets
 

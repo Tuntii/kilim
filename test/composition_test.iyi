@@ -1,0 +1,33 @@
+# Composition: the pieces an X input method sends become the whole composed text.
+
+module test/composition_test
+
+import kilim/composition::{Composition}
+import kilim/testing::*
+
+def main : Int32
+  c = Composition.new
+  c.draw(0, 0, "にほ")
+  expect_eq c.text, "にほ", "the first piece"
+  expect c.changed, "a change is told"
+  c.changed = false
+  c.draw(0, 2, "にほ")
+  expect !c.changed, "the same text is no change"
+
+  c.draw(2, 0, "ん")
+  expect_eq c.text, "にほん", "one more at the end"
+  c.draw(0, 2, "日本")
+  expect_eq c.text, "日本ん", "characters are replaced, not bytes"
+  c.draw(1, 1, "")
+  expect_eq c.text, "日ん", "one taken out"
+
+  c.draw(-5, 99, "a")
+  expect_eq c.text, "a", "a range past both ends takes it all"
+  c.draw(7, -1, "b")
+  expect_eq c.text, "ab", "one that begins past the end adds to it"
+
+  c.changed = false
+  c.clear
+  expect c.changed && c.text.empty?, "cleared"
+  0
+end

@@ -4,12 +4,14 @@
 @[Unsafe("drives an X11 window and its event loop through Xlib")]
 module kilim/x11_window
 
+import std/box::{Box}
 import std/float
 import std/math::{Math}
 import std/time::{Time}
 import kilim/x11::*
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
 import kilim/x11_scroll::{X11Scroll}
+import kilim/composition::{Composition}
 import kilim/css::{Stylesheet}
 import kilim/canvas::{Palette, Color}
 import kilim/image::{Image}
@@ -161,6 +163,23 @@ def ended : Nil
   WINDOWS.each { |w| w.ending; w.close }
 end
 
+# The input method composes something else: a piece of UTF-8 for a range of characters, or no
+# text where the range goes. Only a new look of the same text has no characters.
+def composed(c : Composition, d : LibX11::XIMPreeditDraw*) : Nil
+  t = d.value.text
+  s = ""
+  if t.address != 0
+    return if t.value.is_wchar != 0 || t.value.text.address == 0
+    p = t.value.text
+    n = 0
+    while p[n] != 0_u8
+      n += 1
+    end
+    s = String.new(n) { |b| b.copy_from(p, n) }
+  end
+  c.draw(d.value.first, d.value.length, s)
+end
+
 pub class X11Window < OpenWindow
   getter ui : Ui
   # Raw Display*; for Xlib calls kilim does not bind.
@@ -210,6 +229,8 @@ pub class X11Window < OpenWindow
     # float parsing process-wide.
     LibX11.setlocale(0, "".to_unsafe)
     @utf8_locale = utf8_codeset?
+    @composition = Composition.new
+    @composing_box = Box.box(@composition)
     open_input_method
     del = @wm_delete
     LibX11.XSetWMProtocols(@dpy, @window, pointerof(del), 1)
@@ -842,6 +863,7 @@ pub class X11Window < OpenWindow
     # After prepare: its re-hit of a resting pointer (a modal, moved content) changes the cursor too.
     sync_cursor
     sync_text_input
+    sync_spot
     return unless r
     @ui.paint_damage
     LibX11.cairo_surface_flush(@surface)
@@ -889,19 +911,102 @@ pub class X11Window < OpenWindow
       ended.client_data = pointerof(@im_ended).as(Void*)
       ended.callback = ->(_im : Void*, flag : Void*, _data : Void*) { flag.as(Bool*).value = true; nil }
       LibX11.XSetIMValues(@xim, "destroyCallback".to_unsafe, pointerof(ended), null)
-      # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
-      @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, null)
-      if @xic.address != 0
-        # The events the input method needs to see on top of kilim's own (it filters them).
-        LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null)
-        # A new one gets keys too, until it is told: see sync_text_input.
-        LibX11.XUnsetICFocus(@xic)
-      end
+      open_context
+      # The events the input method needs to see on top of kilim's own (it filters them).
+      LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null) if @xic.address != 0
     end
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
   end
 
+  # One that tells what it composes, for Ui to draw, else one that shows it in a window of its
+  # own. Xlib gives the composed text in the locale's codeset, so only UTF-8 will do.
+  def open_context : Nil
+    null = Pointer(Void).new(0_u64)
+    @text_input = false
+    @spot = {-1_i16, -1_i16}
+    @xic = @utf8_locale ? composing_context : null
+    @composes = @xic.address != 0
+    # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+    @xic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, null.as(UInt8*), null, null) unless @composes
+    # A new one gets keys too, until it is told: see sync_text_input.
+    LibX11.XUnsetICFocus(@xic) if @xic.address != 0
+  end
+
+  # Null where the input method has no such style. The callbacks are no closures: they get the
+  # address of @composition. The list points at them, here on the stack; XCreateIC copies them.
+  def composing_context : Void*
+    null = Pointer(Void).new(0_u64)
+    start = LibX11::XIMStartCallback.new
+    start.client_data = @composing_box
+    # -1: as long as it likes.
+    start.callback = ->(_ic : Void*, _data : Void*, _call : Void*) { -1 }
+    done = LibX11::XIMCallback.new
+    done.client_data = @composing_box
+    done.callback = ->(_ic : Void*, data : Void*, _call : Void*) { Box(Composition).unbox(data).clear; nil }
+    draw = LibX11::XIMCallback.new
+    draw.client_data = @composing_box
+    draw.callback = ->(_ic : Void*, data : Void*, call : Void*) { composed(Box(Composition).unbox(data), call.as(LibX11::XIMPreeditDraw*)); nil }
+    # Ui draws no caret inside the composed text, but Xlib wants all four.
+    caret = LibX11::XIMCallback.new
+    caret.client_data = @composing_box
+    caret.callback = ->(_ic : Void*, _data : Void*, _call : Void*) { nil }
+    list = LibX11.XVaCreateNestedList(0, "preeditStartCallback".to_unsafe, pointerof(start).as(Void*), "preeditDoneCallback".to_unsafe, pointerof(done).as(Void*),
+      "preeditDrawCallback".to_unsafe, pointerof(draw).as(Void*), "preeditCaretCallback".to_unsafe, pointerof(caret).as(Void*), null)
+    # XIMPreeditCallbacks (0x02) | XIMStatusNothing (0x400).
+    ic = LibX11.XCreateIC(@xim, "inputStyle".to_unsafe, 0x402_u64, "clientWindow".to_unsafe, @window, "preeditAttributes".to_unsafe, list, null)
+    LibX11.XFree(list)
+    ic
+  end
+
+  # Shows what the input method composes. Where Ui has dropped it (the focus moved), so does
+  # the input method.
+  def sync_composition : Nil
+    c = @composition
+    if c.changed
+      c.changed = false
+      @pacer.restart_blink(clock_ms)
+      @ui.preedit = c.text
+    elsif !c.text.empty? && @ui.preedit != c.text
+      drop_composition
+    end
+  end
+
+  # With a new context, not XmbResetIC: a reset makes some input methods (ibus-hangul) commit
+  # what they hold, which would then be typed where the focus is now.
+  def drop_composition : Nil
+    @composition.clear
+    @composition.changed = false
+    @ui.preedit = ""
+    return if @im_ended || @xic.address == 0
+    LibX11.XDestroyIC(@xic)
+    open_context
+  end
+
+  # What is composed goes into its text before a press can move the focus, as on Windows.
+  def finish_composition : Nil
+    sync_composition
+    s = @composition.text
+    return if s.empty?
+    drop_composition
+    @ui.dispatch TextInput.new(s) if @ui.types?
+  end
+
+  # Where the input method opens its list of candidates: below the caret, in pixels.
+  def sync_spot : Nil
+    return unless @composes && @text_input && (r = @ui.caret_rect)
+    d = @canvas.density
+    at = {(r.x * d).clamp(0_f32, 32767_f32).to_i16, ((r.y + r.h) * d).clamp(0_f32, 32767_f32).to_i16}
+    return if at == @spot
+    @spot = at
+    null = Pointer(Void).new(0_u64)
+    none = null.as(UInt8*)
+    list = LibX11.XVaCreateNestedList(0, "spotLocation".to_unsafe, pointerof(at).as(Void*), none, null, none, null, none, null, null)
+    LibX11.XSetICValues(@xic, "preeditAttributes".to_unsafe, list, null)
+    LibX11.XFree(list)
+  end
+
   def close_input_method : Nil
+    @composition.clear
     # Xlib has closed one that has ended, and freed it with its context.
     unless @im_ended
       LibX11.XDestroyIC(@xic) if @xic.address != 0
@@ -916,6 +1021,7 @@ pub class X11Window < OpenWindow
   # The input method has the focus only while a text field in this window has it: keys typed
   # elsewhere (shortcuts, Space on a button) are not composed.
   def sync_text_input : Nil
+    sync_composition
     want = @ui.active && @ui.wants_text_input?
     return if want == @text_input || @xic.address == 0
     @text_input = want
@@ -953,6 +1059,7 @@ pub class X11Window < OpenWindow
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
     taken = LibX11.XFilterEvent(ev, 0_u64) != 0
     open_input_method if @im_ended
+    sync_composition
     return if taken
     case t
     when FOCUS_IN
@@ -978,6 +1085,8 @@ pub class X11Window < OpenWindow
         @ui.dispatch Wheel.new(x, y, btn == 4_u64 ? 1_f32 : -1_f32, mods_of(w[10] & 0xFFFF_FFFF_u64)) if t == BUTTON_PRESS && !(s && s.told?(w[7]))
       elsif mb = mouse_button(btn)
         if t == BUTTON_PRESS
+          finish_composition
+          return if leaving
           @ui.dispatch MouseDown.new(x, y, mb, count_click(btn, w[7], lo32(w[8]), hi32(w[8])), mods_of(w[10] & 0xFFFF_FFFF_u64))
         else
           @ui.dispatch MouseUp.new(x, y, mb)
@@ -1315,6 +1424,13 @@ pub class X11Window < OpenWindow
   @im_ended : Bool = false
   # The input method has the focus.
   @text_input : Bool = false
+  # It tells what it composes, instead of showing it itself.
+  @composes : Bool = false
+  @composition : Composition
+  # Holds @composition for Xlib's callbacks.
+  @composing_box : Void*
+  # Where it was last told the caret is, as an XPoint.
+  @spot : {Int16, Int16} = {-1_i16, -1_i16}
   # XLookupString's text is UTF-8 (the fallback without an input method).
   @utf8_locale : Bool
   # Which keycodes are down (pressed, not yet released), for KeyDown#repeat.

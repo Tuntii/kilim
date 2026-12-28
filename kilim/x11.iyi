@@ -106,12 +106,17 @@ lib ::LibX11
   fun unsetenv(name : UInt8*) : Int32
 
   # Input method (XIM/XIC) for committed text + keysyms. XCreateIC is variadic in C; this
-  # fixed 6-arg prototype matches exactly XCreateIC(im, XNInputStyle, style, XNClientWindow,
-  # win, NULL): on the SysV AMD64 ABI all six args are integer-class (passed in registers
-  # rdi..r9) and the callee's varargs prologue saves them regardless, so no vararg marker.
+  # fixed prototype matches XCreateIC(im, XNInputStyle, style, XNClientWindow, win,
+  # XNPreeditAttributes, list, NULL), or without the list where a3 is null, which ends it.
+  # On Linux's ABIs (SysV AMD64, AAPCS64) integers and pointers go to a variadic function as
+  # to any other, in registers and then on the stack, so no vararg marker.
   fun XSetLocaleModifiers(modifiers : UInt8*) : UInt8*
   fun XOpenIM(dpy : Void*, db : Void*, res_name : UInt8*, res_class : UInt8*) : Void*
-  fun XCreateIC(im : Void*, a1 : UInt8*, v1 : UInt64, a2 : UInt8*, v2 : UInt64, term : Void*) : Void*
+  fun XCreateIC(im : Void*, a1 : UInt8*, v1 : UInt64, a2 : UInt8*, v2 : UInt64, a3 : UInt8*, v3 : Void*, term : Void*) : Void*
+  # Up to four names and values; a null name ends them. XFree frees the list.
+  fun XVaCreateNestedList(dummy : Int32, a1 : UInt8*, v1 : Void*, a2 : UInt8*, v2 : Void*, a3 : UInt8*, v3 : Void*, a4 : UInt8*, v4 : Void*, term : Void*) : Void*
+  # Exactly XSetICValues(ic, XNPreeditAttributes, list, NULL).
+  fun XSetICValues(ic : Void*, a1 : UInt8*, v1 : Void*, term : Void*) : UInt8*
   fun XSetICFocus(ic : Void*) : Void
   fun XUnsetICFocus(ic : Void*) : Void
   # Variadic in C like XCreateIC: exactly XGetICValues(ic, XNFilterEvents, &mask, NULL).
@@ -119,6 +124,23 @@ lib ::LibX11
   struct XIMCallback
     client_data : Void*
     callback : (Void*, Void*, Void*) -> Void
+  end
+  # The preedit start callback answers how long the text may get.
+  struct XIMStartCallback
+    client_data : Void*
+    callback : (Void*, Void*, Void*) -> Int32
+  end
+  struct XIMText
+    length : UInt16
+    feedback : UInt64*
+    is_wchar : Int32
+    text : UInt8*
+  end
+  struct XIMPreeditDraw
+    caret : Int32
+    first : Int32
+    length : Int32
+    text : XIMText*
   end
   # Variadic too: exactly XSetIMValues(im, XNDestroyCallback, &callback, NULL).
   fun XSetIMValues(im : Void*, a1 : UInt8*, v1 : XIMCallback*, term : Void*) : UInt8*
