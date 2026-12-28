@@ -28,6 +28,7 @@ import kilim/number_field::{NumberField}
 import kilim/color_field::{ColorField}
 import kilim/mask_field::{MaskField}
 import kilim/password_field::{PasswordField}
+import kilim/autocomplete::{Autocomplete}
 import kilim/slider::{Slider}
 import kilim/progress_bar::{ProgressBar}
 import kilim/toggle::{Toggle}
@@ -364,7 +365,7 @@ pub class Monkey
   end
 
   def leaf : Widget
-    case @d.below(18)
+    case @d.below(19)
     when 0  then Button.new(text, -> { mess }).as(Widget)
     when 1  then Checkbox.new(text, @d.one?(2), ->(v : Bool) { mess }).as(Widget)
     when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
@@ -388,6 +389,7 @@ pub class Monkey
       t = Table.new(Array(Column).new(@d.below(5)) { Column.new(text, f32, @d.one?(3)) }, ->(i : Int32) { mess }, ->(i : Int32) { mess })
       t.rows = cells
       t.as(Widget)
+    when 16 then Autocomplete.new(words, text, ->(i : Int32) { mess }, ->(s : String) { mess }).as(Widget)
     else
       l = ListView.new(->(i : Int32) { mess }, ->(i : Int32) { mess })
       l.rows = rows
@@ -482,6 +484,7 @@ pub class Monkey
       else        field(w)
       end
     when PasswordField then @d.one?(3) ? (w.shown = !w.shown?) : field(w)
+    when Autocomplete then @d.one?(2) ? (w.options = words) : field(w)
     when Textbox      then field(w)
     when TextArea     then area(w)
     when Dropdown     then @d.one?(2) ? (w.options = words) : (w.selected = @d.below(6) - 1)

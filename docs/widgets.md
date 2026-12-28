@@ -19,6 +19,7 @@ returns the widget, so you can keep it and change it later.
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
 | `password(placeholder, on_change:, on_submit:, sizing:)` | A text field that shows dots. |
 | `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
+| `autocomplete(options, placeholder, on_pick:, on_change:, on_submit:, sizing:)` | A text field that offers matching options. |
 | `color(value, alpha:, on_change:, sizing:)` | A colour, typed or picked. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
 | `dropdown(options, selected:, on_change:, sizing:)` | A choice from a list that opens as an overlay. |
@@ -223,6 +224,30 @@ price.explain = ->(pasted : String) { "\"#{pasted}\" bir tutar değil" }
 A stylesheet reaches it as a `textbox`.
 
 <!-- shot: masked | A phone number half typed, and amounts with their currency before and after them -->
+
+## Autocomplete
+
+```iyi
+city = Kilim.autocomplete(cities, "City", on_pick: ->(i : Int32) { show(cities[i]); nil })
+```
+
+A text field that offers up to ten of its options (`most =` for another number) as the user
+types: first those that start with the text, then those with it further in. Capitals make no
+difference. Down marks the first, Up and Down move the mark, Enter or a click picks, Escape
+closes the list. With nothing marked Enter keeps the text and submits it. Down also opens
+the list, in an empty field with the first options. For a choice from a few, all in
+view, a [dropdown](#dropdown) is simpler.
+
+`on_pick` gets the index in `options`; `on_change` hears of a pick like of any other edit.
+The user may leave a text that is none of the options, so check `text` if yours has to be.
+
+Options may come later, as from a database: ask for them in `on_change` and give them to
+`options =` when they are there, say from an [inbox](windows.md#background-work-the-inbox).
+If the user still waits for them, the list opens then.
+
+A stylesheet reaches the field as a `textbox`, and the list as a dropdown's.
+
+<!-- shot: autocomplete | A field with "an" typed in it and the cities that match -->
 
 ## Password field
 

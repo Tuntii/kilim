@@ -1,0 +1,235 @@
+# Autocomplete: what it offers, how one is picked, and options that come later.
+
+module test/autocomplete_test
+
+import kilim/access::{Spot, Role, focus}
+import kilim/autocomplete::{Autocomplete}
+import kilim/box::*
+import kilim/event::*
+import kilim/testing::*
+import kilim/textbox::{Textbox}
+import kilim/ui::{Ui}
+import kilim/widget::*
+
+CITIES = ["Ankara", "Antalya", "Çankırı", "İstanbul", "Iğdır", "Kırıkkale", "Şanlıurfa"]
+
+class Log
+  property picks : Array(Int32) = [] of Int32
+  property texts : Array(String) = [] of String
+  property sent : Array(String) = [] of String
+end
+
+def setup(log : Log, options : Array(String) = CITIES) : Tuple(Autocomplete, Textbox, Ui)
+  a = Autocomplete.new(options, "City", ->(i : Int32) { log.picks << i; nil }, ->(s : String) { log.texts << s; nil }, ->(s : String) { log.sent << s; nil })
+  other = Textbox.new
+  # Between them, so that the list covers nothing the tests press.
+  ui = Ui.new(Box.new(Axis::Column, [a, other] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(300_f32, 400_f32)
+  ui.frame
+  ui.focus(a)
+  {a, other, ui}
+end
+
+def type(ui : Ui, s : String) : Nil
+  s.each_char { |ch| ui.dispatch TextInput.new(ch.to_s) }
+  ui.frame
+end
+
+def key(ui : Ui, k : Key, mods : Mods = Mods.new) : Nil
+  ui.dispatch KeyDown.new(k, mods)
+  ui.frame
+end
+
+# A click on the first row of the list, if one is open.
+def click_first(ui : Ui) : Nil
+  if o = ui.overlay
+    x = o.bounds.x + 20
+    y = o.bounds.y + 10
+    ui.dispatch MouseMove.new(x, y)
+    ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+    ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  end
+end
+
+def names(a : Autocomplete) : Array(String)
+  a.offered.map { |i| a.options[i] }
+end
+
+test "offers what starts with the text, then what has it further in" do
+  a, _, ui = setup(Log.new)
+  expect !a.open?(ui), "nothing typed, no list"
+  type(ui, "an")
+  expect_eq names(a), ["Ankara", "Antalya", "Çankırı", "İstanbul", "Şanlıurfa"], "an"
+  expect a.open?(ui), "open"
+  expect_eq ui.focused, a, "the field keeps the focus"
+  type(ui, "t")
+  expect_eq names(a), ["Antalya"], "ant"
+  type(ui, "x")
+  expect !a.open?(ui), "no match, no list"
+  key(ui, Key::Backspace)
+  expect a.open?(ui), "back again"
+end
+
+test "capitals and the Turkish i's make no difference" do
+  a, _, ui = setup(Log.new)
+  type(ui, "ist")
+  expect_eq names(a), ["İstanbul"], "ist"
+  a.text = ""
+  type(ui, "IĞ")
+  expect_eq names(a), ["Iğdır"], "IĞ"
+end
+
+test "the arrows and Enter pick; Enter again submits" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "an")
+  key(ui, Key::Down)
+  key(ui, Key::Down)
+  key(ui, Key::Enter)
+  expect_eq a.text, "Antalya", "text"
+  expect_eq log.picks, [1], "an index into the options"
+  expect_eq log.texts, ["a", "an", "Antalya"], "on_change hears of it"
+  expect !a.open?(ui), "closed"
+  expect log.sent.empty?, "not submitted yet"
+  key(ui, Key::Enter)
+  expect_eq log.sent, ["Antalya"], "submitted"
+  key(ui, Key::Z, Mods.new(primary: true))
+  expect_eq a.text, "an", "undone"
+end
+
+test "with nothing marked Enter keeps the text and submits it" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "Ank")
+  expect a.open?(ui), "open"
+  key(ui, Key::Up)
+  key(ui, Key::Enter)
+  expect_eq a.text, "Ank", "the text stays"
+  expect log.picks.empty?, "nothing picked"
+  expect_eq log.sent, ["Ank"], "submitted"
+  expect !a.open?(ui), "closed"
+  key(ui, Key::Down)
+  key(ui, Key::Enter)
+  expect_eq log.picks, [0], "Down opens it at the first match, Enter picks that"
+end
+
+test "new options leave nothing marked" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "an")
+  key(ui, Key::Down)
+  a.options = ["Anamur", "Andorra"]
+  ui.frame
+  key(ui, Key::Enter)
+  expect_eq a.text, "an", "Enter picks none of them"
+  expect log.picks.empty?, "on_pick"
+end
+
+test "a click picks and leaves the focus" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "k")
+  click_first(ui)
+  expect_eq a.text, "Kırıkkale", "text"
+  expect_eq log.picks, [5], "picked"
+  expect_eq ui.focused, a, "focus"
+end
+
+test "the app moving the focus closes the list" do
+  log = Log.new
+  a, other, ui = setup(log)
+  type(ui, "an")
+  ui.focus(other)
+  expect !a.open?(ui), "closed"
+  expect_eq ui.focused, other, "the focus is where the app put it"
+  a.options = ["Bursa"]
+  ui.frame
+  click_first(ui)
+  expect_eq a.text, "an", "the text stays"
+  expect log.picks.empty?, "nothing picked"
+end
+
+test "a line break in an option becomes a space in the field" do
+  log = Log.new
+  a, _, ui = setup(log, ["New\nYork", "New\r\nDelhi"])
+  type(ui, "new")
+  key(ui, Key::Down)
+  key(ui, Key::Enter)
+  expect_eq a.text, "New York", "text"
+  expect_eq log.texts.last, "New York", "on_change"
+end
+
+test "a field made read-only while the list is open keeps its text" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "an")
+  a.read_only = true
+  click_first(ui)
+  expect_eq a.text, "an", "text"
+  expect log.picks.empty?, "nothing picked"
+end
+
+test "Escape, leaving and an empty field close it; the text stays" do
+  a, other, ui = setup(Log.new)
+  type(ui, "an")
+  key(ui, Key::Escape)
+  expect !a.open?(ui) && a.text == "an", "Escape"
+  type(ui, "k")
+  key(ui, Key::Tab)
+  expect !a.open?(ui) && ui.focused == other && a.text == "ank", "Tab"
+  ui.focus(a)
+  a.text = "x"
+  key(ui, Key::Backspace)
+  expect !a.open?(ui), "empty"
+end
+
+test "Down opens it without a text, and most limits it" do
+  a, _, ui = setup(Log.new)
+  a.most = 3
+  key(ui, Key::Down)
+  expect_eq names(a), ["Ankara", "Antalya", "Çankırı"], "the first three"
+end
+
+test "options that come later show if the user waits for them" do
+  a, other, ui = setup(Log.new, [] of String)
+  type(ui, "an")
+  expect !a.open?(ui), "none yet"
+  a.options = CITIES
+  expect a.open?(ui), "they came"
+  key(ui, Key::Escape)
+  a.options = ["Ankara"]
+  expect !a.open?(ui), "not after Escape"
+  type(ui, "zz")
+  ui.focus(other)
+  a.options = ["anzz"]
+  expect !a.open?(ui), "nor once the user has left"
+end
+
+test "nothing is offered in a read-only field, and text= opens nothing" do
+  a, _, ui = setup(Log.new)
+  a.text = "an"
+  ui.frame
+  expect !a.open?(ui), "from code"
+  a.read_only = true
+  type(ui, "k")
+  key(ui, Key::Down)
+  expect !a.open?(ui) && a.text == "an", "read only"
+end
+
+test "a screen reader reads the list and can choose" do
+  log = Log.new
+  a, _, ui = setup(log)
+  type(ui, "ant")
+  expect_eq focus(ui), Spot.new(a), "while the user types, they are in the field"
+  key(ui, Key::Down)
+  at = focus(ui)
+  expect_eq at ? at.name : "", "Antalya", "then at the row marked"
+  if o = ui.overlay
+    s = Spot.new(o)
+    expect_eq s.role, Role::List, "role"
+    expect_eq s.name, "City", "name"
+    expect_eq s.part(0).name, "Antalya", "row"
+    expect s.part(0).choose(ui), "chosen"
+  end
+  expect_eq log.picks, [1], "picked"
+end

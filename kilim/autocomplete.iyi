@@ -1,0 +1,187 @@
+# A text field that offers the options with the typed text in them. The user may pick one or
+# go on with a text of their own.
+
+module kilim/autocomplete
+
+import kilim/dropdown::{Dropdown, Popup}
+import kilim/event::*
+import kilim/textbox::{Textbox}
+import kilim/type_ahead::{TypeAhead}
+import kilim/widget::*
+import kilim/wrap
+
+# What apps name. The rest is in AutocompleteBody, which only comes along where one is made.
+pub abstract class Autocomplete < Textbox
+  # The user picked this one of the options.
+  property on_pick : (Int32 -> Nil)?
+  # The most options offered at once.
+  property most : Int32 = 10
+
+  pub def self.new(options : Array(String), placeholder : String = "", on_pick : (Int32 -> Nil)? = nil, on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil) : Autocomplete forall T
+    AutocompleteBody(Nil).new(options, placeholder, on_pick, on_change, on_submit)
+  end
+
+  # The options as given; a change to the array itself is not seen.
+  pub abstract def options : Array(String)
+  # Other ones, as from a search in on_change. If the user waits for them, they show at once.
+  pub abstract def options=(o : Array(String)) : Nil
+  # Those on offer now, as indexes into options.
+  pub abstract def offered : Array(Int32)
+  pub abstract def open?(ui : Context) : Bool
+  # Puts row i of the list into the field.
+  pub abstract def take(i : Int32) : Nil
+end
+
+# The list under the field: a dropdown's, without the dropdown. The field keeps the focus.
+class Matches(T) < Dropdown
+  def initialize(@field : Autocomplete)
+    super([] of String, -1)
+  end
+
+  # Nothing is marked: Enter keeps what the user typed.
+  pub def show(texts : Array(String), ui : Context) : Nil
+    @highlight = -1
+    self.options = texts
+    if p = @popup
+      p.show_row = 0
+    end
+    open(ui)
+  end
+
+  pub def open?(ui : Context) : Bool
+    @field.open?(ui)
+  end
+
+  pub def open(ui : Context) : Nil
+    return if open?(ui)
+    # What a screen reader calls the list.
+    self.spoken_name = @field.spoken_name || @field.placeholder
+    popup = Popup.new(self)
+    popup.owner = @field
+    @popup = popup
+    ui.show_overlay(popup, @field.bounds)
+  end
+
+  def choose(i : Int32) : Nil
+    @field.take(i)
+  end
+
+  @field : Autocomplete
+end
+
+class AutocompleteBody(T) < Autocomplete
+  def initialize(options : Array(String), placeholder : String, on_pick : (Int32 -> Nil)?, on_change : (String -> Nil)?, on_submit : (String -> Nil)?)
+    @options = options.dup
+    @folded = options.map { |o| TypeAhead.new.plain(o) }
+    @offered = [] of Int32
+    @waiting = false
+    super(placeholder, "", on_change, on_submit)
+    @on_pick = on_pick
+  end
+
+  pub def options : Array(String)
+    @options
+  end
+
+  pub def options=(o : Array(String)) : Nil
+    @options = o.dup
+    @folded = o.map { |s| TypeAhead.new.plain(s) }
+    if (ui = @ui) && focused && (@waiting || open?(ui))
+      offer_for(text, ui)
+    end
+  end
+
+  pub def offered : Array(Int32)
+    @offered
+  end
+
+  pub def open?(ui : Context) : Bool
+    (o = ui.overlay) ? o.owner == self : false
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    @ui = ui
+    if e.is_a?(KeyDown) && !e.mods.primary && !e.mods.shift && !read_only
+      case e.key
+      when Key::Up, Key::Down, Key::Enter
+        if open?(ui)
+          return matches.handle(e, ui) unless e.key.enter? && matches.highlight < 0
+          ui.hide_overlay
+        elsif e.key.down?
+          offer_for(text, ui)
+          matches.handle(e, ui) if open?(ui)
+          return true
+        end
+      end
+    end
+    was = text
+    done = super
+    if text != was
+      if text.empty?
+        @waiting = false
+        ui.hide_overlay if open?(ui)
+      else
+        offer_for(text, ui)
+      end
+    end
+    done
+  end
+
+  pub def focus_changed : Nil
+    super
+    @waiting = false
+    # The app may have moved the focus.
+    if !focused && (ui = @ui) && open?(ui)
+      ui.hide_overlay
+    end
+  end
+
+  # The options that start with s, then those with it further in.
+  def offer_for(s : String, ui : Context) : Nil
+    q = TypeAhead.new.plain(s.strip)
+    first = [] of Int32
+    later = [] of Int32
+    @folded.each_with_index do |o, i|
+      break if first.size >= most
+      if o.starts_with?(q)
+        first << i
+      elsif later.size < most && o.includes?(q)
+        later << i
+      end
+    end
+    @offered = (first + later).first(most)
+    @waiting = @offered.empty?
+    if @waiting
+      ui.hide_overlay if open?(ui)
+    else
+      matches.show(@offered.map { |i| @options[i] }, ui)
+    end
+  end
+
+  pub def take(i : Int32) : Nil
+    return if read_only
+    return unless at = @offered[i]?
+    s = @options[at]
+    @waiting = false
+    # As if typed: Ctrl+Z brings back what was there.
+    @edit.select_all
+    @edit.insert(Kilim::Wrap.lf(s, ' '))
+    # Before on_change, which may give other options.
+    if f = @on_pick
+      f.call(at)
+    end
+    changed
+  end
+
+  def matches : Matches(Nil)
+    @matches ||= Matches(Nil).new(self)
+  end
+
+  @options : Array(String)
+  @folded : Array(String)
+  @offered : Array(Int32)
+  # Typed, and nothing to offer yet.
+  @waiting : Bool
+  @ui : Context?
+  @matches : Matches(Nil)?
+end

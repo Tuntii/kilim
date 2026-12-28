@@ -18,6 +18,7 @@ pub import kilim/textbox
 pub import kilim/number_field
 pub import kilim/color_field
 pub import kilim/mask_field
+pub import kilim/autocomplete
 pub import kilim/password_field
 pub import kilim/text_area
 pub import kilim/scroll
@@ -178,6 +179,16 @@ pub def masked(pattern : String, placeholder : String = "", on_change : (String 
   m.read_only = read_only
   styled(m, id, classes, style, disabled)
   m
+end
+
+# A text field that offers the options with the typed text in them. on_pick gets the index of
+# the one the user picked; a text that is none of them stays too.
+pub def autocomplete(options : Array(String), placeholder : String = "", on_pick : (Int32 -> Nil)? = nil, on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, read_only : Bool = false) : Kilim::Autocomplete::Autocomplete forall T
+  a = Kilim::Autocomplete::Autocomplete.new(options, placeholder, on_pick, on_change, on_submit)
+  a.sizing = sizing
+  a.read_only = read_only
+  styled(a, id, classes, style, disabled)
+  a
 end
 
 # A text field that shows dots for what is typed, and does not let it be copied.
