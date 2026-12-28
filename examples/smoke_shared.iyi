@@ -130,7 +130,8 @@ pub def several_windows(&by_user : Window -> Nil) : String?
     nil
   end
   rest = [] of Window
-  a.after(400) do
+  # Long after the five ticks: a slow runner has taken 400 ms for them.
+  a.after(2000) do
     log << "the second takes values" if box.send("late")
     log << "ticks" if ticks == 5
     c = Window.new("smoke third", 200, 100, Label.new("third"))
