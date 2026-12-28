@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.29.1](https://github.com/Tuntii/kilim/compare/v0.29.0...v0.29.1) (2026-12-28)
+
+### Bug Fixes
+
+* **font:** Kilim Mono's m and r are drawn for their cell ([89be2fb](https://github.com/Tuntii/kilim/commit/89be2fbf243ad6aa2db3906e099c56c79514b6f2))
+
 ## [0.29.0](https://github.com/Tuntii/kilim/compare/v0.28.0...v0.29.0) (2026-12-28)
 
 ### Features
