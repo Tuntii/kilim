@@ -1,0 +1,247 @@
+# A tray icon on a Linux desktop: an org.kde.StatusNotifierItem with its com.canonical.dbusmenu
+# menu, on the session bus. KDE, Ubuntu, Waybar and others show it; a desktop without a
+# StatusNotifierWatcher shows nothing. The window's loop polls fd and calls pump.
+
+module kilim/linux_tray
+
+import std/process::{Process}
+import kilim/dbus::*
+import kilim/tray::{Tray, TrayItem}
+import kilim/x11_bus::{SessionBus, match_call}
+
+MENU_PATH = "/MenuBar"
+MENU = "com.canonical.dbusmenu"
+WATCHER = "org.kde.StatusNotifierWatcher"
+
+ITEM_PROPERTIES = ["Category", "Id", "Title", "Status", "IconName", "IconPixmap", "ItemIsMenu", "Menu"]
+MENU_PROPERTIES = ["Version", "Status", "TextDirection"]
+
+# A panel's height on a display of twice the scale, and it is scaled from there.
+ICON_SIZE = 48
+
+# What the window names. The rest is in LinuxTrayBody, which only comes along where a tray is.
+pub abstract class LinuxTray
+  # What the loop polls; -1 when there is nothing to hear.
+  pub abstract def fd : Int32
+  # Takes what has arrived.
+  pub abstract def pump : Nil
+  pub abstract def close : Nil
+end
+
+pub class LinuxTrayBody(T) < LinuxTray
+  # How many this program has made: each has a name of its own.
+  @@made : Int32 = 0
+
+  def initialize(@tray : Tray)
+    @@made += 1
+    @name = "org.kde.StatusNotifierItem-#{Process.pid}-#{@@made}"
+    @items = [] of TrayItem
+    @revision = 1_u32
+    ask = DbusWriter.new
+    ask.string(@name)
+    ask.u32(0_u32)
+    calls = dbus_call(2_u32, BUS, "/org/freedesktop/DBus", BUS, "RequestName", "su", ask)
+    calls.concat(match_call(3_u32, "type='signal',sender='#{BUS}',member='NameOwnerChanged',arg0='#{WATCHER}'"))
+    calls.concat(register(4_u32))
+    @serial = 4_u32
+    @bus = SessionBus.new(calls)
+    @bus.open
+  end
+
+  def register(serial : UInt32) : Array(UInt8)
+    w = DbusWriter.new
+    w.string(@name)
+    dbus_call(serial, WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem", "s", w)
+  end
+
+  pub def fd : Int32
+    @bus.fd
+  end
+
+  pub def close : Nil
+    @bus.close
+  end
+
+  pub def pump : Nil
+    return if fd < 0
+    @bus.read
+    while m = @bus.next_message
+      handle(m)
+    end
+    @bus.close if @bus.lost
+  end
+
+  def serial : UInt32
+    @serial += 1
+  end
+
+  def handle(m : DbusMessage) : Nil
+    if m.type == METHOD_CALL
+      answer(m)
+    elsif m.type == SIGNAL && m.member == "NameOwnerChanged"
+      # A panel that starts, or starts anew, does not know the icon.
+      name, _, owner = m.body.string, m.body.string, m.body.string
+      @bus.say(register(serial)) if name == WATCHER && !owner.empty?
+    end
+  end
+
+  def answer(m : DbusMessage) : Nil
+    w = DbusWriter.new
+    b = m.body
+    picked = 0
+    sig = case m.member
+          when "Get"
+            b.string
+            property(w, b.string, m.path) ? "v" : nil
+          when "GetAll"
+            w.array(8) do
+              (m.path == MENU_PATH ? MENU_PROPERTIES : ITEM_PROPERTIES).each do |name|
+                w.align(8)
+                w.string(name)
+                property(w, name, m.path)
+              end
+            end
+            "a{sv}"
+          when "GetLayout"
+            layout(w)
+            "u(ia{sv}av)"
+          when "GetGroupProperties"
+            asked = [] of UInt32
+            b.each_in_array(4) { asked << b.u32 }
+            lines(w, asked)
+            "a(ia{sv})"
+          when "AboutToShow"
+            # Its lines may be others by now.
+            w.u32(1_u32)
+            "b"
+          when "Event"
+            line = b.u32
+            picked = id_of(line) if b.string == "clicked"
+            ""
+          when "Activate", "SecondaryActivate", "ContextMenu", "Scroll"
+            # The menu is all there is.
+            ""
+          end
+    @bus.say(sig ? dbus_reply(serial, m, sig, w) : dbus_reply(serial, m, "", DbusWriter.new, "org.freedesktop.DBus.Error.UnknownMethod"))
+    changed if m.member == "AboutToShow"
+    # After the answer: it may end the program.
+    @tray.pick.call(picked) if picked != 0
+  end
+
+  # The menu has to be read again.
+  def changed : Nil
+    @revision += 1
+    w = DbusWriter.new
+    w.u32(@revision)
+    w.u32(0_u32)
+    @bus.say(dbus_signal(serial, MENU_PATH, MENU, "LayoutUpdated", "ui", w))
+  end
+
+  # Writes the variant of a property; false when there is none of that name. Both objects have
+  # a Status.
+  def property(w : DbusWriter, name : String, path : String) : Bool
+    case name
+    when "Category"      then text(w, "ApplicationStatus")
+    when "Id", "Title"   then text(w, @tray.title)
+    when "Status"        then text(w, path == MENU_PATH ? "normal" : "Active")
+    when "IconName"      then text(w, "")
+    when "IconPixmap"    then picture(w)
+    when "ItemIsMenu"    then flag(w, true)
+    when "TextDirection" then text(w, "ltr")
+    when "Menu"
+      w.signature("o")
+      w.string(MENU_PATH)
+    when "Version"
+      w.signature("u")
+      w.u32(3_u32)
+    else
+      return false
+    end
+    true
+  end
+
+  def text(w : DbusWriter, s : String) : Nil
+    w.signature("s")
+    w.string(s)
+  end
+
+  def flag(w : DbusWriter, on : Bool) : Nil
+    w.signature("b")
+    w.u32(on ? 1_u32 : 0_u32)
+  end
+
+  # Width, height and ARGB, the highest byte first.
+  def picture(w : DbusWriter) : Nil
+    w.signature("a(iiay)")
+    w.array(8) do
+      w.align(8)
+      2.times { w.u32(ICON_SIZE.to_u32) }
+      w.array(1) do
+        @tray.icon.icon_pixels(ICON_SIZE).each do |p|
+          [24, 16, 8, 0].each { |by| w.byte(((p >> by) & 0xFF_u32).to_u8) }
+        end
+      end
+    end
+  end
+
+  # The menu: line 0 is the whole of it, and its lines count from 1.
+  def layout(w : DbusWriter) : Nil
+    @items = @tray.menu.call
+    w.u32(@revision)
+    w.align(8)
+    w.u32(0_u32)
+    line(w, 0_u32)
+    w.array(1) do
+      @items.size.times do |i|
+        w.signature("(ia{sv}av)")
+        w.align(8)
+        w.u32((i + 1).to_u32)
+        line(w, (i + 1).to_u32)
+        w.array(1) { }
+      end
+    end
+  end
+
+  # The properties of the lines asked for, or of all.
+  def lines(w : DbusWriter, asked : Array(UInt32)) : Nil
+    w.array(8) do
+      (@items.size + 1).times do |i|
+        n = i.to_u32
+        next unless asked.empty? || asked.includes?(n)
+        w.align(8)
+        w.u32(n)
+        line(w, n)
+      end
+    end
+  end
+
+  # The a{sv} of one line's properties.
+  def line(w : DbusWriter, n : UInt32) : Nil
+    w.array(8) do
+      if n == 0
+        w.entry("children-display", "s") { w.string("submenu") }
+      else
+        item = @items[n.to_i - 1]
+        if item.separator?
+          w.entry("type", "s") { w.string("separator") }
+        else
+          # A single _ would underline the letter after it.
+          w.entry("label", "s") { w.string(item.label.gsub("_", "__")) }
+          w.entry("enabled", "b") { w.u32(item.id != 0 ? 1_u32 : 0_u32) }
+        end
+      end
+    end
+  end
+
+  def id_of(line : UInt32) : Int32
+    line >= 1 && line <= @items.size ? @items[line.to_i - 1].id : 0
+  end
+
+  @tray : Tray
+  @bus : SessionBus
+  @name : String
+  # The lines last sent.
+  @items : Array(TrayItem)
+  @revision : UInt32
+  @serial : UInt32
+end

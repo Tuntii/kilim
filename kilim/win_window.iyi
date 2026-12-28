@@ -16,6 +16,8 @@ import kilim/image::{Image}
 import kilim/d2d_canvas::{D2dCanvas, win_fatal}
 import kilim/browser::{browse}
 import kilim/win_announce::{announce, live_region}
+import kilim/tray::{Tray}
+import kilim/win_tray::{WinTray, WinTrayBody}
 import kilim/win_access::{WinAccess}
 import kilim/clipboard::{Clipboard}
 import kilim/event::*
@@ -86,8 +88,7 @@ pub class WinWindow < OpenWindow
   getter canvas : D2dCanvas
   # Sees every window message before kilim does (msg, wParam, lParam). Returning true
   # marks it handled: kilim skips it and the window procedure returns 0. For messages
-  # kilim has no API for: a tray icon's callback, TaskbarCreated, a message from a
-  # second instance.
+  # kilim has no API for: a changed clock, a message from a second instance.
   property hook : Proc(UInt32, UInt64, Int64, Bool)?
 
   # show false: the window starts hidden (see `show`) and makes no Direct3D device
@@ -250,6 +251,21 @@ pub class WinWindow < OpenWindow
     LibWin.DeleteObject(mask)
     LibWin.DeleteObject(color)
     icon
+  end
+
+  # A picture with a menu among the system's own (kilim/tray). It lasts as long as the window,
+  # shown or hidden; another one takes its place.
+  pub def tray=(t : Tray) : Nil
+    if old = @tray
+      old.close
+    end
+    n = LibWin.GetSystemMetricsForDpi(SM_CXSMICON, LibWin.GetDpiForWindow(@handle))
+    @tray = WinTrayBody(Nil).new(@handle, make_icon(t.icon, n), t)
+  end
+
+  # Test hook: the window behind the tray's menu.
+  pub def tray_owner : Void*
+    (t = @tray) ? t.owner : null
   end
 
   # Above the windows of other apps, whichever is in use.
@@ -615,6 +631,9 @@ pub class WinWindow < OpenWindow
     if a = @access
       a.close
     end
+    if t = @tray
+      t.close
+    end
     LibWin.DestroyWindow(@handle)
     @icons.each { |i| LibWin.DestroyIcon(i) }
   end
@@ -677,6 +696,9 @@ pub class WinWindow < OpenWindow
     end
     if h = @hook
       return 0_i64 if h.call(msg, wp, lp)
+    end
+    if t = @tray
+      return 0_i64 if t.message(msg, lp)
     end
     case msg
     when WM_CLOSE
@@ -1051,6 +1073,7 @@ pub class WinWindow < OpenWindow
   @box : Void*
   # Where a screen reader finds what it is told, from the first text on.
   @label : Void*? = nil
+  @tray : WinTray? = nil
   # Made when a screen reader, or another program, asks what is in the window.
   @access : WinAccess? = nil
   @cursors : Array(Void*)

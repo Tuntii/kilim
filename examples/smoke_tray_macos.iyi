@@ -1,0 +1,64 @@
+# Hands-off check of the menu bar item: iyi run examples/smoke_tray_macos.iyi
+# Fills its menu as opening it does, picks lines, and closes the window from one.
+
+@[Unsafe("calls AppKit through the Objective-C runtime")]
+module examples/smoke_tray_macos
+
+import kilim/cocoa::*
+import kilim/image::{Image}
+import kilim/label::{Label}
+import kilim/mac_tray::{TRAYS}
+import kilim/tray::{Tray, TrayItem}
+import kilim/window::{Window}
+
+def fail(why : String) : NoReturn
+  puts "smoke FAIL: tray: #{why}"
+  exit 1
+end
+
+def policy : Int64
+  send_i64(send(cls("NSApplication"), "sharedApplication"), "activationPolicy")
+end
+
+# Picks a line the way AppKit does.
+def pick(line : Int64) : Nil
+  msg(Proc(Void*, Void*, Int64, Nil)).call(TRAYS[0].menu, sel("performActionForItemAtIndex:"), line)
+end
+
+def main : Int32
+  picked = [] of Int32
+  icon = Image.new(1, 1, "\xFF\xFF\xFF\xFF")
+  lines = -> { [TrayItem.new("Waiting"), TrayItem.separator, TrayItem.new("Open…", 7), TrayItem.new("Quit", 8)] }
+  seen = Window.new("smoke tray", 200, 100, Label.new("tray"))
+  seen.tray = Tray.new(icon, "kilim", lines, ->(id : Int32) { nil })
+  fail("an app with a window lost its Dock icon") unless policy == 0
+  seen.close
+  fail("#{TRAYS.size} icons after the window closed") unless TRAYS.empty?
+
+  w = Window.new("smoke tray", 200, 100, Label.new("tray"), show: false)
+  2.times do
+    w.tray = Tray.new(icon, "kilim", lines, ->(id : Int32) do
+      picked << id
+      w.close if id == 8
+      nil
+    end)
+  end
+  fail("#{TRAYS.size} icons, expected the last one") unless TRAYS.size == 1
+  fail("an app in the menu bar only has a Dock icon") unless policy == 1
+  t = TRAYS[0]
+  send(t.target, "menuNeedsUpdate:", t.menu)
+  titles = Array(String).new(send_i64(t.menu, "numberOfItems").to_i32) do |i|
+    from_nsstring(send(msg(Proc(Void*, Void*, Int64, Void*)).call(t.menu, sel("itemAtIndex:"), i.to_i64), "title"))
+  end
+  fail("the menu has #{titles}") unless titles == ["Waiting", "", "Open…", "Quit"]
+  w.after(20) { pick(2_i64); nil }
+  w.after(40) { pick(3_i64); nil }
+  w.after(8000) { fail("Quit did not end run") }
+  w.run
+  fail("picked #{picked}") unless picked == [7, 8]
+  fail("the icon outlives the window") unless TRAYS.empty?
+  puts "tray OK: the menu, two picks, and the end"
+  0
+end
+
+exit main

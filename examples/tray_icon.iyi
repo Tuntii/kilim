@@ -1,0 +1,45 @@
+# A window that lives in the tray: iyi run examples/tray_icon.iyi
+
+module examples/tray_icon
+
+import kilim
+import kilim/image::{Image}
+import kilim/tray::{Tray, TrayItem}
+
+# A disc, 32 pixels across.
+def disc : Image
+  rgba = String.build do |b|
+    32.times do |y|
+      32.times do |x|
+        inside = (2 * x - 31) ** 2 + (2 * y - 31) ** 2 <= 30 ** 2
+        [0x0F_u8, 0x76_u8, 0x6E_u8, inside ? 0xFF_u8 : 0_u8].each { |v| b.write_byte(v) }
+      end
+    end
+  end
+  Image.from_rgba(32, 32, rgba) || Image.new(0, 0, "")
+end
+
+def lines : Array(TrayItem)
+  [TrayItem.new("kilim tray example"), TrayItem.separator, TrayItem.new("Say hello", 1), TrayItem.new("Quit", 2)]
+end
+
+def main : Int32
+  win = Kilim.window("Tray", 240, 120, Kilim.label("Hello from the tray"), show: false)
+  # The close button only hides it.
+  win.on_close do
+    win.hide
+    false
+  end
+  win.tray = Tray.new(disc, "kilim", -> { lines }, ->(id : Int32) do
+    if id == 1
+      puts "hello"
+      win.show
+    end
+    win.close if id == 2
+    nil
+  end)
+  win.run
+  0
+end
+
+exit main

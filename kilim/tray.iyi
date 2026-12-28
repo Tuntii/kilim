@@ -1,0 +1,40 @@
+# A picture with a menu among the system's own: in the menu bar on macOS, the notification
+# area on Windows, the panel of a Linux desktop that has StatusNotifierItems. `tray=` of a
+# window shows it, and it works in that window's loop.
+
+module kilim/tray
+
+import kilim/image::{Image}
+
+# One line of a tray menu.
+pub struct TrayItem
+  # Empty draws a separator.
+  getter label : String
+  # What `pick` is given. 0 is a line that cannot be picked, such as a status line.
+  getter id : Int32
+
+  def initialize(@label : String, @id : Int32 = 0)
+  end
+
+  pub def self.separator : TrayItem
+    TrayItem.new("")
+  end
+
+  pub def separator? : Bool
+    @label.empty?
+  end
+end
+
+pub class Tray
+  # A square one of 64 pixels a side is enough. macOS takes only its shape, from its alpha,
+  # and draws that in the menu bar's colour.
+  getter icon : Image
+  # Shown while the pointer rests on the icon.
+  getter title : String
+  # Asked for the lines each time the menu opens.
+  getter menu : -> Array(TrayItem)
+  getter pick : Int32 -> Nil
+
+  def initialize(@icon : Image, @title : String, @menu : -> Array(TrayItem), @pick : Int32 -> Nil)
+  end
+end

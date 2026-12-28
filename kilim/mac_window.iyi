@@ -26,6 +26,8 @@ import kilim/timers::{Pacer}
 import kilim/dark_watch::{DarkWatch}
 import kilim/inbox::{Inbox, SLICE_MS}
 import kilim/open_windows::{OpenWindow, WINDOWS}
+import kilim/tray::{Tray}
+import kilim/mac_tray::{MacTray, MacTrayBody}
 import kilim/file_dialog::{FileDialogs, FileRequest}
 import kilim/mac_file_dialog::{file_panel, begin_panel, block_object, panel_paths}
 import kilim/theme::*
@@ -471,6 +473,21 @@ pub class MacWindow < OpenWindow
     send(pic, "release")
   end
 
+  # A picture with a menu among the system's own (kilim/tray). It lasts as long as the window,
+  # shown or hidden; another one takes its place.
+  #
+  # Set while no window shows, it makes the app one of the menu bar only, without a Dock icon.
+  pub def tray=(t : Tray) : Nil
+    if old = @tray
+      old.close
+    end
+    @tray = MacTrayBody(Nil).new(t, @canvas.cg_image(t.icon, t.icon.width, t.icon.height))
+    seen = false
+    WINDOWS.each { |w| seen = true if w.visible? }
+    # NSApplicationActivationPolicyAccessory.
+    msg(Proc(Void*, Void*, Int64, Bool)).call(ns_app, sel("setActivationPolicy:"), 1_i64) unless seen
+  end
+
   # Above the windows of other apps, whichever is in use.
   pub def on_top? : Bool
     send_i64(@handle, "level") > 0
@@ -829,6 +846,9 @@ pub class MacWindow < OpenWindow
       send(@panel, "release")
       @panel = null
     end
+    if t = @tray
+      t.close
+    end
     send(workspace_center, "removeObserver:", @view)
     send(send(cls("NSNotificationCenter"), "defaultCenter"), "removeObserver:", @view)
     send(@handle, "setDelegate:", null)
@@ -1150,6 +1170,7 @@ pub class MacWindow < OpenWindow
   @number : Int64
   @on_close : (-> Bool)? = nil
   @dark_watch : DarkWatch? = nil
+  @tray : MacTray? = nil
   @closed : Bool
   @pacer : Pacer
   # Set by close, under its lock; shared with every inbox.

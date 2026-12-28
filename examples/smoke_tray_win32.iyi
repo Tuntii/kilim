@@ -1,0 +1,44 @@
+# Hands-off check of the notification area icon: iyi run examples/smoke_tray_win32.iyi
+# Opens its menu as a click does, picks a line with the keys, and closes the window.
+
+@[Unsafe("posts window messages through the Win32 API")]
+module examples/smoke_tray_win32
+
+import kilim/win32::*
+import kilim/image::{Image}
+import kilim/label::{Label}
+import kilim/tray::{Tray, TrayItem}
+import kilim/win_tray::{TRAY_CALLBACK}
+import kilim/window::{Window}
+
+lib LibEnd
+  fun IsWindow(hwnd : Void*) : Int32
+end
+
+def main : Int32
+  log = [] of String
+  w = Window.new("smoke tray", 200, 100, Label.new("tray"), show: false)
+  lines = -> { [TrayItem.new("Waiting"), TrayItem.separator, TrayItem.new("Open", 7), TrayItem.new("Quit", 8)] }
+  w.tray = Tray.new(Image.new(1, 1, "\xFF\xFF\xFF\xFF"), "kilim", lines, ->(id : Int32) do
+    log << "picked #{id}"
+    w.close
+    nil
+  end)
+  owner = w.tray_owner
+  w.after(50) { LibWin.PostMessageW(w.handle, TRAY_CALLBACK, 1_u64, WM_RBUTTONUP.to_i64); nil }
+  # The window's timers go on while the menu is open: this one works it. Past the status line
+  # to Open.
+  w.after(1000) do
+    log << "timer"
+    [VK_DOWN, VK_DOWN, VK_RETURN].each { |k| LibWin.PostMessageW(owner, WM_KEYDOWN, k, 1_i64) }
+    nil
+  end
+  w.after(8000) { log << "late"; w.close; nil }
+  w.run
+  gone = LibEnd.IsWindow(owner) == 0
+  ok = log == ["timer", "picked 7"] && gone
+  puts ok ? "tray OK: the menu, a pick and a timer in between" : "smoke FAIL: tray: #{log}, its window #{gone ? "is gone" : "stays"}"
+  ok ? 0 : 1
+end
+
+exit main
