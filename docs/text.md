@@ -110,12 +110,11 @@ in the placeholder. `code.indent = nil` gives Tab back.
 
 ## Input methods (IME)
 
-On macOS the text being composed is drawn in the field, underlined at the
-caret, and the candidate window and the emoji picker (Ctrl+Cmd+Space) open
-there. On Windows and Linux text typed through an input method arrives when it
-is committed; until then the input method shows it in its own window (on
-Windows kilim places that window next to the caret). Inline composition on Windows and Linux is on
-the [roadmap](../ROADMAP.md).
+On Windows and macOS the text being composed is drawn in the field, underlined at the
+caret, and the candidate window opens there (on macOS the emoji picker, Ctrl+Cmd+Space,
+too). It is not in the field's `text` until it is committed. On Linux the input method shows
+it in a window of its own until then; inline composition there is on the
+[roadmap](../ROADMAP.md).
 
 An input method gets keys only while a text field has the focus, so a shortcut on a plain
 letter works with it on.

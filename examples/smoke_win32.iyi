@@ -298,6 +298,16 @@ end
 
 EVENT_OBJECT_LIVEREGIONCHANGED = 0x8019_u32
 
+# What an IME fills its answers in with.
+@[Link("imm32")]
+lib LibIme
+  fun ImmLockIMC(himc : Void*) : Void*
+  fun ImmUnlockIMC(himc : Void*) : Int32
+  fun ImmLockIMCC(part : Void*) : Void*
+  fun ImmUnlockIMCC(part : Void*) : Int32
+  fun ImmReSizeIMCC(part : Void*, bytes : UInt32) : Void*
+end
+
 # The windows it was asked for.
 SAID = [] of UInt64
 
@@ -344,6 +354,67 @@ def save_over(win : Window, answer : UInt64) : Nil
   q = file_dialog(win, besides: d)
   LibWin.PostMessageW(q, TDM_CLICK_BUTTON, answer, 0_i64)
   wait_for(win, "end of the question") { LibDialog.IsWindow(q) == 0 }
+end
+
+# Composes as an IME does: puts both texts where Windows looks for them (INPUTCONTEXT's
+# hCompStr, a COMPOSITIONSTRING) and sends the message that says so.
+def compose(win : Window, now : String, done : String = "") : Nil
+  a = wide(now)[0...-1]
+  b = wide(done)[0...-1]
+  himc = LibImm.ImmGetContext(win.handle)
+  part = Pointer(Void*).new(LibIme.ImmLockIMC(himc).address + 288)
+  part.value = LibIme.ImmReSizeIMCC(part.value, (100 + (a.size + b.size) * 2).to_u32)
+  at = LibIme.ImmLockIMCC(part.value).address
+  head = Pointer(UInt32).new(at)
+  25.times { |i| head[i] = 0_u32 }
+  head[0] = (100 + (a.size + b.size) * 2).to_u32
+  head[11] = a.size.to_u32 # dwCompStrLen, and its offset
+  head[12] = 100_u32
+  head[21] = b.size.to_u32 # dwResultStrLen, and its offset
+  head[22] = (100 + a.size * 2).to_u32
+  text = Pointer(UInt16).new(at + 100)
+  (a + b).each_with_index { |u, i| text[i] = u }
+  LibIme.ImmUnlockIMCC(part.value)
+  LibIme.ImmUnlockIMC(himc)
+  LibImm.ImmReleaseContext(win.handle, himc)
+  flags = (a.empty? ? 0_i64 : GCS_COMPSTR) | (b.empty? ? 0_i64 : GCS_RESULTSTR)
+  LibWin.SendMessageW(win.handle, WM_IME_COMPOSITION, 0_u64, flags)
+end
+
+# What an IME composes shows in the field and is no text yet; what it is done with is typed.
+def inline_ime : Nil
+  field = Textbox.new
+  other = Textbox.new
+  w = Window.new("smoke ime", 200, 100, Box.new(Axis::Column, [field, other] of Widget), show: false)
+  w.ui.focus(field)
+  w.step
+  unless ime?(w)
+    w.close
+    puts "inline ime: not available"
+    return
+  end
+  check = ->(what : String, text : String, composed : String) do
+    fail("#{what}: the text is #{field.text.inspect} and #{w.ui.preedit.inspect} is composed") unless field.text == text && w.ui.preedit == composed
+    nil
+  end
+  LibWin.SendMessageW(w.handle, WM_IME_STARTCOMPOSITION, 0_u64, 0_i64)
+  compose(w, "にほ")
+  check.call("composing", "", "にほ")
+  compose(w, "か", "日本😀")
+  check.call("done with one, on with the next", "日本😀", "か")
+  compose(w, "")
+  check.call("cancelled", "日本😀", "")
+  compose(w, "", "語")
+  LibWin.SendMessageW(w.handle, WM_IME_ENDCOMPOSITION, 0_u64, 0_i64)
+  check.call("done", "日本😀語", "")
+  # The focus moves: the composition does not go on in the other field.
+  compose(w, "x")
+  w.ui.focus(other)
+  w.step
+  check.call("the focus moved", "日本😀語", "")
+  fail("the other field got #{other.text.inspect}") unless other.text.empty?
+  w.close
+  puts "inline ime: ok"
 end
 
 # Does the window have an IME context right now?
@@ -1254,6 +1325,7 @@ def main : Int32
   still_maximized
   scale_alone
   caret_with_keyboard
+  inline_ime
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
   # and both hold after a resize (the DIB is made again at the new size).

@@ -25,7 +25,7 @@ the same everywhere. These are not:
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | Sharp on a display with another scale | yes, each its own | yes, each its own | one scale for all (`Xft.dpi`) |
-| [Input methods](text.md#input-methods-ime): the text being composed | in a window at the caret | in the field | in a window of its own |
+| [Input methods](text.md#input-methods-ime): the text being composed | in the field | in the field | in a window of its own |
 | Characters the typeface lacks | from the system's fonts | from the system's fonts | an empty box |
 | [Following light and dark](theming.md) | yes | yes | yes, where the desktop says |
 | The title bar in the window's palette | yes | yes | up to the window manager |
@@ -131,8 +131,8 @@ scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the
   Windows only. The Markdown view, macOS and Linux are missing, as is a high-contrast
   theme.
 - Styled spans inside one text.
-- Inline IME composition on Windows and Linux: until text is committed, the input
-  method shows it in its own window.
+- Inline IME composition on Linux: until text is committed, the input method shows it in
+  its own window.
 - On Linux: Wayland as a native backend, pasting text over 64 MB, and displays that
   are not 24 or 32-bit TrueColor.
 - Mobile and web.

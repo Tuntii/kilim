@@ -122,10 +122,10 @@ CI runs without a visible display, so check these by hand on a real screen:
 - On Windows at 125-150 % display scaling, the UI should have the same
   physical size as other apps, also after moving the window to a monitor with
   a different scale.
-- With a Japanese, Chinese or Korean IME on Windows, the composition and
-  candidate windows open next to the caret and do not cover the text. On
-  macOS the composition is drawn at the caret, underlined, and the candidate
-  window and the emoji picker (Ctrl+Cmd+Space) open there. On Linux, with ibus and
+- With a Japanese, Chinese or Korean IME on Windows and macOS, the composition is drawn at
+  the caret, underlined, and only there; the candidate window opens next to it and does not
+  cover it. A click elsewhere on Windows keeps what was composed (Korean: the last syllable).
+  On macOS the emoji picker (Ctrl+Cmd+Space) opens at the caret, too. On Linux, with ibus and
   with fcitx, a letter typed while a button has the focus starts no composition.
 - On macOS: text sharp on a Retina display, moving the window between a
   Retina and a non-Retina display, trackpad scrolling, and Cmd+Q closing the app.
