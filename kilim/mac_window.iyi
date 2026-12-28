@@ -92,6 +92,14 @@ def on_mouse(v : Void*, e : Void*) : Nil
   end
 end
 
+# Control+Tab: AppKit keeps it from keyDown: for its own views' focus.
+def on_key_equivalent(v : Void*, e : Void*) : Bool
+  w = window_of(v)
+  return false unless w && w.control_tab?(e)
+  w.key_down(e)
+  true
+end
+
 def on_wheel(v : Void*, e : Void*) : Nil
   if w = window_of(v)
     w.wheel(e)
@@ -280,6 +288,7 @@ def setup_app : Nil
     ok &&= LibMac.class_addMethod(vc, sel(name), mouse, "v@:@")
   end
   ok &&= LibMac.class_addMethod(vc, sel("scrollWheel:"), imp(->(v : Void*, s : Void*, e : Void*) { on_wheel(v, e); nil }), "v@:@")
+  ok &&= LibMac.class_addMethod(vc, sel("performKeyEquivalent:"), imp(->(v : Void*, s : Void*, e : Void*) { on_key_equivalent(v, e) }), "B@:@")
   ok &&= LibMac.class_addMethod(vc, sel("keyDown:"), imp(->(v : Void*, s : Void*, e : Void*) { on_key(v, e); nil }), "v@:@")
   # NSTextInputClient: keyboard layouts, dead keys, input methods and the emoji picker
   # type through it. An NSRange argument is two UInt64s (the arm64 ABI passes it in two
@@ -988,6 +997,10 @@ pub class MacWindow < OpenWindow
     msg(Proc(Void*, Void*, UInt64)).call(e, sel("modifierFlags"))
   end
 
+  def control_tab?(e : Void*) : Bool
+    modifiers(e) & MOD_CONTROL != 0 && msg(Proc(Void*, Void*, UInt16)).call(e, sel("keyCode")) == 48
+  end
+
   # A key, then the text it types: the view's input context (keyboard layout, dead
   # keys, input methods) turns it into insertText:, setMarkedText: or a command.
   def key_down(e : Void*) : Nil
@@ -996,8 +1009,8 @@ pub class MacWindow < OpenWindow
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
     mods = mods_of(flags)
-    # Control+Tab goes on from a text that takes Tab, as in AppKit's own.
-    mods = Mods.new(shift: mods.shift, primary: primary, word: true) if code == 48 && flags & MOD_CONTROL != 0
+    # It goes on from a text that takes Tab, as in AppKit's own.
+    mods = Mods.new(shift: mods.shift, primary: primary, word: true) if control_tab?(e)
     @pacer.restart_blink(clock_ms)
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?
