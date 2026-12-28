@@ -7,7 +7,7 @@ import std/time::{Time}
 import std/math::{Math}
 import kilim/style::{Style, Cursor}
 import kilim/geom::{Rect}
-import kilim/canvas::{Canvas, Palette}
+import kilim/canvas::{Canvas, Font, Palette}
 import kilim/display_list::{DisplayList}
 import kilim/clipboard::{Clipboard}
 import kilim/speaker::{Speaker}
@@ -847,13 +847,14 @@ pub class Ui < Context
     r = caret_rect
     return unless r
     s = secret? ? "•" * @preedit.size : @preedit
-    w = c.measure(s).w
-    h = c.line_height
+    font = (f = @focused) ? f.input_font : Font.new
+    w = c.measure(s, font).w
+    h = c.line_height(font)
     x = r.x
     x = @w - w if x + w > @w
     x = 0_f32 if x < 0
     c.fill_rect(Rect.new(x, r.y, w, h), c.palette.popup_bg)
-    c.text(x, r.y, s, c.palette.fg)
+    c.text(x, r.y, s, c.palette.fg, font)
     c.line(x, r.y + h - 1, x + w, r.y + h - 1, c.palette.fg)
   end
 

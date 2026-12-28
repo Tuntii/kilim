@@ -29,6 +29,22 @@ pub class TextArea < Widget
     @sizing = Sizing.fill
   end
 
+  # The font of its text and placeholder, also one typeface and size of its own:
+  # `field.font = Font.new(13_f32, face: MINE)`. It stays as high as its style says.
+  pub def font : Font
+    @edit.font
+  end
+
+  pub def input_font : Font
+    font
+  end
+
+  pub def font=(f : Font) : Nil
+    @edit.font = f
+    drop_caches
+    invalidate
+  end
+
   # Read, selected and copied, but not changed by the user.
   getter read_only : Bool = false
 
@@ -228,7 +244,7 @@ pub class TextArea < Widget
   end
 
   pub def text_middle(c : Canvas) : Float32
-    bounds.y + style.padding.t + c.line_height / 2
+    bounds.y + style.padding.t + c.line_height(font) / 2
   end
 
   # Rewraps only when the width changed; edits rewrap on their own.
@@ -238,7 +254,7 @@ pub class TextArea < Widget
     first = @canvas.nil?
     @bounds = r
     @canvas = c
-    @lh = c.line_height
+    @lh = c.line_height(font)
     if first
       rewrap(@edit.text)
       reveal_caret if @caret_set
@@ -290,7 +306,7 @@ pub class TextArea < Widget
     lines = [] of Line
     base = 0
     t.split('\n').each do |p|
-      words = fresh[p]? || @memo[p]? || Words.new(c, p, Font.new)
+      words = fresh[p]? || @memo[p]? || Words.new(c, p, font)
       fresh[p] = words
       words.fill(c, w).each do |n|
         lines << Line.new(base, base + n)
@@ -343,7 +359,7 @@ pub class TextArea < Widget
     end
     s0 = @lines[ka].start
     delta = new_len - old_len
-    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, Font.new).map { |l| Line.new(l.start + s0, l.stop + s0) }
+    fresh = wrap(c, @edit.join(s0, @lines[kb].stop + delta), text_w, font).map { |l| Line.new(l.start + s0, l.stop + s0) }
     @lines[ka, kb - ka + 1] = fresh
     k = ka + fresh.size
     while k < @lines.size
@@ -396,7 +412,7 @@ pub class TextArea < Widget
     c.push_clip(clip)
     x0 = @bounds.x + style.padding.l
     if @edit.size == 0
-      c.text(x0, line_y(0), @placeholder, st.muted)
+      c.text(x0, line_y(0), @placeholder, st.muted, font)
     else
       # Lines are fixed height: only the ones inside the clip are drawn.
       first = ((clip.y - line_y(0)) / @lh).floor.to_i
@@ -413,7 +429,7 @@ pub class TextArea < Widget
           b = s[1] < l.stop ? s[1] : l.stop
           if a <= b
             # A selected line break shows as a space's width, so empty lines show too.
-            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ").w : 0_f32
+            past = s[1] > l.stop && k + 1 < @lines.size && @lines[k + 1].start > l.stop ? c.measure(" ", font).w : 0_f32
             sp = part_style("selection")
             spans = @edit.spans(c.as(Canvas), l.start, l.stop, a, b)
             spans.each_with_index do |q, i|
@@ -422,7 +438,7 @@ pub class TextArea < Widget
             end
           end
         end
-        c.text(x0, y, @edit.join(l.start, l.stop), st.color)
+        c.text(x0, y, @edit.join(l.start, l.stop), st.color, font)
         k += 1
       end
     end

@@ -1,0 +1,93 @@
+# The font of a text field and a text area: drawn, measured and wrapped in it.
+
+module test/field_font_test
+
+import kilim/canvas::{Font, Color}
+import kilim/geom::{Rect}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/number_field::{NumberField}
+import kilim/theme::*
+import kilim/testing::*
+
+# Twice the canvas's own: 16 units a character, lines of 32.
+def twice : Font
+  Font.new(Font.default_size * 2)
+end
+
+def drawn(rc : RecordCanvas, ui : Ui, s : String) : String
+  ui.repaint_all
+  rc.calls.clear
+  ui.frame
+  rc.calls.find { |c| c.starts_with?("text ") && c.includes?(",#{s}") } || "#{s} is not drawn"
+end
+
+def main : Int32
+  size = Font.default_size * 2
+  field = Textbox.new("Name")
+  area = TextArea.new("Notes")
+  rc = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [field, area] of Widget), rc, MemoryClipboard.new)
+  # Ten characters of 8 units a line.
+  ui.resize(10 * 8 + 2 * PADDING, 300_f32)
+  ui.frame
+  expect !drawn(rc, ui, "Name").ends_with?(size.to_s), "the app's font first"
+
+  # A field: placeholder, text, caret, a click and the selection.
+  field.font = twice
+  expect_eq field.font.size, size, "its font"
+  expect drawn(rc, ui, "Name").ends_with?(" #{size}"), "the placeholder"
+  field.text = "abcd"
+  expect drawn(rc, ui, "abcd").ends_with?(" #{size}"), "the text"
+  x = field.bounds.x + PADDING
+  caret = field.caret_rect.as(Rect)
+  expect_eq caret.x, x + 4 * 16, "the caret after four letters"
+  expect_eq caret.h, 32_f32, "as high as a line"
+  expect_eq field.index_at(x + 2 * 16 + 3), 2, "a click"
+  expect_eq field.text_rects(1, 3)[0].w, 32_f32, "two letters selected"
+  field.text = "abcdefgh"
+  ui.frame
+  expect field.scroll_x > 0, "eight are too many: it scrolls"
+
+  # An area wraps anew, and goes back.
+  area.text = "aaaa bbbb cc"
+  ui.frame
+  expect_eq area.lines.size, 2, "ten letters a line"
+  area.font = twice
+  ui.frame
+  expect_eq area.lines.size, 3, "five letters a line"
+  expect drawn(rc, ui, "bbbb").ends_with?(" #{size}"), "drawn in it"
+  area.caret = 7
+  c = area.caret_rect.as(Rect)
+  expect_eq c.x, area.bounds.x + PADDING + 2 * 16, "the caret's place"
+  expect_eq c.y, area.bounds.y + PADDING + 32, "on the second line"
+  # Typed text is wrapped in it, too.
+  ui.focus(area)
+  area.caret = 4
+  ui.dispatch TextInput.new("aa")
+  ui.frame
+  expect_eq area.lines.size, 4, "a word of six is cut"
+  # What an input method composes.
+  ui.preedit = "ni"
+  expect drawn(rc, ui, "ni").ends_with?(" #{size}"), "composed text"
+  ui.preedit = ""
+  area.text = "aaaa bbbb cc"
+  area.font = Font.new
+  ui.frame
+  expect_eq area.lines.size, 2, "the app's font again"
+
+  # A number field is as wide as its longest value in its font.
+  n = NumberField.new(1.0, 0.0, 9999999999.0, 1.0)
+  small = n.preferred(rc).w
+  n.font = twice
+  expect n.preferred(rc).w > small, "a wider number field"
+
+  puts "field_font: ok"
+  0
+end
+
+exit main

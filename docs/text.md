@@ -150,6 +150,21 @@ win = Kilim.window("Notes", 800, 600, root)
 A `size:` or a `font-size` of its own still wins. Only text changes: a button stays 30
 units high until a [stylesheet](styling.md) gives it another `height`.
 
+### The font of one text field
+
+A text field and a text area take a size and a typeface of their own, for code in a
+monospace one:
+
+```iyi
+code = Kilim.text_area("Code", size: 13, face: MONO, indent: "    ")
+code.font = Kilim::Canvas::Font.new(16_f32, face: MONO)   # later, to zoom
+```
+
+The placeholder is in that font, too. kilim has no monospace typeface to choose yet: give it
+the file of one, as `MINE` below. The other fields made of a text field (number, password,
+masked, colour) have `font =`. A one-line field stays as high as its style says; for large
+text give it a `height`.
+
 ### Typefaces
 
 Text is drawn in Kilim Sans, a typeface drawn for kilim: a soft humanist sans

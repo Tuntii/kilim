@@ -10,7 +10,7 @@ module test/monkey
 import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
-import kilim/canvas::{Canvas, Color, Palette}
+import kilim/canvas::{Canvas, Color, Font, Palette}
 import kilim/image::{Image}
 import kilim/event::*
 import kilim/widget::*
@@ -556,13 +556,14 @@ pub class Monkey
   end
 
   def area(w : TextArea) : Nil
-    case @d.below(8)
+    case @d.below(9)
     when 0 then w.text = text + "\n" + text
     when 1 then w.caret = @d.below(90) - 3
     when 2 then w.select(@d.below(90) - 3, @d.below(90) - 3)
     when 3 then w.max_length = @d.one?(2) ? @d.below(20) : nil
     when 4 then w.read_only = !w.read_only
     when 5 then @d.one?(2) ? w.find_next(text[0, 2]) : w.find_previous(text[0, 2])
+    when 7 then w.font = Font.new(8_f32 + @d.below(20))
     when 6 then w.indent = @d.one?(3) ? nil : (@d.one?(2) ? "\t" : "  ")
     else        w.placeholder = text
     end
