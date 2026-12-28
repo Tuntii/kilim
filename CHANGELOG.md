@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.30.0](https://github.com/Tuntii/kilim/compare/v0.29.1...v0.30.0) (2026-12-28)
+
+### Features
+
+* menu bar item on macOS ([ae1f80d](https://github.com/Tuntii/kilim/commit/ae1f80d71d835efb5d0182d92f371288cddf8a5a))
+* notification area icon on Windows ([69935cd](https://github.com/Tuntii/kilim/commit/69935cd746fbf7a23c838f8398e9e9164c739d11))
+* tray icon on Linux, one serve_tray for all three, smokes in CI ([d2f549a](https://github.com/Tuntii/kilim/commit/d2f549a85619becd05f0afacd4ce10ab049d9190))
+* **tray:** the tray hangs on the window and shares its loop ([949110c](https://github.com/Tuntii/kilim/commit/949110cbedf583db147bdb3465c90993705f025c))
+
+### Bug Fixes
+
+* catalogue the tray's class_addMethod crash code ([33bba59](https://github.com/Tuntii/kilim/commit/33bba59020daebbc14e30fb4bbb84078d511c652))
+
 ## [0.29.1](https://github.com/Tuntii/kilim/compare/v0.29.0...v0.29.1) (2026-12-28)
 
 ### Bug Fixes
