@@ -152,16 +152,17 @@ units high until a [stylesheet](styling.md) gives it another `height`.
 
 ### The font of one text field
 
-A text field and a text area take a size and a typeface of their own, for code in a
-monospace one:
+A text field and a text area take a size and a typeface of their own, for code in
+[Kilim Mono](#kilim-mono):
 
 ```iyi
-code = Kilim.text_area("Code", size: 13, face: MONO, indent: "    ")
-code.font = Kilim::Canvas::Font.new(16_f32, face: MONO)   # later, to zoom
+import github.com/tuntii/kilim/kilim/kilim_mono::{KILIM_MONO}
+
+code = Kilim.text_area("Code", size: 13, face: KILIM_MONO, indent: "    ")
+code.font = Kilim::Canvas::Font.new(16_f32, face: KILIM_MONO)   # later, to zoom
 ```
 
-The placeholder is in that font, too. kilim has no monospace typeface to choose yet: give it
-the file of one, as `MINE` below. The other fields made of a text field (number, password,
+The placeholder is in that font, too. The other fields made of a text field (number, password,
 masked, colour) have `font =`. A one-line field stays as high as its style says; for large
 text give it a `height`.
 
@@ -189,6 +190,20 @@ on macOS such a bold measures as wide as regular. Make each face once and keep i
 file the platform cannot read is drawn in Kilim Sans. Before Windows 10 1703
 no font can be loaded from memory and text is in Segoe UI. A stylesheet cannot
 set the typeface yet.
+
+### Kilim Mono
+
+<!-- shot: mono | A text area with code in Kilim Mono, above a label in its bold -->
+
+`KILIM_MONO` is Kilim Sans's monospace sibling, for code, logs and columns: every character
+is as wide, the zero has a dot, and `l`, `1`, `I` and `|` are told apart. It has a regular
+and a bold. Only a program that imports `kilim/kilim_mono`, as above, carries it (about
+200 KB).
+
+It has the letters of the languages of Europe in Latin script, Turkish among them, of
+Azerbaijani and Vietnamese, and common punctuation, currency and number signs, but no Greek,
+no Cyrillic, no arrows and no box drawing. Those come from the system's fonts on Windows and macOS, often in another width, and are empty
+boxes on Linux.
 
 ### Characters a typeface lacks
 

@@ -415,8 +415,7 @@ takes, so put a long one in a `scroll`. It understands:
 
 Everything else stays as it was typed: HTML is never run or hidden, and tables,
 images and strikethrough are plain text. A line break in the text is a line break
-on the screen. Code is in the typeface of the rest, on a tint: kilim has no
-monospace typeface yet.
+on the screen. Code is in the typeface of the rest, on a tint.
 
 **Links.** Only `http` and `https` addresses become links; any other, such as
 `file:` or `javascript:`, stays text. An address with spaces goes between `<` and `>`,

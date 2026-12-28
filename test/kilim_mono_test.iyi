@@ -1,0 +1,33 @@
+# Kilim Mono: both files are whole, and every character is as wide.
+
+module test/kilim_mono_test
+
+import kilim/kilim_mono::{KILIM_MONO}
+import kilim/face::{Face}
+import kilim/testing::*
+
+# Where a table starts in the file; its directory has 16 bytes for each, name first.
+def table(f : Face, name : String) : Int64
+  f.number(4, 2).to_i32.times do |i|
+    at = 12_i64 + i * 16
+    return f.number(at + 8, 4) if f.data[at.to_i32, 4] == name
+  end
+  -1_i64
+end
+
+def main : Int32
+  expect KILIM_MONO.cut(true) != KILIM_MONO, "it has a bold of its own"
+  [KILIM_MONO, KILIM_MONO.cut(true)].each do |f|
+    expect f.whole?, "the file has all its tables"
+    # One width in the list stands for every character.
+    expect_eq f.number(table(f, "hhea") + 34, 2), 1_i64, "one width"
+    expect_eq f.number(table(f, "hmtx"), 2), 600_i64, "of 600"
+    expect_eq f.number(table(f, "head") + 18, 2), 1000_i64, "in 1000"
+    # So a line of code is as high as one in Kilim Sans.
+    expect_eq f.number(table(f, "hhea") + 4, 2), 1069_i64, "Kilim Sans's ascent"
+  end
+  puts "kilim mono ok"
+  0
+end
+
+exit main

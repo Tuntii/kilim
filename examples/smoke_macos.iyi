@@ -27,6 +27,7 @@ import kilim/dropdown::{Dropdown}
 import kilim/menu::{Menu, MenuItem}
 import kilim/window::{Window}
 import kilim/canvas::{Color, Font, Face}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
@@ -179,6 +180,16 @@ def main : Int32
   win.step
   puts "density #{win.density}, bitmap #{win.canvas.pw}x#{win.canvas.ph}"
   fail("text is drawn in #{win.canvas.font_family}, expected the embedded Kilim Sans") unless win.canvas.font_family == "Kilim Sans"
+  # Kilim Mono: every character is as wide, in both weights.
+  [false, true].each do |strong|
+    mono = Font.new(FONT_SIZE, strong, face: KILIM_MONO)
+    wide = win.canvas.measure("MMMMMMMMMM", mono).w
+    fail("ten characters of Kilim Mono are #{wide} wide, expected #{6 * FONT_SIZE}") unless (wide - 6 * FONT_SIZE).abs < 0.1
+    ["iiiiiiiiii", "ğüşıöçĞÜŞİ", "0123456789", "{}()|;:.,_"].each do |s|
+      w = win.canvas.measure(s, mono).w
+      fail("#{s} is #{w} wide in Kilim Mono, M's are #{wide}") unless (w - wide).abs < 0.1
+    end
+  end
   # Another face measures differently; one the platform cannot read is Kilim Sans.
   noto = win.canvas.measure("Merhaba", Font.new(FONT_SIZE, face: NOTO_SANS))
   fail("Noto Sans measures as the default face does (#{noto})") if noto == win.canvas.measure("Merhaba")

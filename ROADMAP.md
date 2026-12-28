@@ -134,9 +134,8 @@ month whose items run out early starts the next one.
 1. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
 2. feat(x11): inline IME composition (macOS has it).
-3. feat: a monospace typeface to choose (text fields and areas take any).
-4. test: text editing on every backend, including Turkish, emoji and CJK.
-5. docs: a text-input guide.
+3. test: text editing on every backend, including Turkish, emoji and CJK.
+4. docs: a text-input guide.
 
 ### March 2027: rich text
 

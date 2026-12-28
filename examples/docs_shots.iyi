@@ -18,6 +18,7 @@ import kilim/geom::{Rect, Size}
 import kilim/event::*
 import kilim/list_view::{ListRow}
 import kilim/theme::{DARK, LIGHT}
+import kilim/kilim_mono::{KILIM_MONO}
 import kilim/image::{Image}
 import std/file::{File}
 import examples/notes_app::{NotesApp}
@@ -422,6 +423,17 @@ def main : Int32
     area,
   ] of Widget, padding: 16, spacing: 8)
   shoot(dir, "text", 440, 280, text) { |win| win.ui.focus(area); nil }
+
+  # Code in Kilim Mono.
+  code = Kilim.text_area("Code", size: 13, face: KILIM_MONO, indent: "  ")
+  code.text = "# Pencereyi açar, başlığını yazar.\n" +
+              "def open(title : String, width = 640) : Window\n" +
+              "  root = Kilim.column([MENU, memo, JOBS] of Widget)\n" +
+              "  win = Kilim.window(title, width, 480, root)\n" +
+              "  win.title = \"\#{title} | 10%\" if width >= 100 && !title.empty?\n" +
+              "  win\nend"
+  mono = Kilim.column([code, Kilim.label("Il1| O0 {}[]() MmWw çğıİöşü ₺", bold: true, face: KILIM_MONO)] of Widget, padding: 16, spacing: 8)
+  shoot(dir, "mono", 500, 220, mono) { |win| win.ui.focus(code); nil }
 
   # Confirmation dialog over a window.
   behind = Kilim.column([Kilim.label("Tasks", size: 20, bold: true), Kilim.checkbox("Water the plants"),
