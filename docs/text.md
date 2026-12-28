@@ -20,6 +20,7 @@ In a textbox and a text area:
 | Cmd + an arrow, on macOS | Left and Right go to the ends of the line, Up and Down to those of the text; Cmd+Backspace deletes to the start of the line. |
 | Double-click, third click | Select the word, and the paragraph, under the pointer; a drag from there goes on by words or paragraphs. |
 | Tab into a textbox | Selects its text, so typing replaces it. A text area keeps its caret. |
+| Tab in a text area | Goes to the next widget, unless the text area has an [`indent`](#tab-and-indentation). |
 | Ctrl/Cmd+A | Selects all. |
 | Ctrl/Cmd+C, X, V | Copy, cut and paste the selection (nothing is copied when it is empty). |
 | The middle mouse button, on Linux | Pastes what was selected last, in any program, where the pointer is. |
@@ -91,6 +92,21 @@ win.shortcut(Key::G, shift: true) { notes.find_previous(find.text) }
 return false, and leave the selection, where there is nothing to find. Capital and small
 letters are the same, and so are the Turkish i's; an accent counts: "cafe" does not find
 "café".
+
+### Tab and indentation
+
+Tab goes on to the next widget, as everywhere. In a text area for code or notes it can
+type instead:
+
+```iyi
+code = Kilim.text_area("Code", indent: "    ")   # or "\t"
+```
+
+Tab then puts that text in at the caret, and moves all the lines a selection goes over;
+Shift+Tab takes as many spaces, or a tab, off the start of the lines. Enter starts a line as
+far in as the one before it. Ctrl+Tab still goes to the next widget and Ctrl+Shift+Tab to the
+one before, so that nobody is stuck in the text without a mouse; tell your users, for example
+in the placeholder. `code.indent = nil` gives Tab back.
 
 ## Input methods (IME)
 

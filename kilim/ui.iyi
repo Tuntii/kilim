@@ -1196,8 +1196,10 @@ pub class Ui < Context
         @silent = typing?(e)
       elsif e.is_a?(KeyDown) && menu_key?(e) && !@dragging
         menu_from_keys(e)
-      elsif e.is_a?(KeyDown) && e.key.tab?
+      elsif e.is_a?(KeyDown) && e.key.tab? && !tab_stays?(e)
         move_focus(e.mods.shift ? -1 : 1)
+        # Held down, it does not go on into a text.
+        @spent = e.key if tab_stays?(e)
       else
         handled = false
         m = @modal
@@ -1224,6 +1226,13 @@ pub class Ui < Context
       resize(e.w, e.h)
     end
     sanitize
+  end
+
+  # Tab is the focused widget's. With Ctrl (on macOS Option, too) it never is, so that there
+  # is a way out by keyboard.
+  def tab_stays?(e : KeyDown) : Bool
+    f = @focused
+    !e.mods.word && !f.nil? && f.wants_tab?
   end
 
   # A key that nobody took scrolls what is around the focus, or else under the pointer. In a

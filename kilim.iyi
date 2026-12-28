@@ -198,8 +198,9 @@ pub def color(value : String | Kilim::Canvas::Color = "#000000", alpha : Bool = 
   c
 end
 
-pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, max_length : Int32? = nil, read_only : Bool = false) : Kilim::TextArea::TextArea forall T
+pub def text_area(placeholder : String = "", on_change : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, max_length : Int32? = nil, read_only : Bool = false, indent : String? = nil) : Kilim::TextArea::TextArea forall T
   t = Kilim::TextArea::TextArea.new(placeholder, "", on_change)
+  t.indent = indent
   t.sizing = sizing
   t.max_length = max_length
   t.read_only = read_only

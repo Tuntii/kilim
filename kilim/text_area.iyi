@@ -66,6 +66,16 @@ pub class TextArea < Widget
     moved
   end
 
+  # What Tab puts in, "\t" or spaces; nil: Tab goes to the next widget. With it Tab and
+  # Shift+Tab move the lines selected, and Enter starts a line as far in as the last one.
+  # Ctrl+Tab still goes to the next widget.
+  property indent : String? = nil
+
+  pub def wants_tab? : Bool
+    s = @indent
+    !@read_only && !s.nil? && !s.empty?
+  end
+
   # The caret as a character index.
   pub def caret : Int32
     @edit.cursor
@@ -470,7 +480,10 @@ pub class TextArea < Widget
       shift = e.mods.shift
       case e.key
       when Key::Enter
-        @edit.insert("\n")
+        wants_tab? ? @edit.new_line : @edit.insert("\n")
+      when Key::Tab
+        return false unless wants_tab?
+        @edit.tab(@indent || "", shift)
       when Key::Backspace, Key::Delete
         @edit.erase(e, @lines[caret_line].start)
       when Key::Up

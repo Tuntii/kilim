@@ -996,6 +996,8 @@ pub class MacWindow < OpenWindow
     repeat = msg(Proc(Void*, Void*, Bool)).call(e, sel("isARepeat"))
     primary = flags & MOD_COMMAND != 0
     mods = mods_of(flags)
+    # Control+Tab goes on from a text that takes Tab, as in AppKit's own.
+    mods = Mods.new(shift: mods.shift, primary: primary, word: true) if code == 48 && flags & MOD_CONTROL != 0
     @pacer.restart_blink(clock_ms)
     # While an input method composes, Enter, Esc, arrows and Backspace are its keys.
     if @marked.empty?

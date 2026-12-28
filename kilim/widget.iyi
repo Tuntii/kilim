@@ -693,6 +693,11 @@ pub abstract class Widget
     wants_text_input?
   end
 
+  # Is Tab a key of its own, and not the way to the next widget? Ctrl+Tab still is that.
+  pub def wants_tab? : Bool
+    false
+  end
+
   # Where text is inserted, in logical units (the IME places its windows there).
   pub def caret_rect : Rect?
     nil

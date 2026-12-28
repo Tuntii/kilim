@@ -114,4 +114,5 @@ An array literal of mixed widgets needs its type, as in `[a, b] of Widget`.
 
 Tab and Shift+Tab move focus between the widgets that take it (buttons,
 checkboxes, text fields, lists, dropdowns), in tree order, and wrap at the
-ends. A focused widget draws a focus ring.
+ends. A focused widget draws a focus ring. A text area can take
+[Tab for itself](text.md#tab-and-indentation); Ctrl+Tab goes on from there, too.
