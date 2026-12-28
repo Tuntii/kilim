@@ -390,14 +390,14 @@ jobs:
           python3 scripts/bench_summary.py --self-test
           python3 scripts/bench_summary.py results | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Releases from master on demand (Run workflow) once every platform passed: semantic-release reads the
-  # Conventional Commits since the last tag, picks the version (release.config.mjs),
-  # tags it and publishes a GitHub release with the notes.
+  # Releases from master on demand (Run workflow, or `gh workflow run ci.yml --ref master`) once
+  # every platform passed: semantic-release reads the Conventional Commits since the last tag,
+  # picks the version (release.config.mjs), tags it and publishes a GitHub release with the notes.
   release:
     name: release
     needs: [smoke, cross]
-    # Every push to master whose CI passed; the release's own commit carries [skip ci].
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # Not on a push: a week's merges are one release.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     # One release at a time, in merge order: two runs would version the same commits.
     concurrency:
       group: release
@@ -426,9 +426,8 @@ jobs:
           semantic-release
 
   # The documentation site: screenshots from real windows (Xvfb, Xft.dpi 192 for 2x),
-  # the guides and the API reference. Every run uploads it as an artifact; a push to
-  # master publishes it to kilim.tuntii.com after the release, so the quick start
-  # shows the new version.
+  # the guides and the API reference. Every run uploads it as an artifact; a release
+  # publishes it to kilim.tuntii.com, so the site describes the version people get.
   docs:
     name: docs
     needs: [smoke, cross, release]
@@ -442,8 +441,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # On master, master as it is now: it has the release commit's version bump.
-          ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'master' || '' }}
+          # In a release, master as it is now: it has the release commit's version bump.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && 'master' || '' }}
       - name: Install iyi
         shell: bash
         run: |
@@ -474,7 +473,7 @@ jobs:
       # The key only runs a receive command on the host that unpacks the tarball into
       # the site's folder (see scripts/kilim-docs-receive).
       - name: Publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         env:
           DEPLOY_KEY: ${{ secrets.DOCS_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DOCS_KNOWN_HOSTS }}

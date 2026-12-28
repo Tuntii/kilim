@@ -97,11 +97,14 @@ text field or the to-do sample more than 3 %.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 (`feat:`, `fix:`, `perf:`, `docs:`, `ci:`, `bench:` and so on), because releases
-are cut from them. After every merge to `master` whose CI passes,
+are cut from them. A merge releases nothing by itself: about once a week the
+maintainer runs the `ci` workflow on `master` (Actions, `ci`, Run workflow). Once
+every platform has passed,
 [semantic-release](https://github.com/semantic-release/semantic-release) tags
-the next version, publishes the release notes, adds them to the
-[changelog](../CHANGELOG.md) and bumps the version the
-[quick start](quick-start.md) pins.
+the next version for all that was merged since the last one, publishes the release
+notes, adds them to the [changelog](../CHANGELOG.md), bumps the version the
+[quick start](quick-start.md) pins, and the documentation site is published. A fix
+for a crash or for lost data need not wait for the week.
 
 Before 1.0, `feat` and breaking changes (`feat!:` or a `BREAKING CHANGE:`
 footer) make a minor release and `fix` and `perf` a patch. Other types

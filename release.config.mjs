@@ -1,5 +1,5 @@
-// semantic-release: run by the release job in .github/workflows/ci.yml after every
-// push to master whose CI passed. Commits follow Conventional Commits: feat and
+// semantic-release: run by the release job in .github/workflows/ci.yml when the maintainer
+// starts it on master, once CI has passed. Commits follow Conventional Commits: feat and
 // breaking changes make a minor release (pre-1.0), fix and perf a patch; other types
 // make none. A release writes CHANGELOG.md and the version the quick start pins, and
 // commits both to master with [skip ci].

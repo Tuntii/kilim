@@ -79,9 +79,13 @@ What shipped, release by release, is under [Done](#done); what is left is under
 
 ## How releases work
 
-- semantic-release runs after every merge to `master` whose CI passes (since
-  v0.6.1; before that it ran by hand once a month). Version numbers follow from
-  what ships, so the plan below names weeks and themes, not versions.
+- **One release a week**, at the end of the week, with all that was merged in it. A
+  fix for a crash or for lost data goes out at once. A merge releases nothing by
+  itself: the maintainer starts the release (the `ci` workflow on `master`), and
+  semantic-release makes it once CI has passed on every platform. From v0.6.1 to
+  v0.32.0 every merge was a release, up to eight on one day.
+- Version numbers follow from what ships, so the plan below names weeks and
+  themes, not versions.
 - Before 1.0, `feat` and breaking changes make a minor release and `fix` or
   `perf` a patch; `docs`, `ci`, `test`, `chore`, `refactor` and `bench` release
   nothing.
