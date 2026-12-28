@@ -31,9 +31,9 @@ done
 
 # libdbusmenu asks for the lines' properties once more, of all with no id.
 all=$(gdbus call --session --dest "$name" --object-path /MenuBar \
-  --method com.canonical.dbusmenu.GetGroupProperties -- "[]" "[]")
+  --method com.canonical.dbusmenu.GetGroupProperties -- "@ai []" "@as []")
 one=$(gdbus call --session --dest "$name" --object-path /MenuBar \
-  --method com.canonical.dbusmenu.GetGroupProperties -- "[4]" "[]")
+  --method com.canonical.dbusmenu.GetGroupProperties -- "[4]" "@as []")
 case $all in *"Say hello"*"Quit"*) ;; *) fail "the group of all lines is $all" ;; esac
 case $one in *"Say hello"*) fail "the group of line 4 is $one" ;; *"Quit"*) ;; *) fail "the group of line 4 is $one" ;; esac
 
