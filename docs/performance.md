@@ -7,7 +7,7 @@ that takes a while. How kilim itself works is under
 
 ## The short version
 
-- Show many rows in one [`ListView`](widgets.md#list-view), not in a widget each.
+- Show many rows in one [`ListView`](widgets.md#list-view) or [table](widgets.md#table), not in a widget each.
 - Send slow work to another thread and its result through an [inbox](windows.md#background-work-the-inbox).
 - Set a long text once, not at every keystroke.
 - Make an image, a path or a typeface once and keep it.

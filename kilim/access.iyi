@@ -17,6 +17,7 @@ import kilim/text_edit::{TextEdit}
 import kilim/number_field::{NumberField, decimal}
 import kilim/read_field::{ReadField}
 import kilim/list_view::{ListView}
+import kilim/table::{TableRows}
 import kilim/tabs::{Tabs}
 import kilim/radio_group::{RadioGroup}
 import kilim/dropdown::{Dropdown, Popup}
@@ -72,6 +73,7 @@ pub struct Spot
     w = @widget
     case w
     when ListView   then w.rows.size
+    when TableRows  then w.size
     when Tabs       then w.titles.size
     when RadioGroup then w.options.size
     when Popup      then w.dropdown.options.size
@@ -106,7 +108,7 @@ pub struct Spot
     when Button            then Role::Button
     when Checkbox          then Role::CheckBox
     when Label             then w.text.empty? ? nil : Role::Text
-    when ListView, Popup   then Role::List
+    when ListView, Popup, TableRows then Role::List
     when Tabs              then Role::Tabs
     when RadioGroup        then Role::Choices
     when Dropdown          then Role::DropDown
@@ -125,6 +127,7 @@ pub struct Spot
       when ListView
         r = w.rows[@row]
         return r.detail.empty? ? r.title : "#{r.title}, #{r.detail}"
+      when TableRows  then return w.spoken(@row)
       when Tabs       then return w.titles[@row]
       when RadioGroup then return w.options[@row]
       when Popup      then return w.dropdown.options[@row]
@@ -146,6 +149,7 @@ pub struct Spot
     when Textbox  then label || w.placeholder
     when TextArea then label || w.placeholder
     when Popup    then Spot.new(w.dropdown).name
+    when TableRows then Spot.new(w.table).name
     when Picker   then Spot.new(w.field).name
     else               label || ""
     end
@@ -183,7 +187,7 @@ pub struct Spot
   # What stands in it: a field's text, the option chosen, a number.
   pub def value : String?
     w = @widget
-    return w.text if w.is_a?(Textbox)
+    return w.edit.seen(0, w.edit.size) if w.is_a?(Textbox)
     return w.text if w.is_a?(TextArea)
     return (w.selected < 0 ? nil : w.options[w.selected]?) || "" if w.is_a?(Dropdown)
     return nil unless r = range
@@ -263,6 +267,7 @@ pub struct Spot
     w = @widget
     i = case w
         when ListView   then w.selected
+        when TableRows  then w.chosen
         when Tabs       then w.selected
         when RadioGroup then w.selected
         when Popup      then w.dropdown.highlight
@@ -303,6 +308,7 @@ pub struct Spot
     return w.bounds if @row < 0
     case w
     when ListView   then w.row_bounds(@row) || w.bounds
+    when TableRows  then w.row_bounds(@row)
     when Tabs       then w.tab_rect(@row)
     when RadioGroup then w.option_rect(@row)
     when Popup      then w.option_rect(@row)
@@ -316,6 +322,7 @@ pub struct Spot
   def under(x : Float32, y : Float32) : Int32?
     w = @widget
     return w.row_under(y) if w.is_a?(ListView)
+    return w.row_under(y) if w.is_a?(TableRows)
     parts.times { |i| return i if part(i).rect.contains?(x, y) }
     nil
   end
@@ -356,6 +363,7 @@ pub struct Spot
     return false unless focused?(ui)
     case w
     when ListView   then w.choose(@row)
+    when TableRows  then w.choose(@row)
     when Tabs       then w.pick(@row)
     when RadioGroup then w.pick(@row)
     else                 return false

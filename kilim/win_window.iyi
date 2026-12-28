@@ -905,9 +905,10 @@ pub class WinWindow < OpenWindow
   end
 
   # The IME has a context only while a text field is focused, so keys typed elsewhere
-  # (shortcuts, Space on a button) are not composed.
+  # (shortcuts, Space on a button) are not composed. Not in a password field: an IME shows
+  # what it composes, and remembers it.
   def sync_text_input : Nil
-    want = @ui.wants_text_input?
+    want = @ui.wants_text_input? && !@ui.secret?
     return if want == @text_input
     @text_input = want
     LibImm.ImmAssociateContextEx(@handle, null, want ? IACE_DEFAULT : 0_u32)

@@ -9,6 +9,7 @@ import kilim/canvas::{Canvas, Font}
 import kilim/event::{Key, KeyDown, Mods}
 import kilim/graphemes::*
 import kilim/letters::{Letters, rtl?}
+import kilim/type_ahead
 
 # One undoable edit: at index `at`, `removed` was replaced by `added`. `cursor` and `anchor`
 # are the caret and selection before it, so an undo restores them.
@@ -494,7 +495,7 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.x(i - from)
     end
-    c.measure(join(from, i)).w
+    c.measure(seen(from, i)).w
   end
 
   # What characters [a, b) of the line [from, upto) cover: {x, width} of each stretch.
@@ -502,8 +503,8 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return l.spans(a - from, b - from)
     end
-    x = c.measure(join(from, a)).w
-    [{x, c.measure(join(from, b)).w - x}]
+    x = c.measure(seen(from, a)).w
+    [{x, c.measure(seen(from, b)).w - x}]
   end
 
   # The character of the line [from, upto) under x, past its end the last one.
@@ -513,7 +514,7 @@ pub class TextEdit
       return u ? from + u.start : from
     end
     i = index_near(c, from, upto, x)
-    i > from && (i == upto || c.measure(join(from, i)).w > x) ? i - 1 : i
+    i > from && (i == upto || c.measure(seen(from, i)).w > x) ? i - 1 : i
   end
 
   # The left or the right arrow in the line [from, upto), by a word if so. Among
@@ -540,10 +541,38 @@ pub class TextEdit
     if l = letters(c, from, upto)
       return from + l.near(x)
     end
-    i = last_fit(@chars, from, upto) { |k| c.measure(join(from, k)).w <= x }
+    i = last_fit(@chars, from, upto) { |k| c.measure(seen(from, k)).w <= x }
     return i if i >= upto
     k = grapheme_after(@chars, i)
-    x - c.measure(join(from, i)).w < c.measure(join(from, k)).w - x ? i : k
+    x - c.measure(seen(from, i)).w < c.measure(seen(from, k)).w - x ? i : k
+  end
+
+  # Those characters as they are shown and read aloud: dots in a password field.
+  pub def seen(from : Int32, upto : Int32) : String
+    join(from, upto)
+  end
+
+  # Where s is next: from character i on or, back, up to it; past the text's end it goes on
+  # from the other one. In any case of its letters, and never a part of an emoji.
+  pub def find(s : String, i : Int32, back : Bool) : Tuple(Int32, Int32)? forall T
+    fold = Kilim::TypeAhead::TypeAhead.new
+    word = chars_of(fold.plain(s))
+    n = word.size
+    last = @chars.size - n
+    return nil if n == 0 || last < 0
+    chars = chars_of(fold.plain(text))
+    i -= n if back
+    (last + 1).times do
+      i = last if i < 0
+      i = 0 if i > last
+      k = 0
+      while k < n && chars[i + k] == word[k]
+        k += 1
+      end
+      return {i, i + n} if k == n && letter_start(i) == i && letter_start(i + n) == i + n
+      i += back ? -1 : 1
+    end
+    nil
   end
 
   # Text of characters [from, upto).

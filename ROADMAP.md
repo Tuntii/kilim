@@ -22,8 +22,8 @@ what was planned up to July 2027. What shipped, release by release, is under
 - Widget tree with row/column layout, focus and Tab order, scrolling, live
   resize. Widgets: label (wrapping, font size and weight), button, checkbox,
   toggle, radio group, slider, progress bar, tabs, panel, split pane, form,
-  text field, number field, colour field and multi-line text area (selection,
-  word moves, undo/redo), selectable list (hover, drag and drop between lists),
+  text field, password field, number field, colour field and multi-line text area (selection,
+  word moves, undo/redo, finding text), selectable list (hover, drag and drop between lists),
   dropdown, image view, Markdown view, context menu, confirmation dialog, toast.
   Any of them, or a whole form, can be disabled.
 - Screen readers read the widgets on Windows, and hear messages on macOS and Linux.
@@ -134,12 +134,10 @@ month whose items run out early starts the next one.
 1. feat(win32): inline IME composition (the text being composed is drawn in
    the field).
 2. feat(x11): inline IME composition (macOS has it).
-3. feat: a password field.
-4. feat: find in a text area (next and previous match).
-5. feat: Tab and indentation in the text area.
-6. feat: a monospace font option for text fields and areas.
-7. test: text editing on every backend, including Turkish, emoji and CJK.
-8. docs: a text-input guide.
+3. feat: Tab and indentation in the text area.
+4. feat: a monospace font option for text fields and areas.
+5. test: text editing on every backend, including Turkish, emoji and CJK.
+6. docs: a text-input guide.
 
 ### March 2027: rich text
 

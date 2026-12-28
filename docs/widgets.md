@@ -17,6 +17,7 @@ returns the widget, so you can keep it and change it later.
 | `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
+| `password(placeholder, on_change:, on_submit:, sizing:)` | A text field that shows dots. |
 | `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
 | `color(value, alpha:, on_change:, sizing:)` | A colour, typed or picked. |
 | `text_area(placeholder, on_change:, sizing:)` | A multi-line text field that wraps and scrolls. |
@@ -26,6 +27,7 @@ returns the widget, so you can keep it and change it later.
 | `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
+| `table(columns, on_select:, on_open:, sizing:)` | Rows of cells under headings that sort them. |
 | `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
 | `form(labels, fields, padding:, spacing:, sizing:)` | Labels in one column, their fields in the next. See [Forms](layout.md#forms). |
@@ -222,6 +224,25 @@ A stylesheet reaches it as a `textbox`.
 
 <!-- shot: masked | A phone number half typed, and amounts with their currency before and after them -->
 
+## Password field
+
+```iyi
+secret = Kilim.password("Password", on_submit: ->(s : String) { log_in(s); nil })
+see = Kilim.checkbox("Show password", on_change: ->(on : Bool) { secret.shown = on; nil })
+```
+
+A text field that shows a dot for each character. The user can paste into it but not copy or
+cut from it, a double click and Ctrl with an arrow take all of it as one word, and a screen
+reader hears that it is a password, not what it is. `text` gives your code the text as typed.
+
+`shown = true` shows the text, and the field is then one like any other.
+
+kilim keeps the text in memory like any other text and does not wipe it afterwards.
+
+A stylesheet reaches it as a `textbox`.
+
+<!-- shot: password | Two password fields, the second one shown -->
+
 ## Colour field
 
 ```iyi
@@ -332,6 +353,43 @@ so read `selected` after it. `selected = i` selects from code without calling
 [Drag and drop](drag-and-drop.md).
 
 <!-- shot: list | A list view with header rows, a selected row and the row under the pointer -->
+
+## Table
+
+```iyi
+sales = Kilim.table([
+  Kilim.table_column("Customer", 2_f32),
+  Kilim.table_column("Amount", right: true),
+], on_select: ->(i : Int32) { show(i); nil })
+sales.rows = [
+  [Kilim.cell("Cem Motors"), Kilim.cell("₺3,175", 3175.0)],
+  [Kilim.cell("Zeytin Café"), Kilim.cell("₺2,090", 2090.0)],
+]
+```
+
+The columns share the width by their weight, 1 unless you give another. A press on a heading
+sorts by that column, a second one the other way round, and a third brings back the order
+you gave. A cell with a number sorts by it instead of its text; an amount or a date needs
+that. Rows that are equal keep their order.
+
+`on_select` and `on_open` (a double click, or Enter) get the row's number in `rows`, whatever
+the order on the screen, and so do `selected` and `selected =`. `rows =` keeps the sorting,
+but selects nothing. `sort_by(1, down: true)` sorts from code.
+
+A text sorts in small letters, those from a to z before all others. For the order of an
+alphabet give `sort_key =` a function that turns a text into one that sorts right; it is
+called once for each row:
+
+```iyi
+sales.sort_key = ->(s : String) { s.downcase.gsub('ç', "c~").gsub('Ç', "c~") }
+```
+
+The table scrolls by itself, so it needs no `scroll(...)`, and draws only the rows in view.
+Keys and typed letters work as in a list view; the letters go by the column that is sorted,
+else the first. `sales.body` is the part with the rows: `win.ui.focus(sales.body)` gives it
+the keys and `sales.body.reveal` scrolls to the selected row.
+
+<!-- shot: table | A table sorted by its amounts, one row selected -->
 
 ## Markdown
 
@@ -606,6 +664,7 @@ On Windows a screen reader says what the focus is on, and what changes there:
 | Number field | its name, "spin button", its number, whether that is refused |
 | Colour field | as a textbox; with the picker open the part a key moves and its value, "Hue slider 120°" |
 | List view | its name, "list"; the chosen row, and which of how many it is |
+| Table | its headings as buttons; its name, "list"; the chosen row, each cell after its column's title, and which of how many it is |
 | Dropdown | its name, "combo box", the option chosen; open, the option the keys are at |
 | Radio group | its name; the option chosen, "radio button", and which of how many |
 | Tabs | the tab chosen, and which of how many |
