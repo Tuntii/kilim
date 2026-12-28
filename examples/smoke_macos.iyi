@@ -256,7 +256,7 @@ def main : Int32
   fail("Tab in a text with indent: #{notes.text.inspect}") unless notes.focused && notes.text == "Çalış\nşöğüt\t"
   post_key(win, VK_TAB, "\t", MOD_CONTROL)
   win.step
-  fail("Control+Tab did not leave the text: #{notes.text.inspect}") unless button.focused && notes.text == "Çalış\nşöğüt\t"
+  fail("Control+Tab did not go on to the dropdown: #{notes.text.inspect}") unless status.focused && notes.text == "Çalış\nşöğüt\t"
   notes.indent = nil
   notes.text = "Çalış\nşöğüt"
   puts "indentation: ok"
