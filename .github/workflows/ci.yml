@@ -78,7 +78,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
           sudo apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput
-          sudo apt-get install -y dbus libglib2.0-bin libdbus-1-dev
+          sudo apt-get install -y dbus libglib2.0-bin
       # The last line, without a CR: what the program printed, not the build's output.
       - name: Backend name
         shell: bash
@@ -97,8 +97,8 @@ jobs:
       - name: Tray smoke (Linux)
         if: runner.os == 'Linux'
         run: |
-          iyi build examples/tray.iyi -o tray_example
-          dbus-run-session -- timeout 60 sh scripts/smoke_tray_linux.sh ./tray_example
+          iyi build examples/tray_icon.iyi -o tray_example
+          ${{ matrix.wrap }} dbus-run-session -- timeout 60 sh scripts/smoke_tray_linux.sh ./tray_example
       - name: Todo self-test (macOS)
         if: runner.os == 'macOS'
         env:

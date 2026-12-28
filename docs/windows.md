@@ -256,6 +256,34 @@ and read that while the loop keeps running, for an app that lives in the tray
 or starts with the system. A window started hidden on Windows creates no
 Direct3D device until it is first shown.
 
+### A tray icon
+
+```iyi
+import kilim/tray::{Tray, TrayItem}
+
+lines = -> { [TrayItem.new("3 jobs done"), TrayItem.separator, TrayItem.new("Open", 1), TrayItem.new("Quit", 2)] }
+
+win.tray = Tray.new(picture, "Agent", lines, ->(id : Int32) do
+  win.show if id == 1
+  win.close if id == 2
+  nil
+end)
+```
+
+- **Where.** The notification area on Windows, the menu bar on macOS, and the panel of a
+  Linux desktop that takes StatusNotifierItems: KDE, Ubuntu, Waybar and others do, plain
+  GNOME needs its AppIndicator extension. Where none does, no icon shows, so give the app
+  another way in.
+- **The picture** is an `Image`, square, 64 pixels a side is enough. macOS takes only its
+  shape, from the alpha, and draws it in the menu bar's colour.
+- **The menu** opens with either mouse button, and its lines are asked for each time. A line
+  without an id cannot be picked.
+- **It lasts as long as the window**, shown or hidden. Leave the app with `win.close`: after
+  an `exit`, Windows keeps a dead icon until the pointer passes over it.
+- **On macOS** an app whose tray is set while no window shows has no Dock icon. While the
+  menu is open there, the app's windows and timers wait.
+- Setting `win.tray` again puts the new one in its place.
+
 On Windows, a hook sees every window message before kilim does; returning
 `true` marks it handled:
 
@@ -268,8 +296,7 @@ win.hook = ->(msg : UInt32, wp : UInt64, lp : Int64) do
 end
 ```
 
-Use it for what kilim has no API for: a tray icon's callback message,
-`TaskbarCreated`. The raw handles are there too
+Use it for what kilim has no API for. The raw handles are there too
 (`win.handle`), for calls kilim does not bind.
 
 ## See-through windows

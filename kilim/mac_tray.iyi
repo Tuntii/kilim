@@ -1,109 +1,115 @@
-# A macOS menu bar item (NSStatusItem). The menu is rebuilt each time it opens, so
-# status lines are always current. It owns the process's run loop: a program that
-# also wants a window starts it as another process.
+# A tray icon in macOS' menu bar (NSStatusItem). AppKit runs its menu from the window's loop.
 
 @[Unsafe("drives an AppKit status item through the Objective-C runtime")]
 module kilim/mac_tray
 
 import std/float
 import std/int
+import std/math::{Math}
 import kilim/cocoa::*
-import kilim/tray_item::{TrayItem}
+import kilim/tray::{Tray, TrayItem}
 
-class TrayState
-  property menu : Proc(Array(TrayItem))? = nil
-  property pick : Proc(Int32, Nil)? = nil
-  property target : Void* = Pointer(Void).new(0_u64)
+# What the window names. The rest is in MacTrayBody, which only comes along where a tray is.
+pub abstract class MacTray
+  # The object AppKit asks for the menu's lines and tells of a pick, and the NSMenu.
+  getter target : Void*
+  getter menu : Void*
+
+  pub abstract def fill : Nil
+  pub abstract def picked(line : Int32) : Nil
+  pub abstract def close : Nil
+
+  def initialize(@target : Void*, @menu : Void*)
+  end
 end
 
-TRAY = TrayState.new
+# Those shown now.
+pub TRAYS = [] of MacTray
 
-def fill_tray_menu(menu : Void*) : Nil
-  send(menu, "removeAllItems")
-  build = TRAY.menu
-  return if build.nil?
-  build.call.each do |item|
-    if item.separator?
-      send(menu, "addItem:", send(cls("NSMenuItem"), "separatorItem"))
-      next
+def tray_of(target : Void*) : MacTray?
+  TRAYS.find { |t| t.target.address == target.address }
+end
+
+def tray_class : Void*
+  c = LibMac.objc_allocateClassPair(cls("NSObject"), "KilimTrayTarget", 0_u64)
+  # An earlier tray made it.
+  return cls("KilimTrayTarget") if c.address == 0
+  LibMac.class_addMethod(c, sel("pick:"), imp(->(o : Void*, s : Void*, from : Void*) do
+    if t = tray_of(o)
+      t.picked(send_i64(from, "tag").to_i32)
     end
-    action = item.id == 0 ? Pointer(Void).new(0_u64) : sel("pick:")
-    entry = msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*))
-      .call(send(cls("NSMenuItem"), "alloc"), sel("initWithTitle:action:keyEquivalent:"), nsstring(item.label), action, nsstring(""))
-    send(entry, "setTarget:", TRAY.target)
-    msg(Proc(Void*, Void*, Int64, Nil)).call(entry, sel("setTag:"), item.id.to_i64)
-    send_bool(entry, "setEnabled:", item.id != 0)
-    send(menu, "addItem:", entry)
-    send(entry, "release")
+    nil
+  end), "v@:@")
+  LibMac.class_addMethod(c, sel("menuNeedsUpdate:"), imp(->(o : Void*, s : Void*, menu : Void*) do
+    if t = tray_of(o)
+      t.fill
+    end
+    nil
+  end), "v@:@")
+  LibMac.objc_registerClassPair(c)
+  c
+end
+
+pub class MacTrayBody(T) < MacTray
+  # cg: the icon as a CGImage; without one the title is shown.
+  def initialize(@tray : Tray, cg : Void*)
+    super(send(send(tray_class, "alloc"), "init"), send(send(cls("NSMenu"), "alloc"), "init"))
+    @items = [] of TrayItem
+    bar = send(cls("NSStatusBar"), "systemStatusBar")
+    # NSVariableStatusItemLength.
+    @item = send(msg(Proc(Void*, Void*, Float64, Void*)).call(bar, sel("statusItemWithLength:"), -1.0), "retain")
+    button = send(@item, "button")
+    if cg.address == 0
+      send(button, "setTitle:", nsstring(@tray.title))
+    else
+      # The menu bar's own icons are 18 points high.
+      long = Math.max(@tray.icon.width, @tray.icon.height)
+      pic = msg(Proc(Void*, Void*, Void*, Float64, Float64, Void*)).call(send(cls("NSImage"), "alloc"), sel("initWithCGImage:size:"), cg, 18.0 * @tray.icon.width / long, 18.0 * @tray.icon.height / long)
+      send_bool(pic, "setTemplate:", true)
+      send(button, "setImage:", pic)
+      send(pic, "release")
+    end
+    send(button, "setToolTip:", nsstring(@tray.title))
+    send_bool(@menu, "setAutoenablesItems:", false)
+    send(@menu, "setDelegate:", @target)
+    send(@item, "setMenu:", @menu)
+    TRAYS << self
   end
-end
 
-def on_tray_pick(sender : Void*) : Nil
-  id = send_i64(sender, "tag")
-  if pick = TRAY.pick
-    pick.call(id.to_i32)
+  # The menu is about to open.
+  pub def fill : Nil
+    send(@menu, "removeAllItems")
+    @items = @tray.menu.call
+    @items.each_with_index do |item, i|
+      if item.separator?
+        send(@menu, "addItem:", send(cls("NSMenuItem"), "separatorItem"))
+        next
+      end
+      line = msg(Proc(Void*, Void*, Void*, Void*, Void*, Void*)).call(send(cls("NSMenuItem"), "alloc"),
+        sel("initWithTitle:action:keyEquivalent:"), nsstring(item.label), sel("pick:"), nsstring(""))
+      send(line, "setTarget:", @target)
+      msg(Proc(Void*, Void*, Int64, Nil)).call(line, sel("setTag:"), i.to_i64)
+      send_bool(line, "setEnabled:", item.id != 0)
+      send(@menu, "addItem:", line)
+      send(line, "release")
+    end
   end
-end
 
-def tray_target : Void*
-  vc = LibMac.objc_allocateClassPair(cls("NSObject"), "KilimTrayTarget", 0_u64)
-  mac_fatal("objc_allocateClassPair") if vc.address == 0
-  ok = LibMac.class_addMethod(vc, sel("pick:"), imp(->(v : Void*, s : Void*, sender : Void*) { on_tray_pick(sender); nil }), "v@:@")
-  ok &&= LibMac.class_addMethod(vc, sel("menuNeedsUpdate:"), imp(->(v : Void*, s : Void*, menu : Void*) { fill_tray_menu(menu); nil }), "v@:@")
-  mac_fatal("class_addMethod") unless ok
-  LibMac.objc_registerClassPair(vc)
-  send(send(vc, "alloc"), "init")
-end
-
-# Creates the status item and its menu. icon is an image file whose alpha is the
-# shape, drawn in the menu bar's own colour; if it can't be read the title is shown.
-def make_status_item(icon : String, title : String) : Void*
-  app = send(cls("NSApplication"), "sharedApplication")
-  # Accessory: in the menu bar only, with no Dock icon.
-  msg(Proc(Void*, Void*, Int64, Bool)).call(app, sel("setActivationPolicy:"), 1_i64)
-  bar = send(cls("NSStatusBar"), "systemStatusBar")
-  item = msg(Proc(Void*, Void*, Float64, Void*)).call(bar, sel("statusItemWithLength:"), -1.0)
-  send(item, "retain")
-  button = send(item, "button")
-  image = send(send(cls("NSImage"), "alloc"), "initWithContentsOfFile:", nsstring(icon))
-  if image.address == 0
-    send(button, "setTitle:", nsstring(title))
-  else
-    msg(Proc(Void*, Void*, LibMac::CGSize, Nil)).call(image, sel("setSize:"), LibMac::CGSize.new(w: 18.0, h: 18.0))
-    send_bool(image, "setTemplate:", true)
-    send(button, "setImage:", image)
+  pub def picked(line : Int32) : Nil
+    return unless item = @items[line]?
+    @tray.pick.call(item.id) if item.id != 0
   end
-  send(button, "setToolTip:", nsstring(title))
-  TRAY.target = tray_target
-  menu = send(send(cls("NSMenu"), "alloc"), "init")
-  send_bool(menu, "setAutoenablesItems:", false)
-  send(menu, "setDelegate:", TRAY.target)
-  send(item, "setMenu:", menu)
-  menu
-end
 
-pub def serve_mac_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
-  TRAY.menu = menu
-  TRAY.pick = pick
-  make_status_item(icon, title)
-  send(send(cls("NSApplication"), "sharedApplication"), "run")
-end
-
-# Hands-off check: builds the item and its menu as opening it would, picks the
-# entry at *index*, and returns the titles. Nothing is shown to anyone.
-pub def probe_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil), index : Int32) : Array(String)
-  TRAY.menu = menu
-  TRAY.pick = pick
-  built = make_status_item(icon, title)
-  send(TRAY.target, "menuNeedsUpdate:", built)
-  titles = [] of String
-  count = send_i64(built, "numberOfItems")
-  i = 0_i64
-  while i < count
-    entry = msg(Proc(Void*, Void*, Int64, Void*)).call(built, sel("itemAtIndex:"), i)
-    titles << from_nsstring(send(entry, "title"))
-    i += 1
+  # autorelease: a pick may close it, from inside its own menu.
+  pub def close : Nil
+    TRAYS.delete(self)
+    send(@menu, "setDelegate:", null)
+    send(send(cls("NSStatusBar"), "systemStatusBar"), "removeStatusItem:", @item)
+    [@item, @menu, @target].each { |o| send(o, "autorelease") }
   end
-  msg(Proc(Void*, Void*, Int64, Nil)).call(built, sel("performActionForItemAtIndex:"), index.to_i64)
-  titles
+
+  @tray : Tray
+  @items : Array(TrayItem)
+  # The NSStatusItem.
+  @item : Void*
 end

@@ -42,6 +42,7 @@ pub import kilim/image_view
 pub import kilim/geom
 pub import kilim/event
 pub import kilim/window
+pub import kilim/tray
 pub import kilim/css
 pub import kilim/style
 pub import kilim/face

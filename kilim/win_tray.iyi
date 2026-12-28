@@ -1,14 +1,12 @@
-# A Windows notification area icon. The menu is built each time it is opened. It
-# owns the thread's message loop: a program that also wants a window starts it as
-# another process.
+# A tray icon in Windows' notification area. It reports to kilim's own window; the window
+# hands its messages on.
 
-@[Unsafe("drives a notification area icon and its message loop through Win32")]
+@[Unsafe("drives a notification area icon and its menu through Win32")]
 module kilim/win_tray
 
 import std/int
 import kilim/win32::*
-import kilim/win_file_dialog
-import kilim/tray_item::{TrayItem}
+import kilim/tray::{Tray, TrayItem}
 
 @[Link("user32")]
 @[Link("shell32")]
@@ -17,153 +15,131 @@ lib ::LibTray
   fun CreatePopupMenu : Void*
   fun AppendMenuW(menu : Void*, flags : UInt32, id : UInt64, text : UInt16*) : Int32
   fun TrackPopupMenu(menu : Void*, flags : UInt32, x : Int32, y : Int32, reserved : Int32, hwnd : Void*, rect : Void*) : Int32
+  fun EndMenu : Int32
   fun DestroyMenu(menu : Void*) : Int32
-  fun GetMenuItemCount(menu : Void*) : Int32
-  fun LoadImageW(inst : Void*, name : UInt16*, type : UInt32, cx : Int32, cy : Int32, load : UInt32) : Void*
-  fun LoadIconW(inst : Void*, name : UInt64) : Void*
   fun RegisterWindowMessageW(name : UInt16*) : UInt32
   fun GetCursorPos(point : LibWin::Point*) : Int32
   fun SetForegroundWindow(hwnd : Void*) : Int32
 end
 
 # NOTIFYICONDATAW on 64-bit Windows: 976 bytes, fields written at their offsets.
-NID_SIZE       = 976
-NIM_ADD        = 0_u32
-NIM_DELETE     = 2_u32
-NIF_MESSAGE    = 1_u32
-NIF_ICON       = 2_u32
-NIF_TIP        = 4_u32
-TRAY_CALLBACK  = 0x8001_u32 # WM_APP + 1
-WM_LBUTTONUP_  = 0x202_i64
-WM_RBUTTONUP_  = 0x205_i64
-MF_STRING      = 0_u32
-MF_GRAYED      = 1_u32
-MF_SEPARATOR   = 0x800_u32
-TPM_RETURNCMD  = 0x100_u32
-IMAGE_ICON     = 1_u32
-LR_LOADFROMFILE = 0x10_u32
+NID_SIZE      = 976
+NIM_ADD       = 0_u32
+NIM_DELETE    = 2_u32
+NIF_MESSAGE   = 1_u32
+NIF_ICON      = 2_u32
+NIF_TIP       = 4_u32
+MF_STRING     = 0_u32
+MF_GRAYED     = 1_u32
+MF_SEPARATOR  = 0x800_u32
+TPM_RETURNCMD = 0x100_u32
 
-class TrayState
-  property menu : Proc(Array(TrayItem))? = nil
-  property pick : Proc(Int32, Nil)? = nil
-  property data : Array(UInt8) = [] of UInt8
-  property restarted : UInt32 = 0_u32
+# What the icon sends: WM_APP + 1, the mouse's message in lParam.
+pub TRAY_CALLBACK = 0x8001_u32
+
+# What the window names. The rest is in WinTrayBody, which only comes along where a tray is.
+pub abstract class WinTray
+  # The window behind the menu, which gets its keys.
+  getter owner : Void*
+
+  # True when the message was the icon's.
+  pub abstract def message(msg : UInt32, lp : Int64) : Bool
+  pub abstract def close : Nil
+
+  def initialize(@owner : Void*)
+  end
 end
 
-TRAY = TrayState.new
+pub class WinTrayBody(T) < WinTray
+  # icon: an HICON, which goes with the tray.
+  def initialize(@hwnd : Void*, @icon : Void*, @tray : Tray)
+    # What owns the menu comes to the front with it: not the app's window, which may be
+    # behind others.
+    super(LibWin.CreateWindowExW(0_u32, wide("STATIC").to_unsafe, wide("").to_unsafe, WS_POPUP, 0, 0, 0, 0, null, null, null, null))
+    # Explorer sends it when it starts anew and has forgotten every icon.
+    @restarted = LibTray.RegisterWindowMessageW(wide("TaskbarCreated").to_unsafe)
+    @data = Array(UInt8).new(NID_SIZE, 0_u8)
+    put_u32(0, NID_SIZE.to_u32)
+    put_ptr(8, @hwnd)
+    put_u32(16, 1_u32)
+    put_u32(20, NIF_MESSAGE | NIF_ICON | NIF_TIP)
+    put_u32(24, TRAY_CALLBACK)
+    put_ptr(32, @icon)
+    # szTip: 128 units with the NUL.
+    wide(@tray.title).first(127).each_with_index { |u, i| (@data.to_unsafe + 40).as(UInt16*)[i] = u }
+    LibTray.Shell_NotifyIconW(NIM_ADD, @data.to_unsafe.as(Void*))
+  end
 
-TRAY_CLASS = wide("kilim-tray")
+  def put_u32(offset : Int32, value : UInt32) : Nil
+    (@data.to_unsafe + offset).as(UInt32*).value = value
+  end
 
-def build_tray_menu(items : Array(TrayItem)) : Void*
-  menu = LibTray.CreatePopupMenu
-  items.each do |item|
-    if item.separator?
-      LibTray.AppendMenuW(menu, MF_SEPARATOR, 0_u64, Pointer(UInt16).new(0_u64))
+  def put_ptr(offset : Int32, value : Void*) : Nil
+    (@data.to_unsafe + offset).as(Void**).value = value
+  end
+
+  pub def message(msg : UInt32, lp : Int64) : Bool
+    case msg
+    when TRAY_CALLBACK
+      event = (lp & 0xFFFF).to_u32
+      open if event == WM_LBUTTONUP || event == WM_RBUTTONUP
+      true
+    when @restarted
+      LibTray.Shell_NotifyIconW(NIM_ADD, @data.to_unsafe.as(Void*))
+      true
+    when WM_CANCELMODE
+      # `run` has to end, and the menu's loop holds it up.
+      LibTray.EndMenu
+      false
     else
-      flags = item.id == 0 ? MF_GRAYED : MF_STRING
-      label = wide(item.label)
-      LibTray.AppendMenuW(menu, flags, item.id.to_u64, label.to_unsafe)
+      false
     end
   end
-  menu
-end
 
-def show_tray_menu(hwnd : Void*) : Nil
-  build = TRAY.menu
-  return if build.nil?
-  menu = build_tray_menu(build.call)
-  point = LibWin::Point.new
-  LibTray.GetCursorPos(pointerof(point))
-  # Without the foreground, a click elsewhere wouldn't close the menu.
-  LibTray.SetForegroundWindow(hwnd)
-  id = LibTray.TrackPopupMenu(menu, TPM_RETURNCMD, point.x, point.y, 0, hwnd, Pointer(Void).new(0_u64))
-  LibTray.DestroyMenu(menu)
-  if id != 0 && (pick = TRAY.pick)
-    pick.call(id)
+  # Shows the menu at the pointer until a line is picked or it is left.
+  def open : Nil
+    items = @tray.menu.call
+    menu = build(items)
+    at = LibWin::Point.new
+    LibTray.GetCursorPos(pointerof(at))
+    # Without the foreground, a click elsewhere would not close it.
+    LibTray.SetForegroundWindow(@owner)
+    # The menu's loop tells only the owner of itself. The window has to know: it paints and
+    # runs its timers meanwhile.
+    LibWin.SendMessageW(@hwnd, WM_ENTERMENULOOP, 1_u64, 0_i64)
+    n = LibTray.TrackPopupMenu(menu, TPM_RETURNCMD, at.x, at.y, 0, @owner, null)
+    LibWin.SendMessageW(@hwnd, WM_EXITMENULOOP, 1_u64, 0_i64)
+    # Any message: Windows asks for one, or the next menu may close at once.
+    LibWin.PostMessageW(@owner, 0_u32, 0_u64, 0_i64)
+    LibTray.DestroyMenu(menu)
+    return unless n > 0 && (item = items[n - 1]?)
+    @tray.pick.call(item.id) if item.id != 0
   end
-end
 
-def add_tray_icon : Bool
-  LibTray.Shell_NotifyIconW(NIM_ADD, TRAY.data.to_unsafe.as(Void*)) != 0
-end
-
-# Writes a value at a byte offset of the NOTIFYICONDATAW.
-def put_u32(offset : Int32, value : UInt32) : Nil
-  (TRAY.data.to_unsafe + offset).as(UInt32*).value = value
-end
-
-def put_ptr(offset : Int32, value : Void*) : Nil
-  (TRAY.data.to_unsafe + offset).as(Void**).value = value
-end
-
-# The hidden window the icon reports to, and the icon itself. icon is an .ico
-# file; if it can't be read the system's application icon is used.
-def make_tray(icon : String, title : String) : Void*
-  inst = LibWin.GetModuleHandleW(Pointer(UInt16).new(0_u64))
-  wc = LibWin::WndClassExW.new
-  wc.cb_size = sizeof(LibWin::WndClassExW).to_u32
-  wc.wnd_proc = ->(hwnd : Void*, msg : UInt32, wp : UInt64, lp : Int64) do
-    if msg == TRAY_CALLBACK
-      event = lp & 0xffff_i64
-      show_tray_menu(hwnd) if event == WM_LBUTTONUP_ || event == WM_RBUTTONUP_
-      0_i64
-    elsif msg == TRAY.restarted && msg != 0_u32
-      # Explorer restarted and forgot every icon.
-      add_tray_icon
-      0_i64
-    else
-      LibWin.DefWindowProcW(hwnd, msg, wp, lp)
+  # Its lines count from 1: 0 is none picked.
+  def build(items : Array(TrayItem)) : Void*
+    menu = LibTray.CreatePopupMenu
+    items.each_with_index do |item, i|
+      if item.separator?
+        LibTray.AppendMenuW(menu, MF_SEPARATOR, 0_u64, Pointer(UInt16).new(0_u64))
+      else
+        # A single & would underline the letter after it.
+        label = wide(item.label.gsub("&", "&&"))
+        LibTray.AppendMenuW(menu, item.id == 0 ? MF_GRAYED : MF_STRING, (i + 1).to_u64, label.to_unsafe)
+      end
     end
+    menu
   end
-  wc.instance = inst
-  wc.class_name = TRAY_CLASS.to_unsafe
-  LibWin.RegisterClassExW(pointerof(wc))
-  null = Pointer(Void).new(0_u64)
-  hwnd = LibWin.CreateWindowExW(0_u32, TRAY_CLASS.to_unsafe, wide(title).to_unsafe, 0_u32, 0, 0, 0, 0, null, null, inst, null)
 
-  path = wide(icon)
-  image = LibTray.LoadImageW(null, path.to_unsafe, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
-  image = LibTray.LoadIconW(null, 32512_u64) if image.address == 0
-
-  TRAY.data = Array(UInt8).new(NID_SIZE, 0_u8)
-  put_u32(0, NID_SIZE.to_u32)
-  put_ptr(8, hwnd)
-  put_u32(16, 1_u32)
-  put_u32(20, NIF_MESSAGE | NIF_ICON | NIF_TIP)
-  put_u32(24, TRAY_CALLBACK)
-  put_ptr(32, image)
-  # szTip: 128 UTF-16 units at offset 40.
-  tip = wide(title)
-  i = 0
-  while i < tip.size && i < 127
-    (TRAY.data.to_unsafe + 40).as(UInt16*)[i] = tip[i]
-    i += 1
+  pub def close : Nil
+    LibTray.Shell_NotifyIconW(NIM_DELETE, @data.to_unsafe.as(Void*))
+    LibWin.DestroyWindow(@owner)
+    LibWin.DestroyIcon(@icon)
   end
-  TRAY.restarted = LibTray.RegisterWindowMessageW(wide("TaskbarCreated").to_unsafe)
-  hwnd
-end
 
-pub def serve_win_tray(icon : String, title : String, menu : Proc(Array(TrayItem)), pick : Proc(Int32, Nil)) : Nil
-  TRAY.menu = menu
-  TRAY.pick = pick
-  make_tray(icon, title)
-  add_tray_icon
-  message = LibWin::Msg.new
-  while LibThread.GetMessageW(pointerof(message), Pointer(Void).new(0_u64), 0_u32, 0_u32) > 0
-    LibWin.TranslateMessage(pointerof(message))
-    LibWin.DispatchMessageW(pointerof(message))
-  end
-end
-
-# Hands-off check: builds the menu as a click would and counts its lines. Returns
-# whether the shell accepted the icon, which needs a logged-in desktop.
-pub def probe_tray(icon : String, title : String, menu : Proc(Array(TrayItem))) : Tuple(Bool, Int32)
-  TRAY.menu = menu
-  make_tray(icon, title)
-  added = add_tray_icon
-  built = build_tray_menu(menu.call)
-  count = LibTray.GetMenuItemCount(built)
-  LibTray.DestroyMenu(built)
-  LibTray.Shell_NotifyIconW(NIM_DELETE, TRAY.data.to_unsafe.as(Void*)) if added
-  {added, count}
+  @hwnd : Void*
+  @icon : Void*
+  @tray : Tray
+  @restarted : UInt32
+  @data : Array(UInt8)
 end

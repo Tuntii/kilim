@@ -28,6 +28,8 @@ import kilim/x11_file_dialog::{X11FileDialog, PORTAL_WAIT_MS}
 import kilim/x11_dark::{DarkSetting}
 import kilim/dark_watch::{DarkWatch}
 import kilim/x11_announce::{Announcer}
+import kilim/tray::{Tray}
+import kilim/linux_tray::{LinuxTray, LinuxTrayBody}
 import kilim/theme::*
 import kilim/report::{Report}
 import std/mutex::{Mutex}
@@ -304,6 +306,15 @@ pub class X11Window < OpenWindow
     LibX11.XFlush(@dpy)
   end
 
+  # A picture with a menu among the system's own (kilim/tray). It lasts as long as the window,
+  # shown or hidden; another one takes its place.
+  pub def tray=(t : Tray) : Nil
+    if old = @tray
+      old.close
+    end
+    @tray = LinuxTrayBody(Nil).new(t)
+  end
+
   # Above the windows of other apps, whichever is in use.
   pub def on_top? : Bool
     state?("_NET_WM_STATE_ABOVE")
@@ -527,6 +538,9 @@ pub class X11Window < OpenWindow
       end
     end
     @announcer.hear
+    if t = @tray
+      t.pump
+    end
   end
 
   def show_file_dialog(r : FileRequest) : String?
@@ -633,6 +647,9 @@ pub class X11Window < OpenWindow
       s.close
     end
     @announcer.close
+    if t = @tray
+      t.close
+    end
     c = @ui.clipboard
     c.close if c.is_a?(X11Clipboard)
     @canvas.close
@@ -792,11 +809,12 @@ pub class X11Window < OpenWindow
   end
 
   # What wakes the loop for this window: the X connection, the wake pipe, an open file dialog,
-  # the dark setting's portal and the screen reader's bus. poll skips a -1.
+  # the dark setting's portal, the screen reader's bus and the tray's. poll skips a -1.
   def wakers : Array(Int32)
     d = @file_dialog
     s = @dark_setting
-    [@xfd, @wake_r, d ? d.fd : -1, s ? s.fd : -1, @announcer.fd]
+    t = @tray
+    [@xfd, @wake_r, d ? d.fd : -1, s ? s.fd : -1, @announcer.fd, t ? t.fd : -1]
   end
 
   def wake_w : Int32
@@ -1285,6 +1303,7 @@ pub class X11Window < OpenWindow
   # From the first system_dark? on.
   @announcer : Announcer
   @dark_setting : DarkSetting? = nil
+  @tray : LinuxTray? = nil
   @dark_watch : DarkWatch? = nil
   @wake_r : Int32
   @wake_w : Int32
