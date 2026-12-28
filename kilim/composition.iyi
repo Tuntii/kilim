@@ -10,10 +10,18 @@ pub class Composition
 
   # length characters from first on become s. The input method's numbers are not trusted.
   pub def draw(first : Int32, length : Int32, s : String) : Nil
-    size = @text.size
-    from = first.clamp(0, size)
-    upto = from + length.clamp(0, size - from)
-    put(@text[0, from] + s + @text[upto, size - upto])
+    from = first.clamp(0, 0xFFFF)
+    upto = from + length.clamp(0, 0xFFFF)
+    i = 0
+    # Counted here: String's own size and [] go by bytes.
+    put(String.build do |b|
+      @text.each_char do |ch|
+        b << s if i == from
+        b << ch if i < from || i >= upto
+        i += 1
+      end
+      b << s if from >= i
+    end)
   end
 
   pub def clear : Nil

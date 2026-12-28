@@ -93,3 +93,5 @@ def main : Int32
   puts "ime OK: composed, committed, taken back, clicked away and dropped"
   0
 end
+
+exit main
