@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.0](https://github.com/Tuntii/kilim/compare/v0.30.0...v0.31.0) (2026-12-28)
+
+### Features
+
+* **autocomplete:** a text field that offers matching options ([58b361c](https://github.com/Tuntii/kilim/commit/58b361cb827373213b370edcd0fb50ca128b692e))
+
 ## [0.30.0](https://github.com/Tuntii/kilim/compare/v0.29.1...v0.30.0) (2026-12-28)
 
 ### Features
