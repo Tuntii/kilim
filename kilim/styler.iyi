@@ -9,7 +9,7 @@ import std/set
 import std/math::{Math}
 import kilim/canvas::{Color, Palette}
 import kilim/css::*
-import kilim/style::{Style, Insets, Cursor}
+import kilim/style::{Style, Insets, Cursor, Align}
 import kilim/corners::{Corners, SideColors}
 import kilim/widget::{Widget}
 import kilim/report::{Report}
@@ -527,6 +527,14 @@ pub class Styler
     when Prop::TextAlign
       if (e = v[0]).is_a?(IdentExpr)
         s.text_align = (TEXT_ALIGNS.index(e.name) || 0).to_u8
+      end
+    when Prop::AlignItems
+      if (e = v[0]).is_a?(IdentExpr)
+        s.align_items = Align.parse?(e.name) || Align::Stretch
+      end
+    when Prop::AlignSelf
+      if (e = v[0]).is_a?(IdentExpr)
+        s.align_self = Align.parse?(e.name)
       end
     when Prop::TextDecoration
       if (e = v[0]).is_a?(IdentExpr)

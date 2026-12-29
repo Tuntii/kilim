@@ -8,7 +8,7 @@ import kilim/theme::{PADDING, SCROLLBAR_W, SCROLL_THUMB_MIN}
 import kilim/event::{Event}
 import kilim/clipboard::{Clipboard}
 import kilim/css::{Decl, parse_inline, StyleError, PARTS, HOVER, ACTIVE, FOCUS, FOCUS_VISIBLE, CHECKED, DISABLED}
-import kilim/style::{Style, Insets, Cursor}
+import kilim/style::{Style, Insets, Cursor, Align}
 import kilim/corners::{Corners}
 import kilim/report::{Report}
 
@@ -86,6 +86,9 @@ pub abstract class Widget
   property bounds : Rect = Kilim::Geom::Rect.new(0, 0, 0, 0)
   getter parent : Widget?
   getter sizing : Sizing = Kilim::Widget::Sizing.fit
+  # Where its row or column puts it across the box's direction; nil: as the stylesheet
+  # says (`align-self`), or else as the box does with all its children.
+  getter align_self : Align?
   # Only Ui writes these.
   getter hovered : Bool = false
   getter pressed : Bool = false
@@ -613,6 +616,18 @@ pub abstract class Widget
     if p = @parent
       p.invalidate
     end
+  end
+
+  pub def align_self=(a : Align?) : Nil
+    @align_self = a
+    if p = @parent
+      p.invalidate
+    end
+  end
+
+  # How wide a column that does not stretch it makes it, if it has the room.
+  pub def full_width(c : Canvas) : Float32
+    cached_preferred(c).w
   end
 
   # `preferred`, computed once until `invalidate` (or `drop_caches`).

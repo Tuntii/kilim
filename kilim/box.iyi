@@ -1,4 +1,4 @@
-# Row/column container. The cross axis is always stretch.
+# Row/column container: children in a line, and `align` across it.
 
 module kilim/box
 
@@ -8,7 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
-import kilim/style::{Style, Insets}
+import kilim/style::{Style, Insets, Align}
 import kilim/corners::{Corners}
 import kilim/gradient::{Gradient}
 
@@ -18,8 +18,9 @@ pub enum Axis
 end
 
 pub class Box < Widget
-  # padding and spacing given here beat the stylesheet's `padding` and `gap`; nil reads them.
-  def initialize(@axis : Axis, children : Array(Widget) = [] of Widget, @padding : Float32? = nil, @spacing : Float32? = nil, sizing : Sizing = Sizing.fit)
+  # padding, spacing and align given here beat the stylesheet's `padding`, `gap` and
+  # `align-items`; nil reads them.
+  def initialize(@axis : Axis, children : Array(Widget) = [] of Widget, @padding : Float32? = nil, @spacing : Float32? = nil, sizing : Sizing = Sizing.fit, @align : Align? = nil)
     @kids = [] of Widget
     self.sizing = sizing
     children.each { |w| add(w) }
@@ -38,6 +39,14 @@ pub class Box < Widget
 
   def gap : Float32
     @spacing || style.gap
+  end
+
+  # Where it puts its children across its direction.
+  getter align : Align?
+
+  pub def align=(a : Align?) : Nil
+    @align = a
+    invalidate
   end
 
   # What it draws behind and around its children; transparent draws nothing.
@@ -155,6 +164,7 @@ pub class Box < Widget
     free = inner_main - used - gaps
     free = 0_f32 if free < 0
     pos = row ? inner.x : inner.y
+    align = @align || style.align_items
     @kids.each_with_index do |w, i|
       unless w.visible
         w.place(Rect.new(row ? pos : inner.x, row ? inner.y : pos, 0_f32, 0_f32), c)
@@ -162,10 +172,19 @@ pub class Box < Widget
       end
       size = w.sizing.mode.fill? ? (weights > 0 ? free * w.sizing.value / weights : 0_f32) : sizes[i]
       size = 0_f32 if size < 0
+      across = inner_cross
+      off = 0_f32
+      a = w.align_self || w.style.align_self || align
+      unless a.stretch?
+        across = Math.min(row ? w.cached_preferred(c).h : w.full_width(c), inner_cross)
+        off = inner_cross - across
+        off = (off / 2).floor if a.center?
+        off = 0_f32 if a.start?
+      end
       if row
-        w.place(Rect.new(pos, inner.y, size, inner_cross), c)
+        w.place(Rect.new(pos, inner.y + off, size, across), c)
       else
-        w.place(Rect.new(inner.x, pos, inner_cross, size), c)
+        w.place(Rect.new(inner.x + off, pos, across, size), c)
       end
       pos += size + spacing
     end
