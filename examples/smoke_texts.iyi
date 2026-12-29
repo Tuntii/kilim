@@ -12,7 +12,7 @@ import kilim/widget::{Widget}
 import kilim/window::{Window}
 
 # How a sign reaches the window: from a key of a Turkish keyboard, from two of them (a
-# circumflex, then the letter), with AltGr held, one character after another, or from an
+# dead acute, then the letter), with AltGr held, one character after another, or from an
 # input method.
 pub enum By
   Key
@@ -25,7 +25,7 @@ end
 # Each text in its signs: what one arrow goes over and one Backspace deletes.
 TEXTS = [
   {By::Key, ["ı", "İ", "ğ", "ş", "Ş"]},
-  {By::DeadKey, ["â", "ê"]},
+  {By::DeadKey, ["á", "é"]},
   {By::AltGr, ["@", "€"]},
   # A family, a flag, a hand with a skin tone, a heart in colour.
   {By::Character, ["😀", "👨\u200D👩\u200D👧", "🇹🇷", "👍🏽", "❤\uFE0F"]},

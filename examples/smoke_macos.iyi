@@ -175,7 +175,7 @@ def typed_texts : Nil
     when By::Key   then type_text(w, s)
     when By::AltGr then post_key(w, 0_u16, s, 1_u64 << 19) # Option
     when By::DeadKey, By::InputMethod
-      mark.call(by.dead_key? ? "^" : "x")
+      mark.call(by.dead_key? ? "´" : "x")
       insert.call(s)
     else insert.call(s)
     end

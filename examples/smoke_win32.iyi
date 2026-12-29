@@ -461,8 +461,8 @@ def typed_texts : Nil
       fail("the Turkish keyboard has no key for #{s}") if k < 0
       hit(w, (k & 0xFF).to_u32, k >> 8, tr)
     when By::DeadKey
-      hit(w, 0x33_u32, 1, tr) # Shift+3, the circumflex
-      hit(w, s == "â" ? 0x41_u32 : 0x45_u32, 0, tr)
+      hit(w, (LibKeys.VkKeyScanExW(0x15F_u16, tr).to_i32 & 0xFF).to_u32, 6, tr) # AltGr+ş, the dead acute
+      hit(w, s == "á" ? 0x41_u32 : 0x45_u32, 0, tr)
     when By::InputMethod
       if ime?(w)
         LibWin.SendMessageW(w.handle, WM_IME_STARTCOMPOSITION, 0_u64, 0_i64)

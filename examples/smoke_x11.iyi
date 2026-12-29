@@ -160,8 +160,8 @@ def typed_texts : Nil
       key = {"ı" => 0x2b9_u64, "İ" => 0x69_u64, "ğ" => 0x2bb_u64, "ş" => 0x1ba_u64, "Ş" => 0x1ba_u64}[s]
       tap.call(keycode(dpy, key), s == "İ" || s == "Ş" ? 1_u64 : 0_u64)
     when By::DeadKey
-      tap.call(keycode(dpy, 0x33_u64), 1_u64) # Shift+3, the circumflex
-      tap.call(keycode(dpy, s == "â" ? 0x61_u64 : 0x65_u64), 0_u64)
+      tap.call(keycode(dpy, 0x1ba_u64), 0x81_u64) # Shift+AltGr+ş, the dead acute
+      tap.call(keycode(dpy, s == "á" ? 0x61_u64 : 0x65_u64), 0_u64)
     when By::AltGr
       tap.call(keycode(dpy, s == "@" ? 0x71_u64 : 0x65_u64), 0x80_u64) # Mod5
     else
