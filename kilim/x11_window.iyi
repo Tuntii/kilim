@@ -1099,15 +1099,22 @@ pub class X11Window < OpenWindow
     taken = LibX11.XFilterEvent(ev, 0_u64) != 0
     open_input_method if @im_ended
     sync_composition
-    if taken && t == KEY_PRESS
-      @asked = clock_ms
+    if t == KEY_PRESS || t == KEY_RELEASE
+      sent = {t, keycode(w)}
+      if taken
+        @asked = clock_ms
+        @sent = sent
+      elsif sent == @sent
+        # It came back, so the input method has done with those before it too.
+        @asked = 0_i64
+      end
+    end
+    if taken && t == KEY_PRESS && @composes && !@composition.text.empty?
       ks = LibX11.XLookupKeysym(ev, 0)
-      if @composes && !@composition.text.empty? && (ks == 0xff1b_u64 || ks == 0xff08_u64)
+      if ks == 0xff1b_u64 || ks == 0xff08_u64
         @erased = @draws
         hold_spot
       end
-    elsif taken && t == CLIENT_MESSAGE
-      @asked = 0_i64
     end
     hold_spot if @spot_timer && (taken || t == KEY_PRESS)
     return if taken
@@ -1493,8 +1500,10 @@ pub class X11Window < OpenWindow
   @spot : {Int16, Int16} = {-1_i16, -1_i16}
   # Runs until it is told.
   @spot_timer : Int32? = nil
-  # When the input method took a key that it has not answered; 0: none.
+  # When the input method took the key event @sent (type, keycode), which has not come back;
+  # 0: none. It swallows most presses, but no releases.
   @asked : Int64 = 0_i64
+  @sent : {Int32, Int32} = {0, 0}
   # How often it had drawn when it took an Escape or a Backspace.
   @erased : Int32? = nil
   # XLookupString's text is UTF-8 (the fallback without an input method).

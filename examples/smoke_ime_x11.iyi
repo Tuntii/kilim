@@ -53,11 +53,16 @@ def shows(w : X11Window, what : String, field : Textbox, text : String, composed
   end
 end
 
+# ibus joins its engine to a field a moment after the field has the focus, and forgets what was
+# typed before that. Nobody types that soon. The caret's place is told in the meantime, too.
+def pause(w : X11Window) : Nil
+  30.times { w.step; LibX11.usleep(10_000_u32) }
+end
+
 # Chinese, with the argument libpinyin: Space takes the first candidate. Its text and the end
 # of the composition come at once, as the caret moves.
 def chinese(w : X11Window, a : Textbox) : Nil
-  # The caret's place is told between the keys.
-  30.times { w.step; LibX11.usleep(10_000_u32) }
+  pause(w)
   "nihao".each_char { |ch| tap(w, ch.ord.to_u64) }
   shows(w, "Chinese", a, "", "你好")
   tap(w, 0x20_u64)
@@ -87,6 +92,7 @@ def main : Int32
   end
   han = ->{ [0x67_u64, 0x6b_u64, 0x73_u64].each { |k| tap(w, k) }; nil }
 
+  pause(w)
   tap(w, 0x67_u64)
   shows(w, "one letter", a, "", "ㅎ")
   tap(w, 0x6b_u64)
@@ -105,12 +111,13 @@ def main : Int32
   shows(w, "a click commits it where it was", a, "한한", "")
   wait_for(w, "the click focuses the other field") { w.ui.focused == b }
 
+  pause(w)
   han.call
   shows(w, "in the other field", b, "", "한")
   w.ui.focus(a)
   shows(w, "the focus moved", a, "한한", "")
   # What the input method held would come now, if it did.
-  30.times { w.step; LibX11.usleep(10_000_u32) }
+  pause(w)
   shows(w, "nothing half-written is typed", a, "한한", "")
   shows(w, "nor there", b, "", "")
   tap(w, 0x67_u64)
