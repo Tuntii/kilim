@@ -643,8 +643,8 @@ class TableBody(T) < Table
     @grips.each_with_index do |g, i|
       x = edge(i + 1, w)
       # None at the table's own edge, where a hidden column is the first or the last.
-      gw = x > 0 && x < w ? g.style.min_width : 0_f32
-      g.place(Rect.new(r.x + x - gw / 2, r.y, gw, gw > 0 ? h : 0_f32), c)
+      gw = g.style.min_width
+      g.place(Rect.new(r.x + x - gw / 2, r.y, gw, x > 0 && x < w ? h : 0_f32), c)
     end
   end
 
