@@ -22,8 +22,10 @@ MAX_TERMS = 1000
 # (`a, b` under `c, d` is four): each level would otherwise double them.
 MAX_SELECTORS = 1000
 # And how many all nested rules of a sheet may: a few bytes under a long list make a
-# thousand more.
+# thousand more. One of this many parts and classes counts as two, of twice as many as
+# three: each nested one holds all of its parent.
 MAX_NESTED = 100000
+LONG_SELECTOR = 16
 
 # A mistake in a stylesheet, where it starts.
 pub class StyleError
@@ -1510,15 +1512,16 @@ class SheetParser < Scanner
         if s = sel
           if ps = parents
             ps.each do |p|
+              # Before nest copies them.
+              @nested += 1 + (length(p) + length(s)) // LONG_SELECTOR
+              if @nested > MAX_NESTED || sels.size >= MAX_SELECTORS
+                fail(l, k, "too many selectors")
+                return false
+              end
               if j = nest(p, s, lead, merge, l, k)
                 sels << j
               end
-            end
-            return false if failed?
-            @nested += ps.size
-            if sels.size > MAX_SELECTORS || @nested > MAX_NESTED
-              fail(l, k, "too many selectors")
-              return false
+              return false if failed?
             end
           else
             sels << s
@@ -1546,6 +1549,11 @@ class SheetParser < Scanner
     advance
     block(n, scheme, sels, root)
     false
+  end
+
+  # How many parts it has, and classes on the last one.
+  def length(s : Selector) : Int32
+    s.parts.size + s.parts.last.classes.size
   end
 
   def nest(p : Selector, s : Selector, lead : Char, merge : Bool, l : Int32, k : Int32) : Selector?
