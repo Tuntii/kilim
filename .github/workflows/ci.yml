@@ -481,10 +481,24 @@ jobs:
         with:
           name: docs-site
           path: _site
-      # The key only runs a receive command on the host that unpacks the tarball into
-      # the site's folder (see scripts/kilim-docs-receive).
+
+  # The key of the docs host is on a runner that has built nothing and downloaded no tools.
+  # The key only runs a receive command on the host that unpacks the tarball into
+  # the site's folder (see scripts/kilim-docs-receive).
+  publish:
+    name: publish
+    needs: docs
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    concurrency: publish
+    environment: docs
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: docs-site
+          path: _site
       - name: Publish
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         env:
           DEPLOY_KEY: ${{ secrets.DOCS_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DOCS_KNOWN_HOSTS }}
