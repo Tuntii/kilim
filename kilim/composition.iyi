@@ -1,0 +1,46 @@
+# What an X input method is composing. It tells of each change as a piece to put in place of
+# another (XIM's preedit draw callback); kilim's Ui wants the whole text.
+
+module kilim/composition
+
+pub class Composition
+  getter text : String = ""
+  # How many times the input method has drawn.
+  getter draws : Int32 = 0
+  # Something changed since the window last looked.
+  property changed : Bool = false
+
+  # length characters from first on become s. The input method's numbers are not trusted.
+  pub def draw(first : Int32, length : Int32, s : String) : Nil
+    @draws &+= 1
+    from = first.clamp(0, 0xFFFF)
+    upto = from + length.clamp(0, 0xFFFF)
+    i = 0
+    # Counted here: String's own size and [] go by bytes.
+    put(String.build do |b|
+      @text.each_char do |ch|
+        b << s if i == from
+        b << ch if i < from || i >= upto
+        i += 1
+      end
+      b << s if from >= i
+    end)
+  end
+
+  # The input method has committed s; it had drawn `before` times when the event that brought it
+  # came. ibus does not say that the composition is over (Pinyin, Mozc). What it has drawn since
+  # is the next one (a Korean syllable's first letter), unless it is that same text.
+  pub def committed(s : String, before : Int32) : Nil
+    clear if @draws == before || @text == s
+  end
+
+  pub def clear : Nil
+    put("")
+  end
+
+  def put(s : String) : Nil
+    return if s == @text
+    @text = s
+    @changed = true
+  end
+end
