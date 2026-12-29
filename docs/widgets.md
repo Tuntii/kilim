@@ -409,6 +409,18 @@ called once for each row:
 sales.sort_key = ->(s : String) { s.downcase.gsub('ç', "c~").gsub('Ç', "c~") }
 ```
 
+`filter =` leaves only the rows with that text in one of their cells, whatever the capitals,
+so a text box above the table makes a search. `filter_columns = [0, 1]` has it look only in
+the first two columns. `order.size` says how many rows are left:
+
+```iyi
+search = Kilim.textbox("Search", on_change: ->(s : String) do
+  sales.filter = s
+  found.text = "#{sales.order.size} of #{sales.rows.size}"
+  nil
+end)
+```
+
 The table scrolls by itself, so it needs no `scroll(...)`, and draws only the rows in view.
 Keys and typed letters work as in a list view; the letters go by the column that is sorted,
 else the first. `sales.body` is the part with the rows: `win.ui.focus(sales.body)` gives it
