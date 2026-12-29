@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
 
+# Actions are named by commit, with the version beside it: a tag can move.
+
 env:
   IYI_VERSION: 0.22.0
 
@@ -34,7 +36,7 @@ jobs:
             backend: cocoa
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # --- iyi 0.22.0 (installer from the same tag, pinned by IYI_VERSION) ---
       # The installers download the release without retrying, and GitHub answers a 5xx
@@ -200,7 +202,7 @@ jobs:
 
       - name: Upload benchmark results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: bench-${{ matrix.os }}
           path: |
@@ -211,7 +213,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: screenshots-${{ matrix.os }}
           path: |
@@ -231,7 +233,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # The merge commit GitHub tests, and its first parent: master.
           fetch-depth: 2
@@ -281,7 +283,7 @@ jobs:
             programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test\|/report_sites_test\|/report_codes_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi bench/core.iyi bench/render.iyi bench/idle.iyi
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install iyi
         shell: bash
         run: |
@@ -295,7 +297,7 @@ jobs:
       - name: Cross-compile
         shell: bash
         run: bash scripts/cross-build.sh ${{ matrix.target }} cross ${{ matrix.programs }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: cross-${{ matrix.label }}
           path: cross/
@@ -320,8 +322,8 @@ jobs:
             smoke: smoke_macos
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: cross-${{ matrix.label }}
           path: cross
@@ -366,14 +368,14 @@ jobs:
           cat bench.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload benchmark results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: bench-${{ matrix.label }}
           path: bench.md
           if-no-files-found: warn
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: screenshots-${{ matrix.label }}
           path: |
@@ -388,8 +390,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: bench-*
           path: results
@@ -414,16 +416,14 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-      issues: write
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # master as it is now: a queued run must see the release commit the run
           # before it pushed, or its own push is rejected.
           ref: master
           fetch-depth: 0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
       - name: semantic-release
@@ -448,7 +448,7 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # In a release, master as it is now: it has the release commit's version bump.
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && 'master' || '' }}
@@ -477,7 +477,7 @@ jobs:
           sh -c 'echo "Xft.dpi: 192" | xrdb -merge && iyi run examples/docs_shots.iyi -- shots'
       - name: Build the site
         run: python3 scripts/build-docs.py --out _site --shots shots
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: docs-site
           path: _site
