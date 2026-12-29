@@ -22,7 +22,7 @@ pub class SessionBus
 
   # calls: sent as soon as the bus lets kilim in, after its Hello (serial 1).
   def initialize(@calls : Array(UInt8))
-    @in = [] of UInt8
+    @in = DbusFeed.new
     @logged_in = false
   end
 
@@ -68,9 +68,9 @@ pub class SessionBus
 
   # Takes what has arrived; next_message has it.
   pub def read : Nil
-    @lost = true if read_ready(@fd, @in)
+    @lost = true if read_ready(@fd, @in.bytes)
     return if @logged_in
-    line = String.new(@in)
+    line = String.new(@in.bytes)
     return unless line.ends_with?("\r\n")
     @in.clear
     hello = "BEGIN\r\n".bytes
@@ -82,17 +82,14 @@ pub class SessionBus
   # The next message read, nil when no whole one is left.
   pub def next_message : DbusMessage?
     return nil unless @logged_in
-    n = message_size(@in)
-    @lost = true if n < 0
-    return nil if n <= 0
-    m = DbusMessage.new(@in[0, n])
-    @in = @in[n, @in.size]
+    m = @in.next_message
+    @lost = true if @in.bad
     m
   end
 
   @calls : Array(UInt8)
   # Read and not handled yet.
-  @in : Array(UInt8)
+  @in : DbusFeed
   @logged_in : Bool
 end
 
@@ -108,11 +105,16 @@ pub def bus_call(serial : UInt32, member : String, arg : String) : Array(UInt8)
   dbus_call(serial, BUS, "/org/freedesktop/DBus", BUS, member, "s", b)
 end
 
-# Adds what fd has to into, without waiting; true at its end.
+# How much of it read_ready takes at a time: a program that sends without end must not keep
+# the window's loop here. poll says that there is more.
+READ_BYTES = 65536
+
+# Adds what fd has to into, READ_BYTES at most, without waiting; true at its end.
 pub def read_ready(fd : Int32, into : Array(UInt8)) : Bool
   over = false
   buf = uninitialized StaticArray(UInt8, 4096)
-  while !over && readable?(fd)
+  most = into.size + READ_BYTES
+  while !over && into.size < most && readable?(fd)
     n = LibX11.read(fd, pointerof(buf).as(UInt8*), 4096_u64)
     n.to_i.times { |i| into << buf[i] }
     over = n == 0
