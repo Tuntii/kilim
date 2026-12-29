@@ -1,0 +1,103 @@
+# The same texts, typed, walked over, deleted, selected, copied, pasted and undone in a text
+# field and a text area on every system. How a sign is typed is the system's: its smoke test
+# gives a block for it.
+
+module examples/smoke_texts
+
+import kilim/box::{Box, Axis}
+import kilim/event::*
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/widget::{Widget}
+import kilim/window::{Window}
+
+# How a sign reaches the window: from a key of a Turkish keyboard, from two of them (a
+# dead acute, then the letter), with AltGr held, one character after another, or from an
+# input method.
+pub enum By
+  Key
+  DeadKey
+  AltGr
+  Character
+  InputMethod
+end
+
+# Each text in its signs: what one arrow goes over and one Backspace deletes.
+TEXTS = [
+  {By::Key, ["ı", "İ", "ğ", "ş", "Ş"]},
+  {By::DeadKey, ["á", "é"]},
+  {By::AltGr, ["@", "€"]},
+  # A family, a flag, a hand with a skin tone, a heart in colour.
+  {By::Character, ["😀", "👨\u200D👩\u200D👧", "🇹🇷", "👍🏽", "❤\uFE0F"]},
+  {By::InputMethod, ["中", "文", "日本", "か", "한", "글"]},
+]
+
+# What is wrong, or nil. type types one sign, press presses Left, Right or Backspace, each as
+# the system does it.
+pub def wrong_typing(w : Window, line : Textbox, area : TextArea, type : (By, String) -> Nil, press : Key -> Nil) : String?
+  saved = w.ui.clipboard.get
+  wrong = nil
+  TEXTS.each do |by, signs|
+    { {"text field", edit_off(w, line, by, signs, type, press)}, {"text area", edit_off(w, area, by, signs, type, press)} }.each do |what, why|
+      puts "#{what}, #{by}: #{why || "ok"}"
+      wrong ||= "#{what}, #{by}: #{why}" if why
+    end
+  end
+  w.ui.clipboard.set(saved) unless saved.empty?
+  wrong
+end
+
+def edit_off(w : Window, f : T, by : By, signs : Array(String), type : (By, String) -> Nil, press : Key -> Nil) : String? forall T
+  all = signs.join
+  # An input method hands over a word at once, and the arrows go over its letters.
+  steps = by.input_method? ? all.chars.map(&.to_s) : signs
+  last = steps.last
+  w.ui.focus(f)
+  f.text = ""
+  w.step
+  signs.each do |s|
+    type.call(by, s)
+    w.step
+  end
+  return "typed #{all.inspect}, it holds #{f.text.inspect}" unless f.text == all
+
+  at = all.size
+  steps.reversed.each do |s|
+    press.call(Key::Left)
+    w.step
+    at -= s.size
+    return "Left over #{s.inspect} puts the caret at #{f.caret}, not #{at}" unless f.caret == at
+  end
+  steps.each do |s|
+    press.call(Key::Right)
+    w.step
+    at += s.size
+    return "Right over #{s.inspect} puts the caret at #{f.caret}, not #{at}" unless f.caret == at
+  end
+
+  press.call(Key::Backspace)
+  w.step
+  rest = steps[0, steps.size - 1].join
+  return "Backspace on #{last.inspect} leaves #{f.text.inspect}" unless f.text == rest
+  type.call(by, last)
+  w.step
+  return "#{last.inspect} typed again gives #{f.text.inspect}" unless f.text == all
+
+  w.inject KeyDown.new(Key::Left, Mods.new(shift: true))
+  return "Shift+Left selects #{f.selected_text.inspect}, not #{last.inspect}" unless f.selected_text == last
+  w.inject KeyDown.new(Key::A, Mods.new(primary: true))
+  w.inject KeyDown.new(Key::C, Mods.new(primary: true))
+  got = w.ui.clipboard.get
+  return "copied #{all.inspect}, the clipboard has #{got.inspect}" unless got == all
+  press.call(Key::Right)
+  w.step
+  w.inject KeyDown.new(Key::V, Mods.new(primary: true))
+  w.step
+  return "pasted after itself it is #{f.text.inspect}" unless f.text == all + all
+
+  w.inject KeyDown.new(Key::Z, Mods.new(primary: true))
+  return "undo of the paste leaves #{f.text.inspect}" unless f.text == all
+  30.times { w.inject KeyDown.new(Key::Z, Mods.new(primary: true)) }
+  w.step
+  f.text.empty? ? nil : "undone to the start it is #{f.text.inspect}"
+end
