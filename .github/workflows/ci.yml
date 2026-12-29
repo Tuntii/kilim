@@ -163,6 +163,12 @@ jobs:
         run: |
           iyi build examples/smoke_x11.iyi -o smoke_x11
           timeout 120 ${{ matrix.wrap }} ./smoke_x11
+      # A paste from a program that never finishes.
+      - name: Slow clipboard owner (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          iyi build examples/smoke_slow_owner.iyi -o smoke_slow_owner
+          timeout 60 ${{ matrix.wrap }} ./smoke_slow_owner
       # A real input method: ibus with a Korean and a Chinese engine, on a bus and settings of its own.
       - name: IME smoke (Linux)
         if: runner.os == 'Linux'
