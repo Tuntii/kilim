@@ -110,11 +110,14 @@ in the placeholder. `code.indent = nil` gives Tab back.
 
 ## Input methods (IME)
 
-On Windows and macOS the text being composed is drawn in the field, underlined at the
-caret, and the candidate window opens there (on macOS the emoji picker, Ctrl+Cmd+Space,
-too). It is not in the field's `text` until it is committed. On Linux the input method shows
-it in a window of its own until then; inline composition there is on the
-[roadmap](../ROADMAP.md).
+The text being composed is drawn in the field, underlined at the caret, and the candidate
+window opens there (on macOS the emoji picker, Ctrl+Cmd+Space, too). It is not in the
+field's `text` until it is committed. On Windows and Linux a click commits it first; any
+other change of the focus drops it.
+
+On Linux this takes an input method that hands over what it composes, and a UTF-8 locale.
+ibus does so by itself, fcitx5 once "Use On The Spot Style" is on in the settings of its X
+Input Method Frontend. Any other shows the text in a window of its own until it is committed.
 
 An input method gets keys only while a text field has the focus, so a shortcut on a plain
 letter works with it on.
