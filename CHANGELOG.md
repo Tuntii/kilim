@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.33.0](https://github.com/Tuntii/kilim/compare/v0.32.0...v0.33.0) (2026-12-29)
+
+### Features
+
+* **x11:** characters the typeface lacks come from the system's fonts ([779d02d](https://github.com/Tuntii/kilim/commit/779d02de6b1cf74914ab4fd583eb6fb3518bfd59))
+* **x11:** emoji come from the emoji font ([651126d](https://github.com/Tuntii/kilim/commit/651126d912610834403d26a90a2d69ff16fb449a))
+* **x11:** what an input method composes is drawn in the field ([9c4605f](https://github.com/Tuntii/kilim/commit/9c4605f197e308272e5c99c9cb2f5e08726ef43f))
+
+### Bug Fixes
+
+* **win:** a caret far away does not end the app ([8f5e6f8](https://github.com/Tuntii/kilim/commit/8f5e6f8ef884052fddb8db3e0e0a52a7971b837b))
+* **x11:** a commit ends the composition, and a dropped one is reset, not made anew ([13f7f03](https://github.com/Tuntii/kilim/commit/13f7f038ff173e505425db8d3e8e270717582c3e))
+* **x11:** a committed text does not stay drawn as composed, and the candidates follow a moved window ([0ca3deb](https://github.com/Tuntii/kilim/commit/0ca3deb27a39894f8e6ca2f58e4a10395b6b9a57))
+* **x11:** a notch is not lost as the pointer comes in ([9338e6f](https://github.com/Tuntii/kilim/commit/9338e6f05368edec848c12e68829556af51804f2))
+* **x11:** a sign beside a number stays next to its word from right to left ([c123957](https://github.com/Tuntii/kilim/commit/c1239578886a3ad3572f2728748bc4ea65e52a29))
+* **x11:** brackets and spaces in a line from right to left go its way ([4d7b688](https://github.com/Tuntii/kilim/commit/4d7b688a2da7db2a93726e4208163a78b6b3a604))
+* **x11:** composed text is not lost after an Enter, and a hung input method does not stop the window ([997d5dd](https://github.com/Tuntii/kilim/commit/997d5dda16998d7ce97d2a648649759f342e288e))
+* **x11:** Escape and Backspace end a composition that ibus says nothing of ([80154c4](https://github.com/Tuntii/kilim/commit/80154c49f76919338f437d3c8da8a3736df2a069))
+* **x11:** the caret's place is told once the last key has come back ([1a8a086](https://github.com/Tuntii/kilim/commit/1a8a086d71908b59f633def40983ba0120283764))
+* **x11:** the composed text is counted in characters, and its two checks run ([5d59b1c](https://github.com/Tuntii/kilim/commit/5d59b1cb3855787cb6d118227c57541ea69c5c02))
+* **x11:** the composed text is cut without std/text ([3ae1c87](https://github.com/Tuntii/kilim/commit/3ae1c874a21c617e5328ea4ae8f8b30a94b46a12))
+
+### Performance
+
+* **x11:** the system's fonts are kept in lists, for smaller programs ([412e6c4](https://github.com/Tuntii/kilim/commit/412e6c487fbadbf4306adc4709d90759dbc7badf))
+
 ## [0.32.0](https://github.com/Tuntii/kilim/compare/v0.31.0...v0.32.0) (2026-12-28)
 
 ### Features
