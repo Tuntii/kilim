@@ -165,7 +165,7 @@ code.font = Kilim::Canvas::Font.new(16_f32, face: KILIM_MONO)   # later, to zoom
 ```
 
 The placeholder is in that font, too. The other fields made of a text field (number, password,
-masked, colour) have `font =`. A one-line field stays as high as its style says; for large
+search, masked, colour) have `font =`. A one-line field stays as high as its style says; for large
 text give it a `height`.
 
 ### Typefaces

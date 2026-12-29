@@ -43,7 +43,7 @@ class SearchFieldBody(T) < SearchField
   end
 
   def on_cross?(x : Float32, y : Float32) : Bool
-    cross? && bounds.contains?(x, y) && x >= bounds.x + bounds.w - CROSS_W
+    @drawn && cross? && bounds.contains?(x, y) && x >= bounds.x + bounds.w - CROSS_W
   end
 
   pub def pointer_shape : Cursor
@@ -63,7 +63,8 @@ class SearchFieldBody(T) < SearchField
 
   pub def draw(c : Canvas) : Nil
     super
-    return unless cross?
+    @drawn = cross?
+    return unless @drawn
     x = bounds.x + bounds.w - CROSS_W / 2 - 2
     y = bounds.y + bounds.h / 2
     color = @over ? style.color : style.muted
@@ -72,6 +73,8 @@ class SearchFieldBody(T) < SearchField
   end
 
   pub def handle(e : Event, ui : Context) : Bool
+    # Held, it has emptied the field or closed its menu already: not the dialog's, too.
+    return true if e.is_a?(KeyDown) && e.key.escape? && e.repeat && !read_only
     if (e.is_a?(MouseDown) && e.button.left? && on_cross?(e.x, e.y)) || (e.is_a?(KeyDown) && e.key.escape? && cross?)
       clear
       return true
@@ -80,4 +83,6 @@ class SearchFieldBody(T) < SearchField
   end
 
   @over : Bool = false
+  # A press may come with the text it ends (an input method's), before the cross shows.
+  @drawn : Bool = false
 end
