@@ -16,14 +16,19 @@ pid=$!
 
 fail() { echo "ime smoke: $*" >&2; cat "$log" >&2; kill "$pid" 2>/dev/null || true; exit 1; }
 
-i=0
-until xprop -root XIM_SERVERS 2>/dev/null | grep -q ibus && ibus engine hangul >/dev/null 2>&1 && [ "$(ibus engine)" = hangul ]; do
-  i=$((i + 1))
-  [ "$i" -lt 60 ] || fail "ibus never got ready: $(xprop -root XIM_SERVERS 2>&1), engine $(ibus engine 2>&1)"
-  sleep 0.3
-done
+# Makes $1 the engine. The first tries can fail: ibus or the engine is still starting. What
+# `ibus engine` ends with says little: it can be 1 for an engine that is set.
+use() {
+  i=0
+  until xprop -root XIM_SERVERS 2>/dev/null | grep -q ibus && { ibus engine "$1" >/dev/null 2>&1 || true; } && [ "$(ibus engine 2>/dev/null)" = "$1" ]; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || fail "ibus never got ready for $1: $(xprop -root XIM_SERVERS 2>&1), engine $(ibus engine 2>&1)"
+    sleep 0.3
+  done
+}
 
+use hangul
 "$1" || fail "failed with $?"
-ibus engine libpinyin >/dev/null
+use libpinyin
 "$1" libpinyin || fail "Chinese failed with $?"
 kill "$pid" 2>/dev/null || true

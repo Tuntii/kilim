@@ -80,9 +80,11 @@ def chinese(w : X11Window, a : Textbox) : Nil
 end
 
 def main : Int32
-  a = Textbox.new("", "")
   b = Textbox.new("", "")
+  open = [] of X11Window
+  a = Textbox.new("", "", on_submit: ->(s : String) { open.each { |x| x.ui.focus(b) }; nil })
   w = X11Window.new("smoke ime", 300, 120, Box.new(Axis::Column, [a, b] of Widget))
+  open << w
   w.ui.focus(a)
   w.step
   if Program.args.includes?("libpinyin")
@@ -122,6 +124,16 @@ def main : Int32
   shows(w, "nor there", b, "", "")
   tap(w, 0x67_u64)
   shows(w, "and it goes on", a, "한한", "ㅎ")
+
+  # The Enter that moved the focus is not typed anywhere; what is composed after it is.
+  tap(w, 0xff0d_u64)
+  wait_for(w, "Enter moves the focus") { w.ui.focused == b }
+  pause(w)
+  han.call
+  shows(w, "after an Enter", b, "", "한")
+  r = a.bounds
+  click(w, (r.x + r.w / 2).to_i32, (r.y + r.h / 2).to_i32)
+  shows(w, "a click commits it there too", b, "한", "")
   w.close
   puts "ime OK: composed, committed, taken back, clicked away and dropped"
   0

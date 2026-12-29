@@ -41,6 +41,8 @@ import std/shared_proc::{SharedProc}
 SPOT_MS = 60
 # An input method that has not answered a key for this long is not waited for.
 ANSWER_MS = 1000_i64
+# How long after a reset a commit is taken for what the reset gave up.
+DEAF_MS = 500_i64
 
 # X protocol event type codes (XEvent w[0], low 32 bits).
 KEY_PRESS         =  2
@@ -977,13 +979,15 @@ pub class X11Window < OpenWindow
   end
 
   # A reset makes some input methods (ibus-hangul) commit what they hold, which would then be
-  # typed where the focus is now: no commit counts until the next key.
+  # typed where the focus is now: no commit counts for a moment, or until the next key.
   def drop_composition : Nil
     @composition.clear
     @composition.changed = false
     @ui.preedit = ""
     return if @im_ended || @xic.address == 0
-    @deaf = true
+    # Xlib would wait for it for ever.
+    return if hung?
+    @deaf = clock_ms + DEAF_MS
     held = LibX11.Xutf8ResetIC(@xic)
     LibX11.XFree(held) if held.address != 0
   end
@@ -994,7 +998,8 @@ pub class X11Window < OpenWindow
     s = @composition.text
     return if s.empty?
     drop_composition
-    @ui.dispatch TextInput.new(s) if @ui.types?
+    # Not `types?`: that is about the last key the window saw, which these were not.
+    @ui.dispatch TextInput.new(s) if @ui.wants_text_input?
   end
 
   # Where the input method opens its list of candidates: below the caret, in pixels. Told once
@@ -1015,8 +1020,20 @@ pub class X11Window < OpenWindow
     end
     @spot_timer = after(SPOT_MS) do
       @spot_timer = nil
-      @asked != 0 && clock_ms - @asked < ANSWER_MS ? hold_spot : rested
+      if @asked != 0 && clock_ms - @asked < ANSWER_MS
+        hold_spot
+      elsif hung?
+        # Told with the next frame that finds it alive.
+        @spot = {-1_i16, -1_i16}
+      else
+        rested
+      end
     end
+  end
+
+  # Whether the input method took a key a while ago and has said nothing at all since.
+  def hung? : Bool
+    @asked != 0 && !@heard && clock_ms - @asked >= ANSWER_MS
   end
 
   # ibus 1.5.29 loses the word that nothing is composed any more: an Escape or a Backspace
@@ -1092,7 +1109,7 @@ pub class X11Window < OpenWindow
     # Text from the input method, which no key holds down. It came with the event before.
     commit = t == KEY_PRESS && keycode(w) == 0
     @draws = @composition.draws unless commit
-    @deaf = false if t == KEY_PRESS && !commit
+    @deaf = 0_i64 if t == KEY_PRESS && !commit
     # An event just before it may have moved the focus.
     sync_text_input if t == KEY_PRESS
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
@@ -1102,12 +1119,16 @@ pub class X11Window < OpenWindow
     if t == KEY_PRESS || t == KEY_RELEASE
       sent = {t, keycode(w)}
       if taken
-        @asked = clock_ms
+        # From the first key it owes an answer to.
+        @asked = clock_ms if @asked == 0 || @heard
+        @heard = false
         @sent = sent
       elsif sent == @sent
         # It came back, so the input method has done with those before it too.
         @asked = 0_i64
       end
+    elsif taken && t == CLIENT_MESSAGE
+      @heard = true
     end
     if taken && t == KEY_PRESS && @composes && !@composition.text.empty?
       ks = LibX11.XLookupKeysym(ev, 0)
@@ -1178,7 +1199,7 @@ pub class X11Window < OpenWindow
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
       if commit
-        return if @deaf
+        return if clock_ms < @deaf
         @composition.committed(text, @draws)
         sync_composition
       end
@@ -1492,8 +1513,8 @@ pub class X11Window < OpenWindow
   @composition : Composition
   # How often it had drawn before the last event that was no commit.
   @draws : Int32 = 0
-  # A reset's commits are not typed.
-  @deaf : Bool = false
+  # A reset's commits are not typed until then.
+  @deaf : Int64 = 0_i64
   # Holds @composition for Xlib's callbacks.
   @composing_box : Void*
   # Where it was last told the caret is, as an XPoint.
@@ -1504,6 +1525,8 @@ pub class X11Window < OpenWindow
   # 0: none. It swallows most presses, but no releases.
   @asked : Int64 = 0_i64
   @sent : {Int32, Int32} = {0, 0}
+  # Whether it has said anything since.
+  @heard : Bool = false
   # How often it had drawn when it took an Escape or a Backspace.
   @erased : Int32? = nil
   # XLookupString's text is UTF-8 (the fallback without an input method).
