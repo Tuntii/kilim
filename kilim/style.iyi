@@ -302,9 +302,9 @@ pub class Style
     s
   end
 
-  # Does it set a smallest or a largest size?
-  pub def limits? : Bool
-    @min_width > 0 || @max_width > 0 || @min_height > 0 || @max_height > 0
+  # Does it set a smallest or a largest size? asks: min-width is none (Widget#asks_min_width?).
+  pub def limits?(asks : Bool) : Bool
+    (@min_width > 0 && !asks) || @max_width > 0 || @min_height > 0 || @max_height > 0
   end
 
   # Would a widget with o instead measure the same?

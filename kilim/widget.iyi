@@ -513,6 +513,7 @@ pub abstract class Widget
   pub def style_resolved(s : Style, epoch : Int32, from : Style) : Nil
     @style_from = from
     @style = s
+    @limited = !@limits.nil? || s.limits?(asks_min_width?)
     @style_stale = false
     @style_names_changed = false
     @style_state_changed = false
@@ -672,10 +673,16 @@ pub abstract class Widget
   end
 
   def limits_changed : Nil
+    @limited = true
     forget_preferred
     if p = @parent
       p.invalidate
     end
+  end
+
+  # Has it a smallest or a largest size? Kept, as a layout asks it of every widget.
+  pub def limited? : Bool
+    @limited
   end
 
   # Is a stylesheet's min-width the width it asks for, and no limit? So with fill it can
@@ -689,7 +696,6 @@ pub abstract class Widget
   pub def limited(s : Size) : Size
     l = @limits
     st = style
-    return s unless l || st.limits?
     w = s.w
     h = s.h
     hi = (l && l.max_width) || st.max_width
@@ -716,7 +722,8 @@ pub abstract class Widget
     if s = @preferred_cache
       return s
     end
-    s = limited(preferred(c))
+    s = preferred(c)
+    s = limited(s) if @limited
     @preferred_cache = s
     s
   end
@@ -745,8 +752,10 @@ pub abstract class Widget
       @bounds = Rect.new(r.x, r.y, 0_f32, 0_f32)
       return
     end
-    s = limited(Size.new(r.w, r.h))
-    r = Rect.new(r.x, r.y, s.w, s.h) if s.w != r.w || s.h != r.h
+    if @limited
+      s = limited(Size.new(r.w, r.h))
+      r = Rect.new(r.x, r.y, s.w, s.h)
+    end
     return if !@layout_dirty && r == @bounds
     # Cleared first: a widget that invalidates itself during layout (a wrapping label)
     # stays dirty for the next pass.
@@ -981,6 +990,7 @@ pub abstract class Widget
   # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
   @parts : PartSlot?
   @limits : Limits?
+  @limited : Bool = false
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.

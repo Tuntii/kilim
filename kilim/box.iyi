@@ -136,6 +136,7 @@ pub class Box < Widget
 
   # v within w's smallest and largest size along this box.
   def limit(w : Widget, v : Float32) : Float32
+    return v unless w.limited?
     @axis.row? ? w.limited(Size.new(v, 0_f32)).w : w.limited(Size.new(0_f32, v)).h
   end
 
@@ -185,6 +186,7 @@ pub class Box < Widget
     n = @kids.count { |w| w.visible }
     used = 0_f32
     weights = 0_f32
+    tight = false
     # Each child's main-axis size before Fill shares are known (Fill: SHARE); one preferred call per child.
     sizes = Array(Float32).new(@kids.size)
     @kids.each do |w|
@@ -201,6 +203,7 @@ pub class Box < Widget
              end
       if w.sizing.mode.fill?
         weights += w.sizing.value
+        tight = true if w.limited?
       else
         used += size
       end
@@ -209,7 +212,7 @@ pub class Box < Widget
     gaps = n > 1 ? spacing * (n - 1) : 0_f32
     free = inner_main - used - gaps
     free = 0_f32 if free < 0
-    free, weights = settle(sizes, free, weights) if weights > 0
+    free, weights = settle(sizes, free, weights) if tight
     pos = row ? inner.x : inner.y
     align = @align || style.align_items
     @kids.each_with_index do |w, i|
@@ -224,8 +227,10 @@ pub class Box < Widget
       a = w.align_self || w.style.align_self || align
       unless a.stretch?
         across = Math.min(row ? w.cached_preferred(c).h : w.full_width(c), inner_cross)
-        s = w.limited(row ? Size.new(size, across) : Size.new(across, size))
-        across = row ? s.h : s.w
+        if w.limited?
+          s = w.limited(row ? Size.new(size, across) : Size.new(across, size))
+          across = row ? s.h : s.w
+        end
         off = Math.max(inner_cross - across, 0_f32)
         off = (off / 2).floor if a.center?
         off = 0_f32 if a.start?
