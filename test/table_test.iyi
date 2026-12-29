@@ -237,6 +237,23 @@ test "only the two columns beside an edge change" do
   expect_eq t.edge(2, 300_f32), 200_f32, "the table's own edges do not move"
 end
 
+test "a hidden column stays hidden, and the edge there is that of the two beside it" do
+  t = Table.new([Column.new("id", 0_f32), Column.new("a"), Column.new("key", 0_f32), Column.new("b"), Column.new("end", 0_f32)])
+  ui = Ui.new(Box.new(Axis::Column, [t] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(306_f32, 126_f32)
+  ui.frame
+  edges = -> { (0..5).map { |i| t.edge(i, 300_f32) } }
+  expect_eq edges.call, [0_f32, 0_f32, 150_f32, 150_f32, 300_f32, 300_f32], "three hidden"
+  expect_eq t.children.count { |w| w.style_type == "table-grip" && w.bounds.w > 0 }, 2, "none to catch at the table's own edges"
+  ui.dispatch MouseDown.new(150_f32, 10_f32, MouseButton::Left)
+  ui.dispatch MouseMove.new(100_f32, 10_f32)
+  ui.dispatch MouseUp.new(100_f32, 10_f32, MouseButton::Left)
+  expect_eq edges.call, [0_f32, 0_f32, 100_f32, 100_f32, 300_f32, 300_f32], "a and b share the change"
+  t.move_edge(0, 50_f32)
+  t.move_edge(3, 250_f32)
+  expect_eq edges.call, [0_f32, 0_f32, 100_f32, 100_f32, 300_f32, 300_f32], "nothing beside those"
+end
+
 test "Shift and an arrow move the edge of the heading that has the focus" do
   c = Case.new
   c.ui.focus(c.table.children[0])
@@ -244,6 +261,29 @@ test "Shift and an arrow move the edge of the heading that has the focus" do
   expect_eq c.table.edge(1, 300_f32), 190_f32, "narrower"
   c.ui.dispatch KeyDown.new(Key::Right, Mods.new(shift: true))
   expect_eq c.table.edge(1, 300_f32), 200_f32, "wider"
+end
+
+test "dragging an edge leaves the focus on the rows" do
+  c = Case.new
+  c.click(20_f32, 60_f32)
+  c.click(200_f32, 10_f32)
+  c.key(Key::Down)
+  expect_eq c.picks, [1, 2], "the next row"
+end
+
+test "a column under the least width is not widened by making it narrower" do
+  c = Case.new
+  c.table.move_edge(0, 0_f32)
+  c.ui.resize(156_f32, 126_f32)
+  c.ui.frame
+  expect_eq c.table.edge(1, 150_f32), 12_f32, "the window made it so"
+  c.ui.focus(c.table.children[0])
+  c.ui.dispatch KeyDown.new(Key::Left, Mods.new(shift: true))
+  expect_eq c.table.edge(1, 150_f32), 12_f32, "it stays"
+  c.ui.dispatch KeyDown.new(Key::Right, Mods.new(shift: true))
+  expect_eq c.table.edge(1, 150_f32), 22_f32, "and gets wider"
+  c.table.move_edge(0, (0.0 / 0.0).to_f32)
+  expect_eq c.table.edge(1, 150_f32), 22_f32, "no number, no change"
 end
 
 test "a filter leaves the rows with a text in any cell" do
@@ -279,4 +319,35 @@ test "a filter looks in the columns the app names" do
   expect_eq c.table.order, [1], "in the second; a column or a cell that is not there is skipped"
   c.table.filter_columns = nil
   expect_eq c.table.order.size, 3, "in all again"
+end
+
+test "a filter begins at the first row it leaves" do
+  c = Case.new(many(50))
+  c.ui.focus(c.table.body)
+  c.key(Key::End)
+  c.table.filter = "1"
+  c.ui.frame
+  expect_eq c.table.selected, nil, "row 49 is not among them"
+  expect_eq c.table.body.bounds.y, 30_f32, "at the top, under the headings"
+end
+
+test "a row the filter hides cannot be selected from code" do
+  c = Case.new
+  c.table.filter = "90"
+  c.table.selected = 2
+  c.table.selected = 1
+  expect_eq c.table.selected, 2, "ignored, as one that is not there"
+end
+
+test "a filter finds what the row shows" do
+  c = Case.new([[Cell.new("New\nYork"), Cell.new("5"), Cell.new("secret")]])
+  c.table.filter = "new york"
+  expect_eq c.table.order, [0], "a line break shows as a space"
+  c.table.filter = "secret"
+  expect_eq c.table.order.size, 0, "a cell without a column does not show"
+  only = [0]
+  c.table.filter_columns = only
+  only << 1
+  c.table.filter = "5"
+  expect_eq c.table.order.size, 0, "a change to the array is not seen"
 end

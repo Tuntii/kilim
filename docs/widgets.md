@@ -409,7 +409,8 @@ you gave. A cell with a number sorts by it instead of its text; an amount or a d
 that. Rows that are equal keep their order.
 
 The user drags the edge between two headings to make one column wider and the other narrower;
-with a heading focused, Shift and the left or right arrow do the same.
+with a heading focused, Shift and the left or right arrow move the edge at its right. The last
+heading has none. A column with a weight of 0 is hidden, and stays so.
 
 `on_select` and `on_open` (a double click, or Enter) get the row's number in `rows`, whatever
 the order on the screen, and so do `selected` and `selected =`. `rows =` keeps the sorting,
