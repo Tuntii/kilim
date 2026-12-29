@@ -15,6 +15,8 @@ import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/text_cache::{TextCache}
 import kilim/letters::{Letter, pieces}
+import kilim/graphemes::{grapheme_after}
+import kilim/x11_fonts::{SystemFont}
 import kilim/clipboard::{Clipboard}
 import std/time::{Time}
 import std/static_array
@@ -44,7 +46,10 @@ class FtFont
   @@ft : Void* = Pointer(Void).new(0_u64)
 
   getter size : Float32
+  getter bold : Bool
   getter synthetic : Bool
+  # false: it has pictures of a few sizes instead, as Noto Color Emoji does.
+  getter outlines : Bool
   getter source : Face
   # HarfBuzz's.
   getter face : Void*
@@ -58,16 +63,34 @@ class FtFont
 
   # Drawn in Kilim Sans if FreeType cannot read *source*, whose data it reads as it
   # draws: @source keeps it alive.
-  def initialize(@size : Float32, bold : Bool, density : Float32, @source : Face)
-    face = FtFont.open(@source.cut(bold))
-    if face.address == 0 && @source != KILIM_SANS
-      @source = KILIM_SANS
-      face = FtFont.open(@source.cut(bold))
+  def self.of(size : Float32, bold : Bool, density : Float32, source : Face) : FtFont
+    face = open(source.cut(bold))
+    if face.address == 0 && source != KILIM_SANS
+      source = KILIM_SANS
+      face = open(source.cut(bold))
     end
-    drawn = FtFont.open(@source.cut(bold))
+    drawn = open(source.cut(bold))
     x11_fatal("FT_New_Memory_Face") if face.address == 0 || drawn.address == 0
-    @synthetic = bold && @source.bold.nil?
-    @face = face
+    new(size, bold, density, source, face, drawn, bold && source.bold.nil?)
+  end
+
+  # One of the system's, which FreeType reads from its file; nil if it cannot.
+  def self.of(size : Float32, density : Float32, file : SystemFont) : FtFont?
+    face = Pointer(Void).new(0_u64)
+    drawn = Pointer(Void).new(0_u64)
+    return nil unless LibX11.FT_New_Face(library, file.path.to_unsafe, file.index, pointerof(face)) == 0
+    unless LibX11.FT_New_Face(library, file.path.to_unsafe, file.index, pointerof(drawn)) == 0
+      LibX11.FT_Done_Face(face)
+      return nil
+    end
+    new(size, file.bold, density, KILIM_SANS, face, drawn, file.synthetic)
+  end
+
+  # face is for HarfBuzz, drawn for Cairo.
+  def initialize(@size : Float32, @bold : Bool, density : Float32, @source : Face, @face : Void*, drawn : Void*, heavier : Bool)
+    # FT_FaceRec's third long is face_flags; 1: FT_FACE_FLAG_SCALABLE.
+    @outlines = @face.as(Int64*)[2] & 1_i64 != 0
+    @synthetic = heavier && @outlines
     @blank = LibX11.FT_Get_Char_Index(@face, 32_u64).to_u64
     @px = (@size * density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
@@ -80,19 +103,31 @@ class FtFont
       LibX11.FT_Done_Face(f)
       nil
     end)
-    @hb_font = LibX11.hb_ft_font_create_referenced(@face)
+    if @outlines
+      @hb_font = LibX11.hb_ft_font_create_referenced(@face)
+    else
+      # FreeType knows the widths of the pictures it has, not of this size.
+      hb = LibX11.hb_ft_face_create_referenced(@face)
+      @hb_font = LibX11.hb_font_create(hb)
+      LibX11.hb_face_destroy(hb)
+      LibX11.hb_font_set_scale(@hb_font, @px.to_i32 * 64, @px.to_i32 * 64)
+    end
   end
 
-  # The FreeType face of a file; null if FreeType cannot read it.
-  def self.open(file : Face) : Void*
+  def self.library : Void*
     if @@ft.address == 0
       ft = Pointer(Void).new(0_u64)
       x11_fatal("FT_Init_FreeType") unless LibX11.FT_Init_FreeType(pointerof(ft)) == 0
       @@ft = ft
     end
+    @@ft
+  end
+
+  # The FreeType face of a file; null if FreeType cannot read it.
+  def self.open(file : Face) : Void*
     face = Pointer(Void).new(0_u64)
     return face unless file.whole?
-    LibX11.FT_New_Memory_Face(@@ft, file.data.to_unsafe, file.data.bytesize.to_i64, 0_i64, pointerof(face)) == 0 ? face : Pointer(Void).new(0_u64)
+    LibX11.FT_New_Memory_Face(library, file.data.to_unsafe, file.data.bytesize.to_i64, 0_i64, pointerof(face)) == 0 ? face : Pointer(Void).new(0_u64)
   end
 
   # How much wider each glyph is in 26.6, as FT_GlyphSlot_Embolden makes it: ppem / 24.
@@ -104,7 +139,11 @@ class FtFont
     @px = (@size * density).round.to_u32
     LibX11.FT_Set_Pixel_Sizes(@face, 0_u32, @px)
     # Without this HarfBuzz keeps shaping at the old size and the glyph advances drift.
-    LibX11.hb_ft_font_changed(@hb_font)
+    if @outlines
+      LibX11.hb_ft_font_changed(@hb_font)
+    else
+      LibX11.hb_font_set_scale(@hb_font, @px.to_i32 * 64, @px.to_i32 * 64)
+    end
   end
 
   # Once no context uses the Cairo face.
@@ -112,6 +151,28 @@ class FtFont
     LibX11.hb_font_destroy(@hb_font)
     LibX11.FT_Done_Face(@face)
     LibX11.cairo_font_face_destroy(@cairo_face)
+  end
+end
+
+# A piece of a text that one font draws: `bytes` bytes from byte `from` on, and its `chars`
+# characters from the `first` on.
+struct Stretch
+  getter font : FtFont
+  getter from : Int32
+  getter bytes : Int32
+  getter first : Int32
+  getter chars : Int32
+
+  def initialize(@font : FtFont, @from : Int32, @bytes : Int32, @first : Int32, @chars : Int32)
+  end
+end
+
+# The glyphs of a stretch, three numbers each (X11Canvas#shaped).
+struct Glyphs
+  getter font : FtFont
+  getter all : Array(Float64)
+
+  def initialize(@font : FtFont, @all : Array(Float64))
   end
 end
 
@@ -125,11 +186,12 @@ pub class X11Canvas < Canvas
     @saved = [] of FtFont
     @fades = [] of Float32
     @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
-    @runs = TextCache(Tuple(String, UInt64), Array(Float64)).new(RUN_CACHE_MAX)
+    @runs = TextCache(Tuple(String, UInt64), Array(Glyphs)).new(RUN_CACHE_MAX)
     @images = ImageCache.new
 
-    @font = FtFont.new(Font.default_size, false, @density, Face.default)
+    @font = FtFont.of(Font.default_size, false, @density, Face.default)
     @fonts = {} of Tuple(Float32, Bool, Face?) => FtFont
+    @others = {} of Tuple(Float32, UInt64) => FtFont?
     @set = @font
     apply_font
     metrics(@font)
@@ -219,43 +281,51 @@ pub class X11Canvas < Canvas
     return if s.empty?
     f = ft(font)
     top = (y * @density).round.to_f64
-    return unless cnt = place(s, f, (x * @density).round.to_f64, top)
-    cnt = widened(cnt, f, top)
     color(c)
     px = f.px.to_f64
-    if font.italic
-      lean = [px, 0.0, -px * SLANT, px, 0.0, 0.0]
-      LibX11.cairo_set_font_matrix(@cr, lean.to_unsafe)
+    shaped(s, f).each do |g|
+      cnt = widened(place(g, (x * @density).round.to_f64, top + f.ascent), g.font, f, top)
+      if font.italic
+        lean = [px, 0.0, -px * SLANT, px, 0.0, 0.0]
+        LibX11.cairo_set_font_matrix(@cr, lean.to_unsafe)
+      end
+      LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
+      LibX11.cairo_set_font_size(@cr, px) if font.italic
     end
-    LibX11.cairo_show_glyphs(@cr, @glyphs, cnt)
-    LibX11.cairo_set_font_size(@cr, px) if font.italic
   end
 
   pub def text_ink(s : String, font : Font) : Rect
     if r = known_ink(s, font, font.face || @font.source)
       return r
     end
-    none = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
-    return none unless cnt = place(s, ft(font), 0.0, 0.0)
+    f = ft(font)
     ext = Pointer(Float64).malloc(6_u64)
-    LibX11.cairo_glyph_extents(@cr, @glyphs, cnt, ext)
-    return none unless ext[2] > 0 && ext[3] > 0
+    left = above = Float64::INFINITY
+    right = below = -Float64::INFINITY
+    shaped(s, f).each do |g|
+      cnt = place(g, 0.0, f.ascent)
+      LibX11.cairo_glyph_extents(@cr, @glyphs, cnt, ext)
+      next unless ext[2] > 0 && ext[3] > 0
+      left = Math.min(left, @glyphs[1] + ext[0])
+      above = Math.min(above, @glyphs[2] + ext[1])
+      right = Math.max(right, @glyphs[1] + ext[0] + ext[2])
+      below = Math.max(below, @glyphs[2] + ext[1] + ext[3])
+    end
+    return Rect.new(0_f32, 0_f32, 0_f32, 0_f32) if left > right
     d = @density.to_f64
-    Rect.new(((@glyphs[1] + ext[0]) / d).to_f32, ((@glyphs[2] + ext[1]) / d).to_f32, (ext[2] / d).to_f32, (ext[3] / d).to_f32)
+    Rect.new((left / d).to_f32, (above / d).to_f32, ((right - left) / d).to_f32, ((below - above) / d).to_f32)
   end
 
-  # Fills @glyphs with s in f, its line's top left at (pen, top) in pixels, and sets f.
-  # How many there are; nil: none.
-  def place(s : String, f : FtFont, pen : Float64, top : Float64) : Int32?
-    run = shaped(s, f)
+  # Fills @glyphs with g, its text's baseline starting at (pen, base) in pixels, and sets its
+  # font. How many there are.
+  def place(g : Glyphs, pen : Float64, base : Float64) : Int32
+    run = g.all
     cnt = run.size // 3
-    return nil if cnt == 0
     # Two more, for widened.
     if cnt + 2 > @glyph_cap
       @glyph_cap = (cnt + 2) * 2
       @glyphs = Pointer(Float64).malloc(3_u64 * @glyph_cap.to_u64)
     end
-    base = top + f.ascent
     i = 0
     while i < run.size
       @glyphs[i] = run.unsafe_fetch(i)
@@ -263,7 +333,7 @@ pub class X11Canvas < Canvas
       @glyphs[i + 2] = base + run.unsafe_fetch(i + 2)
       i += 3
     end
-    use(f)
+    use(g.font)
     cnt
   end
 
@@ -272,7 +342,7 @@ pub class X11Canvas < Canvas
   # a letter's edge went missing in a partial repaint. A space at two corners of the line
   # draws nothing and widens that box. How many glyphs there are then.
   # shortcut: glyphs outside their line get no such room; measure them if one is seen cut.
-  def widened(cnt : Int32, f : FtFont, top : Float64) : Int32
+  def widened(cnt : Int32, f : FtFont, line : FtFont, top : Float64) : Int32
     return cnt if f.blank == 0
     blank = f.blank
     index = pointerof(blank).as(Float64*).value
@@ -281,32 +351,113 @@ pub class X11Canvas < Canvas
     @glyphs[n + 1] = @glyphs[1] - f.px
     @glyphs[n + 2] = top - 1
     @glyphs[n + 4] = @glyphs[n - 2] + 2 * f.px
-    @glyphs[n + 5] = top + f.line_h + 1
+    @glyphs[n + 5] = top + line.line_h + 1
     cnt + 2
   end
 
-  # s shaped in f: for each glyph its index (a UInt64's bits, as cairo_glyph_t has it)
-  # and its offset from the start of the baseline in pixels.
-  def shaped(s : String, f : FtFont) : Array(Float64)
+  # s shaped in f, and what f lacks in the system's fonts: for each glyph its index (a
+  # UInt64's bits, as cairo_glyph_t has it) and its offset from the start of the baseline in
+  # pixels.
+  def shaped(s : String, f : FtFont) : Array(Glyphs)
     key = {s, f.object_id}
     if run = @runs[key]
       return run
     end
-    n = shape(s, f)
-    run = Array(Float64).new(n.to_i32 * 3)
-    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
-    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+    run = [] of Glyphs
     pen = 0.0
-    n.to_i32.times do |i|
-      # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
-      index = infos[i * 5].to_u64
-      run << pointerof(index).as(Float64*).value
-      run << pen + pos[i * 5 + 2] / 64.0
-      run << -pos[i * 5 + 3] / 64.0
-      pen += (pos[i * 5] + f.extra) / 64.0
+    each_stretch(s, f) do |t, n|
+      next if n == 0
+      all = Array(Float64).new(n.to_i32 * 3)
+      infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+      pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+      n.to_i32.times do |i|
+        # After shaping, `codepoint` is the glyph index; advances and offsets are 26.6 fixed point.
+        index = infos[i * 5].to_u64
+        all << pointerof(index).as(Float64*).value
+        all << pen + pos[i * 5 + 2] / 64.0
+        all << -pos[i * 5 + 3] / 64.0
+        pen += (pos[i * 5] + t.font.extra) / 64.0
+      end
+      run << Glyphs.new(t.font, all)
     end
     @runs.put(key, s.bytesize, run) { |_| nil }
     run
+  end
+
+  # Shapes s piece by piece, from left to right: the block gets each and how many glyphs it
+  # has, which are in @hb_buf. A single one, in f, unless f lacks a character.
+  def each_stretch(s : String, f : FtFont, & : Stretch, UInt32 ->) : Nil
+    n = shape(s, f, 0, s.bytesize)
+    parts = lacks?(n) ? stretches(s, f, n) : nil
+    i = 0
+    while true
+      t = parts ? parts[i] : Stretch.new(f, 0, s.bytesize, 0, s.size)
+      n = shape(s, t.font, t.from, t.bytes) if parts
+      yield t, n
+      i += 1
+      break if parts.nil? || i >= parts.size
+    end
+  end
+
+  # Whether one of the n glyphs in @hb_buf is the box for a character that the font lacks.
+  def lacks?(n : UInt32) : Bool
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    i = 0
+    while i < n.to_i32
+      return true if infos[i * 5] == 0
+      i += 1
+    end
+    false
+  end
+
+  # s in pieces, from its shape in f, which is in @hb_buf: each grapheme that f lacks a
+  # character of goes to a font of the system, if one has it. A piece is drawn in the
+  # direction of its own letters, and the pieces in that of the first letter.
+  def stretches(s : String, f : FtFont, n : UInt32) : Array(Stretch)
+    whole = [Stretch.new(f, 0, s.bytesize, 0, s.size)]
+    chars = [] of Char
+    s.each_char { |ch| chars << ch }
+    starts = [] of Int32
+    s.bytesize.times { |i| starts << i if s.byte_at(i) & 0xC0_u8 != 0x80_u8 }
+    # Not UTF-8: which byte is of which character is anyone's guess.
+    return whole if starts.size != chars.size
+    starts << s.bytesize
+    rtl = LibX11.hb_buffer_get_direction(@hb_buf) == 5_u32
+    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+    lacking = Array(Bool).new(chars.size, false)
+    n.to_i32.times do |i|
+      k = infos[i * 5 + 2].to_i32
+      # No font draws a control character.
+      lacking[k] = true if infos[i * 5] == 0 && k < chars.size && chars[k].ord >= 0x20 && (chars[k].ord < 0x7f || chars[k].ord > 0x9f)
+    end
+    found = [] of Stretch
+    i = 0
+    while i < chars.size
+      stop = grapheme_after(chars, i)
+      font = f
+      if lacking[i, stop - i].includes?(true)
+        font = other(chars[i, stop - i], f) || f
+      end
+      if (last = found.last?) && last.font.object_id == font.object_id
+        found[found.size - 1] = Stretch.new(font, last.from, starts[stop] - last.from, last.first, stop - last.first)
+      else
+        found << Stretch.new(font, starts[i], starts[stop] - starts[i], i, stop - i)
+      end
+      i = stop
+    end
+    found.reverse_in_place if rtl
+    found
+  end
+
+  # The system's font for a grapheme that f lacks, as large and as bold as f; nil: none.
+  def other(grapheme : Array(Char), f : FtFont) : FtFont?
+    # What joins characters or chooses between their forms: fonts do without it.
+    wanted = grapheme.reject { |ch| ch.ord == 0x200d || (ch.ord >= 0xfe00 && ch.ord <= 0xfe0f) }
+    return nil if wanted.empty?
+    return nil unless file = SystemFont.with(wanted, f.bold)
+    key = {f.size, file.object_id}
+    return @others[key] if @others.has_key?(key)
+    @others[key] = FtFont.of(f.size, @density, file)
   end
 
   pub def forget_image(img : Image) : Nil
@@ -378,12 +529,12 @@ pub class X11Canvas < Canvas
     end
     f = ft(font)
     w = 0.0
-    n = shape(s, f)
-    if n > 0
+    each_stretch(s, f) do |t, n|
+      next if n == 0
       pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
       i = 0
       while i < n.to_i32
-        w += (pos[i * 5] + f.extra) / 64.0
+        w += (pos[i * 5] + t.font.extra) / 64.0
         i += 1
       end
     end
@@ -408,7 +559,7 @@ pub class X11Canvas < Canvas
     if f = @fonts[key]?
       return f
     end
-    f = FtFont.new(font.size, font.bold, @density, font.face || @font.source)
+    f = FtFont.of(font.size, font.bold, @density, font.face || @font.source)
     metrics(f)
     @fonts[key] = f
     f
@@ -446,6 +597,7 @@ pub class X11Canvas < Canvas
     @density = d
     @font.resize(d)
     @fonts.each_value { |f| f.resize(d) }
+    @others.each_value { |f| f.resize(d) if f }
     # The context has the old size: set the fonts again.
     @set = @font
     apply_font
@@ -534,32 +686,40 @@ pub class X11Canvas < Canvas
     LibX11.hb_buffer_destroy(@hb_buf)
     @fonts.each_value { |f| f.free }
     @fonts.clear
+    @others.each_value { |f| f.free if f }
+    @others.clear
     @font.free
   end
 
   pub def placed(s : String, font : Font) : Array(Letter)
     # Drawn one by one.
     return super if font.spacing != 0
-    f = ft(font.core)
-    n = shape(s, f)
-    rtl = LibX11.hb_buffer_get_direction(@hb_buf) == 5_u32
-    infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
-    pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
-    glyphs = [] of Letter
+    found = [] of Array(Letter)
+    order = [] of Int32
     pen = 0.0
-    n.to_i32.times do |i|
-      w = (pos[i * 5] + f.extra) / 64.0
-      k = infos[i * 5 + 2].to_i32
-      glyphs << Letter.new(k, k, (pen / @density).to_f32, (w / @density).to_f32, rtl)
-      pen += w
+    each_stretch(s, ft(font.core)) do |t, n|
+      rtl = LibX11.hb_buffer_get_direction(@hb_buf) == 5_u32
+      infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
+      pos = LibX11.hb_buffer_get_glyph_positions(@hb_buf, pointerof(n))
+      glyphs = [] of Letter
+      n.to_i32.times do |i|
+        w = (pos[i * 5] + t.font.extra) / 64.0
+        k = infos[i * 5 + 2].to_i32
+        glyphs << Letter.new(k, k, (pen / @density).to_f32, (w / @density).to_f32, rtl)
+        pen += w
+      end
+      found << pieces(glyphs, t.chars).map { |l| Letter.new(l.start + t.first, l.stop + t.first, l.x, l.w, l.rtl) }
+      order << t.first
     end
-    pieces(glyphs, s.size)
+    # In reading order.
+    found.reverse_in_place if order.size > 1 && order[0] > order[1]
+    found.size == 1 ? found[0] : found.flat_map { |l| l }
   end
 
-  # Shapes s into @hb_buf and returns the glyph count.
-  def shape(s : String, f : FtFont) : UInt32
+  # Shapes `bytes` bytes of s, from byte `from` on, into @hb_buf and returns the glyph count.
+  def shape(s : String, f : FtFont, from : Int32, bytes : Int32) : UInt32
     LibX11.hb_buffer_clear_contents(@hb_buf)
-    LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, 0_u32, s.bytesize.to_i32)
+    LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, from.to_u32, bytes)
     # A glyph then says which character it is of by its number, not by its byte.
     n = 0_u32
     infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
@@ -580,12 +740,14 @@ pub class X11Canvas < Canvas
   # The font set on the context at each push_clip, for pop_clip.
   @saved : Array(FtFont)
   @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
-  @runs : TextCache(Tuple(String, UInt64), Array(Float64))
+  @runs : TextCache(Tuple(String, UInt64), Array(Glyphs))
   # Cairo surfaces of images, by image.
   @images : ImageCache
   # The default font, the others by size and boldness, and the one set on the context.
   @font : FtFont
   @fonts : Hash(Tuple(Float32, Bool, Face?), FtFont)
+  # The system's fonts that stand in for them, by size and SystemFont; nil: unreadable.
+  @others : Hash(Tuple(Float32, UInt64), FtFont?)
   @set : FtFont
   @hb_buf : Void*
   @glyphs : Float64*

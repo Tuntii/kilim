@@ -70,7 +70,7 @@ lib ::LibX11
   fun XQueryExtension(dpy : Void*, name : UInt8*, opcode : Int32*, event : Int32*, error : Int32*) : Int32
   fun XGetEventData(dpy : Void*, ev : XEvent*) : Int32
   fun XFreeEventData(dpy : Void*, ev : XEvent*) : Void
-  # Optional libraries: libXi (kilim/x11_scroll).
+  # Optional libraries: libXi (kilim/x11_scroll), fontconfig (kilim/x11_fonts).
   fun dlopen(file : UInt8*, mode : Int32) : Void*
   fun dlsym(handle : Void*, name : UInt8*) : Void*
   fun XNextEvent(dpy : Void*, ev : XEvent*) : Int32
@@ -221,6 +221,7 @@ lib ::LibX11
 
   # FreeType
   fun FT_Init_FreeType(lib : Void**) : Int32
+  fun FT_New_Face(lib : Void*, path : UInt8*, index : Int64, face : Void**) : Int32
   fun FT_New_Memory_Face(lib : Void*, data : UInt8*, size : Int64, index : Int64, face : Void**) : Int32
   fun FT_Set_Pixel_Sizes(face : Void*, w : UInt32, h : UInt32) : Int32
   fun FT_Get_Char_Index(face : Void*, char : UInt64) : UInt32
@@ -231,6 +232,11 @@ lib ::LibX11
   fun hb_ft_font_create_referenced(face : Void*) : Void*
   # Resyncs the cached FreeType size after FT_Set_Pixel_Sizes (density change).
   fun hb_ft_font_changed(font : Void*) : Void
+  fun hb_ft_face_create_referenced(face : Void*) : Void*
+  fun hb_face_destroy(face : Void*) : Void
+  # Reads the widths from the font file itself, in the scale it is given.
+  fun hb_font_create(face : Void*) : Void*
+  fun hb_font_set_scale(font : Void*, x : Int32, y : Int32) : Void
   fun hb_font_destroy(font : Void*) : Void
   fun hb_buffer_create : Void*
   fun hb_buffer_destroy(buf : Void*) : Void
@@ -242,4 +248,12 @@ lib ::LibX11
   fun hb_shape(font : Void*, buf : Void*, features : Void*, n : UInt32) : Void
   fun hb_buffer_get_glyph_infos(buf : Void*, n : UInt32*) : UInt32*
   fun hb_buffer_get_glyph_positions(buf : Void*, n : UInt32*) : Int32*
+end
+
+pub RTLD_LAZY = 1
+
+# The function `name` of a library that dlopen opened.
+pub def symbol(handle : Void*, name : String, type : P.class) : P forall P
+  pair = {LibX11.dlsym(handle, name.to_unsafe), Pointer(Void).new(0_u64)}
+  pointerof(pair).as(P*).value
 end

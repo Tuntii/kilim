@@ -16,7 +16,6 @@ import kilim/x11::*
 XI_ALL_DEVICES = 0
 XI_ALL_MASTER_DEVICES = 1
 XI_MOTION = 6
-RTLD_LAZY = 1
 # Classes in an XIDeviceInfo, and a scroll class's direction.
 VALUATOR_CLASS = 2
 SCROLL_CLASS = 3
@@ -53,11 +52,11 @@ pub class X11Scroll
     return nil if lib_xi.address == 0
     major = 2
     minor = 1
-    ok = xi(lib_xi, "XIQueryVersion", Proc(Void*, Int32*, Int32*, Int32)).call(dpy, pointerof(major), pointerof(minor)) == 0
+    ok = symbol(lib_xi, "XIQueryVersion", Proc(Void*, Int32*, Int32*, Int32)).call(dpy, pointerof(major), pointerof(minor)) == 0
     return nil unless ok && (major > 2 || major == 2 && minor >= 1)
     bits = (1 << XI_MOTION).to_u8
     mask = XIEventMask.new(XI_ALL_MASTER_DEVICES, 1, pointerof(bits))
-    xi(lib_xi, "XISelectEvents", Proc(Void*, UInt64, Void*, Int32, Int32)).call(dpy, win, pointerof(mask).as(Void*), 1)
+    symbol(lib_xi, "XISelectEvents", Proc(Void*, UInt64, Void*, Int32, Int32)).call(dpy, win, pointerof(mask).as(Void*), 1)
     new(dpy, lib_xi, opcode)
   end
 
@@ -70,7 +69,7 @@ pub class X11Scroll
   pub def read_wheels : Nil
     @wheels.clear
     n = 0
-    list = xi(@lib_xi, "XIQueryDevice", Proc(Void*, Int32, Int32*, Void*)).call(@dpy, XI_ALL_DEVICES, pointerof(n))
+    list = symbol(@lib_xi, "XIQueryDevice", Proc(Void*, Int32, Int32*, Void*)).call(@dpy, XI_ALL_DEVICES, pointerof(n))
     return if list.address == 0
     # XIDeviceInfo, 40 bytes: deviceid at 0, num_classes at 28, classes at 32.
     n.times do |i|
@@ -93,7 +92,7 @@ pub class X11Scroll
         end
       end
     end
-    xi(@lib_xi, "XIFreeDeviceInfo", Proc(Void*, Nil)).call(list)
+    symbol(@lib_xi, "XIFreeDeviceInfo", Proc(Void*, Nil)).call(list)
   end
 
   # The notches a motion (XIDeviceEvent) turned the wheel, up positive; 0 when it did not.
@@ -149,10 +148,4 @@ pub class X11Scroll
   @wheels : Hash(Int32, Axis?)
   # The server's time of the last turn.
   @stepped : UInt64
-end
-
-# libXi's function name.
-def xi(lib_xi : Void*, name : String, type : P.class) : P forall P
-  pair = {LibX11.dlsym(lib_xi, name.to_unsafe), Pointer(Void).new(0_u64)}
-  pointerof(pair).as(P*).value
 end
