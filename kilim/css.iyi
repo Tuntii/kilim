@@ -5,6 +5,7 @@
 module kilim/css
 
 import std/float
+import std/set
 import std/text
 import std/math::{Math}
 import kilim/canvas::{Color}
@@ -1290,7 +1291,8 @@ pub class Stylesheet
     end
     # A variable nobody defines is a typo: the palette's, the default sheet's and this
     # sheet's own are known (one used before its :root is fine).
-    own = p.vars.map { |d| d.name }
+    own = Set(String).new
+    p.vars.each { |d| own << d.name }
     p.var_uses.each do |u|
       n = u[0]
       next if own.includes?(n) || PALETTE_VARS.includes?(n) || DEFAULT_VARS.includes?(n)
