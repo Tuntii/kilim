@@ -1,0 +1,44 @@
+# What the bus sends, cut into messages: a program that sends many must not hold up the window.
+
+module test/dbus_feed_test
+
+import std/time::{Time}
+import kilim/dbus::*
+import kilim/testing::*
+
+def name(f : DbusFeed) : String
+  (m = f.next_message) ? m.member : ""
+end
+
+def main : Int32
+  one = dbus_call(9_u32, ":1.7", "/MenuBar", "com.canonical.dbusmenu", "AboutToShow", "", DbusWriter.new)
+  f = DbusFeed.new
+  f.bytes.concat(one)
+  f.bytes.concat(dbus_call(10_u32, ":1.7", "/", "a.b", "Second", "", DbusWriter.new))
+  # The start of a third.
+  f.bytes.concat(one[0, 40])
+  expect_eq name(f), "AboutToShow", "the first"
+  expect_eq name(f), "Second", "the second"
+  expect f.next_message.nil?, "the third is not all there"
+  f.bytes.concat(one[40, one.size])
+  expect_eq name(f), "AboutToShow", "now it is"
+  expect f.next_message.nil? && !f.bad && f.bytes.empty?, "and nothing is left"
+
+  many = 20_000
+  many.times { f.bytes.concat(one) }
+  t = Time.monotonic
+  n = 0
+  # Each took a copy of all that were left: minutes.
+  while f.next_message
+    n += 1
+    break if (Time.monotonic - t).total_milliseconds > 10_000
+  end
+  expect_eq n, many, "messages read in ten seconds"
+
+  f.bytes.concat([0_u8] * 16)
+  expect f.next_message.nil? && f.bad, "no message at all"
+  puts "dbus_feed ok"
+  0
+end
+
+exit main
