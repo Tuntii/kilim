@@ -233,6 +233,8 @@ A colour, font, padding or spacing given to a builder directly
 | `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
 | `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
 | `text-align` | `left`, `center` or `right` (a `label` only) | yes |
+| `align-items` | `stretch`, `start`, `center` or `end`: the children of a `row`, a `column` or a `panel` [across it](layout.md#alignment) | no |
+| `align-self` | the same or `auto`: this widget in its row or column, whatever that says for the others | no |
 | `text-decoration` | `none` or `line-through` (a `label`, a checkbox) | no |
 | `opacity` | a number from 0 to 1 (the widget with all it holds) | no |
 | `cursor` | `default`, `pointer`, `text`, `crosshair`, `move`, `not-allowed`, `ew-resize` or `ns-resize` | yes |
@@ -401,8 +403,8 @@ slider::fill
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
 | `form` | padding, gap (between the rows, and between a label and its field); its labels are `label`s inside it |
-| `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
-| `panel` | padding, gap, background, border-color, radius |
+| `row`, `column` | padding, gap, align-items, and background, border-color, radius if you give them a colour |
+| `panel` | padding, gap, align-items, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
 | `toast` | padding, gap, background, border-color, radius, color (the mark); its text is a `label` inside it, its buttons `button`s, the × with the class `close` |
 | `scroll` | its `scrollbar` part (see Parts) |

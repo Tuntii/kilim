@@ -92,6 +92,12 @@ pub class Label < Widget
     Size.new(w, rows * c.line_height(f))
   end
 
+  # Along a row a wrapping label asks for a narrow width; here it takes what its text needs.
+  pub def full_width(c : Canvas) : Float32
+    w = super
+    @wrap ? @text_w : w
+  end
+
   pub def layout(r : Rect, c : Canvas) : Nil
     @bounds = r
     return cut_lines(c, r.w, font) unless @wrap

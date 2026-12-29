@@ -1,0 +1,174 @@
+# Where a row or a column puts its children across its direction: align, align_self, and
+# align-items and align-self in a stylesheet.
+
+module test/align_test
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/widget::*
+import kilim/box::*
+import kilim/label::{Label}
+import kilim/css::*
+import kilim/style::{Align}
+import kilim/styler::{Styler}
+import kilim/default_sheet::{default_sheet}
+import kilim/testing::*
+
+class Dummy < Widget
+  getter layouts : Int32 = 0
+
+  def initialize(@w : Float32 = 40, @h : Float32 = 20)
+  end
+
+  def preferred(c : Canvas) : Size
+    Size.new(@w, @h)
+  end
+
+  def layout(r : Rect, c : Canvas) : Nil
+    @layouts += 1
+    super
+  end
+
+  def draw(c : Canvas) : Nil
+  end
+end
+
+def sheet(text : String) : Stylesheet
+  r = Stylesheet.parse(text)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}\n#{text}"
+    exit 1
+  end
+  r
+end
+
+def err(text : String) : String
+  r = Stylesheet.parse(text)
+  if r.is_a?(StyleError)
+    return r.message
+  end
+  puts "FAIL: parsed: #{text}"
+  exit 1
+end
+
+# Start and size across the box's direction of a child that asks for 40 x 20, in a box of
+# 200 x 100 with a padding of 10.
+def across(axis : Axis, align : Align?, own : Align? = nil, w : Float32 = 40_f32, h : Float32 = 20_f32) : {Float32, Float32}
+  d = Dummy.new(w, h)
+  d.align_self = own
+  Box.new(axis, [d] of Widget, 10_f32, 0_f32, align: align).place(Rect.new(0, 0, 200, 100), RecordCanvas.new)
+  b = d.bounds
+  axis.row? ? {b.y, b.h} : {b.x, b.w}
+end
+
+def main : Int32
+  rc = RecordCanvas.new
+
+  # Each value, with padding.
+  expect_eq across(Axis::Column, nil), {10_f32, 180_f32}, "a column stretches by itself"
+  expect_eq across(Axis::Column, :stretch), {10_f32, 180_f32}, "column stretch"
+  expect_eq across(Axis::Column, :start), {10_f32, 40_f32}, "column start"
+  expect_eq across(Axis::Column, :center), {80_f32, 40_f32}, "column center"
+  expect_eq across(Axis::Column, :end), {150_f32, 40_f32}, "column end"
+  expect_eq across(Axis::Row, nil), {10_f32, 80_f32}, "a row stretches by itself"
+  expect_eq across(Axis::Row, :stretch), {10_f32, 80_f32}, "row stretch"
+  expect_eq across(Axis::Row, :start), {10_f32, 20_f32}, "row start"
+  expect_eq across(Axis::Row, :center), {40_f32, 20_f32}, "row center"
+  expect_eq across(Axis::Row, :end), {70_f32, 20_f32}, "row end"
+
+  # Never larger than the box, and centred on a whole pixel.
+  expect_eq across(Axis::Column, :center, w: 500_f32), {10_f32, 180_f32}, "too wide"
+  expect_eq across(Axis::Row, :end, h: 500_f32), {10_f32, 80_f32}, "too high"
+  expect_eq across(Axis::Row, :center, h: 21_f32), {39_f32, 21_f32}, "a whole pixel"
+
+  # One child differs.
+  expect_eq across(Axis::Column, :center, :end), {150_f32, 40_f32}, "align_self beats align"
+  expect_eq across(Axis::Column, nil, :start), {10_f32, 40_f32}, "align_self in a box that stretches"
+  expect_eq across(Axis::Column, :start, :stretch), {10_f32, 180_f32}, "one child stretches"
+
+  # The sizing along the box is as before.
+  a = Dummy.new
+  f = Dummy.new
+  f.sizing = Sizing.fill
+  Box.new(Axis::Row, [a, f] of Widget, 0_f32, 10_f32, align: :center).place(Rect.new(0, 0, 200, 100), rc)
+  expect f.bounds.x == 50 && f.bounds.w == 150 && f.bounds.y == 40 && f.bounds.h == 20, "fill in a centred row"
+
+  # A click beside a child is the box's.
+  k = Dummy.new
+  col = Box.new(Axis::Column, [k, Dummy.new] of Widget, 0_f32, 0_f32, align: :center)
+  col.place(Rect.new(0, 0, 200, 100), rc)
+  expect_eq col.hit(100, 10), k, "on the child"
+  expect_eq col.hit(10, 10), col, "left of it"
+  expect_eq col.hit(190, 10), col, "right of it"
+
+  # Changing it asks for a layout; one that changes nothing lays out no child again.
+  col.needs_frame = false
+  k.align_self = :end
+  expect col.needs_frame, "align_self invalidates"
+  other = col.children[1].as(Dummy)
+  n = other.layouts
+  col.place(Rect.new(0, 0, 200, 100), rc)
+  expect_eq k.bounds.x, 160_f32, "moved"
+  expect_eq other.layouts, n, "the other child is not laid out again"
+  col.needs_frame = false
+  col.align = :start
+  expect col.needs_frame, "align invalidates"
+  col.place(Rect.new(0, 0, 200, 100), rc)
+  expect k.bounds.x == 160 && other.bounds.x == 0, "align moves the child without its own"
+
+  # A label that wraps is as wide as its text, and as the box at most.
+  text = "one two three four five six seven eight nine ten"
+  one = Label.new(text, wrap: true)
+  wide = rc.measure(text, one.font).w
+  room = wide * 2
+  box = Box.new(Axis::Column, [one] of Widget, 0_f32, 0_f32, align: :center)
+  3.times { box.place(Rect.new(0, 0, room, 400), rc) }
+  expect_eq one.bounds.w, wide, "as wide as its text"
+  line = one.bounds.h
+  expect_eq line, rc.line_height(one.font), "on one line"
+  room = wide / 2
+  3.times { box.place(Rect.new(0, 0, room, 400), rc) }
+  expect one.bounds.w == room && one.bounds.h >= line * 2, "wraps in a narrow box: #{one.bounds}"
+  expect !box.layout_dirty?, "and settles"
+
+  # The stylesheet.
+  x = Dummy.new
+  y = Label.new("y")
+  st = Styler.new(default_sheet)
+  root = Box.new(Axis::Column, [x, y] of Widget, 0_f32, 0_f32)
+  st.sheet = sheet("column { align-items: center }\nlabel { align-self: end }")
+  st.resolve(root)
+  root.place(Rect.new(0, 0, 200, 100), rc)
+  expect x.bounds.x == 80 && x.bounds.w == 40, "align-items"
+  expect y.bounds.x + y.bounds.w == 200 && y.bounds.w < 200, "align-self"
+  expect_eq x.style.align_items, Align::Stretch, "not inherited"
+  root.align = :start
+  root.place(Rect.new(0, 0, 200, 100), rc)
+  expect x.bounds.x == 0 && x.bounds.w == 40 && y.bounds.x > 0, "align beats align-items, not a child's align-self"
+  y.align_self = :start
+  root.place(Rect.new(0, 0, 200, 100), rc)
+  expect_eq y.bounds.x, 0_f32, "align_self beats align-self"
+  y.align_self = nil
+  root.align = nil
+  st.sheet = sheet("column\n  align-items end\nlabel\n  align-self auto\n")
+  st.stale_all(root)
+  st.resolve(root)
+  root.place(Rect.new(0, 0, 200, 100), rc)
+  expect x.bounds.x == 160 && y.bounds.x + y.bounds.w == 200, "a new sheet, indented, and auto"
+  keys = ["", "align-items: center", "align-self: center", "align-self: stretch"].map do |t|
+    st.sheet = sheet("label { #{t} }")
+    st.stale_all(root)
+    st.resolve(root)
+    expect_eq y.style.copy.content_key, y.style.content_key, "copy keeps #{t}"
+    y.style.content_key
+  end
+  expect_eq keys.uniq.size, 4, "each is part of the key"
+  expect_eq err("row { align-items: middle }"), "align-items takes stretch, start, center or end", "a wrong word"
+  expect_eq err("row { align-items: auto }"), "align-items takes stretch, start, center or end", "auto is align-self's"
+  expect_eq err("row { align-self: 3 }"), "align-self takes auto, stretch, start, center or end", "a number"
+  puts "align ok"
+  0
+end
+
+exit main
