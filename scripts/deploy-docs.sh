@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the documentation on the docs host and publishes it to kilim.tuntii.com,
-# without screenshots (CI's docs job makes those and publishes on every push to master).
+# without screenshots (CI's docs job makes those and publishes with every release).
 # The host (ssh alias, default hostlab) needs iyi 0.22.0, python3-markdown and
 # python3-pygments; nginx serves /var/www/kilim (kilim.tuntii.com.conf there).
 #   bash scripts/deploy-docs.sh [ssh-host]
