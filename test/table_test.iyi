@@ -232,3 +232,34 @@ test "a filter looks in the columns the app names" do
   c.table.filter_columns = nil
   expect_eq c.table.order.size, 3, "in all again"
 end
+
+test "a filter begins at the first row it leaves" do
+  c = Case.new(many(50))
+  c.ui.focus(c.table.body)
+  c.key(Key::End)
+  c.table.filter = "1"
+  c.ui.frame
+  expect_eq c.table.selected, nil, "row 49 is not among them"
+  expect_eq c.table.body.bounds.y, 30_f32, "at the top, under the headings"
+end
+
+test "a row the filter hides cannot be selected from code" do
+  c = Case.new
+  c.table.filter = "90"
+  c.table.selected = 2
+  c.table.selected = 1
+  expect_eq c.table.selected, 2, "ignored, as one that is not there"
+end
+
+test "a filter finds what the row shows" do
+  c = Case.new([[Cell.new("New\nYork"), Cell.new("5"), Cell.new("secret")]])
+  c.table.filter = "new york"
+  expect_eq c.table.order, [0], "a line break shows as a space"
+  c.table.filter = "secret"
+  expect_eq c.table.order.size, 0, "a cell without a column does not show"
+  only = [0]
+  c.table.filter_columns = only
+  only << 1
+  c.table.filter = "5"
+  expect_eq c.table.order.size, 0, "a change to the array is not seen"
+end

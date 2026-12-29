@@ -76,10 +76,11 @@ pub abstract class Table < Widget
   pub abstract def columns : Array(Column)
   # The rows as given; a change to the array itself is not seen.
   pub abstract def rows : Array(Array(Cell))
-  # Other ones, sorted as those before. Nothing is selected then.
+  # Other ones, sorted and filtered as those before. Nothing is selected then.
   pub abstract def rows=(rows : Array(Array(Cell))) : Nil
   # Shows only the rows with this text in one of their cells, whatever the capitals; "" shows
-  # all. `order.size` is how many there are.
+  # all. `order.size` is how many there are. A selected row that is left out is no longer
+  # selected, also when it comes back; on_select is not called.
   pub abstract def filter=(text : String) : Nil
   pub abstract def filter : String
   # The columns the filter looks in; nil, as it begins, is all of them.
@@ -88,7 +89,7 @@ pub abstract class Table < Widget
   # The number in `rows` of each row on the screen, from the top.
   pub abstract def order : Array(Int32)
   pub abstract def selected : Int32?
-  # Does not call on_select. A row that is not there is ignored.
+  # Does not call on_select. A row that is not there, or that the filter leaves out, is ignored.
   pub abstract def selected=(row : Int32?) : Nil
   # Sorts by a column, nil for the order the rows were given in. Equal rows keep that order.
   pub abstract def sort_by(column : Int32?, down : Bool = false) : Nil
@@ -440,7 +441,7 @@ class TableBody(T) < Table
   end
 
   pub def selected=(row : Int32?) : Nil
-    @lines.mark(row) if row.nil? || (row >= 0 && row < @rows.size)
+    @lines.mark(row) if row.nil? || order.includes?(row)
   end
 
   pub def sorted_down? : Bool
@@ -451,14 +452,18 @@ class TableBody(T) < Table
   pub def filter=(text : String) : Nil
     return if text == @filter
     @filter = text
-    @lines.show(sorted, selected)
-    @lines.reveal
+    refilter
   end
 
   pub def filter_columns=(columns : Array(Int32)?) : Nil
-    @filter_columns = columns
+    @filter_columns = columns ? columns.dup : nil
+    refilter
+  end
+
+  # Without a selected row to show, from the first one.
+  def refilter : Nil
     @lines.show(sorted, selected)
-    @lines.reveal
+    selected ? @lines.reveal : @scroll.scroll_key(KeyDown.new(Key::Home, Mods.new))
   end
 
   # The rows to show, in the order given.
@@ -469,9 +474,10 @@ class TableBody(T) < Table
     return all if word.empty?
     only = @filter_columns
     all.select do |i|
-      cells = @rows[i]
+      cells = @rows[i].first(@columns.size)
       cells = only.map { |k| k < 0 ? nil : cells[k]? }.compact if only
-      cells.any? { |cell| plain.plain(cell.text).includes?(word) }
+      # As the row shows it.
+      cells.any? { |cell| plain.plain(Kilim::Wrap.lf(cell.text, ' ')).includes?(word) }
     end
   end
 
