@@ -191,6 +191,8 @@ pub EXACT_CODES = {
   "shadow takes x y blur [spread] colour, or none" => "css.shadow_values",
   "border takes a width and a colour" => "css.border_values",
   "'…' has no part '…'" => "css.unknown_part",
+  # Not by how it begins: it quotes a whole line of the sheet, whose own quotes end the '…'.
+  "'…' has no indented block" => "css.no_indented_block",
   "no widget has a part '…'" => "css.unknown_part",
   "a part ends a selector" => "css.part_not_last",
   "one part per selector" => "css.one_part",
@@ -224,7 +226,6 @@ pub PREFIX_CODES = [
   {"bad colour '…'", "css.bad_colour"},
   {"too many values in", "css.too_many_values"},
   {"nothing is indented under", "css.nothing_indented"},
-  {"'…' has no indented block", "css.no_indented_block"},
   {"'…' is a keyword", "css.keyword_as_variable"},
 ]
 
