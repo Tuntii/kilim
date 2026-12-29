@@ -28,6 +28,7 @@ import kilim/number_field::{NumberField}
 import kilim/color_field::{ColorField}
 import kilim/mask_field::{MaskField}
 import kilim/password_field::{PasswordField}
+import kilim/search_field::{SearchField}
 import kilim/autocomplete::{Autocomplete}
 import kilim/slider::{Slider}
 import kilim/progress_bar::{ProgressBar}
@@ -371,6 +372,7 @@ pub class Monkey
     when 2  then Label.new(text, wrap: @d.one?(2)).as(Widget)
     when 3
       return Textbox.new(text, text, ->(s : String) { mess }, ->(s : String) { mess }).as(Widget) unless @d.one?(3)
+      return SearchField.new(text, ->(s : String) { mess }, ->(s : String) { mess }).as(Widget) if @d.one?(2)
       p = PasswordField.new(text, ->(s : String) { mess }, ->(s : String) { mess })
       p.text = text
       p.as(Widget)

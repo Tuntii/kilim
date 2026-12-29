@@ -1,0 +1,88 @@
+# A text box with a cross at its end that empties it, there while it has a text.
+
+module kilim/search_field
+
+import std/float
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/style::{Cursor}
+import kilim/textbox::{Textbox}
+import kilim/widget::*
+
+# The cross's place, and half its size.
+CROSS_W = 22_f32
+CROSS   =  4_f32
+
+# What apps name. The rest is in SearchFieldBody, which only comes along where one is made.
+pub abstract class SearchField < Textbox
+  pub def self.new(placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil) : SearchField forall T
+    SearchFieldBody(Nil).new(placeholder, on_change, on_submit)
+  end
+
+  # As the cross does it: on_change hears of it, and undo brings the text back.
+  pub abstract def clear : Nil
+end
+
+class SearchFieldBody(T) < SearchField
+  def initialize(placeholder : String, on_change : (String -> Nil)?, on_submit : (String -> Nil)?)
+    super(placeholder, "", on_change, on_submit)
+  end
+
+  pub def clear : Nil
+    @edit.select_all
+    @edit.delete_selection
+    changed
+  end
+
+  def cross? : Bool
+    @edit.size > 0 && !read_only
+  end
+
+  def tail : Float32
+    cross? ? CROSS_W : 0_f32
+  end
+
+  def on_cross?(x : Float32, y : Float32) : Bool
+    @drawn && cross? && bounds.contains?(x, y) && x >= bounds.x + bounds.w - CROSS_W
+  end
+
+  pub def pointer_shape : Cursor
+    @over && cross? ? Cursor::Default : super
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    was = @over
+    @over = on_cross?(x, y)
+    @over != was
+  end
+
+  pub def hovered=(v : Bool) : Nil
+    super
+    @over = false unless v
+  end
+
+  pub def draw(c : Canvas) : Nil
+    super
+    @drawn = cross?
+    return unless @drawn
+    x = bounds.x + bounds.w - CROSS_W / 2 - 2
+    y = bounds.y + bounds.h / 2
+    color = @over ? style.color : style.muted
+    c.line(x - CROSS, y - CROSS, x + CROSS, y + CROSS, color)
+    c.line(x - CROSS, y + CROSS, x + CROSS, y - CROSS, color)
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    # Held, it has emptied the field or closed its menu already: not the dialog's, too.
+    return true if e.is_a?(KeyDown) && e.key.escape? && e.repeat && !read_only
+    if (e.is_a?(MouseDown) && e.button.left? && on_cross?(e.x, e.y)) || (e.is_a?(KeyDown) && e.key.escape? && cross?)
+      clear
+      return true
+    end
+    super
+  end
+
+  @over : Bool = false
+  # A press may come with the text it ends (an input method's), before the cross shows.
+  @drawn : Bool = false
+end
