@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "The release job's tools (.github/workflows/ci.yml). package-lock.json names every one of them by hash.",
+  "dependencies": {
+    "@semantic-release/changelog": "^6.0.0",
+    "@semantic-release/exec": "^7.0.0",
+    "@semantic-release/git": "^10.0.0",
+    "conventional-changelog-conventionalcommits": "^8.0.0",
+    "semantic-release": "^24.0.0"
+  }
+}
