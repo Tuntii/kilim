@@ -20,6 +20,7 @@ pub import kilim/color_field
 pub import kilim/mask_field
 pub import kilim/autocomplete
 pub import kilim/password_field
+pub import kilim/search_field
 pub import kilim/text_area
 pub import kilim/scroll
 pub import kilim/list_view
@@ -189,6 +190,14 @@ pub def autocomplete(options : Array(String), placeholder : String = "", on_pick
   a.read_only = read_only
   styled(a, id, classes, style, disabled)
   a
+end
+
+# A text field with a cross that empties it, for a search. Escape does the same.
+pub def search(placeholder : String = "", on_change : (String -> Nil)? = nil, on_submit : (String -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::SearchField::SearchField forall T
+  s = Kilim::SearchField::SearchField.new(placeholder, on_change, on_submit)
+  s.sizing = sizing
+  styled(s, id, classes, style, disabled)
+  s
 end
 
 # A text field that shows dots for what is typed, and does not let it be copied.

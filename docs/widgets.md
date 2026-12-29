@@ -17,6 +17,7 @@ returns the widget, so you can keep it and change it later.
 | `toggle(text, checked:, on_change:, sizing:)` | An on/off switch. |
 | `radio_group(options, selected:, on_change:, sizing:)` | One of a few options, all in view. |
 | `textbox(placeholder, on_change:, on_submit:, sizing:)` | A single-line text field. |
+| `search(placeholder, on_change:, on_submit:, sizing:)` | A text field with a cross that empties it. |
 | `password(placeholder, on_change:, on_submit:, sizing:)` | A text field that shows dots. |
 | `number(value, min:, max:, step:, decimals:, on_change:, sizing:)` | A number, typed or stepped, kept in its range. |
 | `autocomplete(options, placeholder, on_pick:, on_change:, on_submit:, sizing:)` | A text field that offers matching options. |
@@ -248,6 +249,16 @@ If the user still waits for them, the list opens then.
 A stylesheet reaches the field as a `textbox`, and the list as a dropdown's.
 
 <!-- shot: autocomplete | A field with "an" typed in it and the cities that match -->
+
+## Search field
+
+```iyi
+find = Kilim.search("Search", on_change: ->(s : String) { show_matches(s); nil })
+```
+
+A text field with a cross at its end while it has a text. The cross and Escape empty it, which
+calls `on_change`, and undo brings the text back. In an empty field Escape goes on to the
+dialog around it. `find.clear` does it from code. A stylesheet reaches it as a `textbox`.
 
 ## Password field
 
