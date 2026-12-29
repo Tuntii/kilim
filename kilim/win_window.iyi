@@ -1000,9 +1000,8 @@ pub class WinWindow < OpenWindow
     himc = LibImm.ImmGetContext(@handle)
     return if himc.address == 0
     d = @canvas.density
-    x = (r.x * d).round.to_i
-    y = (r.y * d).round.to_i
-    b = ((r.y + r.h) * d).round.to_i
+    # A layout can put it anywhere; to_i of a number too large ends the app.
+    x, y, b = {r.x, r.y, r.y + r.h}.map { |v| (v * d).round.clamp(-32768_f32, 32767_f32).to_i }
     cf = LibImm::CompositionForm.new
     cf.style = CFS_POINT
     cf.x = x
