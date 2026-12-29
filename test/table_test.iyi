@@ -6,6 +6,7 @@ import kilim/access::{Spot, Role, focus}
 import kilim/box::*
 import kilim/event::*
 import kilim/table::{Table, Column, Cell}
+import kilim/style::{Cursor}
 import kilim/testing::*
 import kilim/ui::{Ui}
 import kilim/widget::*
@@ -196,4 +197,51 @@ test "a row that shows already is selected without scrolling" do
   expect_eq c.table.body.bounds.y, top, "by a reader"
   c.click(20_f32, 60_f32)
   expect_eq c.table.body.bounds.y, top, "by a press"
+end
+
+test "the edge between two headings is dragged, and no column goes under its least width" do
+  c = Case.new
+  drag = ->(from : Float32, to : Float32) do
+    c.ui.dispatch MouseMove.new(from, 10_f32)
+    c.ui.dispatch MouseDown.new(from, 10_f32, MouseButton::Left)
+    c.ui.dispatch MouseMove.new(to, 10_f32)
+    c.ui.dispatch MouseUp.new(to, 10_f32, MouseButton::Left)
+    c.ui.frame
+    nil
+  end
+  expect_eq c.table.edge(1, 300_f32), 200_f32, "by weight"
+  c.ui.dispatch MouseMove.new(201_f32, 10_f32)
+  expect_eq c.ui.cursor, Cursor::EwResize, "the pointer says so"
+  drag.call(201_f32, 121_f32)
+  expect_eq c.table.edge(1, 300_f32), 120_f32, "as far as the mouse went"
+  expect_eq c.table.children[1].bounds.x, 120_f32, "the heading too"
+  expect_eq c.table.sorted_by, nil, "it does not sort"
+  drag.call(120_f32, -50_f32)
+  expect_eq c.table.edge(1, 300_f32), 24_f32, "the least"
+  drag.call(24_f32, 500_f32)
+  expect_eq c.table.edge(1, 300_f32), 276_f32, "and the other's"
+  c.ui.resize(606_f32, 126_f32)
+  c.ui.frame
+  expect_eq c.table.edge(1, 600_f32), 552_f32, "a wider window keeps the shares"
+end
+
+test "only the two columns beside an edge change" do
+  t = Table.new([Column.new("a"), Column.new("b"), Column.new("c")])
+  ui = Ui.new(Box.new(Axis::Column, [t] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(306_f32, 126_f32)
+  ui.frame
+  t.move_edge(0, 150_f32)
+  expect_eq [1, 2, 3].map { |i| t.edge(i, 300_f32) }, [150_f32, 200_f32, 300_f32], "c stays"
+  t.move_edge(2, 250_f32)
+  t.move_edge(-1, 250_f32)
+  expect_eq t.edge(2, 300_f32), 200_f32, "the table's own edges do not move"
+end
+
+test "Shift and an arrow move the edge of the heading that has the focus" do
+  c = Case.new
+  c.ui.focus(c.table.children[0])
+  c.ui.dispatch KeyDown.new(Key::Left, Mods.new(shift: true))
+  expect_eq c.table.edge(1, 300_f32), 190_f32, "narrower"
+  c.ui.dispatch KeyDown.new(Key::Right, Mods.new(shift: true))
+  expect_eq c.table.edge(1, 300_f32), 200_f32, "wider"
 end
