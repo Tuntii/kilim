@@ -1,0 +1,58 @@
+# Text that another program put on the Windows clipboard. In a window station of the test's own,
+# which has its own clipboard: the user's is never opened.
+
+@[Unsafe("fills the clipboard's memory by hand")]
+module test/win_clipboard_test
+
+import kilim/testing::*
+
+{% if flag?(:win32) %}
+  import kilim/win32::*
+  import kilim/win_window::{WinClipboard}
+
+  @[Link("user32")]
+  @[Link("kernel32")]
+  lib ::LibStation
+    fun CreateWindowStationW(name : UInt16*, flags : UInt32, access : UInt32, security : Void*) : Void*
+    fun SetProcessWindowStation(station : Void*) : Int32
+  end
+
+  # Puts size bytes of letters there, with no NUL.
+  def put(size : Int32) : Nil
+    mem = LibWin.GlobalAlloc(GMEM_MOVEABLE, size.to_u64)
+    p = LibWin.GlobalLock(mem).as(UInt8*)
+    size.times { |i| p[i] = 0x41_u8 }
+    LibWin.GlobalUnlock(mem)
+    LibWin.OpenClipboard(null)
+    LibWin.EmptyClipboard
+    LibWin.SetClipboardData(CF_UNICODETEXT, mem)
+    LibWin.CloseClipboard
+  end
+
+  def main : Int32
+    station = LibStation.CreateWindowStationW(Pointer(UInt16).new(0_u64), 0_u32, 0x37F_u32, null)
+    if station.address == 0 || LibStation.SetProcessWindowStation(station) == 0
+      puts "win_clipboard skipped: no window station"
+      return 0
+    end
+    c = WinClipboard.new
+    expect_eq c.set("aş\n"), true, "set"
+    expect_eq c.get, "aş\n", "and back"
+    # Windows ends a text that has no NUL with one, but in the middle of a unit when the size is odd.
+    long = 0
+    200.times do |i|
+      size = 9 + 2 * i
+      put(size)
+      n = 0
+      c.get.each_char { |_c| n += 1 }
+      long += 1 if n > size // 2
+    end
+    expect_eq long, 0, "texts read past their end"
+    puts "win_clipboard ok"
+    0
+  end
+
+  exit main
+{% else %}
+  puts "win_clipboard ok (Windows only)"
+{% end %}
