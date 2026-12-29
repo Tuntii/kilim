@@ -40,6 +40,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import examples/smoke_texts::{By, wrong_typing}
 import test/monkey::{lost_pixels}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
@@ -416,6 +417,74 @@ def inline_ime : Nil
   fail("the other field got #{other.text.inspect}") unless other.text.empty?
   w.close
   puts "inline ime: ok"
+end
+
+lib LibKeys
+  fun GetKeyboardLayout(thread : UInt32) : Void*
+  fun LoadKeyboardLayoutW(name : UInt16*, flags : UInt32) : Void*
+  fun ActivateKeyboardLayout(layout : Void*, flags : UInt32) : Void*
+  fun VkKeyScanExW(ch : UInt16, layout : Void*) : Int16
+  fun MapVirtualKeyExW(code : UInt32, type : UInt32, layout : Void*) : UInt32
+  fun SetKeyboardState(keys : UInt8*) : Int32
+end
+
+# Presses the key vk with the modifiers held that VkKeyScanEx names (1 Shift, 2 Ctrl, 4 Alt):
+# in this thread's state of the keys, which is what Windows makes the text of the key from.
+def hit(win : Window, vk : UInt32, held : Int32, layout : Void*) : Nil
+  keys = Array(UInt8).new(256, 0_u8)
+  keys[0x10] = keys[0xA0] = 0x80_u8 if held & 1 != 0
+  keys[0x11] = keys[0xA2] = 0x80_u8 if held & 2 != 0
+  keys[0x12] = keys[0xA5] = 0x80_u8 if held & 4 != 0
+  code = LibKeys.MapVirtualKeyExW(vk, 0_u32, layout).to_i64 << 16
+  LibKeys.SetKeyboardState(keys.to_unsafe)
+  post(win, WM_KEYDOWN, vk.to_u64, 1_i64 | code)
+  win.step
+  LibKeys.SetKeyboardState(Array(UInt8).new(256, 0_u8).to_unsafe)
+end
+
+# The texts every system's smoke test types (examples/smoke_texts), on a Turkish keyboard.
+def typed_texts : Nil
+  line = Textbox.new
+  area = TextArea.new
+  w = Window.new("smoke texts", 360, 200, Box.new(Axis::Column, [line, area] of Widget))
+  w.step
+  was = LibKeys.GetKeyboardLayout(0_u32)
+  tr = LibKeys.LoadKeyboardLayoutW(wide("0000041F").to_unsafe, 1_u32) # KLF_ACTIVATE
+  LibKeys.ActivateKeyboardLayout(tr, 0_u32)
+  w.step
+  fail("no Turkish keyboard: #{LibKeys.GetKeyboardLayout(0_u32).address}") unless LibKeys.GetKeyboardLayout(0_u32).address & 0xFFFF == 0x41F
+  units = ->(s : String) { wide(s)[0...-1].each { |u| post(w, WM_CHAR, u.to_u64, 1_i64) }; nil }
+  type = ->(by : By, s : String) do
+    case by
+    when By::Key, By::AltGr
+      k = LibKeys.VkKeyScanExW(wide(s)[0], tr).to_i32
+      fail("the Turkish keyboard has no key for #{s}") if k < 0
+      hit(w, (k & 0xFF).to_u32, k >> 8, tr)
+    when By::DeadKey
+      hit(w, 0x33_u32, 1, tr) # Shift+3, the circumflex
+      hit(w, s == "â" ? 0x41_u32 : 0x45_u32, 0, tr)
+    when By::InputMethod
+      if ime?(w)
+        LibWin.SendMessageW(w.handle, WM_IME_STARTCOMPOSITION, 0_u64, 0_i64)
+        compose(w, "x")
+        compose(w, "", s)
+        LibWin.SendMessageW(w.handle, WM_IME_ENDCOMPOSITION, 0_u64, 0_i64)
+      else
+        units.call(s)
+      end
+    else
+      units.call(s)
+    end
+    nil
+  end
+  press = ->(k : Key) do
+    hit(w, k == Key::Left ? 0x25_u32 : k == Key::Right ? 0x27_u32 : 0x08_u32, 0, tr)
+  end
+  wrong = wrong_typing(w, line, area, type, press)
+  LibKeys.ActivateKeyboardLayout(was, 0_u32)
+  w.close
+  fail(wrong) if wrong
+  puts "texts: ok"
 end
 
 # Does the window have an IME context right now?
@@ -1462,6 +1531,7 @@ def main : Int32
   pw.close
   puts "size, place, sign-out, settings: ok"
   check_options
+  typed_texts
 
   # Text whose glyphs reach out of its line leaves nothing behind when it changes.
   ink = D2dCanvas.new
