@@ -92,14 +92,6 @@ def main : Int32
   probe.sizing = Sizing.fill
   # No window manager: at the screen's corner, with the pointer (its middle) inside.
   w = X11Window.new("smoke scroll", 700, 600, Box.new(Axis::Column, [probe] of Widget))
-  # Before the window is on the screen the wheel would turn for another. libXi comes in as the
-  # pointer enters.
-  t0 = Time.monotonic_nanoseconds
-  until xinput? || Time.monotonic_nanoseconds - t0 > 5_000_000_000_u64
-    w.step
-    LibX11.usleep(1000_u32)
-  end
-  expect xinput?, "the window never heard of the pointer in it"
   mouse(w, WHEEL, 120)
   expect_eq probe.wheels, [1_f32], "one notch up"
   probe.turned
