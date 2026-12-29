@@ -39,6 +39,7 @@ NAV = [
     ("Guides", [
         ("docs/layout.md", "layout.html", "Layout"),
         ("docs/widgets.md", "widgets.html", "Widgets"),
+        ("docs/text-input.md", "text-input.html", "Text input"),
         ("docs/text.md", "text.html", "Text and fonts"),
         ("docs/windows.md", "windows.html", "Windows, timers and threads"),
         ("docs/drag-and-drop.md", "drag-and-drop.html", "Drag and drop"),
@@ -60,7 +61,8 @@ PAGES = {src: (out, title) for _, items in NAV for src, out, title in items}
 
 # Pages whose iyi code blocks are copied from these files: the build fails if one no
 # longer is. Import lines are left out of the comparison (inside the repo they differ).
-CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "examples/notes_check.iyi"]}
+CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "examples/notes_check.iyi"],
+             "docs/text-input.md": ["examples/server_app.iyi", "examples/server_check.iyi"]}
 
 # The search index: {"t": title, "u": url, "x": text}, written as search.json.
 INDEX = []

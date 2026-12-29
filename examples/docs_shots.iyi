@@ -22,6 +22,7 @@ import kilim/kilim_mono::{KILIM_MONO}
 import kilim/image::{Image}
 import std/file::{File}
 import examples/notes_app::{NotesApp}
+import examples/server_app::{ServerForm, SHEET}
 
 # The custom widget from docs/custom-widgets.md.
 class Meter < Widget
@@ -467,6 +468,19 @@ def main : Int32
   meter.value = 0.62_f32
   shoot(dir, "custom", 300, 110, Kilim.column([Kilim.label("Disk use: 62 %"), meter] of Widget,
     padding: 16, spacing: 10)) { |_| nil }
+  # The text input guide's form, after Create was pressed too early.
+  server = ServerForm.new(->(_what : String) { nil })
+  shoot(dir, "server", 520, 560, server.root) do |win|
+    win.stylesheet = Kilim.css(SHEET)
+    server.name.text = "web-1"
+    server.address.text = "localhost"
+    server.region.text = "İstanbul"
+    server.licence.text = "abcd1234"
+    server.script.text = "mkdir -p /srv/app\nfor f in *.conf; do\n  cp $f /srv/app\ndone\n"
+    server.window = win
+    server.create
+  end
+
   # The tutorial's notes app, with a few notes in it.
   path = "#{dir}/notes.txt"
   File.write(path, "Shopping\nbread\nmilk\nolives\u{1E}" +
