@@ -18,6 +18,8 @@ LITTLE_ENDIAN = 108_u8 # 'l'
 PROTOCOL = 1_u8
 # A longer message than a portal ever sends is a stream gone wrong.
 MAX_MESSAGE = 0x1000000_u32
+# How deep D-Bus lets values stand in each other.
+MAX_DEPTH = 64
 
 # Values one after another, each padded to its type's alignment.
 pub class DbusWriter
@@ -140,6 +142,8 @@ end
 pub class DbusReader
   getter bad : Bool = false
   property pos : Int32
+  # How many variants skip is in.
+  @depth : Int32 = 0
 
   def initialize(@bytes : Array(UInt8), @pos : Int32, @stop : Int32)
   end
@@ -219,7 +223,11 @@ pub class DbusReader
     when 'x', 't', 'd'      then align(8); move(8)
     when 's', 'o'           then string
     when 'g'                then signature
-    when 'v'                then skip(signature)
+    when 'v'
+      @depth += 1
+      # Each takes some of the stack.
+      @depth > MAX_DEPTH ? (@bad = true) : skip(signature)
+      @depth -= 1
     when 'a'
       len = length(u32)
       align(alignment(sig[at + 1]?))
