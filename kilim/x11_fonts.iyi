@@ -37,14 +37,19 @@ pub class SystemFont
     key = {chars, bold, picture}
     return @@asked[key] if @@asked.has_key?(key)
     f = find(chars, bold, picture)
-    f = nil unless f && f.has?(chars[0])
+    best = nil
     if f
-      known = f
-      f = @@found.find { |g| g.bold == bold && g.picture == picture && g.path == known.path && g.index == known.index } || known
-      @@found << f if f == known
+      best = @@found.find { |g| g.bold == bold && g.picture == picture && g.path == f.path && g.index == f.index }
+      if best.nil? && f.has?(chars[0])
+        @@found << f
+        best = f
+      else
+        symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(f.pattern)
+      end
+      best = nil if best && !best.has?(chars[0])
     end
-    @@asked[key] = f
-    f
+    @@asked[key] = best
+    best
   end
 
   # The font that fontconfig thinks fits best, which may still lack them.
@@ -82,17 +87,21 @@ pub class SystemFont
     while found && file[n] != 0
       n += 1
     end
-    # `got` is kept with the font: the set of its characters is a part of it.
-    found ? SystemFont.new(String.new(n) { |b| b.copy_from(file, n) }, index.to_i64, bold, picture, heavier != 0, has) : nil
+    unless found
+      symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(got)
+      return nil
+    end
+     SystemFont.new(String.new(n) { |b| b.copy_from(file, n) }, index.to_i64, bold, picture, heavier != 0, has, got)
   end
 
-  def initialize(@path : String, @index : Int64, @bold : Bool, @picture : Bool, @synthetic : Bool, @chars : Void*)
+  def initialize(@path : String, @index : Int64, @bold : Bool, @picture : Bool, @synthetic : Bool, @chars : Void*, @pattern : Void*)
   end
 
   pub def has?(ch : Char) : Bool
     symbol(@@lib, "FcCharSetHasChar", Proc(Void*, UInt32, Int32)).call(@chars, ch.ord.to_u32) != 0
   end
 
-  # fontconfig's set of the characters it has.
+  # fontconfig's set of the characters it has, a part of the pattern.
   @chars : Void*
+  getter pattern : Void*
 end

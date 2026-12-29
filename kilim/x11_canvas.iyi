@@ -14,7 +14,7 @@ import kilim/canvas::{Canvas, Color, Font, SLANT}
 import kilim/image::{Image}
 import kilim/image_cache::{ImageCache}
 import kilim/text_cache::{TextCache}
-import kilim/letters::{Letter, pieces}
+import kilim/letters::{Letter, pieces, rtl?}
 import kilim/graphemes::{grapheme_after}
 import kilim/x11_fonts::{SystemFont}
 import kilim/clipboard::{Clipboard}
@@ -162,8 +162,10 @@ struct Stretch
   getter bytes : Int32
   getter first : Int32
   getter chars : Int32
+  # Spaces and signs in a text from right to left: they have no direction of their own.
+  getter back : Bool
 
-  def initialize(@font : FtFont, @from : Int32, @bytes : Int32, @first : Int32, @chars : Int32)
+  def initialize(@font : FtFont, @from : Int32, @bytes : Int32, @first : Int32, @chars : Int32, @back : Bool = false)
   end
 end
 
@@ -392,7 +394,7 @@ pub class X11Canvas < Canvas
     i = 0
     while true
       t = parts ? parts[i] : Stretch.new(f, 0, s.bytesize, 0, s.size)
-      n = shape(s, t.font, t.from, t.bytes) if parts
+      n = shape(s, t.font, t.from, t.bytes, t.back) if parts
       yield t, n
       i += 1
       break if parts.nil? || i >= parts.size
@@ -445,8 +447,18 @@ pub class X11Canvas < Canvas
       end
       i = stop
     end
-    found.reverse_in_place if rtl
-    found
+    return found unless rtl
+    found.reverse_in_place
+    found.map { |t| Stretch.new(t.font, t.from, t.bytes, t.first, t.chars, neutral?(chars[t.first, t.chars])) }
+  end
+
+  # Whether none of them is a letter or a digit, as far as Kilim Sans and its like go.
+  def neutral?(chars : Array(Char)) : Bool
+    return false if rtl?(chars, 0, chars.size)
+    chars.all? do |ch|
+      o = ch.ord
+      o < 0xc0 ? !(ch.ascii_letter? || ch.ascii_number?) : o >= 0x2000 && o < 0x2070
+    end
   end
 
   # The system's font for a grapheme that f lacks, as large and as bold as f; nil: none.
@@ -718,13 +730,15 @@ pub class X11Canvas < Canvas
   end
 
   # Shapes `bytes` bytes of s, from byte `from` on, into @hb_buf and returns the glyph count.
-  def shape(s : String, f : FtFont, from : Int32, bytes : Int32) : UInt32
+  # back: from right to left, whatever its characters say.
+  def shape(s : String, f : FtFont, from : Int32, bytes : Int32, back : Bool = false) : UInt32
     LibX11.hb_buffer_clear_contents(@hb_buf)
     LibX11.hb_buffer_add_utf8(@hb_buf, s.to_unsafe, s.bytesize.to_i32, from.to_u32, bytes)
     # A glyph then says which character it is of by its number, not by its byte.
     n = 0_u32
     infos = LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
     n.to_i32.times { |i| infos[i * 5 + 2] = i.to_u32 }
+    LibX11.hb_buffer_set_direction(@hb_buf, 5_u32) if back
     LibX11.hb_buffer_guess_segment_properties(@hb_buf)
     LibX11.hb_shape(f.hb_font, @hb_buf, Pointer(Void).new(0_u64), 0_u32)
     LibX11.hb_buffer_get_glyph_infos(@hb_buf, pointerof(n))
