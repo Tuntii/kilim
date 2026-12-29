@@ -799,6 +799,8 @@ end
 # w[9] time. SelectionNotify: w[3] display, w[4] requestor, w[5] selection, w[6] target,
 # w[7] property, w[8] time. PropertyNotify: w[4] window, w[5] atom, w[7] state (low 32 bits).
 GET_TIMEOUT_MS = 700_u64
+# The most a text in parts may take: an owner that is never done must not keep the window.
+PASTE_MAX_MS = 10_000_u64
 # A property this big still fits a request (bigger would be BadLength, a fatal X error).
 PART_BYTES = 1_048_576
 # A longer text is not pasted at all, so that no owner can fill the memory.
@@ -917,7 +919,8 @@ pub class X11Clipboard < Clipboard
     # Each part is there with a PropertyNotify, and asks for the next one by being deleted.
     parts = [] of String
     size = 0
-    while await(win, PROPERTY_NOTIFY, pointerof(ev))
+    stop = Time.monotonic_nanoseconds + PASTE_MAX_MS * 1_000_000_u64
+    while Time.monotonic_nanoseconds < stop && await(win, PROPERTY_NOTIFY, pointerof(ev))
       type, text = take(win)
       # The notice of a deletion, or of a part already taken.
       next if type == 0_u64
