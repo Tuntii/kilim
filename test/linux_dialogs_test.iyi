@@ -5,7 +5,7 @@ module test/linux_dialogs_test
 
 import kilim/dbus::*
 import kilim/file_dialog::{FileAsk, FileRequest, file_types}
-import kilim/linux_dialogs::{portal_call, portal_answer, from_portal?, zenity_args, kdialog_args}
+import kilim/linux_dialogs::{portal_call, portal_answer, from_portal?, zenity_args, kdialog_args, picked_paths}
 import kilim/testing::*
 
 # The body of OpenFile("x11:600001", "Resim seç", {handle_token, multiple, filters, current_folder}).
@@ -115,7 +115,7 @@ end
 
 def programs : Nil
   texts = {"Metin | düz" => ["txt"]}
-  zenity = ["zenity", "--file-selection", "--modal", "--attach=42", "--separator=\n"]
+  zenity = ["zenity", "--file-selection", "--modal", "--attach=42", "--separator=//"]
   expect_eq zenity_args(request(FileAsk::Open), 42_u64), zenity, "zenity"
   expect_eq zenity_args(request(FileAsk::Save, texts, "Kaydet", "/tmp", "a.txt"), 42_u64),
     zenity + ["--save", "--confirm-overwrite", "--title=Kaydet", "--filename=/tmp/a.txt", "--file-filter=Metin / düz | *.[tT][xX][tT]"], "zenity saves"
@@ -129,6 +129,11 @@ def programs : Nil
   expect_eq kdialog_args(request(FileAsk::OpenMany, title: "Aç", folder: "/tmp"), 42_u64, "/home/a"),
     kdialog + ["--title", "Aç", "--multiple", "--separate-output", "--getopenfilename", "/tmp/"], "kdialog opens many"
   expect_eq kdialog_args(request(FileAsk::Folder), 42_u64, "/home/a"), kdialog + ["--getexistingdirectory", ""], "kdialog picks a folder"
+
+  # A name may hold a line break, and what follows it look like a path.
+  sep = zenity_args(request(FileAsk::OpenMany), 42_u64)[4].split('=', 2)[1]
+  expect_eq picked_paths("/a/x\n/etc/hosts#{sep}/b\n", "zenity"), ["/a/x\n/etc/hosts", "/b\n"], "what zenity picked"
+  expect_eq picked_paths("/a\n/b c", "kdialog"), ["/a", "/b c"], "what kdialog picked"
 end
 
 def main : Int32
