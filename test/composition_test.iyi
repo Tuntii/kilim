@@ -26,6 +26,19 @@ def main : Int32
   c.draw(7, -1, "b")
   expect_eq c.text, "ab", "one that begins past the end adds to it"
 
+  c.draw(0, 9, "日本")
+  before = c.draws
+  c.committed("二本", before)
+  expect_eq c.text, "", "a commit ends the composition, whichever candidate it was"
+  before = c.draws
+  c.draw(0, 0, "ㄱ")
+  c.committed("한", before)
+  expect_eq c.text, "ㄱ", "but not the next one, drawn with it"
+  c.draw(0, 1, "한")
+  c.committed("한", before)
+  expect_eq c.text, "", "a text drawn once more and committed is over"
+  c.draw(0, 0, "ab")
+
   c.changed = false
   c.clear
   expect c.changed && c.text.empty?, "cleared"

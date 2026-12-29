@@ -974,15 +974,16 @@ pub class X11Window < OpenWindow
     end
   end
 
-  # With a new context, not XmbResetIC: a reset makes some input methods (ibus-hangul) commit
-  # what they hold, which would then be typed where the focus is now.
+  # A reset makes some input methods (ibus-hangul) commit what they hold, which would then be
+  # typed where the focus is now: no commit counts until the next key.
   def drop_composition : Nil
     @composition.clear
     @composition.changed = false
     @ui.preedit = ""
     return if @im_ended || @xic.address == 0
-    LibX11.XDestroyIC(@xic)
-    open_context
+    @deaf = true
+    held = LibX11.Xutf8ResetIC(@xic)
+    LibX11.XFree(held) if held.address != 0
   end
 
   # What is composed goes into its text before a press can move the focus, as on Windows.
@@ -996,7 +997,7 @@ pub class X11Window < OpenWindow
 
   # Where the input method opens its list of candidates: below the caret, in pixels. Told once
   # it has been quiet: Xlib waits for the answer, and a change of the composed text that comes
-  # meanwhile it keeps until the next one, so a committed text would stay drawn as composed.
+  # meanwhile it keeps until the next one, so a letter would show one key late.
   def sync_spot : Nil
     return unless @composes && @text_input && (r = @ui.caret_rect)
     d = @canvas.density
@@ -1075,6 +1076,10 @@ pub class X11Window < OpenWindow
     # a key released while the window had no focus does not stay down.
     @down[keycode(w)] = false if t == KEY_RELEASE
     @down.fill(false) if t == FOCUS_OUT
+    # Text from the input method, which no key holds down. It came with the event before.
+    commit = t == KEY_PRESS && keycode(w) == 0
+    @draws = @composition.draws unless commit
+    @deaf = false if t == KEY_PRESS && !commit
     # An event just before it may have moved the focus.
     sync_text_input if t == KEY_PRESS
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
@@ -1138,11 +1143,15 @@ pub class X11Window < OpenWindow
       # Still down since its last press, with no release between: auto-repeat. (Without
       # detectable auto-repeat the server sends a release before each repeat: all false.)
       kc = keycode(w)
-      # 0: text from the input method, which no key holds down.
-      repeat = kc != 0 && @down[kc]
+      repeat = !commit && @down[kc]
       @down[kc] = true
       ks = 0_u64
       text = lookup(ev, pointerof(ks))
+      if commit
+        return if @deaf
+        @composition.committed(text, @draws)
+        sync_composition
+      end
       k = key(ks)
       mods = mods_of(state)
       # The keypad's characters (0xffaa to 0xffb9) stay what they are: the first keysym of its
@@ -1451,6 +1460,10 @@ pub class X11Window < OpenWindow
   # It tells what it composes, instead of showing it itself.
   @composes : Bool = false
   @composition : Composition
+  # How often it had drawn before the last event that was no commit.
+  @draws : Int32 = 0
+  # A reset's commits are not typed.
+  @deaf : Bool = false
   # Holds @composition for Xlib's callbacks.
   @composing_box : Void*
   # Where it was last told the caret is, as an XPoint.

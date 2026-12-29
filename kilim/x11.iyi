@@ -145,6 +145,8 @@ lib ::LibX11
   # Variadic too: exactly XSetIMValues(im, XNDestroyCallback, &callback, NULL).
   fun XSetIMValues(im : Void*, a1 : UInt8*, v1 : XIMCallback*, term : Void*) : UInt8*
   fun XDestroyIC(ic : Void*) : Void
+  # What was composed, for XFree, or null.
+  fun Xutf8ResetIC(ic : Void*) : Void*
   fun XCloseIM(im : Void*) : Int32
   fun XFilterEvent(ev : XEvent*, win : UInt64) : Int32
   fun Xutf8LookupString(ic : Void*, ev : XEvent*, buf : UInt8*, len : Int32, keysym : UInt64*, status : Int32*) : Int32
