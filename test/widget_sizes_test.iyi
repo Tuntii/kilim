@@ -113,6 +113,7 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
     {shown(l), 120_f32, 24_f32 + 24 + 40}
   when "table"          then {table, 120_f32 + 6, 30_f32 + 30}
   when "table-heading"  then {table.children[0], 32_f32 + 2 * 8, 30_f32}
+  when "table-grip"     then {table.children[3], 9_f32, 0_f32}
   when "table-rows"     then {table.as(Table).body, 120_f32, 2_f32 * 24}
   when "scroll"          then {shown(Scroll.new(Label.new("Hello"))), 40_f32 + 6, 30_f32}
   when "row"             then {shown(Box.new(Axis::Row, two, 10_f32, 4_f32)), 48_f32 + 4 + 40 + 2 * 10, 30_f32 + 2 * 10}

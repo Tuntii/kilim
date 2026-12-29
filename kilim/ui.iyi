@@ -1328,9 +1328,9 @@ pub class Ui < Context
     @press_y = e.y
     @press_button = e.button
     @drag_asked = false
-    # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb, nor a
-    # message, which the user answers in passing.
-    focus(focus_target(@hovered)) unless in_overlay?(@hovered) || toast_of(@hovered) || handler.is_a?(Scroll)
+    # Popup rows are not focus targets: the owner keeps focus. Nor is a scroll thumb or
+    # the edge of a table's column, nor a message, which the user answers in passing.
+    focus(focus_target(@hovered)) unless in_overlay?(@hovered) || toast_of(@hovered) || (handler && handler.keeps_focus?)
     @press_no += 1
     hold(handler, @press_no, 1) if handler
   end
