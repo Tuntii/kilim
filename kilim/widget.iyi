@@ -688,6 +688,11 @@ pub abstract class Widget
     false
   end
 
+  # Does a press on it leave the focus where it is, as one on a scroll thumb does?
+  pub def keeps_focus? : Bool
+    false
+  end
+
   # Does it take typed letters without being a text field, as a list does to find a row?
   pub def wants_letters? : Bool
     wants_text_input?

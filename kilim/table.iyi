@@ -100,7 +100,8 @@ pub abstract class Table < Widget
   # Where column i begins in a width of w; the one past the last is where that ends.
   pub abstract def edge(i : Int32, w : Float32) : Float32
   # The user moved the edge after column i to x, from the table's left. The two columns
-  # beside it share the change, so the others stay where they are.
+  # beside it share the change, so the others stay where they are. Before the table has been
+  # laid out it does nothing.
   pub abstract def move_edge(i : Int32, x : Float32) : Nil
 end
 
@@ -114,7 +115,7 @@ TABLE_RULES = <<-CSS
   table-grip { min-width: 9; cursor: ew-resize; }
   table-grip::line { width: 1; height: 16; background: var(--border); }
   table-grip:hover::line { background: var(--muted); }
-  table-grip:active::line { width: 2; background: var(--focus-ring); }
+  table-grip:active::line { background: var(--focus-ring); }
   table-rows { padding: 4 8; }
   table-rows:focus-visible { border-color: var(--focus-ring); }
   table-rows::row:hover { background: var(--row-hover); }
@@ -146,7 +147,7 @@ class Heading(T) < Button
 
   # Shift and an arrow move its right edge, for those without a mouse.
   pub def handle(e : Event, ui : Context) : Bool
-    if e.is_a?(KeyDown) && e.mods.shift && (e.key.left? || e.key.right?)
+    if e.is_a?(KeyDown) && e.mods.shift && (e.key.left? || e.key.right?) && @i + 1 < table.columns.size
       x = bounds.x + bounds.w - table.bounds.x
       table.move_edge(@i, e.key.left? ? x - KEY_STEP : x + KEY_STEP)
       return true
@@ -199,6 +200,10 @@ class Grip(T) < Widget
     type_parts
   end
 
+  pub def keeps_focus? : Bool
+    true
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(style.min_width, 0_f32)
   end
@@ -207,7 +212,8 @@ class Grip(T) < Widget
     b = bounds
     p = part_style("line")
     h = Math.min(part_size(p.height, b.h), b.h)
-    r = Rect.new(b.x + (b.w - p.width) / 2, b.y + (b.h - h) / 2, p.width, h)
+    # Whole numbers: half a pixel off, the line is blurred.
+    r = Rect.new((b.x + (b.w - p.width) / 2).floor, (b.y + (b.h - h) / 2).floor, p.width, h)
     p.faded(c) { p.paint_box(c, r, part_radius(p.radius, 0_f32)) }
   end
 
@@ -582,17 +588,26 @@ class TableBody(T) < Table
   end
 
   pub def move_edge(i : Int32, x : Float32) : Nil
-    return if i < 0 || i + 1 >= @columns.size
+    return if i < 0 || i + 1 >= @columns.size || !x.finite?
+    # A column without a share is hidden and stays so: the edge is that of the ones shown.
+    j = i + 1
+    while i >= 0 && @shares[i] <= 0
+      i -= 1
+    end
+    while j < @columns.size && @shares[j] <= 0
+      j += 1
+    end
+    return if i < 0 || j >= @columns.size
     w = @lines.bounds.w
     from = edge(i, w)
-    room = edge(i + 2, w) - from
-    # Of two that are narrower than that together, neither gives anything up.
-    return if room < 2 * COLUMN_MIN
-    left = (x - from).round.clamp(COLUMN_MIN, room - COLUMN_MIN)
-    return if left == edge(i + 1, w) - from
-    both = @shares[i] + @shares[i + 1]
+    room = edge(j + 1, w) - from
+    have = edge(j, w) - from
+    # One that is narrower already, in a small window, gives nothing up.
+    left = (x - from).round.clamp(Math.min(COLUMN_MIN, have), room - Math.min(COLUMN_MIN, room - have))
+    return if left == have
+    both = @shares[i] + @shares[j]
     @shares[i] = both * left / room
-    @shares[i + 1] = both - @shares[i]
+    @shares[j] = both - @shares[i]
     invalidate
   end
 
@@ -626,8 +641,10 @@ class TableBody(T) < Table
     end
     @scroll.place(Rect.new(r.x, r.y + h, r.w, Math.max(r.h - h, 0_f32)), c)
     @grips.each_with_index do |g, i|
-      gw = g.style.min_width
-      g.place(Rect.new(r.x + edge(i + 1, w) - gw / 2, r.y, gw, h), c)
+      x = edge(i + 1, w)
+      # None at the table's own edge, where a hidden column is the first or the last.
+      gw = x > 0 && x < w ? g.style.min_width : 0_f32
+      g.place(Rect.new(r.x + x - gw / 2, r.y, gw, gw > 0 ? h : 0_f32), c)
     end
   end
 
