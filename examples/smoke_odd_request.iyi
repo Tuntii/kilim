@@ -1,0 +1,51 @@
+# Requests for the clipboard that no toolkit sends: a property that is no atom, and the window
+# of kilim itself as the asker. The window must live on and still hear its keys. Needs an X server:
+#   iyi build examples/smoke_odd_request.iyi -o odd_request && xvfb-run -a timeout 60 ./odd_request
+
+@[Unsafe("calls Xlib through raw pointers")]
+module examples/smoke_odd_request
+
+import std/static_array
+import kilim/x11::*
+import kilim/x11_window::{X11Window}
+import kilim/label::{Label}
+import kilim/testing::{expect}
+
+SELECTION_REQUEST = 30
+
+# Which events the window's own connection asks for (XWindowAttributes' your_event_mask).
+def heard(w : X11Window) : Int64
+  attrs = StaticArray(Int64, 17).new(0_i64)
+  LibX11.XGetWindowAttributes(w.handle, w.window, pointerof(attrs).as(Void*))
+  attrs[13]
+end
+
+def ask(w : X11Window, dpy : Void*, asker : UInt64, target : String, prop : UInt64) : Nil
+  ev = uninitialized LibX11::XEvent
+  o = pointerof(ev).as(UInt64*)
+  24.times { |i| o[i] = 0_u64 }
+  o[0] = SELECTION_REQUEST.to_u64
+  o[4] = w.window
+  o[5] = asker
+  o[6] = LibX11.XInternAtom(dpy, "CLIPBOARD", 0)
+  o[7] = LibX11.XInternAtom(dpy, target, 0)
+  o[8] = prop
+  LibX11.XSendEvent(dpy, w.window, 0, 0_i64, pointerof(ev))
+  LibX11.XSync(dpy, 0)
+  LibX11.XSync(w.handle, 0)
+  5.times { w.step }
+end
+
+w = X11Window.new("smoke odd request", 200, 100, Label.new("clipboard"))
+w.ui.clipboard.set("uzun " * 300_000)
+dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+peer = LibX11.XCreateSimpleWindow(dpy, LibX11.XRootWindow(dpy, LibX11.XDefaultScreen(dpy)), 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
+LibX11.XSync(dpy, 0)
+before = heard(w)
+ask(w, dpy, w.window, "UTF8_STRING", LibX11.XInternAtom(dpy, "ODD", 0))
+expect(heard(w) == before, "the window hears #{heard(w)}, not #{before}")
+# Ended the program: BadAtom.
+ask(w, dpy, peer, "TARGETS", 0x1FFF_FFFF_u64)
+LibX11.XCloseDisplay(dpy)
+w.close
+puts "odd request: ok"
