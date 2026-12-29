@@ -26,7 +26,7 @@ the same everywhere. These are not:
 |---|---|---|---|
 | Sharp on a display with another scale | yes, each its own | yes, each its own | one scale for all (`Xft.dpi`) |
 | [Input methods](text.md#input-methods-ime): the text being composed | in the field | in the field | in the field, with ibus; fcitx5 has a setting |
-| Characters the typeface lacks | from the system's fonts | from the system's fonts | an empty box |
+| Characters the typeface lacks | from the system's fonts | from the system's fonts | from the system's fonts, where fontconfig is |
 | [Following light and dark](theming.md) | yes | yes | yes, where the desktop says |
 | The title bar in the window's palette | yes | yes | up to the window manager |
 | [File dialogs](windows.md#file-dialogs) | the system's | the system's | the desktop's portal, zenity or kdialog |

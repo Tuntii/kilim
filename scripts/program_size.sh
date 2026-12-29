@@ -4,7 +4,7 @@
 # Growth that is meant raises a limit in its pull request, where it is seen. Both sides
 # build the last release's sample, so that only kilim itself counts. Run in CI on each system.
 set -e
-LIMITS="one_window:20 one_field:30 todo:30"
+LIMITS="one_window:30 one_field:30 todo:30"
 last=$(git ls-remote --tags --refs --sort=-v:refname origin 'v*' | head -1 | sed 's,.*/,,')
 git fetch -q --depth=1 origin tag "$last"
 git worktree add -q --force ../last_release "$last"

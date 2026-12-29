@@ -76,7 +76,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+          sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev \
+            fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu-core
           sudo apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput
           sudo apt-get install -y dbus libglib2.0-bin
       # The last line, without a CR: what the program printed, not the build's output.
@@ -328,7 +329,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev
+          sudo apt-get install -y xvfb libx11-dev libcairo2-dev libfreetype-dev libharfbuzz-dev \
+            fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu-core
       - name: Link
         run: sh cross/link.sh
       - name: Minimum macOS version

@@ -204,16 +204,20 @@ and a bold. Only a program that imports `kilim/kilim_mono`, as above, carries it
 
 It has the letters of the languages of Europe in Latin script, Turkish among them, of
 Azerbaijani and Vietnamese, and common punctuation, currency and number signs, but no Greek,
-no Cyrillic, no arrows and no box drawing. Those come from the system's fonts on Windows and macOS, often in another width, and are empty
-boxes on Linux.
+no Cyrillic, no arrows and no box drawing. Those come from the system's fonts, often in
+another width.
 
 ### Characters a typeface lacks
 
-On Windows and macOS a character the chosen typeface does not have comes from the
-system's fonts. On Linux kilim draws from that typeface alone, not even
-from Kilim Sans, and shows an empty box: there, choose a typeface that has every
-character your app shows. A line is drawn there in one direction, the one of its first
-letter: Hebrew and English in one line do not come out right.
+A character the chosen typeface does not have comes from the system's fonts. One that no
+font has is an empty box.
+
+On Linux fontconfig finds the font, among those the system has: Chinese, Japanese and Korean
+need one such as Noto Sans CJK (`fonts-noto-cjk` on Debian and Ubuntu), emoji one such as
+Noto Color Emoji (`fonts-noto-color-emoji`). Desktops bring both along; a container or a
+small system may not. A character that Chinese and Japanese write differently may be drawn in
+the other one's form there. A line's pieces follow the direction of its first letter: several
+Hebrew words in an English line do not come out in the right order.
 
 ### Italic
 

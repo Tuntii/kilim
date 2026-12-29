@@ -1,0 +1,103 @@
+# The system's fonts on Linux, for the characters that the chosen typeface lacks. fontconfig
+# finds them; it is loaded when the first such character is drawn.
+
+@[Unsafe("calls fontconfig through function pointers")]
+module kilim/x11_fonts
+
+import kilim/x11::*
+
+# FC_WEIGHT_BOLD.
+FC_BOLD = 200
+
+pub class SystemFont
+  @@lib : Void* = Pointer(Void).new(0_u64)
+  @@tried : Bool = false
+  @@found : Array(SystemFont) = [] of SystemFont
+  # Characters that no font has. An Array: a Hash of its own would make every program larger.
+  @@missing : Array(Char) = [] of Char
+
+  getter path : String
+  # Of the font in its file, with the variation in the high 16 bits, as FT_New_Face takes it.
+  getter index : Int64
+  getter bold : Bool
+  # Found for emoji: other fonts have some of them too, without colour.
+  getter picture : Bool
+  # The file has no bold: its letters are to be made heavier.
+  getter synthetic : Bool
+
+  # A font with every one of chars, or at least the first; nil: there is none. picture: they
+  # are an emoji.
+  # shortcut: a font found before that has them is taken unasked, so a Chinese character can
+  # come from a Japanese font; ask per language when a text can say which it is in.
+  pub def self.with(chars : Array(Char), bold : Bool, picture : Bool) : SystemFont?
+    if f = @@found.find { |g| g.bold == bold && g.picture == picture && chars.all? { |ch| g.has?(ch) } }
+      return f
+    end
+    return nil if @@missing.includes?(chars[0])
+    f = find(chars, bold, picture)
+    if f.nil? || !f.has?(chars[0])
+      @@missing << chars[0]
+      symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(f.pattern) if f
+      return nil
+    end
+    if g = @@found.find { |g| g.bold == bold && g.picture == picture && g.path == f.path && g.index == f.index }
+      symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(f.pattern)
+      return g
+    end
+    @@found << f
+    f
+  end
+
+  # The font that fontconfig thinks fits best, which may still lack them.
+  def self.find(chars : Array(Char), bold : Bool, picture : Bool) : SystemFont?
+    unless @@tried
+      @@tried = true
+      @@lib = LibX11.dlopen("libfontconfig.so.1".to_unsafe, RTLD_LAZY)
+    end
+    return nil if @@lib.address == 0
+    null = Pointer(Void).new(0_u64)
+    set = symbol(@@lib, "FcCharSetCreate", Proc(Void*)).call
+    chars.each { |ch| symbol(@@lib, "FcCharSetAddChar", Proc(Void*, UInt32, Int32)).call(set, ch.ord.to_u32) }
+    want = symbol(@@lib, "FcPatternCreate", Proc(Void*)).call
+    symbol(@@lib, "FcPatternAddCharSet", Proc(Void*, UInt8*, Void*, Int32)).call(want, "charset".to_unsafe, set)
+    symbol(@@lib, "FcPatternAddString", Proc(Void*, UInt8*, UInt8*, Int32)).call(want, "family".to_unsafe, (picture ? "emoji" : "sans-serif").to_unsafe)
+    symbol(@@lib, "FcPatternAddInteger", Proc(Void*, UInt8*, Int32, Int32)).call(want, "weight".to_unsafe, FC_BOLD) if bold
+    # Of a variable font its named weights: as it is, it may be a thin one.
+    symbol(@@lib, "FcPatternAddBool", Proc(Void*, UInt8*, Int32, Int32)).call(want, "variable".to_unsafe, 0)
+    # 0: FcMatchPattern.
+    symbol(@@lib, "FcConfigSubstitute", Proc(Void*, Void*, Int32, Int32)).call(null, want, 0)
+    symbol(@@lib, "FcDefaultSubstitute", Proc(Void*, Nil)).call(want)
+    result = 0
+    got = symbol(@@lib, "FcFontMatch", Proc(Void*, Void*, Int32*, Void*)).call(null, want, pointerof(result))
+    symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(want)
+    symbol(@@lib, "FcCharSetDestroy", Proc(Void*, Nil)).call(set)
+    return nil if got.address == 0
+    file = Pointer(UInt8).new(0_u64)
+    has = null
+    index = heavier = 0
+    found = symbol(@@lib, "FcPatternGetString", Proc(Void*, UInt8*, Int32, UInt8**, Int32)).call(got, "file".to_unsafe, 0, pointerof(file)) == 0
+    found &&= symbol(@@lib, "FcPatternGetCharSet", Proc(Void*, UInt8*, Int32, Void**, Int32)).call(got, "charset".to_unsafe, 0, pointerof(has)) == 0
+    symbol(@@lib, "FcPatternGetInteger", Proc(Void*, UInt8*, Int32, Int32*, Int32)).call(got, "index".to_unsafe, 0, pointerof(index))
+    symbol(@@lib, "FcPatternGetBool", Proc(Void*, UInt8*, Int32, Int32*, Int32)).call(got, "embolden".to_unsafe, 0, pointerof(heavier))
+    n = 0
+    while found && file[n] != 0
+      n += 1
+    end
+    unless found
+      symbol(@@lib, "FcPatternDestroy", Proc(Void*, Nil)).call(got)
+      return nil
+    end
+     SystemFont.new(String.new(n) { |b| b.copy_from(file, n) }, index.to_i64, bold, picture, heavier != 0, has, got)
+  end
+
+  def initialize(@path : String, @index : Int64, @bold : Bool, @picture : Bool, @synthetic : Bool, @chars : Void*, @pattern : Void*)
+  end
+
+  pub def has?(ch : Char) : Bool
+    symbol(@@lib, "FcCharSetHasChar", Proc(Void*, UInt32, Int32)).call(@chars, ch.ord.to_u32) != 0
+  end
+
+  # fontconfig's set of the characters it has, a part of the pattern.
+  @chars : Void*
+  getter pattern : Void*
+end

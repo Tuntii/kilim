@@ -25,6 +25,7 @@ import examples/smoke_images::{images_off}
 import test/monkey::{lost_pixels}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
+import kilim/letters::{Letters}
 import kilim/x11_window::{X11Window, xft_density, wm_class}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
@@ -336,6 +337,69 @@ def check_fractional_clip : Nil
   LibX11.cairo_surface_destroy(surf)
 end
 
+def letters_of(s : String) : Array(Char)
+  chars = [] of Char
+  s.each_char { |ch| chars << ch }
+  chars
+end
+
+# What Kilim Sans lacks comes from the system's fonts, and the caret, a click and the measure
+# agree with what is drawn. Needs fonts-noto-cjk, fonts-noto-color-emoji and DejaVu Sans.
+def check_system_fonts : Nil
+  white = Color.new(255_u8, 255_u8, 255_u8)
+  [1_f32, 1.5_f32].each do |density|
+    [Font.new, Font.new(20_f32, true)].each do |font|
+      surf = LibX11.cairo_image_surface_create(0, 600, 60)
+      c = X11Canvas.new(surf, density)
+      c.fill_rect(Rect.new(0_f32, 0_f32, 600_f32, 60_f32), Color.new(0_u8, 0_u8, 0_u8))
+      ["ığ한글日本語你好 😀 b", "日", "👍🏽", "שלום עולם"].each do |s|
+        c.shaped(s, c.ft(font)).each do |g|
+          i = 0
+          while i < g.all.size
+            expect(g.all[i] != 0.0, "#{s} has a box in it: is the font for it installed?")
+            i += 3
+          end
+        end
+        chars = letters_of(s)
+        l = Letters.new(chars, c.placed(s, font))
+        w = c.measure(s, font).w
+        ends = {l.x(0), l.x(chars.size)}
+        ends = {ends[1], ends[0]} if s == "שלום עולם"
+        expect(ends[0].abs < 0.1 && (ends[1] - w).abs <= 1, "#{s} is #{w} wide, its carets go from #{ends[0]} to #{ends[1]}")
+      end
+      s = "ığ한글日本語你好 😀 b"
+      l = Letters.new(letters_of(s), c.placed(s, font))
+      13.times do |i|
+        expect(l.x(i + 1) > l.x(i) + 1, "in #{s} the caret after character #{i} is at #{l.x(i + 1)}, before it at #{l.x(i)}")
+        expect(l.near(l.x(i) + 0.5_f32) == i, "a click at #{l.x(i)} in #{s} goes to #{l.near(l.x(i) + 0.5_f32)}, not #{i}")
+      end
+      expect(c.placed("👍🏽", font).size > 0 && Letters.new(['👍', '🏽'], c.placed("👍🏽", font)).x(1) == 0, "a thumb and its skin colour are two letters")
+      # In a line from right to left, brackets and spaces go that way too.
+      l = Letters.new(letters_of("(שלום) "), c.placed("(שלום) ", font))
+      7.times { |i| expect(l.x(i + 1) < l.x(i), "in (שלום) the caret after character #{i} is at #{l.x(i + 1)}, before it at #{l.x(i)}") }
+      open = c.shaped("(ש", c.ft(font)).last.all[0]
+      expect(open == c.shaped(")", c.ft(font))[0].all[0], "a bracket before a Hebrew letter is not turned round")
+      # The sign next to its word, the number the right way round.
+      s = "שלום! 12"
+      at = c.placed(s, font).map { |p| {p.start, p.x} }
+      at = [4, 5, 6, 7].map { |i| (at.find { |p| p[0] == i } || {i, -1_f32})[1] }
+      expect(at[0] > at[1] && at[1] > at[3] && at[3] > at[2] && at[2] >= 0, "in #{s} the sign, the space and the digits are at #{at}")
+      # No font has this one: a box, as wide as it is drawn.
+      expect(c.measure("\u{10FFFD}", font).w > 0, "a character that no font has takes no room")
+      c.text(4_f32, 4_f32, "😀", white, font)
+      LibX11.cairo_surface_flush(surf)
+      px = LibX11.cairo_image_surface_get_data(surf).as(UInt32*)
+      yellow = 0
+      (0...600 * 60).each { |i| yellow += 1 if (px[i] >> 16) & 0xFF_u32 > (px[i] & 0xFF_u32) + 80_u32 }
+      expect(yellow > 40, "a smiling face has #{yellow} yellow pixels")
+      ink = c.text_ink("한", font)
+      expect(ink.w > font.size / 2 && ink.h > font.size / 2 && ink.y >= 0, "the ink of 한 is #{ink}")
+      c.close
+      LibX11.cairo_surface_destroy(surf)
+    end
+  end
+end
+
 def main : Int32
   dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
   expect(dpy.address != 0, "XOpenDisplay failed (no X server?)")
@@ -346,6 +410,7 @@ def main : Int32
 
   check_fractional_clip
   check_measure_after_ink
+  check_system_fonts
   # CAIRO_FORMAT_ARGB32 = 0; little-endian memory order is BGRA, which save_bmp takes.
   surf = LibX11.cairo_image_surface_create(0, 64, 64)
   cr = LibX11.cairo_create(surf)
