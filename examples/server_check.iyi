@@ -1,0 +1,57 @@
+# The text input guide's form, typed into without a window.
+# Not a _test.iyi file, for the reason examples/notes_check.iyi gives. CI's docs job runs it:
+# iyi run examples/server_check.iyi
+
+module examples/server_check
+
+import kilim/event::{Key, KeyDown, Mods, TextInput}
+import kilim/testing::*
+import kilim/ui::{Ui}
+import kilim/widget::{Widget}
+import examples/server_app::{ServerForm}
+
+# Puts the focus on w and types s, one character after another.
+def type(ui : Ui, w : Widget, s : String) : Nil
+  ui.focus(w)
+  s.each_char { |ch| ui.dispatch TextInput.new(ch.to_s) }
+end
+
+def main : Int32
+  done = [] of String
+  form = ServerForm.new(->(what : String) { done << what; nil })
+  ui = Ui.new(form.root, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(520_f32, 560_f32)
+
+  type(ui, form.name, "web-1")
+  type(ui, form.address, "localhost")
+  expect_eq form.problem.text, "", "nothing is marked while the user is still typing"
+  ui.dispatch KeyDown.new(Key::Enter, Mods.new)
+  expect_eq form.problem.text, "An address has a dot and no spaces.", "Enter checks"
+  type(ui, form.address, ".test")
+  expect_eq form.problem.text, "Pick one of the regions.", "and the mark goes on to the next field"
+
+  form.region.text = "İstanbul"
+  type(ui, form.licence, "abcd12")
+  expect_eq form.licence.text, "abcd-12", "the field puts the dash in"
+  type(ui, form.licence, "34")
+  type(ui, form.secret, "çok gizli")
+  expect_eq form.problem.text, "", "all is right"
+  form.create
+  expect_eq done, ["web-1 at localhost.test:22"], "done"
+
+  type(ui, form.key, "x")
+  expect form.key.text.starts_with?("ssh-ed25519"), "a read-only field keeps its text"
+
+  type(ui, form.script, "echo one\necho two")
+  type(ui, form.find, "TWO")
+  expect_eq form.script.selected_text, "two", "found, capitals or not"
+  ui.focus(form.script)
+  form.script.text = "a"
+  type(ui, form.script, "b")
+  ui.dispatch KeyDown.new(Key::Z, Mods.new(primary: true))
+  expect_eq form.script.text, "a", "undo goes back to the text the code set"
+  puts "server_check OK"
+  0
+end
+
+exit main

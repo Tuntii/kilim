@@ -1,0 +1,98 @@
+# The form docs/text-input.md builds: a new server with its name, address, port, region,
+# licence key, password and start script. examples/server.iyi opens it in a window.
+
+module examples/server_app
+
+import kilim
+import kilim/autocomplete::{Autocomplete}
+import kilim/box::{Box}
+import kilim/kilim_mono::{KILIM_MONO}
+import kilim/label::{Label}
+import kilim/mask_field::{MaskField}
+import kilim/number_field::{NumberField}
+import kilim/password_field::{PasswordField}
+import kilim/text_area::{TextArea}
+import kilim/textbox::{Textbox}
+import kilim/widget::{Widget}
+import kilim/window::{Window}
+
+REGIONS = ["Amsterdam", "Frankfurt", "İstanbul", "Kraków", "São Paulo", "Singapore", "Tokyo"]
+
+pub SHEET = <<-CSS
+  textbox.wrong { border-color: var(--invalid) }
+  CSS
+
+pub class ServerForm
+  getter root : Box
+  getter name : Textbox
+  getter address : Textbox
+  getter port : NumberField
+  getter region : Autocomplete
+  getter licence : MaskField
+  getter secret : PasswordField
+  getter key : Textbox
+  getter find : Textbox
+  getter script : TextArea
+  getter problem : Label
+  # Set by main once the window exists: moving the focus needs it.
+  property window : Window? = nil
+  # Create was pressed: from now on what is wrong shows while typing.
+  @tried = false
+
+  def initialize(@on_done : String -> Nil)
+    @name = Kilim.textbox("web-1", max_length: 40, on_change: ->(_s : String) { check },
+      on_submit: ->(_s : String) { create })
+    @address = Kilim.textbox("example.com", on_change: ->(_s : String) { check },
+      on_submit: ->(_s : String) { create })
+    @port = Kilim.number(22, min: 1, max: 65535)
+    @region = Kilim.autocomplete(REGIONS, "Region", on_change: ->(_s : String) { check })
+    @licence = Kilim.masked("aaaa-9999", on_change: ->(_s : String) { check })
+    @secret = Kilim.password("At least 8 characters", on_change: ->(_s : String) { check })
+    @key = Kilim.textbox(read_only: true)
+    @key.text = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA"
+
+    @script = Kilim.text_area("Runs when the server starts", indent: "  ", face: KILIM_MONO)
+    @find = Kilim.textbox("Find in the script", sizing: Kilim.fit,
+      on_change: ->(s : String) { @script.find(s); nil },
+      on_submit: ->(s : String) { @script.find_next(s); nil })
+
+    @problem = Kilim.label("", style: "color: var(--invalid)")
+    @problem.sizing = Kilim.fill
+    fields = Kilim.form(["Name", "Address", "Port", "Region", "Licence key", "Password", "Public key"],
+      [@name, @address, @port, @region, @licence, @secret, @key] of Widget)
+    create_btn = Kilim.button("Create", -> { create }, primary: true)
+    @root = Kilim.column([fields, @find, @script, Kilim.row([@problem, create_btn] of Widget, spacing: 8)] of Widget,
+      padding: 16, spacing: 10)
+  end
+
+  # The first field that is not right yet, and what to tell the user; nil: all are.
+  def wrong : {Textbox, String}?
+    return {@name, "Give the server a name."} if @name.text.strip.empty?
+    return {@address, "An address has a dot and no spaces."} if @address.text.includes?(" ") || !@address.text.includes?(".")
+    return {@region, "Pick one of the regions."} unless REGIONS.includes?(@region.text)
+    return {@licence, "The licence key is not complete."} unless @licence.complete?
+    return {@secret, "The password needs 8 characters."} if @secret.text.size < 8
+    nil
+  end
+
+  # Marks the field that is wrong and says why, once the user has tried to go on.
+  def check : Nil
+    return unless @tried
+    bad = wrong
+    [@name, @address, @region, @licence, @secret].each { |f| f.remove_class("wrong") }
+    bad[0].add_class("wrong") if bad
+    @problem.text = bad ? bad[1] : ""
+  end
+
+  def create : Nil
+    @tried = true
+    check
+    if bad = wrong
+      if w = @window
+        w.ui.focus(bad[0])
+      end
+      return
+    end
+    @on_done.call("#{@name.text.strip} at #{@address.text}:#{@port.value.to_i}")
+  end
+end
