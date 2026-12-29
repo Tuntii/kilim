@@ -843,11 +843,12 @@ pub class X11Clipboard < Clipboard
     CLIPBOARDS << self
     # shortcut: process-global handler. Xlib's default exits on any protocol error, and
     # serving a selection races with the requestor destroying its window (BadWindow) or
-    # its property (BadValue). Those two are ignored; every other error exits like the
-    # default does. Upgrade when the window code needs its own handler.
+    # its property (BadValue), and a request can name a property that is no atom (BadAtom).
+    # Those three are ignored; every other error exits like the default does. Upgrade when
+    # the window code needs its own handler.
     LibX11.XSetErrorHandler(->(dpy : Void*, ev : Void*) do
       code = ev.as(UInt8*)[32]
-      return 0 if code == 3_u8 || code == 2_u8
+      return 0 if code == 3_u8 || code == 2_u8 || code == 5_u8
       Report.platform("x11", "X error", "0x#{code.to_s(16)}")
       STDERR.puts "kilim: X error #{code}"
       exit 1
@@ -957,7 +958,9 @@ pub class X11Clipboard < Clipboard
     target = w[7]
     prop = w[8] == 0_u64 ? target : w[8]
     text = held(w[6])
-    if w[6] != @clipboard && w[6] != PRIMARY
+    # kilim asks with a window of its own for each paste. From here on this one would hear of
+    # properties only, no keys and no mouse (see XSelectInput below).
+    if requestor == @win || (w[6] != @clipboard && w[6] != PRIMARY)
       prop = 0_u64
     elsif target == @targets
       atoms = uninitialized StaticArray(UInt64, 2)
