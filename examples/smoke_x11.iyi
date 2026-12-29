@@ -369,7 +369,7 @@ def check_system_fonts : Nil
       end
       s = "ığ한글日本語你好 😀 b"
       l = Letters.new(letters_of(s), c.placed(s, font))
-      14.times do |i|
+      13.times do |i|
         expect(l.x(i + 1) > l.x(i) + 1, "in #{s} the caret after character #{i} is at #{l.x(i + 1)}, before it at #{l.x(i)}")
         expect(l.near(l.x(i) + 0.5_f32) == i, "a click at #{l.x(i)} in #{s} goes to #{l.near(l.x(i) + 0.5_f32)}, not #{i}")
       end

@@ -454,7 +454,8 @@ pub class X11Canvas < Canvas
     # What joins characters or chooses between their forms: fonts do without it.
     wanted = grapheme.reject { |ch| ch.ord == 0x200d || (ch.ord >= 0xfe00 && ch.ord <= 0xfe0f) }
     return nil if wanted.empty?
-    return nil unless file = SystemFont.with(wanted, f.bold)
+    picture = grapheme.any? { |ch| ch.ord == 0xfe0f || (ch.ord >= 0x1f000 && ch.ord < 0x20000) }
+    return nil unless file = SystemFont.with(wanted, f.bold, picture)
     key = {f.size, file.object_id}
     return @others[key] if @others.has_key?(key)
     @others[key] = FtFont.of(f.size, @density, file)
