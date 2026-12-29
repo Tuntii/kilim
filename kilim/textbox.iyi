@@ -187,6 +187,11 @@ pub class Textbox < Widget
     type_parts
   end
 
+  # Its min-width is in what it prefers.
+  def asks_min_width? : Bool
+    true
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(style.min_width, style.height)
   end

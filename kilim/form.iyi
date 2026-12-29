@@ -100,7 +100,7 @@ pub class Form < Widget
     each_row do |l, f|
       n += 1
       s = f.cached_preferred(c)
-      w = Math.max(w, f.sizing.mode.fixed? ? f.sizing.value : s.w)
+      w = Math.max(w, f.sizing.mode.fixed? ? f.limited(Size.new(f.sizing.value, s.h)).w : s.w)
       h += Math.max(l.cached_preferred(c).h, s.h)
     end
     Size.new(p.l + label_w(c) + gap + w + p.r, p.t + h + gap * Math.max(n - 1, 0) + p.b)

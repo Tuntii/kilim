@@ -41,7 +41,28 @@ argument, and every widget has `sizing =`. Most widgets default to `fit`;
 
 A `textbox` with `fill` belongs inside a `row`; inside a `column` it would grow
 vertically. A label that should wrap needs its width given: put it in a column,
-or give it `fill` in a row.
+or give it `fill` in a row, and a `max_width` to keep its lines short.
+
+## Smallest and largest sizes
+
+Any widget can have a smallest and a largest size, whatever its sizing. A field that takes
+a share of the row, but at least 200 and at most 480:
+
+```iyi
+search = Kilim.textbox("Search")
+search.min_width = 200
+search.max_width = 480
+bar = Kilim.row([search, Kilim.button("Find")] of Widget, spacing: 8)
+```
+
+There are `min_width`, `max_width`, `min_height` and `max_height`; `nil` takes one away.
+What a `fill` child cannot take goes to the other `fill` children, and what it needs above
+its share comes from them. Where the smallest sizes do not fit together they hold, and what
+is too much is cut off. Across its box a child that stretches does so up to its largest
+size, from the start.
+
+A stylesheet has them too, as [`min-width`, `max-width`, `min-height` and
+`max-height`](styling.md#properties); what is set in code wins.
 
 ## Alignment
 
