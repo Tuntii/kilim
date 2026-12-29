@@ -192,6 +192,7 @@ lib ::LibWin
   fun GlobalFree(mem : Void*) : Void*
   fun GlobalLock(mem : Void*) : Void*
   fun GlobalUnlock(mem : Void*) : Int32
+  fun GlobalSize(mem : Void*) : UInt64
   fun GetDC(hwnd : Void*) : Void*
   fun ReleaseDC(hwnd : Void*, dc : Void*) : Int32
   fun CreateCompatibleDC(dc : Void*) : Void*
