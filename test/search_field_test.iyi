@@ -82,3 +82,27 @@ test "one that is only read keeps its text" do
   c.key(Key::Escape)
   expect_eq c.f.text, "ada", "still there"
 end
+
+test "a held Escape does one thing" do
+  c = Case.new
+  c.ui.dispatch TextInput.new("ada")
+  expect c.f.handle(KeyDown.new(Key::Escape, Mods.new), c.ui), "empties it"
+  expect c.f.handle(KeyDown.new(Key::Escape, Mods.new, true), c.ui), "its repeat is not the dialog's"
+  c.ui.dispatch TextInput.new("ada")
+  c.ui.frame
+  c.ui.dispatch MouseDown.new(40_f32, 15_f32, MouseButton::Right)
+  c.ui.dispatch MouseUp.new(40_f32, 15_f32, MouseButton::Right)
+  expect !c.ui.overlay.nil?, "its menu"
+  c.ui.dispatch KeyDown.new(Key::Escape, Mods.new)
+  c.ui.dispatch KeyDown.new(Key::Escape, Mods.new, true)
+  expect_eq c.f.text, "ada", "closing the menu leaves the text"
+end
+
+# As when a press ends what an input method composes: the word and the press come together.
+test "a cross that was not drawn yet is not pressed" do
+  c = Case.new
+  c.ui.dispatch MouseMove.new(190_f32, 15_f32)
+  c.ui.dispatch TextInput.new("한")
+  c.ui.dispatch MouseDown.new(190_f32, 15_f32, MouseButton::Left)
+  expect_eq c.f.text, "한", "the word stays"
+end
