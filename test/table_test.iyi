@@ -365,6 +365,14 @@ test "the app hears of new widths when the user is done, and gives them back" do
   expect_eq heard, [[1.5_f32, 1.5_f32]], "once, at the end"
   c.click(150_f32, 15_f32)
   expect_eq heard.size, 1, "a press that moves nothing is no change"
+  c.ui.dispatch MouseMove.new(150_f32, 15_f32)
+  c.ui.dispatch MouseDown.new(150_f32, 15_f32, MouseButton::Left)
+  c.ui.dispatch MouseMove.new(140_f32, 15_f32)
+  c.ui.mouse_lost
+  expect_eq heard.size, 2, "nor is a drag lost that the system ended"
+  c.table.weights = [1.5_f32, 1.5_f32]
+  c.ui.frame
+  heard.pop
   c.ui.focus(c.table.children[0])
   c.ui.dispatch KeyDown.new(Key::Right, Mods.new(shift: true))
   expect_eq heard.size, 2, "at each key"

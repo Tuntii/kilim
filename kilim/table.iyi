@@ -222,6 +222,13 @@ class Grip(T) < Widget
     true
   end
 
+  # Here and not in MouseUp: the system may take the mouse away in the middle of a drag.
+  pub def pressed=(v : Bool) : Nil
+    was = pressed
+    super
+    parent.as(Table).told if was && !v
+  end
+
   pub def preferred(c : Canvas) : Size
     Size.new(style.min_width, 0_f32)
   end
@@ -247,7 +254,6 @@ class Grip(T) < Widget
       t.move_edge(@i, e.x - @grab - t.bounds.x) if pressed
     when MouseUp
       self.pressed = false
-      parent.as(Table).told
     else
       return false
     end
