@@ -15,7 +15,7 @@ import std/uuid::{UUID}
 import std/http::{HTTP, Response}
 import std/time::{Time}
 import kilim/report_text::{normalise, code_for}
-import kilim/report_catalogue::{known_code?}
+import kilim/report_catalogue::{known_code?, known_words?}
 import kilim/version::{VERSION}
 
 pub URL = "https://bug.kilim.tuntii.com/v1/events"
@@ -74,6 +74,8 @@ pub class ReportImpl
     # The receiver counts a code kilim's catalogue does not have as unknown
     # (test/report_codes_test.iyi keeps the words of kilim's messages in it too).
     return if check && !known_code?(kind, c)
+    # No template fits it, so it may still hold words of the sheet.
+    msg = "" if c == "other" && !known_words?(msg)
     return unless d = usable(dir)
     events = read_queue(d)
     hit = false
