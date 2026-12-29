@@ -62,6 +62,15 @@ def chinese(w : X11Window, a : Textbox) : Nil
   shows(w, "Chinese", a, "", "你好")
   tap(w, 0x20_u64)
   shows(w, "the first candidate", a, "你好", "")
+  tap(w, 0x6e_u64)
+  tap(w, 0x69_u64)
+  shows(w, "the next word", a, "你好", "你")
+  tap(w, 0xff1b_u64) # Escape
+  shows(w, "Escape drops it", a, "你好", "")
+  tap(w, 0x6e_u64)
+  shows(w, "one letter", a, "你好", "年")
+  tap(w, 0xff08_u64) # Backspace
+  shows(w, "Backspace takes the only letter back", a, "你好", "")
   puts "ime OK: Chinese"
 end
 
