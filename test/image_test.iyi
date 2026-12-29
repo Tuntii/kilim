@@ -71,8 +71,22 @@ def main : Nil
       img = Image.from_png(data)
       expect(!img.nil? && img.width == 3 && img.bgra == p.bgra, "a PNG with a large gAMA value")
     end
+    # What says nothing of the pixels is not read: here what follows is no compressed text.
+    text = "\0\0\0\x05zTXtk\0\0\x78\x9c\x22\xdc\x22\x13"
+    note = Image.from_png(png[0, 33] + text + png[33, png.bytesize])
+    expect(!note.nil? && note.bgra == p.bgra, "a PNG with a text that is not read")
     expect(Image.from_png(png[0, 33] + large).nil?, "a PNG that ends after one")
+
     expect(Image.from_png(png[0, 33] + large[0, 15]).nil?, "and in the middle of one")
+    # A header of 4000 x 4000 pixels and data for none: refused before their 64 MB are taken.
+    head = "\0\0\0\x0dIHDR\0\0\x0f\xa0\0\0\x0f\xa0\x08\x06\0\0\0\xee\x7f\xe3\x02"
+    was = GC.stats.mapped_bytes
+    [head, text + head].each do |start|
+      expect(Image.from_png(png[0, 8] + start + "\0\0\0\x02IDAT\x78\x9c\x62\xa4\x91\x2b" + png[last, 12]).nil?, "a PNG too short for its size")
+    end
+
+    expect(GC.stats.mapped_bytes - was < 32_000_000, "and no memory for its pixels")
+
   else
     expect(false, "from_png")
   end
