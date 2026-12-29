@@ -8,6 +8,7 @@ import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font, Face, SLANT}
 import kilim/image::{Image}
+import kilim/gradient::{Gradient}
 import kilim/text_cache::{TextCache}
 import kilim/letters::{Letter}
 
@@ -23,6 +24,7 @@ RSTROKE = 8_u8
 CLEAR  = 9_u8
 FADE   = 10_u8
 UNFADE = 11_u8
+GRADIENT = 12_u8
 
 NO_INK = Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
 
@@ -60,8 +62,10 @@ struct Cmd
   getter radius : Float32
   # A rounded outline's width (1: the one-pixel outline).
   getter width : Float32
+  # A gradient command's gradient, on a canvas that draws them itself.
+  getter gradient : Gradient?
 
-  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new, @radius : Float32 = 0_f32, @width : Float32 = 1_f32)
+  def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new, @radius : Float32 = 0_f32, @width : Float32 = 1_f32, @gradient : Gradient? = nil)
   end
 end
 
@@ -191,7 +195,12 @@ pub class DisplayList < Canvas
           c.clear_transparent(Rect.new(m.a, m.b, m.c, m.d).intersect(r))
         when IMAGE
           if img = m.image
-            c.draw_image(img, Rect.new(m.a, m.b, m.c, m.d))
+            r2 = Rect.new(m.a, m.b, m.c, m.d)
+            m.radius > 0 ? c.draw_image(img, r2, m.radius) : c.draw_image(img, r2)
+          end
+        when GRADIENT
+          if g = m.gradient
+            c.fill_gradient(Rect.new(m.a, m.b, m.c, m.d), m.radius, g)
           end
         else
           c.text(m.a, m.b, m.text, m.color, m.font)
@@ -317,10 +326,32 @@ pub class DisplayList < Canvas
     Rect.new(x + k.x, y + k.y, k.w, k.h)
   end
 
+  pub def native_paint? : Bool
+    @real.native_paint?
+  end
+
+  pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
+    return super unless native_paint?
+    ink = r.intersect(@clips.last)
+    return if ink.w <= 0 || ink.h <= 0 || g.stops.empty?
+    @cmds << Cmd.new(GRADIENT, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, nil, Font.new, radius, 1_f32, g)
+  end
+
+  pub def draw_image(img : Image, r : Rect, radius : Float32) : Nil
+    return super unless native_paint?
+    keep_image(img, r, radius)
+  end
+
   pub def draw_image(img : Image, r : Rect) : Nil
+    keep_image(img, r, 0_f32)
+  end
+
+  def keep_image(img : Image, r : Rect, radius : Float32) : Nil
     ink = r.intersect(@clips.last)
     return if ink.w <= 0 || ink.h <= 0
-    @cmds << Cmd.new(IMAGE, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, img)
+    @cmds << Cmd.new(IMAGE, r.x, r.y, r.w, r.h, Color.new(0_u8, 0_u8, 0_u8), "", ink, img, Font.new, radius)
+    # The host looks after its own.
+    return if img.host != 0
     w, h = copy_size(img, r)
     bytes = w.to_i64 * h * 4
     # To the end of the hash: its first entry left the screen longest ago.

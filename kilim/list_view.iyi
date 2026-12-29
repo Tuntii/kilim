@@ -45,7 +45,10 @@ pub class ListView < Widget
   @selected_key : String = ""
   @hover_row : Int32? = nil
   property on_select : (Int32 -> Nil)?
-  # A double click on a row, or Enter with one selected.
+  # Opt in to opening a selected row on release, for single-tap lists.
+  # Keyboard navigation still selects rows until Enter is pressed.
+  property open_on_release : Bool = false
+  # A double click by default, a single release if enabled, or Enter.
   property on_open : (Int32 -> Nil)?
   # Rows can be dragged when set: the payload is DragData.new(drag_kind, [row.key], row.title).
   property drag_kind : String? = nil
@@ -339,12 +342,21 @@ pub class ListView < Widget
       measure_now
       if i = row_at(e.y - @bounds.y)
         # The first click of the two has selected it.
-        if e.clicks == 2 && i == @selected && (f = @on_open)
+        if !@open_on_release && e.clicks == 2 && i == @selected && (f = @on_open)
           f.call(i)
         else
           choose(i)
         end
       end
+      true
+    when MouseUp
+      # Ui only delivers this to the captured widget. Cancellation and pans
+      # drop capture before the finger leaves the screen.
+      return false unless @open_on_release && e.button.left? && @bounds.contains?(e.x, e.y)
+      return false unless (f = @on_open) && (i = @selected)
+      measure_now
+      return false unless row_at(e.y - @bounds.y) == i
+      f.call(i)
       true
     when TextInput
       go(@typed.find(e.text, ui.now_ms, @selected || -1, @rows.size) { |i| @rows[i].header ? nil : @rows[i].title })

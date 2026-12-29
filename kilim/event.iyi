@@ -78,6 +78,8 @@ pub enum Key
   # The key that opens a context menu, on keyboards that have one.
   Menu
   Other
+  # Android's Back, from the system or a keyboard.
+  Back
 end
 
 # The letter key for index 0 (A) to 25 (Z).

@@ -6,7 +6,7 @@ module kilim/access
 import std/float
 import kilim/geom::{Rect}
 import kilim/event::*
-import kilim/widget::{Widget}
+import kilim/widget::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
 import kilim/checkbox::{Checkbox}
@@ -79,7 +79,7 @@ pub struct Spot
     when Popup      then w.dropdown.options.size
     when MenuPopup  then w.items.size
     when Picker     then w.parts
-    else                 0
+    else                 w.spoken_parts
     end
   end
 
@@ -116,6 +116,17 @@ pub struct Spot
     when Divider           then Role::Divider
     when MenuPopup         then Role::Menu
     when Picker            then Role::Group
+    else                        own_role
+    end
+  end
+
+  # What a widget of the app says it is (Widget#spoken_role).
+  def own_role : Role?
+    case @widget.spoken_role
+    when SPOKEN_BUTTON then Role::Button
+    when SPOKEN_LIST   then Role::List
+    when SPOKEN_TEXT, SPOKEN_IMAGE then @widget.spoken_text.empty? ? nil : Role::Text
+    when SPOKEN_SLIDER then Role::Slider
     end
   end
 
@@ -133,6 +144,7 @@ pub struct Spot
       when Popup      then return w.dropdown.options[@row]
       when MenuPopup  then return w.items[@row].text
       when Picker     then return w.field.part_names[@row]? || ""
+      else                 return w.spoken_part(@row)
       end
     end
     if n = w.spoken_name
@@ -142,6 +154,8 @@ pub struct Spot
       t = title
       return t ? t.text : ""
     end
+    own = w.spoken_text
+    return own unless own.empty?
     case w
     when Button   then w.text
     when Checkbox then w.text
@@ -219,6 +233,10 @@ pub struct Spot
   pub def checked : Bool?
     w = @widget
     return w.checked if w.is_a?(Checkbox)
+    {% if flag?(:android) %}
+      # A button of the app that stays pressed: a filter, a switch.
+      return true if @row == -1 && w.is_a?(Button) && w.checked_state?
+    {% end %}
     i = item
     i ? i.checked : nil
   end
@@ -275,6 +293,7 @@ pub struct Spot
         when MenuPopup
           r = w.lit
           r ? w.items.index(r) : nil
+        else w.spoken_at
         end
     i && i >= 0 && i < parts ? i : nil
   end
@@ -314,7 +333,7 @@ pub struct Spot
     when Popup      then w.option_rect(@row)
     when MenuPopup  then w.items[@row].bounds
     when Picker     then w.part_rect(@row)
-    else                 w.bounds
+    else                 w.spoken_place(@row)
     end
   end
 
@@ -347,6 +366,11 @@ pub struct Spot
       i.pick(ui)
       return true
     end
+    {% if flag?(:android) %}
+      # TalkBack's double tap on a row chooses it.
+      return choose(ui) if @row >= 0
+    {% end %}
+    return true if @widget.spoken_press(-1, ui)
     return false unless focused?(ui)
     ui.dispatch KeyDown.new(Key::Space, Mods.new)
     true
@@ -366,7 +390,7 @@ pub struct Spot
     when TableRows  then w.choose(@row)
     when Tabs       then w.pick(@row)
     when RadioGroup then w.pick(@row)
-    else                 return false
+    else                 return w.spoken_press(@row, ui)
     end
     true
   end

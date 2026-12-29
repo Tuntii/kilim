@@ -1,0 +1,80 @@
+# The input and direct frame paths also work without an Android host.
+module test/android_input_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::{Box, Axis}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/ui::{Ui}
+import kilim/touch::{Touch}
+import kilim/testing::*
+import kilim/list_view::{ListView, ListRow}
+import kilim/slider::{Slider}
+
+def main : Int32
+  clicks = [] of String
+  b = Button.new("Start", ->{ clicks << "tap"; nil })
+  field = Textbox.new("Query")
+  row = Box.new(Axis::Row, [b, field] of Widget)
+  canvas = RecordCanvas.new
+  ui = Ui.new(row, canvas, MemoryClipboard.new, true)
+  ui.resize(400_f32, 100_f32)
+  expect ui.paint_direct(canvas), "first frame"
+  ui.focus(b)
+  ui.dispatch KeyDown.new(Key::Right, Mods.new)
+  expect b.focused, "desktop arrows do not move focus by default"
+  ui.arrows = true
+  ui.dispatch KeyDown.new(Key::Right, Mods.new)
+  expect field.focused, "directional focus can enter a field"
+  ui.dispatch KeyDown.new(Key::Left, Mods.new)
+  expect b.focused, "directional focus can leave an empty field"
+  touch = Touch.new(ui)
+  x = b.bounds.x + b.bounds.w / 2
+  y = b.bounds.y + b.bounds.h / 2
+  touch.down(x, y, 100_i64)
+  touch.cancel
+  expect clicks.empty?, "cancel is not a click"
+  touch.down(x, y, 200_i64)
+  touch.up(x, y, 220_i64)
+  expect_eq clicks.size, 1, "one tap, one click"
+  ui.close
+  opened = [] of Int32
+  list = ListView.new(nil, ->(i : Int32) { opened << i; nil })
+  list.rows = [ListRow.new("First"), ListRow.new("Second")]
+  page = Ui.new(Box.new(Axis::Column, [list] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  page.resize(300_f32, 300_f32)
+  page.frame
+  finger = Touch.new(page)
+  finger.down(10_f32, 10_f32, 300_i64)
+  finger.up(10_f32, 10_f32, 320_i64)
+  expect opened.empty?, "single click only selects by default"
+  list.open_on_release = true
+  finger.down(10_f32, 10_f32, 400_i64)
+  finger.move(10_f32, 60_f32, 430_i64)
+  finger.up(10_f32, 60_f32, 450_i64)
+  expect opened.empty?, "swiping must not open a row"
+  page.dispatch MouseDown.new(10_f32, 10_f32, MouseButton::Left)
+  page.mouse_lost
+  page.dispatch MouseUp.new(10_f32, 10_f32, MouseButton::Left)
+  expect opened.empty?, "lost capture cancels activation"
+  finger.down(10_f32, 10_f32, 500_i64)
+  finger.up(10_f32, 10_f32, 520_i64)
+  expect_eq opened, [0], "one tap opens one row"
+  page.close
+  volume = Slider.new(0_f32, 100_f32, 0_f32, 1_f32)
+  mixer = Ui.new(Box.new(Axis::Column, [volume] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  mixer.resize(300_f32, 100_f32)
+  mixer.frame
+  thumb = Touch.new(mixer)
+  mid = volume.bounds.y + volume.bounds.h / 2
+  thumb.down(volume.bounds.x + 2_f32, mid, 600_i64)
+  thumb.move(volume.bounds.x + volume.bounds.w - 2_f32, mid, 640_i64)
+  thumb.up(volume.bounds.x + volume.bounds.w - 2_f32, mid, 660_i64)
+  expect_eq volume.value, 100_f32, "a dragged slider follows the finger"
+  mixer.close
+  puts "android input ok"
+  0
+end
+
+exit main

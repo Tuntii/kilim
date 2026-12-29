@@ -1,0 +1,247 @@
+# Fingers for a Ui, which knows a mouse. A tap is a click. A finger that moves takes what
+# is under it along (Widget#pan) and lets it run on; one that stays opens the context menu,
+# as the right button does. Times are the clock's, in ms.
+
+module kilim/touch
+
+import std/float
+import std/math::{Math}
+import kilim/event::*
+import kilim/widget::*
+import kilim/ui::{Ui}
+
+# Units a finger may move and still mean the place it is at.
+SLOP = 8_f32
+# How long until a press shows: before that it may be the start of a scroll.
+SHOW_MS = 70
+LONG_MS = 500
+# Units a second: slower than this does not run on, and stops.
+SLOW = 40_f32
+FAST = 9000_f32
+# How much of the speed is left after a second is E ** -DRAG.
+DRAG = 2.3_f32
+# Speed is taken from this long before the finger left.
+RECENT_MS = 100_i64
+
+enum Now
+  # No finger.
+  Idle
+  # Down, and it may become anything.
+  Waiting
+  # The press shows.
+  Pressed
+  # It belongs to a widget that is dragged.
+  Holding
+  Panning
+  # It ended something, or a menu opened: the rest of it does nothing.
+  Spent
+end
+
+struct Sample
+  getter x : Float32
+  getter y : Float32
+  getter t : Int64
+
+  def initialize(@x : Float32, @y : Float32, @t : Int64)
+  end
+end
+
+pub class Touch
+  def initialize(@ui : Ui)
+  end
+
+  # Does something run on? Then each frame begins with `step`.
+  pub def running? : Bool
+    @vx != 0 || @vy != 0
+  end
+
+  pub def down(x : Float32, y : Float32, t : Int64) : Nil
+    ran = running?
+    stop
+    @no += 1
+    @x0 = @x = x
+    @y0 = @y = y
+    @samples.clear
+    @samples << Sample.new(x, y, t)
+    # A finger on what runs stops it, and clicks nothing.
+    if ran
+      @now = Now::Spent
+      # But it may go on scrolling.
+      @again = true
+      return
+    end
+    @again = false
+    @now = Now::Waiting
+    if (w = @ui.hit_at(x, y)) && w.enabled? && holder(w)
+      @now = Now::Holding
+      press
+      return
+    end
+    no = @no
+    @ui.after(SHOW_MS) do
+      if no == @no && @now.waiting?
+        @now = Now::Pressed
+        press
+      end
+      nil
+    end
+    @ui.after(LONG_MS) do
+      if no == @no && (@now.waiting? || @now.pressed?)
+        release_quietly
+        @now = Now::Spent
+        @ui.dispatch MouseDown.new(@x, @y, MouseButton::Right)
+        @ui.dispatch MouseUp.new(@x, @y, MouseButton::Right)
+      end
+      nil
+    end
+  end
+
+  pub def move(x : Float32, y : Float32, t : Int64) : Nil
+    dx = x - @x
+    dy = y - @y
+    @samples << Sample.new(x, y, t)
+    @samples.shift if @samples.size > 24
+    case @now
+    when .holding?
+      @x = x
+      @y = y
+      @ui.dispatch MouseMove.new(x, y)
+    when .panning?
+      @x = x
+      @y = y
+      if w = @target
+        @across ? w.pan(dx, 0_f32) : w.pan(0_f32, dy)
+      end
+    when .waiting?, .pressed?, .spent?
+      return if @now.spent? && !@again
+      fx = x - @x0
+      fy = y - @y0
+      return if fx * fx + fy * fy < SLOP * SLOP
+      release_quietly
+      @across = fx.abs > fy.abs
+      @target = scroller(@across ? PAN_X : PAN_Y)
+      # Up and down is what a finger mostly means where nothing goes sideways.
+      if @target.nil? && @across && fy.abs * 2 > fx.abs
+        @across = false
+        @target = scroller(PAN_Y)
+      end
+      @now = @target ? Now::Panning : Now::Spent
+      @again = false
+      # From here on, not from where the finger went down: no jump.
+      @x = x
+      @y = y
+    end
+  end
+
+  pub def up(x : Float32, y : Float32, t : Int64) : Nil
+    case @now
+    when .holding?, .pressed?
+      @ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+    when .waiting?
+      press
+      @ui.dispatch MouseUp.new(@x, @y, MouseButton::Left)
+    when .panning?
+      let_run(t)
+    end
+    over
+  end
+
+  # The system took the finger, for a gesture of its own.
+  pub def cancel : Nil
+    release_quietly
+    over
+  end
+
+  def over : Nil
+    @no += 1
+    @now = Now::Idle
+    # A finger that is gone is over nothing.
+    @ui.dispatch MouseLeave.new
+  end
+
+  def press : Nil
+    @ui.dispatch MouseMove.new(@x, @y)
+    @ui.dispatch MouseDown.new(@x, @y, MouseButton::Left)
+  end
+
+  # The press ends without a click.
+  def release_quietly : Nil
+    @ui.mouse_lost if @now.pressed? || @now.holding?
+  end
+
+  def holder(w : Widget) : Bool
+    at = w.as(Widget?)
+    while at
+      return true if at.holds_touch?
+      at = at.parent
+    end
+    false
+  end
+
+  # The nearest widget around where the finger went down that moves this way.
+  def scroller(axis : UInt8) : Widget?
+    w = @ui.hit_at(@x0, @y0)
+    while w
+      return w if w.pan_axis & axis != 0
+      w = w.parent
+    end
+    nil
+  end
+
+  def let_run(t : Int64) : Nil
+    last = @samples.last?
+    return unless last
+    first = last
+    @samples.reverse_each do |s|
+      break if t - s.t > RECENT_MS
+      first = s
+    end
+    ms = last.t - first.t
+    # It rested before it left.
+    return if ms <= 0 || t - last.t > 60
+    v = (@across ? last.x - first.x : last.y - first.y) * 1000 / ms.to_f32
+    v = v.clamp(-FAST, FAST)
+    return if v.abs < SLOW * 2
+    @vx = @across ? v : 0_f32
+    @vy = @across ? 0_f32 : v
+    @at = t
+  end
+
+  # Moves on what runs, up to time t. True while it goes on.
+  pub def step(t : Int64) : Bool
+    return false unless running? && (w = @target)
+    ms = t - @at
+    return true if ms <= 0
+    # A frame that came very late does not throw the content far.
+    s = Math.min(ms, 64_i64).to_f32 / 1000
+    @at = t
+    left = Math.exp(-DRAG * s).to_f32
+    # The way at a speed that falls evenly to `left` of itself.
+    way = (1 - left) / DRAG
+    moved = @across ? w.pan(@vx * way, 0_f32) : w.pan(0_f32, @vy * way)
+    @vx *= left
+    @vy *= left
+    stop if !moved || (@vx.abs < SLOW && @vy.abs < SLOW) || !@ui.attached?(w)
+    running?
+  end
+
+  pub def stop : Nil
+    @vx = @vy = 0_f32
+  end
+
+  @ui : Ui
+  @now : Now = Now::Idle
+  # Counts the presses: a timer of an older one does nothing.
+  @no : Int32 = 0
+  @again : Bool = false
+  @x0 : Float32 = 0_f32
+  @y0 : Float32 = 0_f32
+  @x : Float32 = 0_f32
+  @y : Float32 = 0_f32
+  @across : Bool = false
+  @target : Widget? = nil
+  @samples : Array(Sample) = [] of Sample
+  @vx : Float32 = 0_f32
+  @vy : Float32 = 0_f32
+  @at : Int64 = 0_i64
+end
