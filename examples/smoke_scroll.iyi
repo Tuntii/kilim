@@ -131,6 +131,18 @@ def main : Int32
   sum = probe.turned
   expect(near?(sum, 1_f32), "one notch after three over another window turned #{sum}")
 
+  # In and a notch at once, before a busy app looks: read_wheels then finds the wheel turned.
+  mouse(w, MOVE_X, 900)
+  probe.wheels.clear
+  File.write(ENV["KILIM_MOUSE"], "#{MOVE_X} -600\n#{WHEEL} 120\n")
+  LibX11.usleep(100_000_u32)
+  50.times do
+    w.step
+    LibX11.usleep(1000_u32)
+  end
+  expect_eq probe.wheels, [1_f32], "a notch before the window saw the pointer come in"
+  probe.turned
+
   # While a button is held, X tells of whole notches only; none is lost or told twice.
   seen = probe.moves.last
   mouse(w, LEFT, 1)
