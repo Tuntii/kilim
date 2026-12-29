@@ -168,12 +168,14 @@ pub class Image
     bytes = String.build(w * h * 4) do |io|
       y = 0
       while y < h
-        y0 = y * sh // h
-        y1 = Math.max((y + 1) * sh // h, y0 + 1)
+        # In Int64: one side of a picture can have tens of millions of pixels.
+        y0 = (y.to_i64 * sh // h).to_i
+        y1 = Math.max(((y + 1).to_i64 * sh // h).to_i, y0 + 1)
         x = 0
         while x < w
-          x0 = x * sw // w
-          x1 = Math.max((x + 1) * sw // w, x0 + 1)
+          x0 = (x.to_i64 * sw // w).to_i
+          x1 = Math.max(((x + 1).to_i64 * sw // w).to_i, x0 + 1)
+
           sb = sg = sr = sa = 0_i64
           yy = y0
           while yy < y1

@@ -63,6 +63,11 @@ def main : Nil
   empty = Image.new(0, 0, "")
   expect_eq empty.scaled(3, 2).width, 3, "an empty image scales to a clear one"
   expect_eq empty.blurred(2).width, 0, "and blurs to itself"
+  long = Image.new(60_000, 1, "\xff" * 240_000).scaled(50_000, 1)
+  expect_eq({long.width, px(long, 49_999, 0)}, {50_000, white}, "a wide picture shrinks")
+  long = Image.new(1, 60_000, "\xff" * 240_000).scaled(1, 50_000)
+  expect_eq({long.height, px(long, 0, 49_999)}, {50_000, white}, "and a high one")
+
 
   # test_blurred
   dot = from_pixels(9, 1) { |x, _| x == 4 ? white : black }
