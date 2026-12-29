@@ -59,6 +59,10 @@ pub class Style
   property font_size : Float32 = Font.default_size
   property height : Float32 = 0_f32
   property min_width : Float32 = 0_f32
+  # The other limits of its size; 0: none.
+  property max_width : Float32 = 0_f32
+  property min_height : Float32 = 0_f32
+  property max_height : Float32 = 0_f32
   property bold : Bool = false
   # Extra space after each letter, and a line's height (0: the font's own).
   property letter_spacing : Float32 = 0_f32
@@ -235,6 +239,9 @@ pub class Style
     s.font_size = @font_size
     s.height = @height
     s.min_width = @min_width
+    s.max_width = @max_width
+    s.min_height = @min_height
+    s.max_height = @max_height
     s.bold = @bold
     s.letter_spacing = @letter_spacing
     s.line_height = @line_height
@@ -295,10 +302,16 @@ pub class Style
     s
   end
 
+  # Does it set a smallest or a largest size?
+  pub def limits? : Bool
+    @min_width > 0 || @max_width > 0 || @min_height > 0 || @max_height > 0
+  end
+
   # Would a widget with o instead measure the same?
   pub def layout_same?(o : Style) : Bool
     @padding == o.padding && @gap == o.gap && @font_size == o.font_size && @bold == o.bold &&
       @letter_spacing == o.letter_spacing && @line_height == o.line_height && @height == o.height && @min_width == o.min_width && @width == o.width &&
+      @max_width == o.max_width && @min_height == o.min_height && @max_height == o.max_height &&
       @align_items == o.align_items && @align_self == o.align_self
   end
 
@@ -327,6 +340,7 @@ pub class Style
       end
       b << ";o" << @opacity if @opacity != 1
       b << ";s" if @struck
+      b << ";m" << @max_width << ',' << @min_height << ',' << @max_height if @max_width > 0 || @min_height > 0 || @max_height > 0
       b << ";a" << @align_items.value unless @align_items.stretch?
       if a = @align_self
         b << ";f" << a.value

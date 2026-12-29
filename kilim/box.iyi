@@ -17,6 +17,9 @@ pub enum Axis
   Column
 end
 
+# In layout: a Fill child whose size is still to come from what is left.
+SHARE = -1.0e30_f32
+
 pub class Box < Widget
   # padding, spacing and align given here beat the stylesheet's `padding`, `gap` and
   # `align-items`; nil reads them.
@@ -119,7 +122,7 @@ pub class Box < Widget
       next unless w.visible
       shown += 1
       s = w.cached_preferred(c)
-      m = w.sizing.mode.fixed? ? w.sizing.value : (@axis.row? ? s.w : s.h)
+      m = w.sizing.mode.fixed? ? limit(w, w.sizing.value) : (@axis.row? ? s.w : s.h)
       x = @axis.row? ? s.h : s.w
       main += m
       cross = x if x > cross
@@ -129,6 +132,46 @@ pub class Box < Widget
     main += gaps + (@axis.row? ? p.l + p.r : p.t + p.b)
     cross += @axis.row? ? p.t + p.b : p.l + p.r
     @axis.row? ? Size.new(main, cross) : Size.new(cross, main)
+  end
+
+  # v within w's smallest and largest size along this box.
+  def limit(w : Widget, v : Float32) : Float32
+    @axis.row? ? w.limited(Size.new(v, 0_f32)).w : w.limited(Size.new(0_f32, v)).h
+  end
+
+  # The Fill children whose share is not within their limits get what they can take, in
+  # sizes; what is left of the room and of the weights is for the others. As in CSS: while
+  # the smallest sizes ask for more than the largest leave, they are settled first.
+  def settle(sizes : Array(Float32), free : Float32, weights : Float32) : {Float32, Float32}
+    loop do
+      break unless weights > 0
+      over = 0_f32
+      off = false
+      @kids.each_with_index do |w, i|
+        next unless sizes[i] == SHARE
+        t = free * w.sizing.value / weights
+        k = limit(w, t)
+        off = true if k != t
+        over += k - t
+      end
+      break unless off
+      left = free
+      rest = 0_f32
+      @kids.each_with_index do |w, i|
+        next unless sizes[i] == SHARE
+        t = free * w.sizing.value / weights
+        k = limit(w, t)
+        if (k > t && over >= 0) || (k < t && over <= 0)
+          sizes[i] = k
+          left -= k
+        else
+          rest += w.sizing.value
+        end
+      end
+      free = Math.max(left, 0_f32)
+      weights = rest
+    end
+    {free, weights}
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
@@ -142,7 +185,7 @@ pub class Box < Widget
     n = @kids.count { |w| w.visible }
     used = 0_f32
     weights = 0_f32
-    # Each child's main-axis size before Fill shares are known (Fill: 0); one preferred call per child.
+    # Each child's main-axis size before Fill shares are known (Fill: SHARE); one preferred call per child.
     sizes = Array(Float32).new(@kids.size)
     @kids.each do |w|
       unless w.visible
@@ -150,19 +193,23 @@ pub class Box < Widget
         next
       end
       size = case w.sizing.mode
-             when SizeMode::Fill  then 0_f32
-             when SizeMode::Fixed then w.sizing.value
+             when SizeMode::Fill  then SHARE
+             when SizeMode::Fixed then limit(w, w.sizing.value)
              else
                s = w.cached_preferred(c)
                row ? s.w : s.h
              end
-      weights += w.sizing.value if w.sizing.mode.fill?
-      used += size
+      if w.sizing.mode.fill?
+        weights += w.sizing.value
+      else
+        used += size
+      end
       sizes << size
     end
     gaps = n > 1 ? spacing * (n - 1) : 0_f32
     free = inner_main - used - gaps
     free = 0_f32 if free < 0
+    free, weights = settle(sizes, free, weights) if weights > 0
     pos = row ? inner.x : inner.y
     align = @align || style.align_items
     @kids.each_with_index do |w, i|
@@ -170,14 +217,16 @@ pub class Box < Widget
         w.place(Rect.new(row ? pos : inner.x, row ? inner.y : pos, 0_f32, 0_f32), c)
         next
       end
-      size = w.sizing.mode.fill? ? (weights > 0 ? free * w.sizing.value / weights : 0_f32) : sizes[i]
+      size = sizes[i] == SHARE ? (weights > 0 ? free * w.sizing.value / weights : 0_f32) : sizes[i]
       size = 0_f32 if size < 0
       across = inner_cross
       off = 0_f32
       a = w.align_self || w.style.align_self || align
       unless a.stretch?
         across = Math.min(row ? w.cached_preferred(c).h : w.full_width(c), inner_cross)
-        off = inner_cross - across
+        s = w.limited(row ? Size.new(size, across) : Size.new(across, size))
+        across = row ? s.h : s.w
+        off = Math.max(inner_cross - across, 0_f32)
         off = (off / 2).floor if a.center?
         off = 0_f32 if a.start?
       end

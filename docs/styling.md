@@ -224,7 +224,8 @@ A colour, font, padding or spacing given to a builder directly
 | `font-size` | a number | yes |
 | `font-weight` | `normal`, `bold` or a number (600 and up is bold) | yes |
 | `height` | a number | no |
-| `min-width` | a number | no |
+| `min-width`, `min-height` | a number: the [smallest size](layout.md#smallest-and-largest-sizes). In text fields, `text-area`, `markdown`, `menu` and `split-divider`, `min-width` is the width they ask for, and with `fill` they can be narrower; `min_width` in code is a limit there too | no |
+| `max-width`, `max-height` | a number: the largest size (0: none) | no |
 | `width` | a number (a part's width; see Parts) | no |
 | `border-width` | 1, 2 or 4 numbers, as `padding` (0: no outline) | no |
 | `border` | a width and a colour, in either order: `border 2 #ddd` | no |
@@ -410,7 +411,7 @@ slider::fill
 | `scroll` | its `scrollbar` part (see Parts) |
 | `image` | radius, and opacity as every widget |
 
-Every widget that reads border-color also reads border-width (a toggle's focus
+Every widget has min-width, max-width, min-height and max-height. Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
 `textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel`, `dialog` and `toast` draw a shadow; `row` and `column`
 only when they have a background. A context menu has the font of the widget it

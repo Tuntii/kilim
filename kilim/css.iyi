@@ -1099,6 +1099,9 @@ pub enum Prop
   TextDecoration
   AlignItems
   AlignSelf
+  MaxWidth
+  MinHeight
+  MaxHeight
 end
 
 # The properties whose values are bare words.
@@ -1129,7 +1132,8 @@ pub PROPS = {
   "background" => Prop::Background, "background-color" => Prop::Background, "color" => Prop::Color,
   "border-color" => Prop::BorderColor, "radius" => Prop::Radius, "border-radius" => Prop::Radius,
   "padding" => Prop::Padding, "gap" => Prop::Gap, "font-size" => Prop::FontSize, "font-weight" => Prop::FontWeight,
-  "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
+  "height" => Prop::Height, "min-width" => Prop::MinWidth, "max-width" => Prop::MaxWidth,
+  "min-height" => Prop::MinHeight, "max-height" => Prop::MaxHeight, "accent-color" => Prop::AccentColor,
   "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
   "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
