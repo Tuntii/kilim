@@ -379,6 +379,11 @@ def check_system_fonts : Nil
       7.times { |i| expect(l.x(i + 1) < l.x(i), "in (שלום) the caret after character #{i} is at #{l.x(i + 1)}, before it at #{l.x(i)}") }
       open = c.shaped("(ש", c.ft(font)).last.all[0]
       expect(open == c.shaped(")", c.ft(font))[0].all[0], "a bracket before a Hebrew letter is not turned round")
+      # The sign next to its word, the number the right way round.
+      s = "שלום! 12"
+      at = c.placed(s, font).map { |p| {p.start, p.x} }
+      at = [4, 5, 6, 7].map { |i| (at.find { |p| p[0] == i } || {i, -1_f32})[1] }
+      expect(at[0] > at[1] && at[1] > at[3] && at[3] > at[2] && at[2] >= 0, "in #{s} the sign, the space and the digits are at #{at}")
       # No font has this one: a box, as wide as it is drawn.
       expect(c.measure("\u{10FFFD}", font).w > 0, "a character that no font has takes no room")
       c.text(4_f32, 4_f32, "😀", white, font)
