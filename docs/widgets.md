@@ -426,7 +426,9 @@ sales.sort_key = ->(s : String) { s.downcase.gsub('ç', "c~").gsub('Ç', "c~") }
 
 `filter =` leaves only the rows with that text in one of their cells, whatever the capitals,
 so a text box above the table makes a search. `filter_columns = [0, 1]` has it look only in
-the first two columns. `order.size` says how many rows are left:
+the first two columns. `order.size` says how many rows are left. A selected row that is left out
+is no longer selected, also when it comes back, and `on_select` is not called: read `selected`.
+`rows =` keeps the filter:
 
 ```iyi
 search = Kilim.textbox("Search", on_change: ->(s : String) do
