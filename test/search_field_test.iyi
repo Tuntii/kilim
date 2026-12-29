@@ -1,0 +1,84 @@
+# SearchField: the cross and Escape empty it.
+
+module test/search_field_test
+
+import kilim/box::*
+import kilim/event::*
+import kilim/search_field::{SearchField}
+import kilim/style::{Cursor}
+import kilim/testing::*
+import kilim/ui::{Ui}
+import kilim/widget::*
+
+class Case
+  getter heard : Array(String) = [] of String
+  getter f : SearchField
+  getter rc : RecordCanvas = RecordCanvas.new
+  getter ui : Ui
+
+  def initialize
+    heard = @heard
+    @f = SearchField.new("Search", ->(s : String) { heard << s; nil })
+    @ui = Ui.new(Box.new(Axis::Column, [@f] of Widget), @rc, MemoryClipboard.new)
+    @ui.resize(200_f32, 100_f32)
+    @ui.frame
+    @ui.focus(@f)
+  end
+
+  def click(x : Float32) : Nil
+    @ui.dispatch MouseMove.new(x, 15_f32)
+    @ui.dispatch MouseDown.new(x, 15_f32, MouseButton::Left)
+    @ui.dispatch MouseUp.new(x, 15_f32, MouseButton::Left)
+    @ui.frame
+  end
+
+  def key(k : Key, primary : Bool = false) : Nil
+    @ui.dispatch KeyDown.new(k, Mods.new(primary: primary))
+    @ui.frame
+  end
+
+  # The lines at the end of the field, where the text's caret is not.
+  def lines : Int32
+    @rc.calls.clear
+    @ui.repaint_all
+    @ui.frame
+    @rc.calls.count { |c| c.starts_with?("line 1") }
+  end
+end
+
+test "the cross is there while there is a text, and empties it" do
+  c = Case.new
+  expect_eq c.lines, 0, "none in an empty field"
+  c.click(190_f32)
+  expect_eq c.heard, [] of String, "a press there is one like any other"
+  c.ui.dispatch TextInput.new("ada")
+  expect_eq c.lines, 2, "a cross"
+  c.ui.dispatch MouseMove.new(190_f32, 15_f32)
+  expect_eq c.ui.cursor, Cursor::Default, "no text cursor over it"
+  c.click(190_f32)
+  expect_eq c.f.text, "", "empty"
+  expect_eq c.heard, ["ada", ""], "the app hears of it"
+  expect c.f.focused, "ready for the next one"
+  c.key(Key::Z, true)
+  expect_eq c.f.text, "ada", "undo brings it back"
+  c.click(40_f32)
+  expect_eq c.f.text, "ada", "a press on the text does not"
+end
+
+test "Escape empties it, and an empty one leaves the key to others" do
+  c = Case.new
+  c.ui.dispatch TextInput.new("ada")
+  expect c.f.handle(KeyDown.new(Key::Escape, Mods.new), c.ui), "taken"
+  expect_eq c.f.text, "", "empty"
+  expect !c.f.handle(KeyDown.new(Key::Escape, Mods.new), c.ui), "a dialog may close by it"
+end
+
+test "one that is only read keeps its text" do
+  c = Case.new
+  c.f.text = "ada"
+  c.f.read_only = true
+  expect_eq c.lines, 0, "no cross"
+  c.click(190_f32)
+  c.key(Key::Escape)
+  expect_eq c.f.text, "ada", "still there"
+end
