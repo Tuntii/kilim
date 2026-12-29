@@ -1,0 +1,78 @@
+# A paste from a program that hands its text over a letter at a time and never ends: the window
+# must have its thread back. Needs an X server:
+#   iyi build examples/smoke_slow_owner.iyi -o slow_owner && xvfb-run -a timeout 120 ./slow_owner
+
+@[Unsafe("calls Xlib through raw pointers")]
+module examples/smoke_slow_owner
+
+import std/time::{Time}
+import kilim/x11::*
+import kilim/x11_window::{X11Window}
+import kilim/label::{Label}
+import kilim/testing::{expect}
+
+PROPERTY_NOTIFY = 28
+SELECTION_REQUEST = 30
+SELECTION_NOTIFY = 31
+PROPERTY_CHANGE_MASK = 4194304_i64
+
+# Owns the clipboard for 30 s and gives each part 300 ms after the last was taken.
+def own : Nil
+  dpy = LibX11.XOpenDisplay(Pointer(UInt8).new(0_u64))
+  win = LibX11.XCreateSimpleWindow(dpy, LibX11.XRootWindow(dpy, LibX11.XDefaultScreen(dpy)), 0, 0, 1_u32, 1_u32, 0_u32, 0_u64, 0_u64)
+  clipboard = LibX11.XInternAtom(dpy, "CLIPBOARD", 0)
+  utf8 = LibX11.XInternAtom(dpy, "UTF8_STRING", 0)
+  incr = LibX11.XInternAtom(dpy, "INCR", 0)
+  LibX11.XSetSelectionOwner(dpy, clipboard, win, 0_u64)
+  LibX11.XFlush(dpy)
+  ev = uninitialized LibX11::XEvent
+  e = pointerof(ev).as(UInt64*)
+  asker = 0_u64
+  prop = 0_u64
+  t0 = Time.monotonic_nanoseconds
+  while Time.monotonic_nanoseconds - t0 < 30_000_000_000_u64
+    if LibX11.XPending(dpy) == 0
+      LibX11.usleep(1000_u32)
+      next
+    end
+    LibX11.XNextEvent(dpy, pointerof(ev))
+    type = (e[0] & 0xFFFF_FFFF_u64).to_i32
+    if type == SELECTION_REQUEST
+      asker = e[5]
+      prop = e[8]
+      LibX11.XSelectInput(dpy, asker, PROPERTY_CHANGE_MASK)
+      size = 1_u64
+      LibX11.XChangeProperty(dpy, asker, prop, incr, 32, 0, pointerof(size).as(UInt8*), 1)
+      o = pointerof(ev).as(UInt64*)
+      24.times { |i| o[i] = 0_u64 }
+      o[0] = SELECTION_NOTIFY.to_u64
+      o[4] = asker
+      o[5] = clipboard
+      o[6] = utf8
+      o[7] = prop
+      LibX11.XSendEvent(dpy, asker, 0, 0_i64, pointerof(ev))
+      LibX11.XFlush(dpy)
+    elsif type == PROPERTY_NOTIFY && e[4] == asker && e[5] == prop && e[7] & 0xFFFF_FFFF_u64 == 1_u64
+      LibX11.usleep(300_000_u32)
+      LibX11.XChangeProperty(dpy, asker, prop, utf8, 8, 0, "a".to_unsafe, 1)
+      LibX11.XFlush(dpy)
+    end
+  end
+  LibX11.XCloseDisplay(dpy)
+end
+
+w = X11Window.new("smoke slow owner", 200, 100, Label.new("clipboard"))
+w.ui.clipboard.set("")
+ms = 0_u64
+group do |g|
+  g.spawn(unit: :new) { own; nil }
+  while LibX11.XGetSelectionOwner(w.handle, LibX11.XInternAtom(w.handle, "CLIPBOARD", 0)) == w.window
+    LibX11.usleep(1000_u32)
+  end
+  t0 = Time.monotonic_nanoseconds
+  w.ui.clipboard.get
+  ms = (Time.monotonic_nanoseconds - t0) // 1_000_000_u64
+end
+expect(ms < 12_000, "a paste held the window for #{ms} ms")
+w.close
+puts "slow owner: ok, #{ms} ms"
