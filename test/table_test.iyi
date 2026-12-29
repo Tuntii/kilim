@@ -285,3 +285,69 @@ test "a column under the least width is not widened by making it narrower" do
   c.table.move_edge(0, (0.0 / 0.0).to_f32)
   expect_eq c.table.edge(1, 150_f32), 22_f32, "no number, no change"
 end
+
+test "a filter leaves the rows with a text in any cell" do
+  c = Case.new
+  c.click(20_f32, 60_f32)
+  c.table.filter = " A "
+  expect_eq c.names, ["Bora", "ayla"], "whatever the capitals"
+  expect_eq c.table.selected, nil, "the selected row is not among them"
+  c.table.sort_by(0)
+  expect_eq c.names, ["ayla", "Bora"], "sorted"
+  c.click(20_f32, 60_f32)
+  expect_eq c.picks, [1, 2], "the number is the one in rows"
+  c.table.filter = "90"
+  expect_eq c.names, ["Bora", "Zeytin"], "in the other column"
+  expect_eq c.table.selected, 2, "still selected"
+  c.table.rows = SALES + [[Cell.new("Ilgaz"), Cell.new("190")]]
+  expect_eq c.names, ["Bora", "Ilgaz", "Zeytin"], "other rows, too"
+  c.table.filter = "nobody"
+  expect_eq c.table.order.size, 0, "none"
+  c.ui.focus(c.table.body)
+  [Key::Down, Key::Enter].each { |k| c.key(k) }
+  c.table.filter = ""
+  expect_eq c.table.order.size, 5, "all again"
+end
+
+test "a filter looks in the columns the app names" do
+  c = Case.new([[Cell.new("Bora 90"), Cell.new("5")], [Cell.new("Ayla"), Cell.new("90")], [Cell.new("90")]])
+  c.table.filter = "90"
+  expect_eq c.table.order, [0, 1, 2], "in all"
+  c.table.filter_columns = [0]
+  expect_eq c.table.order, [0, 2], "in the first"
+  c.table.filter_columns = [1, 7, -1]
+  expect_eq c.table.order, [1], "in the second; a column or a cell that is not there is skipped"
+  c.table.filter_columns = nil
+  expect_eq c.table.order.size, 3, "in all again"
+end
+
+test "a filter begins at the first row it leaves" do
+  c = Case.new(many(50))
+  c.ui.focus(c.table.body)
+  c.key(Key::End)
+  c.table.filter = "1"
+  c.ui.frame
+  expect_eq c.table.selected, nil, "row 49 is not among them"
+  expect_eq c.table.body.bounds.y, 30_f32, "at the top, under the headings"
+end
+
+test "a row the filter hides cannot be selected from code" do
+  c = Case.new
+  c.table.filter = "90"
+  c.table.selected = 2
+  c.table.selected = 1
+  expect_eq c.table.selected, 2, "ignored, as one that is not there"
+end
+
+test "a filter finds what the row shows" do
+  c = Case.new([[Cell.new("New\nYork"), Cell.new("5"), Cell.new("secret")]])
+  c.table.filter = "new york"
+  expect_eq c.table.order, [0], "a line break shows as a space"
+  c.table.filter = "secret"
+  expect_eq c.table.order.size, 0, "a cell without a column does not show"
+  only = [0]
+  c.table.filter_columns = only
+  only << 1
+  c.table.filter = "5"
+  expect_eq c.table.order.size, 0, "a change to the array is not seen"
+end

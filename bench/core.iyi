@@ -224,6 +224,8 @@ def main : Int32
     down = false
     measure("Table sorted by text, then frame", n, 1500.0, -> { down = !down; t.sort_by(0, down); frame(ui); nil })
     measure("Table sorted by number, then frame", n, 1500.0, -> { down = !down; t.sort_by(2, down); frame(ui); nil })
+    t.sort_by(0)
+    measure("Table filtered, then frame", n, 1500.0, -> { down = !down; t.filter = down ? "r 7" : "city 5"; frame(ui); nil })
   end
 
   # TextArea: a long note of n paragraphs, each wrapping to two lines.
