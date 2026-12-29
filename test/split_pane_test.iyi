@@ -73,6 +73,13 @@ def main : Int32
   expect_eq c.second.bounds.w, 580 - c.line, "which takes the rest"
   expect_eq c.second.bounds.h, 300_f32, "both as high as the split"
 
+  # test_preferred_keeps_the_first_minimum
+  low = Case.new
+  low.s.position = 100_f32
+  least = low.s.preferred(low.rc).w
+  low.s.position = -1.0e18_f32
+  expect_eq low.s.preferred(low.rc).w, least, "a position under the minimum asks for the minimum"
+
   # test_clips_its_panes
   expect c.rc.calls.includes?("clip 0.0,0.0,220.0,300.0"), "a pane does not draw over the other (#{c.rc.calls.select { |x| x.starts_with?("clip") }})"
 

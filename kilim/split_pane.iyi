@@ -190,7 +190,7 @@ class SplitPaneBody(T) < SplitPane
     a = @first.cached_preferred(c)
     b = @second.cached_preferred(c)
     return @first.visible ? a : b unless @first.visible && @second.visible
-    Size.new(@position + @divider.cached_preferred(c).w + Math.max(b.w, @min_second), Math.max(a.h, b.h))
+    Size.new(Math.max(@position, @min_first) + @divider.cached_preferred(c).w + Math.max(b.w, @min_second), Math.max(a.h, b.h))
   end
 
   pub def layout(r : Rect, c : Canvas) : Nil
