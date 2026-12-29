@@ -1097,15 +1097,19 @@ pub enum Prop
   Cursor
   Opacity
   TextDecoration
+  AlignItems
+  AlignSelf
 end
 
 # The properties whose values are bare words.
 @[SafeReach("set before the first parallel task starts, then only read")]
-pub WORD_PROPS = ["transition", "text-align", "cursor", "text-decoration"]
+pub WORD_PROPS = ["transition", "text-align", "cursor", "text-decoration", "align-items", "align-self"]
 
-# The words text-align and cursor take, in the order of their values.
+# The words text-align, align-items (align-self: also auto) and cursor take, in the order of their values.
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub TEXT_ALIGNS = ["left", "center", "right"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub ALIGNS = ["stretch", "start", "center", "end"]
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub CURSORS = ["default", "pointer", "text", "crosshair", "move", "not-allowed", "ew-resize", "ns-resize"]
 
@@ -1130,7 +1134,7 @@ pub PROPS = {
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
   "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
   "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor, "opacity" => Prop::Opacity,
-  "text-decoration" => Prop::TextDecoration,
+  "text-decoration" => Prop::TextDecoration, "align-items" => Prop::AlignItems, "align-self" => Prop::AlignSelf,
 }
 
 # The parts each widget type has (`slider::thumb`); the rest have none.
@@ -2374,6 +2378,14 @@ class SheetParser < Scanner
       words = prop == Prop::TextAlign ? TEXT_ALIGNS : CURSORS
       unless values.size == 1 && v.is_a?(IdentExpr) && words.includes?(v.name)
         fail(l, k, prop == Prop::TextAlign ? "text-align takes left, center or right" : "cursor takes #{words[0, words.size - 1].join(", ")} or #{words[words.size - 1]}")
+        return nil
+      end
+      Decl.new(prop, values)
+    when Prop::AlignItems, Prop::AlignSelf
+      v = values[0]
+      auto = prop == Prop::AlignSelf
+      unless values.size == 1 && v.is_a?(IdentExpr) && (ALIGNS.includes?(v.name) || (auto && v.name == "auto"))
+        fail(l, k, "#{name} takes #{auto ? "auto, " : ""}stretch, start, center or end")
         return nil
       end
       Decl.new(prop, values)

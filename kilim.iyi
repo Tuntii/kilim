@@ -114,14 +114,14 @@ pub def window(title : String, width : Int32, height : Int32, child : Kilim::Wid
   Kilim::Window::Window.new(title, width, height, child, show, transparent, app_id, frame, taskbar, focus)
 end
 
-pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box
-  w = Kilim::Box::Box.new(Kilim::Box::Axis::Column, children, padding, spacing, sizing)
+pub def column(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, align : Kilim::Style::Align? = nil) : Kilim::Box::Box
+  w = Kilim::Box::Box.new(Kilim::Box::Axis::Column, children, padding, spacing, sizing, align)
   styled(w, id, classes, style)
   w
 end
 
-pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Box::Box
-  w = Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing)
+pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, align : Kilim::Style::Align? = nil) : Kilim::Box::Box
+  w = Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing, align)
   styled(w, id, classes, style)
   w
 end
