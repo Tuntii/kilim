@@ -80,9 +80,11 @@ end
 # Counts how often its caret blinks.
 class Blinks < Textbox
   getter blinks = 0
+  property on_blink : -> Nil = -> { nil }
 
   def blink : Nil
     @blinks += 1
+    @on_blink.call
     super
   end
 end
@@ -94,8 +96,9 @@ pub def unseen_caret : String?
   w = Window.new("smoke caret", 200, 60, field, show: false)
   w.ui.focus(field)
   hidden = 0
-  w.after(800) { hidden = field.blinks; w.ui.active = true; nil }
-  w.after(1600) { w.close }
+  # Then until it blinks, however late on a slow runner. No timer here may wake the loop for it.
+  w.after(800) { hidden = field.blinks; field.on_blink = -> { w.close; nil }; w.ui.active = true; nil }
+  w.after(10_000) { w.close }
   w.run
   puts "caret: #{hidden} blinks in a hidden window, then #{field.blinks - hidden} with the keyboard"
   return "the caret of a hidden window blinked #{hidden} times" if hidden > 0
