@@ -412,6 +412,17 @@ The user drags the edge between two headings to make one column wider and the ot
 with a heading focused, Shift and the left or right arrow move the edge at its right. The last
 heading has none. A column with a weight of 0 is hidden, and stays so.
 
+`on_resize` gets the columns' weights when the user is done, at the end of a drag and at each
+key, so it is the place to save them. Give them back at the next start:
+
+```iyi
+sales.on_resize = ->(w : Array(Float32)) { settings.columns = w; settings.save; nil }
+sales.weights = settings.columns   # does not call on_resize
+```
+
+They are shares and not pixels, so they fit a window of any size. If there are not as many as
+the table has columns, say after an update of your app, they are ignored.
+
 `on_select` and `on_open` (a double click, or Enter) get the row's number in `rows`, whatever
 the order on the screen, and so do `selected` and `selected =`. `rows =` keeps the sorting,
 but selects nothing. `sort_by(1, down: true)` sorts from code.

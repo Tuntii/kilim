@@ -257,8 +257,8 @@ pub def list_view(on_select : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Siz
 end
 
 # Rows of cells under headings; a press on a heading sorts. Give it `rows` after.
-pub def table(columns : Array(Kilim::Table::Column), on_select : (Int32 -> Nil)? = nil, on_open : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false) : Kilim::Table::Table forall T
-  t = Kilim::Table::Table.new(columns, on_select, on_open)
+pub def table(columns : Array(Kilim::Table::Column), on_select : (Int32 -> Nil)? = nil, on_open : (Int32 -> Nil)? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil, disabled : Bool = false, on_resize : (Array(Float32) -> Nil)? = nil) : Kilim::Table::Table forall T
+  t = Kilim::Table::Table.new(columns, on_select, on_open, on_resize)
   t.sizing = sizing
   styled(t, id, classes, style, disabled)
   t

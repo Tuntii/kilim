@@ -351,3 +351,34 @@ test "a filter finds what the row shows" do
   c.table.filter = "5"
   expect_eq c.table.order.size, 0, "a change to the array is not seen"
 end
+
+test "the app hears of new widths when the user is done, and gives them back" do
+  c = Case.new
+  heard = [] of Array(Float32)
+  c.table.on_resize = ->(w : Array(Float32)) { heard << w; nil }
+  c.ui.dispatch MouseMove.new(200_f32, 15_f32)
+  c.ui.dispatch MouseDown.new(200_f32, 15_f32, MouseButton::Left)
+  c.ui.dispatch MouseMove.new(180_f32, 15_f32)
+  c.ui.dispatch MouseMove.new(150_f32, 15_f32)
+  expect_eq heard.size, 0, "not while it is dragged"
+  c.ui.dispatch MouseUp.new(150_f32, 15_f32, MouseButton::Left)
+  expect_eq heard, [[1.5_f32, 1.5_f32]], "once, at the end"
+  c.click(150_f32, 15_f32)
+  expect_eq heard.size, 1, "a press that moves nothing is no change"
+  c.ui.focus(c.table.children[0])
+  c.ui.dispatch KeyDown.new(Key::Right, Mods.new(shift: true))
+  expect_eq heard.size, 2, "at each key"
+  heard[0][0] = 9_f32
+  expect_eq c.table.edge(1, 300_f32), 160_f32, "what the app does with its array is its own"
+  other = Case.new
+  other.table.on_resize = ->(w : Array(Float32)) { heard << w; nil }
+  other.table.weights = c.table.weights
+  other.ui.frame
+  expect_eq other.table.edge(1, 300_f32), 160_f32, "as the user left it"
+  expect_eq other.table.children[0].bounds.w, 160_f32, "on the screen, too"
+  other.table.weights = [1_f32]
+  expect_eq other.table.edge(1, 300_f32), 160_f32, "for other columns: ignored"
+  other.table.weights = [(0.0 / 0.0).to_f32, 1_f32]
+  expect_eq other.table.edge(1, 300_f32), 0_f32, "no number is no share"
+  expect_eq heard.size, 2, "none of that is told"
+end

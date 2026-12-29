@@ -72,9 +72,12 @@ pub abstract class Table < Widget
   property on_select : (Int32 -> Nil)?
   # A double click on a row, or Enter with one selected.
   property on_open : (Int32 -> Nil)?
+  # Gets `weights` when the user has moved an edge: after a drag and at each key, not on
+  # `weights =`.
+  property on_resize : (Array(Float32) -> Nil)?
 
-  pub def self.new(columns : Array(Column), on_select : (Int32 -> Nil)? = nil, on_open : (Int32 -> Nil)? = nil) : Table forall T
-    TableBody(Nil).new(columns, on_select, on_open)
+  pub def self.new(columns : Array(Column), on_select : (Int32 -> Nil)? = nil, on_open : (Int32 -> Nil)? = nil, on_resize : (Array(Float32) -> Nil)? = nil) : Table forall T
+    TableBody(Nil).new(columns, on_select, on_open, on_resize)
   end
 
   pub abstract def columns : Array(Column)
@@ -111,6 +114,12 @@ pub abstract class Table < Widget
   # beside it share the change, so the others stay where they are. Before the table has been
   # laid out it does nothing.
   pub abstract def move_edge(i : Int32, x : Float32) : Nil
+  # Each column's share of the width now, to be saved.
+  pub abstract def weights : Array(Float32)
+  # Saved ones. As many as there are columns, or they are ignored: the columns are others now.
+  pub abstract def weights=(weights : Array(Float32)) : Nil
+  # The user is done with a move: on_resize, if there was one.
+  pub abstract def told : Nil
 end
 
 TABLE_RULES = <<-CSS
@@ -158,6 +167,7 @@ class Heading(T) < Button
     if e.is_a?(KeyDown) && e.mods.shift && (e.key.left? || e.key.right?) && @i + 1 < table.columns.size
       x = bounds.x + bounds.w - table.bounds.x
       table.move_edge(@i, e.key.left? ? x - KEY_STEP : x + KEY_STEP)
+      table.told
       return true
     end
     super
@@ -237,6 +247,7 @@ class Grip(T) < Widget
       t.move_edge(@i, e.x - @grab - t.bounds.x) if pressed
     when MouseUp
       self.pressed = false
+      parent.as(Table).told
     else
       return false
     end
@@ -483,18 +494,19 @@ class TableBody(T) < Table
   getter filter : String = ""
   getter filter_columns : Array(Int32)?
 
-  def initialize(columns : Array(Column), on_select : (Int32 -> Nil)?, on_open : (Int32 -> Nil)?)
+  def initialize(columns : Array(Column), on_select : (Int32 -> Nil)?, on_open : (Int32 -> Nil)?, on_resize : (Array(Float32) -> Nil)?)
     more_rules(TABLE_RULES)
     @columns = columns.dup
     @rows = [] of Array(Cell)
     @on_select = on_select
     @on_open = on_open
+    @on_resize = on_resize
     @lines = RowsBody(T).new
     @scroll = Scroll.new(@lines)
     @headings = [] of Widget
     @columns.each_with_index { |col, i| @headings << Heading(T).new(col, i) }
-    # A weight that is no number, or below zero, is none.
-    @shares = @columns.map { |col| col.weight > 0 ? Math.min(col.weight, 1.0e6_f32) : 0_f32 }
+    @shares = shares_of(@columns.map { |col| col.weight })
+    @told = @shares.dup
     @grips = [] of Widget
     (@columns.size - 1).times { |i| @grips << Grip(T).new(i) }
     @sizing = Sizing.fill
@@ -654,6 +666,30 @@ class TableBody(T) < Table
     invalidate
   end
 
+  # A weight that is no number, or below zero, is none.
+  def shares_of(weights : Array(Float32)) : Array(Float32)
+    weights.map { |v| v > 0 ? Math.min(v, 1.0e6_f32) : 0_f32 }
+  end
+
+  pub def weights : Array(Float32)
+    @shares.dup
+  end
+
+  pub def weights=(weights : Array(Float32)) : Nil
+    return if weights.size != @columns.size
+    @shares = shares_of(weights)
+    @told = @shares.dup
+    invalidate
+  end
+
+  pub def told : Nil
+    return if @shares == @told
+    @told = @shares.dup
+    if f = @on_resize
+      f.call(weights)
+    end
+  end
+
   pub def style_type : String
     "table"
   end
@@ -701,6 +737,8 @@ class TableBody(T) < Table
   @grips : Array(Widget)
   # Each column's part of the width, out of their sum.
   @shares : Array(Float32)
+  # Those the app knows.
+  @told : Array(Float32)
   @down : Bool = false
   @sort_key : (String -> String)?
 end

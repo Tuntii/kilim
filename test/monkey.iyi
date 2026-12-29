@@ -388,7 +388,7 @@ pub class Monkey
     when 13 then MarkdownView.new(markdown, ->(s : String) { mess }).as(Widget)
     when 14 then MaskField.new(pattern, @d.one?(2) ? text : "", ->(s : String) { mess }).as(Widget)
     when 15
-      t = Table.new(Array(Column).new(@d.below(5)) { Column.new(text, f32, @d.one?(3)) }, ->(i : Int32) { mess }, ->(i : Int32) { mess })
+      t = Table.new(Array(Column).new(@d.below(5)) { Column.new(text, f32, @d.one?(3)) }, ->(i : Int32) { mess }, ->(i : Int32) { mess }, ->(v : Array(Float32)) { mess })
       t.rows = cells
       t.as(Widget)
     when 16 then Autocomplete.new(words, text, ->(i : Int32) { mess }, ->(s : String) { mess }).as(Widget)
@@ -509,10 +509,11 @@ pub class Monkey
       else        w.choose(@d.below(12) - 1)
       end
     when Table
-      case @d.below(4)
+      case @d.below(5)
       when 0 then w.rows = cells
       when 1 then w.selected = @d.below(12) - 1
       when 2 then w.sort_by(@d.one?(3) ? nil : @d.below(5), @d.one?(2))
+      when 3 then w.weights = w.weights.map { f32 }
       else        w.body.choose(@d.below(12) - 1)
       end
     when SplitPane then w.position = f32
