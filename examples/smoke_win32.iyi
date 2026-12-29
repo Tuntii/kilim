@@ -25,6 +25,7 @@ import kilim/box::*
 import kilim/label::{Label}
 import kilim/panel::{Panel}
 import kilim/button::{Button}
+import kilim/split_pane::{SplitPane}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
@@ -593,6 +594,23 @@ def caret_with_keyboard : Nil
   fail("the caret did not come back with the keyboard") unless shown[0] == shown[2]
   w.close
   puts "caret and keyboard: ok"
+end
+
+# A layout can put the caret further away than a whole number of pixels goes: what the IME is
+# told of it must not end the app.
+def caret_far_away : Nil
+  field = Textbox.new
+  split = SplitPane.new(Label.new("a"), field, 80_f32)
+  split.sizing = Sizing.fit
+  w = Window.new("smoke far", 200, 100, Box.new(Axis::Row, [split] of Widget))
+  w.ui.focus(field)
+  w.step
+  split.position = 1.0e30_f32
+  w.step
+  r = w.ui.caret_rect
+  fail("the caret is not far away: #{r ? r.x : "none"}") unless r && r.x > 1.0e10_f32
+  puts "a caret far away: ok#{ime?(w) ? "" : ", without an IME"}"
+  w.close
 end
 
 def main : Int32
@@ -1325,6 +1343,7 @@ def main : Int32
   still_maximized
   scale_alone
   caret_with_keyboard
+  caret_far_away
   inline_ime
 
   # A see-through window: outside a rounded panel stays transparent, the panel shows,
