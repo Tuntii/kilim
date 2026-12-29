@@ -111,7 +111,8 @@ pub class X11Scroll
     value = Pointer(Float64).new(e[20])[at]
     notches = (value - axis.value) / axis.notch
     axis.value = value
-    @stepped = e[5]
+    # 0: turned before read_wheels looked, which came later. The server's copy, a press, counts.
+    @stepped = e[5] if notches != 0
     -notches.to_f32
   end
 
