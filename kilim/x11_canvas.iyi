@@ -51,6 +51,8 @@ class FtFont
   # false: it has pictures of a few sizes instead, as Noto Color Emoji does.
   getter outlines : Bool
   getter source : Face
+  # The system's file it is; nil: source is what it is drawn from.
+  property file : SystemFont? = nil
   # HarfBuzz's.
   getter face : Void*
   getter cairo_face : Void*
@@ -83,7 +85,9 @@ class FtFont
       LibX11.FT_Done_Face(face)
       return nil
     end
-    new(size, file.bold, density, KILIM_SANS, face, drawn, file.synthetic)
+    f = new(size, file.bold, density, KILIM_SANS, face, drawn, file.synthetic)
+    f.file = file
+    f
   end
 
   # face is for HarfBuzz, drawn for Cairo.
@@ -193,7 +197,7 @@ pub class X11Canvas < Canvas
 
     @font = FtFont.of(Font.default_size, false, @density, Face.default)
     @fonts = {} of Tuple(Float32, Bool, Face?) => FtFont
-    @others = {} of Tuple(Float32, UInt64) => FtFont?
+    @others = [] of FtFont
     @set = @font
     apply_font
     metrics(@font)
@@ -482,9 +486,10 @@ pub class X11Canvas < Canvas
     return nil if wanted.empty?
     picture = grapheme.any? { |ch| ch.ord == 0xfe0f || (ch.ord >= 0x1f000 && ch.ord < 0x20000) }
     return nil unless file = SystemFont.with(wanted, f.bold, picture)
-    key = {f.size, file.object_id}
-    return @others[key] if @others.has_key?(key)
-    @others[key] = FtFont.of(f.size, @density, file)
+    @others.each { |o| return o if o.size == f.size && o.file == file }
+    made = FtFont.of(f.size, @density, file)
+    @others << made if made
+    made
   end
 
   pub def forget_image(img : Image) : Nil
@@ -624,7 +629,7 @@ pub class X11Canvas < Canvas
     @density = d
     @font.resize(d)
     @fonts.each_value { |f| f.resize(d) }
-    @others.each_value { |f| f.resize(d) if f }
+    @others.each { |f| f.resize(d) }
     # The context has the old size: set the fonts again.
     @set = @font
     apply_font
@@ -713,7 +718,7 @@ pub class X11Canvas < Canvas
     LibX11.hb_buffer_destroy(@hb_buf)
     @fonts.each_value { |f| f.free }
     @fonts.clear
-    @others.each_value { |f| f.free if f }
+    @others.each { |f| f.free }
     @others.clear
     @font.free
   end
@@ -775,8 +780,8 @@ pub class X11Canvas < Canvas
   # The default font, the others by size and boldness, and the one set on the context.
   @font : FtFont
   @fonts : Hash(Tuple(Float32, Bool, Face?), FtFont)
-  # The system's fonts that stand in for them, by size and SystemFont; nil: unreadable.
-  @others : Hash(Tuple(Float32, UInt64), FtFont?)
+  # The system's fonts that stand in for them: a handful, so no Hash (see SystemFont).
+  @others : Array(FtFont)
   @set : FtFont
   @hb_buf : Void*
   @glyphs : Float64*
