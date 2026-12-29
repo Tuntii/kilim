@@ -396,6 +396,7 @@ slider::fill
 | `color-field` | as a textbox; its open picker `color-picker`: background, border-color, radius, padding, gap |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
 | `table-heading` | background, color, font, padding (left and right), height, border-color (the line under it, and the focus ring) |
+| `table-grip` | min-width (how wide the place is that the pointer catches between two headings), cursor |
 | `table-rows` | padding (inside each cell of a `::row`), border-color (the focus ring while no row is selected) |
 | `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
@@ -452,6 +453,7 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
 | `list-view` | `row`, `header` |
 | `table-heading` | `arrow` (beside the title sorted by: `color`, `width`) |
+| `table-grip` | `line` (`width`, `height`, `background`, `radius`; `:hover`, and `:active` while dragged) |
 | `table-rows` | `row` |
 | `scroll`, `text-area`, `dropdown-list`, `menu` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |

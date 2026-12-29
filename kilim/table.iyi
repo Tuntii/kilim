@@ -20,9 +20,13 @@ import kilim/type_ahead::{TypeAhead}
 import kilim/widget::*
 import kilim/wrap
 
+# No column is made narrower than this, and how far an arrow key moves its edge.
+COLUMN_MIN = 24_f32
+KEY_STEP   = 10_f32
+
 pub struct Column
   getter title : String
-  # Its share of the width.
+  # Its share of the width, until the user drags an edge of it.
   getter weight : Float32
   # Against its right edge, as numbers are.
   getter right : Bool
@@ -95,6 +99,9 @@ pub abstract class Table < Widget
   pub abstract def body : TableRows
   # Where column i begins in a width of w; the one past the last is where that ends.
   pub abstract def edge(i : Int32, w : Float32) : Float32
+  # The user moved the edge after column i to x, from the table's left. The two columns
+  # beside it share the change, so the others stay where they are.
+  pub abstract def move_edge(i : Int32, x : Float32) : Nil
 end
 
 TABLE_RULES = <<-CSS
@@ -104,6 +111,10 @@ TABLE_RULES = <<-CSS
   table-heading:focus-visible { border-color: var(--focus-ring); }
   table-heading:disabled { color: var(--disabled); }
   table-heading::arrow { width: 8; color: widget(color); }
+  table-grip { min-width: 9; cursor: ew-resize; }
+  table-grip::line { width: 1; height: 16; background: var(--border); }
+  table-grip:hover::line { background: var(--muted); }
+  table-grip:active::line { width: 2; background: var(--focus-ring); }
   table-rows { padding: 4 8; }
   table-rows:focus-visible { border-color: var(--focus-ring); }
   table-rows::row:hover { background: var(--row-hover); }
@@ -131,6 +142,16 @@ class Heading(T) < Button
 
   def click : Nil
     table.turn(@i)
+  end
+
+  # Shift and an arrow move its right edge, for those without a mouse.
+  pub def handle(e : Event, ui : Context) : Bool
+    if e.is_a?(KeyDown) && e.mods.shift && (e.key.left? || e.key.right?)
+      x = bounds.x + bounds.w - table.bounds.x
+      table.move_edge(@i, e.key.left? ? x - KEY_STEP : x + KEY_STEP)
+      return true
+    end
+    super
   end
 
   pub def draw(c : Canvas) : Nil
@@ -163,6 +184,53 @@ class Heading(T) < Button
 
   @column : Column
   @i : Int32
+end
+
+# The edge between two headings, which the mouse drags. It lies over both.
+class Grip(T) < Widget
+  def initialize(@i : Int32)
+  end
+
+  pub def style_type : String
+    "table-grip"
+  end
+
+  pub def style_parts : Array(String)
+    type_parts
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(style.min_width, 0_f32)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    b = bounds
+    p = part_style("line")
+    h = Math.min(part_size(p.height, b.h), b.h)
+    r = Rect.new(b.x + (b.w - p.width) / 2, b.y + (b.h - h) / 2, p.width, h)
+    p.faded(c) { p.paint_box(c, r, part_radius(p.radius, 0_f32)) }
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    case e
+    when MouseDown
+      return false unless e.button.left?
+      self.pressed = true
+      # Where on it the mouse has it.
+      @grab = e.x - bounds.x - bounds.w / 2
+    when MouseMove
+      t = parent.as(Table)
+      t.move_edge(@i, e.x - @grab - t.bounds.x) if pressed
+    when MouseUp
+      self.pressed = false
+    else
+      return false
+    end
+    true
+  end
+
+  @i : Int32
+  @grab : Float32 = 0_f32
 end
 
 class RowsBody(T) < TableRows
@@ -409,6 +477,10 @@ class TableBody(T) < Table
     @scroll = Scroll.new(@lines)
     @headings = [] of Widget
     @columns.each_with_index { |col, i| @headings << Heading(T).new(col, i) }
+    # A weight that is no number, or below zero, is none.
+    @shares = @columns.map { |col| col.weight > 0 ? Math.min(col.weight, 1.0e6_f32) : 0_f32 }
+    @grips = [] of Widget
+    (@columns.size - 1).times { |i| @grips << Grip(T).new(i) }
     @sizing = Sizing.fill
     children.each { |w| w.parent = self }
   end
@@ -498,21 +570,30 @@ class TableBody(T) < Table
     end
   end
 
-  # A weight that is no number, or below zero, is none.
-  def share(i : Int32) : Float32
-    w = @columns[i].weight
-    w > 0 ? Math.min(w, 1.0e6_f32) : 0_f32
-  end
-
   pub def edge(i : Int32, w : Float32) : Float32
     before = 0_f32
     all = 0_f32
     @columns.size.times do |k|
       before = all if k == i
-      all += share(k)
+      all += @shares[k]
     end
     return w if i >= @columns.size
     all > 0 ? (w * before / all).round : 0_f32
+  end
+
+  pub def move_edge(i : Int32, x : Float32) : Nil
+    return if i < 0 || i + 1 >= @columns.size
+    w = @lines.bounds.w
+    from = edge(i, w)
+    room = edge(i + 2, w) - from
+    # Of two that are narrower than that together, neither gives anything up.
+    return if room < 2 * COLUMN_MIN
+    left = (x - from).round.clamp(COLUMN_MIN, room - COLUMN_MIN)
+    return if left == edge(i + 1, w) - from
+    both = @shares[i] + @shares[i + 1]
+    @shares[i] = both * left / room
+    @shares[i + 1] = both - @shares[i]
+    invalidate
   end
 
   pub def style_type : String
@@ -520,7 +601,7 @@ class TableBody(T) < Table
   end
 
   pub def children : Array(Widget)
-    @headings + [@scroll.as(Widget)]
+    @headings + [@scroll.as(Widget)] + @grips
   end
 
   def heading_h(c : Canvas) : Float32
@@ -544,6 +625,10 @@ class TableBody(T) < Table
       k.place(Rect.new(r.x + x, r.y, edge(i + 1, w) - x, h), c)
     end
     @scroll.place(Rect.new(r.x, r.y + h, r.w, Math.max(r.h - h, 0_f32)), c)
+    @grips.each_with_index do |g, i|
+      gw = g.style.min_width
+      g.place(Rect.new(r.x + edge(i + 1, w) - gw / 2, r.y, gw, h), c)
+    end
   end
 
   pub def draw(c : Canvas) : Nil
@@ -553,6 +638,9 @@ class TableBody(T) < Table
   @lines : TableRows
   @scroll : Scroll
   @headings : Array(Widget)
+  @grips : Array(Widget)
+  # Each column's part of the width, out of their sum.
+  @shares : Array(Float32)
   @down : Bool = false
   @sort_key : (String -> String)?
 end
