@@ -82,6 +82,13 @@ pub abstract class Table < Widget
   pub abstract def rows : Array(Array(Cell))
   # Other ones, sorted as those before. Nothing is selected then.
   pub abstract def rows=(rows : Array(Array(Cell))) : Nil
+  # Shows only the rows with this text in one of their cells, whatever the capitals; "" shows
+  # all. `order.size` is how many there are.
+  pub abstract def filter=(text : String) : Nil
+  pub abstract def filter : String
+  # The columns the filter looks in; nil, as it begins, is all of them.
+  pub abstract def filter_columns=(columns : Array(Int32)?) : Nil
+  pub abstract def filter_columns : Array(Int32)?
   # The number in `rows` of each row on the screen, from the top.
   pub abstract def order : Array(Int32)
   pub abstract def selected : Int32?
@@ -466,6 +473,8 @@ class TableBody(T) < Table
   getter columns : Array(Column)
   getter rows : Array(Array(Cell))
   getter sorted_by : Int32? = nil
+  getter filter : String = ""
+  getter filter_columns : Array(Int32)?
 
   def initialize(columns : Array(Column), on_select : (Int32 -> Nil)?, on_open : (Int32 -> Nil)?)
     more_rules(TABLE_RULES)
@@ -510,6 +519,34 @@ class TableBody(T) < Table
     @down
   end
 
+  # The selected row stays so while it is shown.
+  pub def filter=(text : String) : Nil
+    return if text == @filter
+    @filter = text
+    @lines.show(sorted, selected)
+    @lines.reveal
+  end
+
+  pub def filter_columns=(columns : Array(Int32)?) : Nil
+    @filter_columns = columns
+    @lines.show(sorted, selected)
+    @lines.reveal
+  end
+
+  # The rows to show, in the order given.
+  def matching : Array(Int32)
+    all = (0...@rows.size).to_a
+    plain = TypeAhead.new
+    word = plain.plain(@filter.strip)
+    return all if word.empty?
+    only = @filter_columns
+    all.select do |i|
+      cells = @rows[i]
+      cells = only.map { |k| k < 0 ? nil : cells[k]? }.compact if only
+      cells.any? { |cell| plain.plain(cell.text).includes?(word) }
+    end
+  end
+
   pub def sort_key=(f : (String -> String)?) : Nil
     @sort_key = f
     @lines.show(sorted, selected)
@@ -534,7 +571,7 @@ class TableBody(T) < Table
   end
 
   def sorted : Array(Int32)
-    all = (0...@rows.size).to_a
+    all = matching
     return all unless k = @sorted_by
     # What each row is sorted by is worked out once, not at each comparison.
     plain = TypeAhead.new
