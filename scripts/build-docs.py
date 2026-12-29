@@ -6,6 +6,7 @@ the API reference comes from `iyi doc --json`. Needs Python 3 with the
 `markdown` and `pygments` packages, and iyi on PATH (or --api FILE).
 
     python3 scripts/build-docs.py [--out _site] [--api api.json] [--shots DIR]
+    python3 scripts/build-docs.py --self-test
 """
 
 import argparse
@@ -66,6 +67,9 @@ CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi"
 
 # The search index: {"t": title, "u": url, "x": text}, written as search.json.
 INDEX = []
+
+# Pages made of commit messages: their text is shown as it is written, tags included.
+PLAIN = {"CHANGELOG.md"}
 
 # Screenshots made by examples/docs_shots.iyi: name -> (width, height) in pixels, 2x.
 SHOTS = {}
@@ -146,13 +150,16 @@ def check_code(src, text):
             sys.exit("%s: a code block is not in %s any more:\n%s" % (src, ", ".join(CODE_FROM[src]), code[:300]))
 
 
-def md(text):
+def md(text, tags=True):
     text = re.sub(r"^```iyi\b", "```crystal", text, flags=re.M)  # Pygments reads iyi as Crystal
     text = SHOT_MARK.sub(shot_html, text)
     conv = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "codehilite"], extension_configs={
         "toc": {"permalink": "#", "toc_depth": "2-3"},
         "codehilite": {"css_class": "hl", "guess_lang": False},
     })
+    if not tags:
+        conv.preprocessors.deregister("html_block")
+        conv.inlinePatterns.deregister("html")
     body = conv.convert(text)
     return body, conv.toc_tokens
 
@@ -163,7 +170,7 @@ def rewrite_links(body, src, prefix):
 
     def fix(m):
         url = m.group(1)
-        if re.match(r"^([a-z]+:|#|/)", url):
+        if re.match(r"^(https?:|mailto:|#|/)", url):
             return m.group(0)
         if url.startswith("api/"):
             return 'href="%s%s"' % (prefix, url)
@@ -184,6 +191,8 @@ def copy_pictures(body, src, out_dir):
     """Pictures under assets/ are copied to img/, next to the pages."""
     def fix(m):
         path = os.path.normpath(os.path.join(ROOT, os.path.dirname(src), m.group(2)))
+        if not path.startswith(os.path.join(ROOT, "assets") + os.sep):  # assets/../ leads elsewhere
+            return m.group(0)
         os.makedirs(os.path.join(out_dir, "img"), exist_ok=True)
         shutil.copy(path, os.path.join(out_dir, "img"))
         return '%s="img/%s"' % (m.group(1), os.path.basename(path))
@@ -352,12 +361,30 @@ def member(m, module, owner, page_url):
         mid, html.escape(sig), doc_html(m.get("doc")))
 
 
+def self_test():
+    """A changelog entry with tags and an odd link in it comes out as text."""
+    text = ('* a <b id="t">tag</b> [here](javascript:t()) and [there](https://example.com)\n\n'
+            '<script>t()</script>\n\n## One <img src="t">\n\n## Two &lt;img src="t"&gt;\n')
+    body, tokens = md(text, tags=False)
+    out = rewrite_links(body, "CHANGELOG.md", "") + toc_html(tokens)
+    for bad in ("<b ", "<script", "<img", 'href="javascript:'):
+        assert bad not in out, out
+    assert "&lt;script&gt;" in out and 'href="https://example.com"' in out, out
+    img = '<img src="assets/../README.md">'
+    assert copy_pictures(img, "CHANGELOG.md", os.devnull) == img
+    assert "<kbd>" in md("<kbd>x</kbd>")[0]
+    print("self-test OK")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "_site"))
     ap.add_argument("--api", help="iyi doc --json output; run iyi when left out")
     ap.add_argument("--shots", help="folder of examples/docs_shots.iyi's BMPs; pages show no screenshots without it")
+    ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
 
     if args.api:
         api = json.load(open(args.api, encoding="utf-8"))
@@ -378,7 +405,7 @@ def main():
         text = open(os.path.join(ROOT, src), encoding="utf-8").read()
         if src in CODE_FROM:
             check_code(src, text)
-        body, tokens = md(text)
+        body, tokens = md(text, tags=src not in PLAIN)
         body = copy_pictures(rewrite_links(body, src, ""), src, args.out)
         index_page(title, out, body)
         write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens), first_paragraph(body)))
