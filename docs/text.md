@@ -4,6 +4,8 @@ kilim's text fields are its own: they behave the same on every platform and
 edit Turkish and other non-ASCII text correctly, in the embedded Kilim Sans.
 Characters it lacks (emoji, CJK) are [up to the backend](#characters-a-typeface-lacks).
 
+This page is the reference. [Text input](text-input.md) shows how to build a form with them.
+
 <!-- shot: text | Labels in three fonts and a text area with selected Turkish text -->
 
 ## Editing keys

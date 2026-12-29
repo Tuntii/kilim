@@ -1,0 +1,19 @@
+# The text input guide's form (docs/text-input.md) in a window.
+#
+#   iyi run examples/server.iyi
+
+module examples/server
+
+import kilim
+import examples/server_app::{ServerForm, SHEET}
+
+def main : Int32
+  form = ServerForm.new(->(what : String) { puts what; nil })
+  win = Kilim.window("New server", 520, 560, form.root)
+  win.stylesheet = Kilim.css(SHEET)
+  form.window = win
+  win.run
+  0
+end
+
+exit main
