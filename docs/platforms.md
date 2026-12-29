@@ -119,6 +119,14 @@ writes a screenshot, and the benchmarks.
 | macOS arm64 | `macos-15` | AppKit |
 | macOS x86-64 | `macos-15-intel` (cross-compiled) | AppKit |
 
+The smoke tests of the three systems type one list of texts into a text field and a text
+area: Turkish letters, some with a dead key and with AltGr, emoji made of several
+characters, and Chinese, Japanese and Korean. Each is walked over with the arrow keys,
+deleted, selected, copied, pasted and undone
+([`examples/smoke_texts.iyi`](../examples/smoke_texts.iyi)). The keys are made by the test.
+All three do the same with them. Which key is a dead one is up to the system's keyboard: `^`
+on a Turkish one is on Windows, and types itself on Linux.
+
 CI has no real screen, so some things are checked by hand before releases:
 typing from a real keyboard (Turkish, AltGr), a real IME, wheel and trackpad
 scrolling, drag-resizing, idle CPU and display scaling. The checklist is in the

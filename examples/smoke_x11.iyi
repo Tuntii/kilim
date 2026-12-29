@@ -22,6 +22,7 @@ import kilim/kilim_mono::{KILIM_MONO}
 import kilim/noto_sans::{NOTO_SANS}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import examples/smoke_texts::{By, wrong_typing}
 import test/monkey::{lost_pixels}
 import kilim/geom::{Rect, Size}
 import kilim/x11_canvas::{X11Canvas, X11Clipboard}
@@ -30,6 +31,8 @@ import kilim/x11_window::{X11Window, xft_density, wm_class}
 import kilim/event::*
 import kilim/widget::{Widget, Context}
 import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
 import kilim/label::{Label}
 import kilim/menu::{Menu, MenuItem}
 import kilim/box::*
@@ -126,6 +129,59 @@ def remap(dpy : Void*, kc : UInt8, syms : Array(UInt64)) : Array(UInt64)
   LibX11.XChangeKeyboardMapping(dpy, kc.to_i32, syms.size, syms.to_unsafe, 1)
   LibX11.XSync(dpy, 0)
   was
+end
+
+lib LibShell
+  fun system(command : UInt8*) : Int32
+end
+
+# The texts every system's smoke test types (examples/smoke_texts), on a Turkish keyboard.
+# A text of an input method comes one character after another here; smoke_ime_x11 has a real one.
+def typed_texts : Nil
+  expect(LibShell.system("xkbcomp -w0 $DISPLAY smoke_keys.xkb && setxkbmap -model pc105 -layout tr".to_unsafe) == 0, "no Turkish keyboard")
+  line = Textbox.new
+  area = TextArea.new
+  w = X11Window.new("smoke texts", 360, 200, Box.new(Axis::Column, [line, area] of Widget))
+  w.step
+  dpy = w.handle
+  tap = ->(kc : UInt8, state : UInt64) do
+    send_key(dpy, w.window, true, kc, state)
+    send_key(dpy, w.window, false, kc, state)
+    LibX11.XSync(dpy, 0)
+    w.step
+    nil
+  end
+  # A key that types nothing here gets each character in turn.
+  spare = keycode(dpy, 0xffc9_u64) # F12
+  was = remap(dpy, spare, [0xffc9_u64, 0xffc9_u64, 0xffc9_u64, 0xffc9_u64])
+  type = ->(by : By, s : String) do
+    case by
+    when By::Key
+      key = {"ı" => 0x2b9_u64, "İ" => 0x69_u64, "ğ" => 0x2bb_u64, "ş" => 0x1ba_u64, "Ş" => 0x1ba_u64}[s]
+      tap.call(keycode(dpy, key), s == "İ" || s == "Ş" ? 1_u64 : 0_u64)
+    when By::DeadKey
+      tap.call(keycode(dpy, 0x1ba_u64), 0x81_u64) # Shift+AltGr+ş, the dead acute
+      tap.call(keycode(dpy, s == "á" ? 0x61_u64 : 0x65_u64), 0_u64)
+    when By::AltGr
+      tap.call(keycode(dpy, s == "@" ? 0x71_u64 : 0x65_u64), 0x80_u64) # Mod5
+    else
+      s.each_char do |c|
+        remap(dpy, spare, Array(UInt64).new(4, 0x0100_0000_u64 + c.ord.to_u64))
+        w.step
+        tap.call(spare, 0_u64)
+      end
+    end
+    nil
+  end
+  press = ->(k : Key) do
+    tap.call(keycode(dpy, k == Key::Left ? 0xff51_u64 : k == Key::Right ? 0xff53_u64 : 0xff08_u64), 0_u64)
+  end
+  wrong = wrong_typing(w, line, area, type, press)
+  remap(dpy, spare, was)
+  w.close
+  LibShell.system("xkbcomp -w0 smoke_keys.xkb $DISPLAY; rm -f smoke_keys.xkb".to_unsafe)
+  expect(wrong.nil?, "#{wrong}")
+  puts "texts: ok"
 end
 
 # The window's map state from the server: 0 unmapped, 2 viewable.
@@ -1149,6 +1205,7 @@ def main : Int32
   end
   expect(wrong.nil?, "#{wrong}")
   puts "text ink, picker, random windows: ok"
+  typed_texts
 
   LibX11.XCloseDisplay(dpy)
   puts "smoke ok"

@@ -1,0 +1,177 @@
+# The smallest and largest sizes of a widget, in code and in a stylesheet.
+
+module test/limits_test
+
+import std/float
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/widget::*
+import kilim/box::*
+import kilim/form::{Form}
+import kilim/label::{Label}
+import kilim/textbox::{Textbox}
+import kilim/css::*
+import kilim/styler::{Styler}
+import kilim/default_sheet::{default_sheet}
+import kilim/testing::*
+
+class Dummy < Widget
+  def initialize(@w : Float32 = 40, @h : Float32 = 20)
+  end
+
+  def preferred(c : Canvas) : Size
+    Size.new(@w, @h)
+  end
+
+  def draw(c : Canvas) : Nil
+  end
+end
+
+def sheet(text : String) : Stylesheet
+  r = Stylesheet.parse(text)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}\n#{text}"
+    exit 1
+  end
+  r
+end
+
+# A child of a box, with its smallest and largest size along it.
+def kid(axis : Axis, s : Sizing, lo : Float32? = nil, hi : Float32? = nil) : Widget
+  d = Dummy.new(40_f32, 40_f32)
+  d.sizing = s
+  if axis.row?
+    d.min_width = lo
+    d.max_width = hi
+  else
+    d.min_height = lo
+    d.max_height = hi
+  end
+  d
+end
+
+# The sizes along a box of 300 by 300 (or room), one after another without a gap.
+def along(axis : Axis, kids : Array(Widget), room : Float32 = 300_f32) : Array(Float32)
+  b = Box.new(axis, kids, 0_f32, 0_f32)
+  b.place(Rect.new(0, 0, room, room), RecordCanvas.new)
+  at = 0_f32
+  kids.map do |k|
+    r = k.bounds
+    expect_eq (axis.row? ? r.x : r.y), at, "each starts where the one before ends"
+    v = axis.row? ? r.w : r.h
+    at += v
+    v
+  end
+end
+
+def main : Int32
+  rc = RecordCanvas.new
+  fill = Sizing.fill
+
+  [Axis::Row, Axis::Column].each do |ax|
+    # fit, and fixed
+    expect_eq along(ax, [kid(ax, Sizing.fit, 60_f32), kid(ax, Sizing.fit, nil, 30_f32), kid(ax, Sizing.fit, 10_f32, 90_f32)] of Widget),
+      [60_f32, 30_f32, 40_f32], "fit in a #{ax}"
+    expect_eq along(ax, [kid(ax, Sizing.fixed(100), nil, 80_f32), kid(ax, Sizing.fixed(10), 20_f32)] of Widget), [80_f32, 20_f32], "fixed in a #{ax}"
+    expect_eq along(ax, [kid(ax, Sizing.fit, 50_f32, 30_f32)] of Widget), [50_f32], "the smallest beats the largest"
+
+    # fill: what one cannot take goes to the others, and what it needs more comes from them.
+    expect_eq along(ax, [kid(ax, fill), kid(ax, fill)] of Widget), [150_f32, 150_f32], "none"
+    expect_eq along(ax, [kid(ax, fill, nil, 60_f32), kid(ax, fill), kid(ax, fill)] of Widget), [60_f32, 120_f32, 120_f32], "largest"
+    expect_eq along(ax, [kid(ax, fill, 200_f32), kid(ax, fill), kid(ax, fill)] of Widget), [200_f32, 50_f32, 50_f32], "smallest"
+    expect_eq along(ax, [kid(ax, fill, 200_f32, 250_f32), kid(ax, fill)] of Widget), [200_f32, 100_f32], "both, too small"
+    expect_eq along(ax, [kid(ax, fill, 20_f32, 50_f32), kid(ax, fill)] of Widget), [50_f32, 250_f32], "both, too large"
+    expect_eq along(ax, [kid(ax, fill, nil, 50_f32), kid(ax, Sizing.fill(2), nil, 120_f32), kid(ax, fill)] of Widget), [50_f32, 120_f32, 130_f32], "one after another"
+    # 100 each: 180 needs 80 more than 60 leaves, so it is settled first; the other two share 120.
+    expect_eq along(ax, [kid(ax, fill, 180_f32), kid(ax, fill, nil, 60_f32), kid(ax, fill)] of Widget), [180_f32, 60_f32, 60_f32], "a smallest and a largest"
+    expect_eq along(ax, [kid(ax, fill, nil, 50_f32), kid(ax, fill, nil, 60_f32)] of Widget), [50_f32, 60_f32], "nobody left to take the rest"
+    # Too much: the smallest sizes hold.
+    expect_eq along(ax, [kid(ax, fill, 200_f32), kid(ax, fill, 180_f32), kid(ax, fill)] of Widget), [200_f32, 180_f32, 0_f32], "do not fit"
+    expect_eq along(ax, [kid(ax, Sizing.fixed(290)), kid(ax, fill, 50_f32)] of Widget), [290_f32, 50_f32], "no room left"
+  end
+
+  # Across the box: stretched to its largest, and as large as its smallest.
+  d = Dummy.new
+  col = Box.new(Axis::Column, [d] of Widget, 0_f32, 0_f32)
+  d.max_width = 120
+  col.place(Rect.new(0, 0, 300, 100), rc)
+  expect d.bounds.x == 0 && d.bounds.w == 120, "stretched up to 120"
+  d.min_width = 400
+  d.max_width = nil
+  col.place(Rect.new(0, 0, 300, 100), rc)
+  expect_eq d.bounds.w, 400_f32, "a smallest size larger than the box holds"
+  expect_eq col.cached_preferred(rc).w, 400_f32, "the box asks for it"
+  col.align = :end
+  col.place(Rect.new(0, 0, 300, 100), rc)
+  expect d.bounds.x == 0 && d.bounds.w == 400, "and starts at the box's edge"
+  d.min_width = 100
+  col.place(Rect.new(0, 0, 300, 100), rc)
+  expect d.bounds.x == 200 && d.bounds.w == 100, "aligned"
+  col.needs_frame = false
+  d.max_height = 10
+  expect col.needs_frame, "a new limit asks for a layout"
+  col.place(Rect.new(0, 0, 300, 100), rc)
+  expect_eq d.bounds.h, 10_f32, "max_height"
+  expect_eq d.max_height, 10_f32, "reads back"
+  expect d.min_height.nil?, "not set"
+
+  # A label that wraps: its height comes from the width it has.
+  l = Label.new("one two three four five six seven eight nine ten", wrap: true)
+  l.max_width = rc.measure(l.text, l.font).w / 2
+  page = Box.new(Axis::Column, [l] of Widget, 0_f32, 0_f32)
+  3.times { page.place(Rect.new(0, 0, 2000, 400), rc) }
+  expect l.bounds.w == l.max_width && l.bounds.h >= rc.line_height(l.font) * 2, "wraps at its largest width: #{l.bounds}"
+  expect !page.layout_dirty?, "and settles"
+
+  # In a form.
+  t = Textbox.new
+  t.max_width = 90
+  f = Form.new(["Name"], [t] of Widget)
+  f.place(Rect.new(0, 0, 400, 100), rc)
+  expect_eq t.bounds.w, 90_f32, "a field in a form"
+
+  # The stylesheet: code wins, value by value.
+  x = Dummy.new
+  x.add_class("x")
+  x.sizing = fill
+  y = Dummy.new
+  y.sizing = fill
+  row = Box.new(Axis::Row, [x, y] of Widget, 0_f32, 0_f32)
+  st = Styler.new(default_sheet)
+  look = ->(text : String) {
+    st.sheet = sheet(text)
+    st.stale_all(row)
+    st.resolve(row)
+    row.place(Rect.new(0, 0, 300, 100), rc)
+    x.bounds
+  }
+  r = look.call(".x { max-width: 80; max-height: 30 }")
+  expect r.w == 80 && r.h == 30 && y.bounds.w == 220, "max-width, max-height: #{r.w} #{r.h}"
+  r = look.call(".x\n  min-width 200\n  min-height 140\n")
+  expect r.w == 200 && r.h == 140 && y.bounds.w == 100, "min-width, min-height: #{r.w} #{r.h}"
+  x.min_width = 250
+  row.place(Rect.new(0, 0, 300, 100), rc)
+  expect x.bounds.w == 250 && x.bounds.h == 140, "code wins over min-width, min-height stays"
+  x.min_width = nil
+  keys = ["", "max-width: 9", "min-height: 9", "max-height: 9"].map do |s|
+    look.call(".x { #{s} }")
+    expect_eq x.style.copy.content_key, x.style.content_key, "copy keeps #{s}"
+    x.style.content_key
+  end
+  expect_eq keys.uniq.size, 4, "each is part of the key"
+
+  # A text field's min-width is the width it asks for, as before: with fill it can be narrower.
+  t = Textbox.new
+  narrow = Box.new(Axis::Row, [t] of Widget, 0_f32, 0_f32)
+  st.sheet = nil
+  st.resolve(narrow)
+  narrow.place(Rect.new(0, 0, 70, 30), rc)
+  expect t.style.min_width > 70 && t.bounds.w == 70, "a text field in a narrow row"
+  t.min_width = 100
+  narrow.place(Rect.new(0, 0, 70, 30), rc)
+  expect_eq t.bounds.w, 100_f32, "min_width in code holds"
+  puts "limits ok"
+  0
+end
+
+exit main

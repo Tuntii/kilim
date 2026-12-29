@@ -32,7 +32,8 @@ Each child of a row or column sizes itself **along that box's direction**:
 | `Kilim.fixed(v)` | `v` logical pixels |
 | `Kilim.fill(weight)` | a share of the space that is left, in proportion to its weight |
 
-Across the other direction, children stretch. Builders take a `sizing:`
+Across the other direction, children stretch, or stand where [`align`](#alignment) puts
+them. Builders take a `sizing:`
 argument, and every widget has `sizing =`. Most widgets default to `fit`;
 `textbox`, `text_area`, `list_view` and `scroll` default to `fill`.
 
@@ -40,7 +41,53 @@ argument, and every widget has `sizing =`. Most widgets default to `fit`;
 
 A `textbox` with `fill` belongs inside a `row`; inside a `column` it would grow
 vertically. A label that should wrap needs its width given: put it in a column,
-or give it `fill` in a row.
+or give it `fill` in a row, and a `max_width` to keep its lines short.
+
+## Smallest and largest sizes
+
+Any widget can have a smallest and a largest size, whatever its sizing. A field that takes
+a share of the row, but at least 200 and at most 480:
+
+```iyi
+search = Kilim.textbox("Search")
+search.min_width = 200
+search.max_width = 480
+bar = Kilim.row([search, Kilim.button("Find")] of Widget, spacing: 8)
+```
+
+There are `min_width`, `max_width`, `min_height` and `max_height`; `nil` takes one away.
+What a `fill` child cannot take goes to the other `fill` children, and what it needs above
+its share comes from them. Where the smallest sizes do not fit together they hold, and what
+is too much is cut off. Across its box a child that stretches does so up to its largest
+size, from the start.
+
+A stylesheet has them too, as [`min-width`, `max-width`, `min-height` and
+`max-height`](styling.md#properties); what is set in code wins.
+
+## Alignment
+
+Across its direction a row or a column stretches its children: a button in a column is as
+wide as the column. With `align:` each child is as large as it asks to be, but never larger
+than the box, and stands at the `:start`, in the `:center` or at the `:end`; `:stretch` is
+the default:
+
+```iyi
+Kilim.row([Kilim.label("Name"), Kilim.textbox, Kilim.button("Save")] of Widget, spacing: 8, align: :center)
+```
+
+<!-- shot: align | Four columns with a button in each: stretched, at the start, in the centre and at the end -->
+
+One child can differ from the others with `align_self`; `nil` puts it back with them:
+
+```iyi
+save = Kilim.button("Save")
+save.align_self = :end
+page = Kilim.column([Kilim.text_area, save] of Widget, padding: 12, spacing: 8)
+```
+
+A label that wraps becomes as wide as its text, and as the column at most. A click beside a
+child is not the child's. A stylesheet has [`align-items` and `align-self`](styling.md#properties)
+for the same; what is set in code wins over them.
 
 ## Forms
 

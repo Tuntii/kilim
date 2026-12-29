@@ -224,7 +224,8 @@ A colour, font, padding or spacing given to a builder directly
 | `font-size` | a number | yes |
 | `font-weight` | `normal`, `bold` or a number (600 and up is bold) | yes |
 | `height` | a number | no |
-| `min-width` | a number | no |
+| `min-width`, `min-height` | a number: the [smallest size](layout.md#smallest-and-largest-sizes). In text fields, `text-area`, `markdown`, `menu` and `split-divider`, `min-width` is the width they ask for, and with `fill` they can be narrower; `min_width` in code is a limit there too | no |
+| `max-width`, `max-height` | a number: the largest size (0: none) | no |
 | `width` | a number (a part's width; see Parts) | no |
 | `border-width` | 1, 2 or 4 numbers, as `padding` (0: no outline) | no |
 | `border` | a width and a colour, in either order: `border 2 #ddd` | no |
@@ -233,6 +234,8 @@ A colour, font, padding or spacing given to a builder directly
 | `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
 | `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
 | `text-align` | `left`, `center` or `right` (a `label` only) | yes |
+| `align-items` | `stretch`, `start`, `center` or `end`: the children of a `row`, a `column` or a `panel` [across it](layout.md#alignment) | no |
+| `align-self` | the same or `auto`: this widget in its row or column, whatever that says for the others | no |
 | `text-decoration` | `none` or `line-through` (a `label`, a checkbox) | no |
 | `opacity` | a number from 0 to 1 (the widget with all it holds) | no |
 | `cursor` | `default`, `pointer`, `text`, `crosshair`, `move`, `not-allowed`, `ew-resize` or `ns-resize` | yes |
@@ -396,19 +399,20 @@ slider::fill
 | `color-field` | as a textbox; its open picker `color-picker`: background, border-color, radius, padding, gap |
 | `list-view` | color, muted-color (`::header` and details), accent-color (the drop line), padding (inside each `::row`) |
 | `table-heading` | background, color, font, padding (left and right), height, border-color (the line under it, and the focus ring) |
+| `table-grip` | min-width (how wide the place is that the pointer catches between two headings), cursor |
 | `table-rows` | padding (inside each cell of a `::row`), border-color (the focus ring while no row is selected) |
 | `markdown` | color, font, muted-color (quotes, bullets and numbers), accent-color (links and ticks), gap (between blocks; a quarter of it between the items of a list), padding, min-width, background, border-color (also the focus ring), radius |
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
 | `form` | padding, gap (between the rows, and between a label and its field); its labels are `label`s inside it |
-| `row`, `column` | padding, gap, and background, border-color, radius if you give them a colour |
-| `panel` | padding, gap, background, border-color, radius |
+| `row`, `column` | padding, gap, align-items, and background, border-color, radius if you give them a colour |
+| `panel` | padding, gap, align-items, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
 | `toast` | padding, gap, background, border-color, radius, color (the mark); its text is a `label` inside it, its buttons `button`s, the × with the class `close` |
 | `scroll` | its `scrollbar` part (see Parts) |
 | `image` | radius, and opacity as every widget |
 
-Every widget that reads border-color also reads border-width (a toggle's focus
+Every widget has min-width, max-width, min-height and max-height. Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
 `textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel`, `dialog` and `toast` draw a shadow; `row` and `column`
 only when they have a background. A context menu has the font of the widget it
@@ -452,6 +456,7 @@ toggle::knob { shadow: 0 1 2 #0003; }
 | `tabs` | `tab` (each title), `indicator` (under the selected one), `divider` (under them all) |
 | `list-view` | `row`, `header` |
 | `table-heading` | `arrow` (beside the title sorted by: `color`, `width`) |
+| `table-grip` | `line` (`width`, `height`, `background`, `radius`; `:hover`, and `:active` while dragged) |
 | `table-rows` | `row` |
 | `scroll`, `text-area`, `dropdown-list`, `menu` | `scrollbar` (the thumb; `:active` while dragged); a list's is its `scroll`'s |
 | `textbox`, `text-area` | `selection`, `caret` (`background`, and `width` for a bar) |

@@ -1097,15 +1097,22 @@ pub enum Prop
   Cursor
   Opacity
   TextDecoration
+  AlignItems
+  AlignSelf
+  MaxWidth
+  MinHeight
+  MaxHeight
 end
 
 # The properties whose values are bare words.
 @[SafeReach("set before the first parallel task starts, then only read")]
-pub WORD_PROPS = ["transition", "text-align", "cursor", "text-decoration"]
+pub WORD_PROPS = ["transition", "text-align", "cursor", "text-decoration", "align-items", "align-self"]
 
-# The words text-align and cursor take, in the order of their values.
+# The words text-align, align-items (align-self: also auto) and cursor take, in the order of their values.
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub TEXT_ALIGNS = ["left", "center", "right"]
+@[SafeReach("set before the first parallel task starts, then only read")]
+pub ALIGNS = ["stretch", "start", "center", "end"]
 @[SafeReach("set before the first parallel task starts, then only read")]
 pub CURSORS = ["default", "pointer", "text", "crosshair", "move", "not-allowed", "ew-resize", "ns-resize"]
 
@@ -1125,12 +1132,13 @@ pub PROPS = {
   "background" => Prop::Background, "background-color" => Prop::Background, "color" => Prop::Color,
   "border-color" => Prop::BorderColor, "radius" => Prop::Radius, "border-radius" => Prop::Radius,
   "padding" => Prop::Padding, "gap" => Prop::Gap, "font-size" => Prop::FontSize, "font-weight" => Prop::FontWeight,
-  "height" => Prop::Height, "min-width" => Prop::MinWidth, "accent-color" => Prop::AccentColor,
+  "height" => Prop::Height, "min-width" => Prop::MinWidth, "max-width" => Prop::MaxWidth,
+  "min-height" => Prop::MinHeight, "max-height" => Prop::MaxHeight, "accent-color" => Prop::AccentColor,
   "muted-color" => Prop::MutedColor, "border-width" => Prop::BorderWidth, "border" => Prop::Border,
   "shadow" => Prop::Shadow, "box-shadow" => Prop::Shadow, "transition" => Prop::Transition,
   "width" => Prop::Width, "letter-spacing" => Prop::LetterSpacing, "line-height" => Prop::LineHeight,
   "text-align" => Prop::TextAlign, "cursor" => Prop::Cursor, "opacity" => Prop::Opacity,
-  "text-decoration" => Prop::TextDecoration,
+  "text-decoration" => Prop::TextDecoration, "align-items" => Prop::AlignItems, "align-self" => Prop::AlignSelf,
 }
 
 # The parts each widget type has (`slider::thumb`); the rest have none.
@@ -1144,7 +1152,7 @@ pub PARTS = {
   "color-picker" => ["plane", "bar", "thumb"],
   "list-view" => ["row", "header"], "dropdown" => ["arrow"], "dropdown-list" => ["scrollbar"],
   "menu" => ["scrollbar"], "menu-item" => ["mark", "shortcut"], "split-divider" => ["line", "grip"],
-  "table-heading" => ["arrow"], "table-rows" => ["row"],
+  "table-heading" => ["arrow"], "table-grip" => ["line"], "table-rows" => ["row"],
   "markdown" => ["h1", "h2", "h3", "code", "link", "quote", "marker", "box", "rule", "selection"],
 }
 
@@ -1162,7 +1170,7 @@ pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "text
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
                    "split", "split-divider", "form", "color-field", "color-picker", "toast",
-                   "table", "table-heading", "table-rows"]
+                   "table", "table-heading", "table-grip", "table-rows"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8
@@ -2374,6 +2382,14 @@ class SheetParser < Scanner
       words = prop == Prop::TextAlign ? TEXT_ALIGNS : CURSORS
       unless values.size == 1 && v.is_a?(IdentExpr) && words.includes?(v.name)
         fail(l, k, prop == Prop::TextAlign ? "text-align takes left, center or right" : "cursor takes #{words[0, words.size - 1].join(", ")} or #{words[words.size - 1]}")
+        return nil
+      end
+      Decl.new(prop, values)
+    when Prop::AlignItems, Prop::AlignSelf
+      v = values[0]
+      auto = prop == Prop::AlignSelf
+      unless values.size == 1 && v.is_a?(IdentExpr) && (ALIGNS.includes?(v.name) || (auto && v.name == "auto"))
+        fail(l, k, "#{name} takes #{auto ? "auto, " : ""}stretch, start, center or end")
         return nil
       end
       Decl.new(prop, values)

@@ -60,7 +60,7 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
   and transitions. See [Styling](styling.md).
 - **Text that works**: selection, word moves, undo and redo, copy and paste,
   Turkish and other non-ASCII text in kilim's own typeface or yours, inline
-  IME. See [Text and fonts](text.md).
+  IME. See [Text input](text-input.md) and [Text and fonts](text.md).
 - **App plumbing**: timers, window shortcuts, the system's file dialogs, a typed
   inbox for results from background threads, hidden windows and tray icons. See
   [Windows, timers and threads](windows.md).
@@ -81,7 +81,8 @@ button.primary { transition: background 140ms; shadow: 0 4 12 #6d28d94d; }
 3. [Layout](layout.md): rows, columns, sizing and scrolling, the one idea
    everything else builds on.
 4. [Widgets](widgets.md): every builder and what it does.
-5. [API reference](api/index.html): every public module, type and method,
+5. [Text input](text-input.md): a form that checks what is typed, and its test.
+6. [API reference](api/index.html): every public module, type and method,
    generated from the source.
 
 kilim is at **v0.x**: the API can still change between minor releases. The

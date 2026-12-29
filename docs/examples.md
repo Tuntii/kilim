@@ -12,6 +12,12 @@ editor, a confirmation before deleting, and a file that is saved as you type.
 
 <!-- shot: notes | The notes app with three notes, the first one open -->
 
+## New server
+
+[`server.iyi`](../examples/server.iyi) and [`server_app.iyi`](../examples/server_app.iyi):
+the form of the [text input guide](text-input.md), with every kind of text field in it.
+[`server_check.iyi`](../examples/server_check.iyi) types into it without a window.
+
 ## To-do list
 
 [`todo.iyi`](../examples/todo.iyi) and [`todo_app.iyi`](../examples/todo_app.iyi):

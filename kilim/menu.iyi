@@ -246,6 +246,11 @@ pub class MenuPopup < Scroll
     type_parts
   end
 
+  # Its min-width is in what it prefers.
+  def asks_min_width? : Bool
+    true
+  end
+
   pub def preferred(c : Canvas) : Size
     p = style.padding
     s = @child.cached_preferred(c)

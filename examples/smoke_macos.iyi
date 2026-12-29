@@ -32,6 +32,7 @@ import kilim/noto_sans::{NOTO_SANS}
 import kilim/geom::{Rect, Size}
 import kilim/image::{Image}
 import examples/smoke_images::{images_off}
+import examples/smoke_texts::{By, wrong_typing}
 import test/monkey::{lost_pixels}
 import kilim/image_view::{ImageView}
 import kilim/theme::*
@@ -157,6 +158,40 @@ def dark_ink(px : Array(UInt32), w : Int32, d : Float32, r : Rect) : Int32
     y += 1_f32 / d
   end
   n
+end
+
+# The texts every system's smoke test types (examples/smoke_texts). A dead key and an input
+# method come to the view as marked text and then as text, the character viewer as text.
+def typed_texts : Nil
+  line = Textbox.new
+  area = TextArea.new
+  w = Window.new("smoke texts", 360, 200, Box.new(Axis::Column, [line, area] of Widget))
+  w.step
+  view = send(w.handle, "contentView")
+  mark = ->(s : String) { msg(Proc(Void*, Void*, Void*, UInt64, UInt64, UInt64, UInt64, Nil)).call(view, sel("setMarkedText:selectedRange:replacementRange:"), nsstring(s), 1_u64, 0_u64, NS_NOT_FOUND, 0_u64) }
+  insert = ->(s : String) { msg(Proc(Void*, Void*, Void*, UInt64, UInt64, Nil)).call(view, sel("insertText:replacementRange:"), nsstring(s), NS_NOT_FOUND, 0_u64) }
+  type = ->(by : By, s : String) do
+    case by
+    when By::Key   then type_text(w, s)
+    when By::AltGr then post_key(w, 0_u16, s, 1_u64 << 19) # Option
+    when By::DeadKey, By::InputMethod
+      mark.call(by.dead_key? ? "´" : "x")
+      insert.call(s)
+    else insert.call(s)
+    end
+    nil
+  end
+  press = ->(k : Key) do
+    case k
+    when Key::Left  then post_key(w, 123_u16, "\u{F702}")
+    when Key::Right then post_key(w, 124_u16, "\u{F703}")
+    else                 post_key(w, 51_u16, "\u{7F}")
+    end
+  end
+  wrong = wrong_typing(w, line, area, type, press)
+  w.close
+  fail(wrong) if wrong
+  puts "texts: ok"
 end
 
 def main : Int32
@@ -812,6 +847,7 @@ def main : Int32
   fail("Quit left a window open") if two.any? { |w| w.visible? }
   two.each { |w| w.close }
   puts "Quit with two windows: ok"
+  typed_texts
   puts "smoke ok"
   0
 end
