@@ -512,6 +512,18 @@ pub class Styler
       if n = v[0].number(@vars)
         s.min_width = Math.max(n, 0_f32)
       end
+    when Prop::MaxWidth
+      if n = v[0].number(@vars)
+        s.max_width = Math.max(n, 0_f32)
+      end
+    when Prop::MinHeight
+      if n = v[0].number(@vars)
+        s.min_height = Math.max(n, 0_f32)
+      end
+    when Prop::MaxHeight
+      if n = v[0].number(@vars)
+        s.max_height = Math.max(n, 0_f32)
+      end
     when Prop::Width
       if n = v[0].number(@vars)
         s.width = n.clamp(0_f32, 10_000_f32)

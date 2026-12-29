@@ -73,6 +73,14 @@ class Reveals
   end
 end
 
+# The smallest and largest sizes a widget is given in code, kept apart: most have none.
+class Limits
+  property min_width : Float32? = nil
+  property max_width : Float32? = nil
+  property min_height : Float32? = nil
+  property max_height : Float32? = nil
+end
+
 # A widget's part styles, kept apart so a widget without parts carries one nil.
 class PartSlot
   property resolved : Hash({String, UInt8}, Style)? = nil
@@ -505,6 +513,7 @@ pub abstract class Widget
   pub def style_resolved(s : Style, epoch : Int32, from : Style) : Nil
     @style_from = from
     @style = s
+    @limited = !@limits.nil? || s.limits?(asks_min_width?)
     @style_stale = false
     @style_names_changed = false
     @style_state_changed = false
@@ -625,6 +634,81 @@ pub abstract class Widget
     end
   end
 
+  # The smallest and largest size a container gives it, whatever its sizing; nil: what the
+  # stylesheet says. Where they contradict each other, or the room, the smallest holds.
+  pub def min_width : Float32?
+    (l = @limits) ? l.min_width : nil
+  end
+
+  pub def min_width=(v : Float32?) : Nil
+    (@limits ||= Limits.new).min_width = v
+    limits_changed
+  end
+
+  pub def max_width : Float32?
+    (l = @limits) ? l.max_width : nil
+  end
+
+  pub def max_width=(v : Float32?) : Nil
+    (@limits ||= Limits.new).max_width = v
+    limits_changed
+  end
+
+  pub def min_height : Float32?
+    (l = @limits) ? l.min_height : nil
+  end
+
+  pub def min_height=(v : Float32?) : Nil
+    (@limits ||= Limits.new).min_height = v
+    limits_changed
+  end
+
+  pub def max_height : Float32?
+    (l = @limits) ? l.max_height : nil
+  end
+
+  pub def max_height=(v : Float32?) : Nil
+    (@limits ||= Limits.new).max_height = v
+    limits_changed
+  end
+
+  def limits_changed : Nil
+    @limited = true
+    forget_preferred
+    if p = @parent
+      p.invalidate
+    end
+  end
+
+  # Has it a smallest or a largest size? Kept, as a layout asks it of every widget.
+  pub def limited? : Bool
+    @limited
+  end
+
+  # Is a stylesheet's min-width the width it asks for, and no limit? So with fill it can
+  # still be narrower.
+  def asks_min_width? : Bool
+    false
+  end
+
+  # s within its smallest and largest size. (NoInline for the program's size.)
+  @[NoInline]
+  pub def limited(s : Size) : Size
+    l = @limits
+    st = style
+    w = s.w
+    h = s.h
+    hi = (l && l.max_width) || st.max_width
+    w = hi if hi > 0 && w > hi
+    lo = (l && l.min_width) || (asks_min_width? ? 0_f32 : st.min_width)
+    w = lo if w < lo
+    hi = (l && l.max_height) || st.max_height
+    h = hi if hi > 0 && h > hi
+    lo = (l && l.min_height) || st.min_height
+    h = lo if h < lo
+    Size.new(w, h)
+  end
+
   # How wide a column that does not stretch it makes it, if it has the room.
   pub def full_width(c : Canvas) : Float32
     cached_preferred(c).w
@@ -639,6 +723,7 @@ pub abstract class Widget
       return s
     end
     s = preferred(c)
+    s = limited(s) if @limited
     @preferred_cache = s
     s
   end
@@ -666,6 +751,10 @@ pub abstract class Widget
     unless @visible
       @bounds = Rect.new(r.x, r.y, 0_f32, 0_f32)
       return
+    end
+    if @limited
+      s = limited(Size.new(r.w, r.h))
+      r = Rect.new(r.x, r.y, s.w, s.h)
     end
     return if !@layout_dirty && r == @bounds
     # Cleared first: a widget that invalidates itself during layout (a wrapping label)
@@ -900,6 +989,8 @@ pub abstract class Widget
   @shown : Style?
   # Part styles: resolved, and shown while a transition runs; nil for a widget without parts.
   @parts : PartSlot?
+  @limits : Limits?
+  @limited : Bool = false
   @style_moved : Bool = false
   @style_stale : Bool = true
   # Some descendant (or overlay owned below) has a stale style.

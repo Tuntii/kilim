@@ -202,6 +202,11 @@ class MarkdownViewBody(T) < MarkdownView
 
   # --- Layout ---
 
+  # Its min-width is in what it prefers.
+  def asks_min_width? : Bool
+    true
+  end
+
   pub def preferred(c : Canvas) : Size
     p = style.padding
     Size.new(style.min_width, @height + p.t + p.b)
