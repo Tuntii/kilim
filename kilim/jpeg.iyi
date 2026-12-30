@@ -297,10 +297,11 @@ class Decoder
   # as a TIFF file: the byte order, 42, and where the directory is, which has 12 bytes for
   # each tag: its number, type, count and value.
   def exif(at : Int32, stop : Int32) : Nil
+    return if at + 8 > stop
     little = named?(at, "II")
-    return unless number(at + 2, 2, little) == 42
+    return unless (little || named?(at, "MM")) && number(at + 2, 2, little) == 42
     dir = number(at + 4, 4, little)
-    return if dir > stop - at
+    return if dir < 8 || dir > stop - at - 2
     e = at + dir.to_i + 2
     number(e - 2, 2, little).to_i.times do
       return if e + 12 > stop
@@ -386,12 +387,13 @@ class Decoder
     while p < stop
       pq = byte(p) >> 4
       tq = byte(p) & 15
-      return false if tq > 3
+      need = 1 + (pq == 0 ? 64 : 128)
+      return false if pq > 1 || tq > 3 || p + need > stop
       t = @quant[tq]
       64.times do |i|
         t[ZIGZAG[i]] = pq == 0 ? byte(p + 1 + i) : word(p + 1 + i * 2)
       end
-      p += 1 + (pq == 0 ? 64 : 128)
+      p += need
     end
     true
   end
