@@ -204,7 +204,6 @@ pub class Image
         while x < w
           x0 = (x.to_i64 * sw // w).to_i
           x1 = Math.max(((x + 1).to_i64 * sw // w).to_i, x0 + 1)
-
           sb = sg = sr = sa = 0_i64
           yy = y0
           while yy < y1
