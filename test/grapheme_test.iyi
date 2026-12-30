@@ -2,6 +2,7 @@
 
 module test/grapheme_test
 
+import std/time::{Time}
 import std/unicode::{Unicode}
 import kilim/geom::{Size}
 import kilim/event::*
@@ -56,6 +57,39 @@ def main : Int32
       expect_eq grapheme_after(cs, ends[k - 1]), ends[k], "after #{ends[k - 1]} in #{s}"
       (ends[k - 1]...ends[k]).each { |i| expect_eq grapheme_floor(cs, i), ends[k - 1], "floor of #{i} in #{s}" }
     end
+  end
+
+  # test_boundaries_in_any_mix
+  signs = chars_of("aж\n\rกำ่한\u1100\u1161\u11a8\u0301\u200d👩🏽🇹🇷क्कि़\u0600्❤️")
+  k = 1
+  400.times do
+    cs = Array(Char).new(12) do
+      # A linear congruential generator, small enough not to overflow.
+      k = (k * 1103 + 12345) % 1048576
+      signs[(k >> 6) % signs.size]
+    end
+    s = String.build { |b| cs.each { |ch| b << ch } }
+    at = 0
+    s.each_grapheme do |g|
+      stop = at + g.size
+      expect_eq grapheme_before(cs, stop), at, "before #{stop} in #{s.inspect}"
+      expect_eq grapheme_after(cs, at), stop, "after #{at} in #{s.inspect}"
+      at = stop
+      nil
+    end
+  end
+
+  # test_a_long_word_of_any_script
+  # Each step looks at the letters next to it, not at all from the start of the word.
+  {"ж", "ก่", "한", "क़", "a\u200d"}.each do |letter|
+    word = letter * 20_000
+    from = Time.monotonic_nanoseconds
+    e = edit(word)
+    e.select_word(0)
+    expect_eq e.selected_text.size, word.size, "all of it is one word"
+    e.word_left
+    expect_eq e.cursor, 0, "to its start"
+    expect Time.monotonic_nanoseconds - from < 5_000_000_000, "in good time"
   end
 
   # test_one_key_is_one_character
