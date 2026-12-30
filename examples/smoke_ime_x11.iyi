@@ -79,6 +79,24 @@ def chinese(w : X11Window, a : Textbox) : Nil
   puts "ime OK: Chinese"
 end
 
+# Dead keys, with the argument dead: ibus composes them itself, so an accent shows before its
+# letter comes.
+def dead_keys(w : X11Window, a : Textbox) : Nil
+  acute = 0xfe51_u64
+  pause(w)
+  tap(w, acute)
+  shows(w, "an accent alone", a, "", "´")
+  tap(w, 0x65_u64)
+  shows(w, "with its letter", a, "é", "")
+  tap(w, acute)
+  shows(w, "one more", a, "é", "´")
+  tap(w, 0xff1b_u64) # Escape
+  shows(w, "Escape drops it", a, "é", "")
+  tap(w, 0x62_u64)
+  shows(w, "a letter without it", a, "éb", "")
+  puts "ime OK: dead keys"
+end
+
 def main : Int32
   b = Textbox.new("", "")
   open = [] of X11Window
@@ -89,6 +107,11 @@ def main : Int32
   w.step
   if Program.args.includes?("libpinyin")
     chinese(w, a)
+    w.close
+    return 0
+  end
+  if Program.args.includes?("dead")
+    dead_keys(w, a)
     w.close
     return 0
   end

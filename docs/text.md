@@ -112,9 +112,9 @@ in the placeholder. `code.indent = nil` gives Tab back.
 
 ## Input methods (IME)
 
-The text being composed is drawn in the field, underlined at the caret, and the candidate
-window opens there (on macOS the emoji picker, Ctrl+Cmd+Space, too). It is not in the
-field's `text` until it is committed. On Windows and Linux a click commits it first; any
+The text being composed is drawn in the field as if it was typed, underlined, with what
+follows moved on, and the candidate window opens below it (on macOS the emoji picker,
+Ctrl+Cmd+Space, too). It is not in the field's `text` until it is committed. On Windows and Linux a click commits it first; any
 other change of the focus drops it.
 
 On Linux this takes an input method that hands over what it composes, and a UTF-8 locale.
