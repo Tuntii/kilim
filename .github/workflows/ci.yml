@@ -467,6 +467,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb x11-xserver-utils libx11-dev libcairo2-dev libfreetype-dev \
             libharfbuzz-dev python3-markdown python3-pygments
+      - name: Site builder check
+        run: python3 scripts/build-docs.py --self-test
       - name: Example app checks
         run: |
           iyi run examples/notes_check.iyi
