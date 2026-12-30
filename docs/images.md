@@ -26,7 +26,8 @@ camera stored on its side or mirrored comes out as it is meant to be seen: the
 decoder follows the orientation in the file's EXIF data. Progressive,
 lossless and arithmetic-coded files answer `nil`. A damaged or cut file
 answers `nil` or a picture, never a crash. A PNG or a JPEG may have any shape
-and up to 89 million pixels; a larger one answers `nil`.
+and up to 64 million pixels (8000 x 8000) for a PNG, 89 million for a JPEG; a larger one
+answers `nil`.
 
 ## Copies for painting
 

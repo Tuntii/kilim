@@ -50,6 +50,14 @@ end
 {% end %}
 
 def main : Nil
+  # 8001 x 8000 grey pixels, just over PIXELS_MAX, and data that could be as many: refused
+  # before std/png takes memory for them. First, as later there is free memory to take.
+  grey = "\0\0\0\x0dIHDR\0\0\x1f\x41\0\0\x1f\x40\x08\0\0\0\0\xcc\x58\x99\x16"
+  zeros = "\0\x01\0\0IDAT\x78\x9c" + "\0" * 65_534 + "\x05\xd9\x6e\x96"
+  was = GC.stats.mapped_bytes
+  expect(Image.from_png("\x89PNG\r\n\x1a\n" + grey + zeros + "\0\0\0\0IEND\xae\x42\x60\x82").nil?, "a PNG over 64 million pixels")
+  expect(GC.stats.mapped_bytes - was < 32_000_000, "and no memory for them")
+
   # Straight RGBA to premultiplied BGRA: opaque kept, half-transparent halved, clear zero.
   rgba = String.build do |io|
     [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 10, 20, 30, 255].each { |b| io.write_byte(b.to_u8) }
@@ -106,6 +114,17 @@ def main : Nil
     end
 
     expect(GC.stats.mapped_bytes - was < 32_000_000, "and no memory for its pixels")
+
+    # Over PIXELS_MAX even when the compressed IDAT size would cover INFLATE_MAX, and invalid IHDR fields.
+    huge_hdr = "\0\0\0\x0dIHDR\0\x01\x86\xa0\0\0\x03\xe8\x01\x00\0\0\0\0\0\0\0"
+    big_idat = "\0\0\x40\x00IDAT" + ("\0" * 16_384) + "\0\0\0\0"
+    expect(Image.from_png(png[0, 8] + huge_hdr + big_idat + png[last, 12]).nil?, "a PNG past PIXELS_MAX")
+    zero_hdr = "\0\0\0\x0dIHDR\0\0\0\0\0\0\0\x0a\x08\x06\0\0\0\0\0\0\0"
+    bad_depth = "\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x00\x06\0\0\0\0\0\0\0"
+    bad_color = "\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\x09\0\0\0\0\0\0\0"
+    [zero_hdr, bad_depth, bad_color].each do |h|
+      expect(Image.from_png(png[0, 8] + h + "\0\0\0\x0aIDAT\x78\x9c\x63\0\0\0\x02\0\x01\0\0\0\0" + png[last, 12]).nil?, "invalid IHDR")
+    end
 
   else
     expect(false, "from_png")
