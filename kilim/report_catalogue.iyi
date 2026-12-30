@@ -33,11 +33,14 @@ pub MISUSE = {
 }
 
 # Words of messages that are not in the tables above: what the fatal paths add, the
-# stylesheet's own vocabulary, and stage-2 properties.
+# stylesheet's own vocabulary, and its properties (test/report_catalogue_test.iyi finds
+# the ones that are not here).
 EXTRA_WORDS = "line col error hresult path id write colours as rrggbb or rgb rgba mix calc var min max " \
               "hover active focus checked root light dark px ms s none transition duration animates " \
               "background color border accent shadow takes x y blur spread colour width and a an the in " \
-              "goes only after darker lighter percentage number numbers value values one two three four is missing not closed bracket"
+              "goes only after darker lighter percentage number numbers value values one two three four is missing not closed bracket " \
+              "background-color radius border-radius gap font-size height min-width max-width min-height max-height " \
+              "muted-color border-width box-shadow letter-spacing"
 
 pub def known_code?(kind : String, code : String) : Bool
   case kind

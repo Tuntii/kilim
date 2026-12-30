@@ -48,8 +48,9 @@ def main : Int32
     m = normalise(r.to_s)
     expect code_for("style_error", m) != "other", "a named code for #{m}" if t.includes?("line-height") || t.includes?("text-align") || t.includes?("cursor")
     expect known_code?("style_error", code_for("style_error", m)), "code of #{m}"
-    expect known_words?(m, PROPS.keys + KNOWN_TYPES + KEYWORDS), "words of #{m}"
+    expect known_words?(m), "words of #{m}"
   end
+  PROPS.each_key { |k| expect known_words?("#{k} takes a colour"), "the property #{k}" }
 
   puts "report_catalogue_test OK"
   0

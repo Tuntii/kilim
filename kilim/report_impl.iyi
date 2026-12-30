@@ -74,8 +74,8 @@ pub class ReportImpl
     # The receiver counts a code kilim's catalogue does not have as unknown
     # (test/report_codes_test.iyi keeps the words of kilim's messages in it too).
     return if check && !known_code?(kind, c)
-    # No template fits it, or non-style message with unknown words: strip before queuing.
-    msg = "" if (c == "other" || kind != "style_error") && !known_words?(msg)
+    # A word kilim does not say may be the developer's: the code goes alone.
+    msg = "" if check && !known_words?(msg)
     return unless d = usable(dir)
     events = read_queue(d)
     hit = false
