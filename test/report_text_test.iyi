@@ -11,8 +11,13 @@ def main : Int32
   # test_quotes
   expect_eq normalise("unknown variable 'acent'"), "unknown variable '…'", "single quotes"
   expect_eq normalise("unknown type \"meter\""), "unknown type '…'", "double quotes"
-  expect_eq normalise("'a' then 'b'"), "'…' then '…'", "two quoted parts"
+  expect_eq normalise("'a' has no part 'b'"), "'…' has no part '…'", "two quoted parts"
+  expect_eq normalise("'a' then 'b'"), "'…'", "what is between two other quotes may be the developer's"
   expect_eq normalise("it's 'x"), "it's 'x", "an unclosed quote is left (no secret inside a pair)"
+  expect_eq normalise("'it's secret'"), "'…'", "an apostrophe inside a quoted part does not end it early"
+  expect_eq normalise("unknown property 'one'in 'two'"), "unknown property '…'", "nor does a mark before a letter"
+  expect_eq normalise("unknown property 'a' width'"), "unknown property '…'", "nor does a mark after one"
+  expect_eq normalise("'x' has no part 'gap' has no indented block"), "'…' has no indented block", "a line that reads like two quoted parts"
   expect_eq normalise("'}' is missing"), "'}' is missing", "quoted punctuation is kilim's syntax, not the developer's"
   expect_eq normalise("unexpected 'q'"), "unexpected '…'", "a quoted letter is the developer's"
 
