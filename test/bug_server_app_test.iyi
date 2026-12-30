@@ -83,6 +83,14 @@ def main : Int32
   expect_eq r.status, 401, "no auth"
   expect_eq r.headers["WWW-Authenticate"]?, "Basic realm=\"kilim reports\"", "asks for basic auth"
   expect_eq app.handle(req("GET", "/", headers: {"Authorization" => "Basic " + Base64.encode("admin:no")}), NOW).status, 401, "wrong password"
+  4.times { expect_eq app.handle(req("GET", "/", headers: {"Authorization" => "Basic " + Base64.encode("admin:no")}), NOW).status, 401, "wrong password before lockout" }
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW).status, 429, "locked out after repeated failures"
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW + 900_001_i64).status, 200, "allowed again after auth window"
+
+  # test_invalid_x_real_ip
+  lim = App.new(Store.new(dir), "admin", "pw", 1)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "not-an-ip"}, from: "127.0.0.1"), NOW).status, 202, "invalid X-Real-IP falls back to peer"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "also:bad:ip!"}, from: "127.0.0.1"), NOW).status, 429, "invalid X-Real-IP shares peer quota"
 
   # test_page_groups
   FileUtils.rm_rf(dir)
