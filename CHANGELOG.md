@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.34.0](https://github.com/Tuntii/kilim/compare/v0.33.0...v0.34.0) (2026-12-30)
+
+### Features
+
+* a row and a column can align their children across their direction ([d0c117a](https://github.com/Tuntii/kilim/commit/d0c117a2f23356af3951390ad38239f64ddf40fa))
+* **search-field:** a text field with a cross that empties it ([706bd4e](https://github.com/Tuntii/kilim/commit/706bd4e7e0b7a7da05982d27294272a49acae3d7))
+* smallest and largest sizes for every widget ([d6f2eb4](https://github.com/Tuntii/kilim/commit/d6f2eb44f1d560ce78323fa1e9dbc812b455318f))
+* **table:** columns the user can resize ([6b36848](https://github.com/Tuntii/kilim/commit/6b36848df04e94800a02046c1e0872d4b7a3cc25))
+* **table:** filter=, for a search above it ([93ec15f](https://github.com/Tuntii/kilim/commit/93ec15f4fd976e9910c5b5342209208e07dc25a4))
+* **table:** on_resize and weights, to keep the columns' widths ([e0b9778](https://github.com/Tuntii/kilim/commit/e0b9778e25b1bd387a690baed01088a4c22a36e8))
+
+### Bug Fixes
+
+* **css:** a sheet of many variables is checked in good time ([e708ebd](https://github.com/Tuntii/kilim/commit/e708ebdd2f98ef3b40a5ddfddab0051d9a16107e))
+* **css:** long selectors count toward what a sheet's nested rules may hold ([fa99dda](https://github.com/Tuntii/kilim/commit/fa99ddaeb3266943d4c355b3f07d1fceeff510dd))
+* **docs:** the changelog page shows commit text as text ([47b243c](https://github.com/Tuntii/kilim/commit/47b243c3e72d37e314796eed9fc960af261efcaf))
+* **docs:** the site's receiver takes files and folders only ([58d74d6](https://github.com/Tuntii/kilim/commit/58d74d6a521399e0bbce6c0eb96b7f136ba1d934))
+* **file-dialog:** a suggested name picks no folder ([1efd992](https://github.com/Tuntii/kilim/commit/1efd992dfa3824ad0df1e1bd433b2ccf51765a6b))
+* **image:** a picture with a very long side can be scaled ([0102c80](https://github.com/Tuntii/kilim/commit/0102c801468fd582833df2964e0d751b831bdd15))
+* **image:** a PNG is read for its pixels alone, and only if it can hold them ([9c2fb17](https://github.com/Tuntii/kilim/commit/9c2fb172d80337fa11e1438b180f9fbbec01091b))
+* **linux:** a limit to how deep values from the bus stand in each other ([bff53de](https://github.com/Tuntii/kilim/commit/bff53deffac8433a1bd5b0771b2628e8b251d49a))
+* **linux:** many messages from the bus at once do not hold up the window ([18f6eec](https://github.com/Tuntii/kilim/commit/18f6eec52f8d6def35c4655e137d1efee97fe4e5))
+* **report:** a message that fits no template goes without its words ([21b8bb5](https://github.com/Tuntii/kilim/commit/21b8bb5c32ca993823ead73c639979fd5546afd1))
+* **search-field:** a held Escape does one thing, and a cross not drawn yet is not pressed ([ec856fa](https://github.com/Tuntii/kilim/commit/ec856faee44573f246bc333ef3f5955994938cbe))
+* **table:** a filter begins at its first row and finds what the row shows ([4f2f3c8](https://github.com/Tuntii/kilim/commit/4f2f3c82c7e39efa5dd4fdcac28f8d3387cadabe))
+* **table:** an edge that is not there has no height, whatever its least width ([e414e34](https://github.com/Tuntii/kilim/commit/e414e34bb92c065ec0bf1b4d09438f5bf73a2c7d))
+* **table:** resizing keeps the focus, hidden columns stay hidden, and a narrow one is not widened ([4b79251](https://github.com/Tuntii/kilim/commit/4b79251c4ea999221311eddaf8f46c0ff9268b3e))
+* **table:** widths changed by a drag the system ended are told, too ([5451b42](https://github.com/Tuntii/kilim/commit/5451b4265814680ca140574c210855ec6063265a))
+* **text:** a long word without spaces is stepped through in good time in any script ([455cec9](https://github.com/Tuntii/kilim/commit/455cec9014a4c9bf43bc802d1f42addf58f921cd))
+* **win32:** pasting stops at the end of the clipboard's memory ([e14e80e](https://github.com/Tuntii/kilim/commit/e14e80eaf20f5ca48402dca2d26a52286dcdae93))
+* **x11:** a line break in a file's name does not make it two files ([281222a](https://github.com/Tuntii/kilim/commit/281222a7e630785814ea5ed9a351b65b9f8f34b0))
+* **x11:** a paste ends after ten seconds, whatever the owner sends ([63a9cbb](https://github.com/Tuntii/kilim/commit/63a9cbb29f4bfa34e0e7f60079d793c1d22e7fdb))
+* **x11:** an odd request for the clipboard neither ends the app nor takes its keys ([6708883](https://github.com/Tuntii/kilim/commit/6708883d40062141352297fd39b5a695c737038e))
+
+### Performance
+
+* a widget without a size limit pays one flag for it ([96b686e](https://github.com/Tuntii/kilim/commit/96b686eb41e634f01c9f24f0164b27c391ca14dc))
+
 ## [0.33.0](https://github.com/Tuntii/kilim/compare/v0.32.0...v0.33.0) (2026-12-29)
 
 ### Features
