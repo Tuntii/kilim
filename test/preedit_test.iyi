@@ -1,5 +1,5 @@
-# Ui#preedit: an input method's uncommitted text is drawn at the caret, underlined,
-# and a focus change drops it.
+# Ui#preedit: an input method's uncommitted text is drawn in the field as if it was typed,
+# underlined, and a focus change drops it.
 
 module test/preedit_test
 
@@ -9,7 +9,9 @@ import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
 import kilim/button::{Button}
+import kilim/theme::{PADDING}
 import kilim/textbox::{Textbox}
+import kilim/text_area::{TextArea}
 import kilim/testing::*
 
 def main : Int32
@@ -27,8 +29,8 @@ def main : Int32
   expect ui.needs_frame?, "a new preedit asks for a frame"
   canvas.calls.clear
   ui.frame
-  expect canvas.calls.includes?("text #{r.x},#{r.y},にほ"), "the preedit is drawn at the caret: #{canvas.calls.last(3)}"
-  expect_eq canvas.calls.last, "line #{r.x},#{r.y + 15},#{r.x + 16},#{r.y + 15}", "and underlined, last"
+  expect canvas.calls.includes?("text #{r.x - 16},#{r.y},abにほ"), "the preedit is drawn at the caret: #{canvas.calls.last(5)}"
+  expect canvas.calls.includes?("line #{r.x},#{r.y + 15},#{r.x + 16},#{r.y + 15}"), "and underlined: #{canvas.calls.last(5)}"
   expect_eq tb.text, "ab", "the preedit is not in the text"
 
   ui.dispatch KeyDown.new(Key::Tab, Mods.new)
@@ -36,7 +38,113 @@ def main : Int32
   canvas.calls.clear
   ui.frame
   expect !canvas.calls.any?(&.includes?("にほ")), "and it is no longer drawn"
+  in_the_middle
+  at_the_edge
+  over_lines
+  field_gone
   0
+end
+
+# What was drawn: the texts and lines of a frame.
+def drawn(ui : Ui, canvas : RecordCanvas) : Array(String)
+  canvas.calls.clear
+  ui.root.needs_frame = true
+  ui.frame
+  canvas.calls.select { |s| s.starts_with?("text ") || s.starts_with?("line ") }
+end
+
+def in_the_middle : Nil
+  heard = 0
+  tb = Textbox.new("", "abcd", ->(_s : String) { heard += 1; nil })
+  canvas = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [tb] of Widget), canvas, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.focus(tb)
+  tb.select(1, 3)
+  ui.frame
+  x = tb.bounds.x + PADDING
+  ui.preedit = "xyz"
+  got = drawn(ui, canvas)
+  expect got.any?(&.ends_with?(",axyzd")), "what follows moves on, what is selected goes: #{got}"
+  expect_eq (ui.caret_rect || tb.bounds).x, x + 8, "the candidates open where it starts"
+  expect_eq tb.selected_text, "bc", "the selection itself stays"
+  expect_eq caret_x(ui, canvas), x + 4 * 8, "the caret is after it"
+  ui.compose("xyz", 1)
+  expect_eq caret_x(ui, canvas), x + 2 * 8, "or where the input method has it"
+  ui.preedit = ""
+  expect drawn(ui, canvas).any?(&.ends_with?(",abcd")), "given up, the text is as it was"
+  expect_eq heard, 0, "no edit"
+  ui.preedit = "xyz"
+  ui.preedit = ""
+  ui.dispatch TextInput.new("xyz")
+  expect_eq tb.text, "axyzd", "committed once"
+  ui.dispatch KeyDown.new(Key::Z, Mods.new(primary: true))
+  expect_eq tb.text, "abcd", "one step to undo"
+end
+
+# x of the caret of a frame: its last upright line.
+def caret_x(ui : Ui, canvas : RecordCanvas) : Float32
+  x = -1_f32
+  drawn(ui, canvas).each do |s|
+    next unless s.starts_with?("line ")
+    p = s.split(' ')[1].split(',')
+    x = p[0].to_f.to_f32 if p[0] == p[2]
+  end
+  x
+end
+
+# At the right edge the text scrolls: no part of it is outside the field.
+def at_the_edge : Nil
+  tb = Textbox.new("", "a" * 60)
+  canvas = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [tb] of Widget), canvas, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.focus(tb)
+  ui.frame
+  was = tb.scroll_x
+  ui.preedit = "xyz"
+  ui.frame
+  r = ui.caret_rect || Rect.new(0_f32, 0_f32, 0_f32, 0_f32)
+  expect_eq r.x, tb.bounds.x + tb.bounds.w - PADDING - 3 * 8, "it ends at the edge"
+  expect_eq tb.scroll_x, was, "the field itself has not scrolled"
+end
+
+# A text area wraps it, and has its lines back afterwards.
+def over_lines : Nil
+  area = TextArea.new("", "aaaa bbbb\ncc")
+  canvas = RecordCanvas.new
+  ui = Ui.new(Box.new(Axis::Column, [area] of Widget), canvas, MemoryClipboard.new)
+  ui.resize(10 * 8 + 2 * PADDING, 300_f32)
+  ui.focus(area)
+  area.caret = 9
+  ui.frame
+  lines = area.lines.size
+  y = (ui.caret_rect || area.bounds).y
+  ui.preedit = "xyz"
+  got = drawn(ui, canvas)
+  expect got.any?(&.ends_with?(",bbbbxyz")), "the word goes to a line of its own: #{got}"
+  expect got.any?(&.ends_with?(",cc")), "what follows is still there: #{got}"
+  expect_eq (ui.caret_rect || area.bounds).y, y + 16, "the candidates open below that line"
+  expect_eq area.lines.size, lines, "the lines are the text's own"
+  expect_eq area.text, "aaaa bbbb\ncc", "and so is the text"
+end
+
+# The field goes while something is composed in it: it does not come back with it.
+def field_gone : Nil
+  tb = Textbox.new("", "ab")
+  box = Box.new(Axis::Column, [tb] of Widget)
+  canvas = RecordCanvas.new
+  ui = Ui.new(box, canvas, MemoryClipboard.new)
+  ui.resize(300_f32, 200_f32)
+  ui.focus(tb)
+  ui.preedit = "xyz"
+  ui.frame
+  tb.visible = false
+  ui.frame
+  expect_eq ui.preedit, "", "dropped with its field"
+  tb.visible = true
+  ui.focus(tb)
+  expect !drawn(ui, canvas).any?(&.includes?("xyz")), "and gone for good"
 end
 
 exit main

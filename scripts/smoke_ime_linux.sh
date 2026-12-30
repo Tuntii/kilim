@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs examples/smoke_ime_x11.iyi against ibus, with its Korean and a Chinese engine:
+# Runs examples/smoke_ime_x11.iyi against ibus, with its Korean and a Chinese engine, and dead keys:
 #   iyi build examples/smoke_ime_x11.iyi -o smoke_ime
 #   xvfb-run -a dbus-run-session -- sh scripts/smoke_ime_linux.sh ./smoke_ime
 # Settings go to a folder of its own: on a desktop yours stay as they are.
@@ -31,4 +31,7 @@ use hangul
 "$1" || fail "failed with $?"
 use libpinyin
 "$1" libpinyin || fail "Chinese failed with $?"
+setxkbmap us -variant intl
+use xkb:us:intl:eng
+"$1" dead || fail "dead keys failed with $?"
 kill "$pid" 2>/dev/null || true

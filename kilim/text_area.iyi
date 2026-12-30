@@ -218,8 +218,16 @@ pub class TextArea < Widget
     !@read_only
   end
 
+  pub def compose(s : String, caret : Int32?) : Bool
+    @composed = s
+    @composed_caret = caret
+    invalidate
+    true
+  end
+
   pub def focus_changed : Nil
     @caret_visible = true
+    @composed = "" unless focused
   end
 
   pub def blink : Nil
@@ -397,7 +405,19 @@ pub class TextArea < Widget
     place(@edit.index_near(c, l.start, l.stop, x), k, grow)
   end
 
+  # While an input method composes, where that text starts, on the last line it has: its
+  # candidates open below.
   pub def caret_rect : Rect?
+    r = nil
+    as_composed do
+      m = @edit.composed
+      s = m ? text_rects(m[0], m[1]).last? : nil
+      r = s ? Rect.new(s.x, s.y, 1_f32, s.h) : caret_at
+    end
+    r
+  end
+
+  def caret_at : Rect?
     if c = @canvas
       k = caret_line
       # Spaces hang past the edge of a full line; the caret stays at the edge, visible.
@@ -409,6 +429,34 @@ pub class TextArea < Widget
   end
 
   pub def draw(c : Canvas) : Nil
+    as_composed { draw_field(c) }
+  end
+
+  # Runs the block with what an input method composes in the text, as if it was typed.
+  def as_composed(& : -> Nil) : Nil
+    return yield if @composed.empty? || !focused || @canvas.nil?
+    lines = @lines
+    offset = @offset
+    upstream = @upstream
+    @edit.lend(@composed, @composed_caret)
+    @lines = lines.dup
+    defer give_back(lines, offset, upstream)
+    if ch = @edit.last_change
+      rewrap_part(ch[0], ch[1], ch[2])
+    end
+    @upstream = false
+    reveal_caret
+    yield
+  end
+
+  def give_back(lines : Array(Line), offset : Float32, upstream : Bool) : Nil
+    @edit.give_back
+    @lines = lines
+    @offset = offset
+    @upstream = upstream
+  end
+
+  def draw_field(c : Canvas) : Nil
     st = style
     draw_shadow(c, bounds, st.radius, st)
     st.paint_background(c, bounds, st.radius)
@@ -447,8 +495,11 @@ pub class TextArea < Widget
         k += 1
       end
     end
+    if m = @edit.composed
+      text_rects(m[0], m[1]).each { |r| c.line(r.x, r.y + r.h - 1, r.x + r.w, r.y + r.h - 1, st.color) }
+    end
     if focused && @caret_visible
-      if r = caret_rect
+      if r = caret_at
         draw_caret(c, r)
       end
     end
@@ -735,6 +786,9 @@ pub class TextArea < Widget
 
   @placeholder : String
   @edit : TextEdit
+  # What an input method composes, and its caret there.
+  @composed : String = ""
+  @composed_caret : Int32? = nil
   @canvas : Canvas? = nil
   # TextEdit#version the lines were wrapped for.
   @seen : Int32 = 0

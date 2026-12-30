@@ -166,8 +166,16 @@ pub class Textbox < Widget
     !@read_only
   end
 
+  pub def compose(s : String, caret : Int32?) : Bool
+    @composed = s
+    @composed_caret = caret
+    invalidate
+    true
+  end
+
   pub def focus_changed : Nil
     @caret_visible = true
+    @composed = "" unless focused
   end
 
   pub def blink : Nil
@@ -208,6 +216,25 @@ pub class Textbox < Widget
   end
 
   pub def draw(c : Canvas) : Nil
+    as_composed { draw_field(c) }
+  end
+
+  # Runs the block with what an input method composes in the text, as if it was typed.
+  def as_composed(& : -> Nil) : Nil
+    return yield if @composed.empty? || !focused
+    x = @scroll_x
+    @edit.lend(@composed, @composed_caret)
+    defer give_back(x)
+    adjust_scroll
+    yield
+  end
+
+  def give_back(x : Float32) : Nil
+    @edit.give_back
+    @scroll_x = x
+  end
+
+  def draw_field(c : Canvas) : Nil
     s = style
     draw_shadow(c, bounds, s.radius, s)
     s.paint_background(c, bounds, s.radius)
@@ -226,13 +253,27 @@ pub class Textbox < Widget
     else
       c.text(text_x, ty, @edit.seen(0, @edit.size), s.color, font)
     end
-    if focused && @caret_visible && (r = caret_rect)
+    if m = @edit.composed
+      text_rects(m[0], m[1]).each { |r| c.line(r.x, r.y + r.h - 1, r.x + r.w, r.y + r.h - 1, s.color) }
+    end
+    if focused && @caret_visible && (r = caret_at)
       draw_caret(c, r)
     end
     c.pop_clip
   end
 
+  # While an input method composes, where that text starts: its candidates open there.
   pub def caret_rect : Rect?
+    r = nil
+    as_composed do
+      m = @edit.composed
+      s = m ? text_rects(m[0], m[1]).last? : nil
+      r = s ? Rect.new(s.x, s.y, 1_f32, s.h) : caret_at
+    end
+    r
+  end
+
+  def caret_at : Rect?
     if c = @canvas
       ty = bounds.y + (bounds.h - c.line_height(font)) / 2
       return Rect.new(text_x + @edit.x_of(c, 0, @edit.size, @edit.cursor), ty, 1_f32, c.line_height(font))
@@ -409,6 +450,9 @@ pub class Textbox < Widget
   @on_change : (String -> Nil)?
   @on_submit : (String -> Nil)?
   @edit : TextEdit
+  # What an input method composes, and its caret there.
+  @composed : String = ""
+  @composed_caret : Int32? = nil
   @canvas : Canvas?
   # Where a drag has the pointer.
   @drag_x : Float32?

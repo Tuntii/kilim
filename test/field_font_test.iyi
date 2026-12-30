@@ -73,7 +73,7 @@ def main : Int32
   expect_eq area.lines.size, 4, "a word of six is cut"
   # What an input method composes.
   ui.preedit = "ni"
-  expect drawn(rc, ui, "ni").ends_with?(" #{size}"), "composed text"
+  expect drawn(rc, ui, "ani").ends_with?(" #{size}"), "composed text"
   ui.preedit = ""
   area.text = "aaaa bbbb cc"
   area.font = Font.new

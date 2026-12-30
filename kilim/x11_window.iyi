@@ -184,7 +184,7 @@ def composed(c : Composition, d : LibX11::XIMPreeditDraw*) : Nil
     end
     s = String.new(n) { |b| b.copy_from(p, n) }
   end
-  c.draw(d.value.first, d.value.length, s)
+  c.draw(d.value.first, d.value.length, s, d.value.caret)
 end
 
 pub class X11Window < OpenWindow
@@ -953,7 +953,7 @@ pub class X11Window < OpenWindow
     draw = LibX11::XIMCallback.new
     draw.client_data = @composing_box
     draw.callback = ->(_ic : Void*, data : Void*, call : Void*) { composed(Box(Composition).unbox(data), call.as(LibX11::XIMPreeditDraw*)); nil }
-    # Ui draws no caret inside the composed text, but Xlib wants all four.
+    # Each change of the text tells the caret as well, but Xlib wants all four.
     caret = LibX11::XIMCallback.new
     caret.client_data = @composing_box
     caret.callback = ->(_ic : Void*, _data : Void*, _call : Void*) { nil }
@@ -972,7 +972,7 @@ pub class X11Window < OpenWindow
     if c.changed
       c.changed = false
       @pacer.restart_blink(clock_ms)
-      @ui.preedit = c.text
+      @ui.compose(c.text, c.caret)
     elsif !c.text.empty? && @ui.preedit != c.text
       drop_composition
     end
