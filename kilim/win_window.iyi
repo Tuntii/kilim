@@ -879,7 +879,8 @@ pub class WinWindow < OpenWindow
     bytes = LibImm.ImmGetCompositionStringW(himc, what.to_u32, null, 0_u32)
     return "" if bytes <= 0
     buf = Array(UInt16).new(bytes // 2, 0_u16)
-    LibImm.ImmGetCompositionStringW(himc, what.to_u32, buf.to_unsafe.as(Void*), bytes.to_u32)
+    return "" if buf.empty?
+    LibImm.ImmGetCompositionStringW(himc, what.to_u32, buf.to_unsafe.as(Void*), (buf.size * 2).to_u32)
     from_wide(buf.to_unsafe, buf.size)
   end
 

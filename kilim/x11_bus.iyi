@@ -109,15 +109,18 @@ end
 # the window's loop here. poll says that there is more.
 READ_BYTES = 65536
 
-# Adds what fd has to into, READ_BYTES at most, without waiting; true at its end.
+# Adds what fd has to into, READ_BYTES at most, without waiting; true at its end or on error.
 pub def read_ready(fd : Int32, into : Array(UInt8)) : Bool
   over = false
   buf = uninitialized StaticArray(UInt8, 4096)
   most = into.size + READ_BYTES
   while !over && into.size < most && readable?(fd)
     n = LibX11.read(fd, pointerof(buf).as(UInt8*), 4096_u64)
-    n.to_i.times { |i| into << buf[i] }
-    over = n == 0
+    if n <= 0
+      over = true
+    else
+      n.to_i.times { |i| into << buf[i] }
+    end
   end
   over
 end

@@ -8,10 +8,18 @@ set -eu
 site=${1:-/var/www/kilim}
 tmp=$(mktemp -d /tmp/kilim-docs.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
-tar -xzf - -C "$tmp" --no-same-owner --no-same-permissions
-test -f "$tmp/index.html" || { echo "no index.html, nothing published" >&2; exit 1; }
-odd=$(find "$tmp" ! -type f ! -type d)
-test -z "$odd" || { echo "not a file or a folder, nothing published:" $odd >&2; exit 1; }
-chmod -R u=rwX,go=rX "$tmp"
-rsync -a --delete "$tmp"/ "$site"/
+archive="$tmp/site.tar.gz"
+stage="$tmp/stage"
+mkdir "$stage"
+cat > "$archive"
+bad=$(tar -tvzf "$archive" | awk 'substr($1, 1, 1) != "-" && substr($1, 1, 1) != "d" { print; exit }')
+test -z "$bad" || { echo "not a file or a folder, nothing published: $bad" >&2; exit 1; }
+trav=$(tar -tzf "$archive" | awk '/^\// || /(^|\/)\.\.(\/|$)/ { print; exit }')
+test -z "$trav" || { echo "unsafe path, nothing published: $trav" >&2; exit 1; }
+tar -xzf "$archive" -C "$stage" --no-same-owner --no-same-permissions
+test -f "$stage/index.html" || { echo "no index.html, nothing published" >&2; exit 1; }
+odd=$(find "$stage" ! -type f ! -type d)
+test -z "$odd" || { echo "not a file or a folder, nothing published: $odd" >&2; exit 1; }
+chmod -R u=rwX,go=rX "$stage"
+rsync -a --delete "$stage"/ "$site"/
 echo "published"

@@ -13,6 +13,9 @@ permissions:
 
 env:
   IYI_VERSION: 0.22.0
+  IYI_COMMIT: 259a875b07087d98b35aea38e762c17d39cc53c1
+  IYI_INSTALL_SH_SHA256: af7b38613f9ab2de31a491253f70ff8a75cca00ca1dc173415a838889ac58aeb
+  IYI_INSTALL_PS1_SHA256: dc7b24ba59837b01b61828794e841a66f76cc70c33e1df6d4733534775c9884f
 
 jobs:
   smoke:
@@ -45,9 +48,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $script = Join-Path $env:RUNNER_TEMP 'iyi-install.ps1'
           foreach ($i in 1..5) {
             try {
-              irm -MaximumRetryCount 5 -RetryIntervalSec 5 https://raw.githubusercontent.com/iyilang/iyi/v$env:IYI_VERSION/install.ps1 | iex
+              irm -MaximumRetryCount 5 -RetryIntervalSec 5 "https://raw.githubusercontent.com/iyilang/iyi/$env:IYI_COMMIT/install.ps1" -OutFile $script
+              $got = (Get-FileHash $script -Algorithm SHA256).Hash.ToLower()
+              if ($got -ne $env:IYI_INSTALL_PS1_SHA256) { throw "install.ps1 sha256 mismatch: $got" }
+              & $script
               break
             } catch {
               if ($i -eq 5) { throw }
@@ -61,8 +68,18 @@ jobs:
         # bash here means -o pipefail: a failed fetch of install.sh fails the pipe.
         shell: bash
         run: |
+          script=$(mktemp)
+          trap 'rm -f "$script"' EXIT
           for i in 1 2 3 4 5; do
-            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/$IYI_COMMIT/install.sh" -o "$script" && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          got=$( (sha256sum "$script" 2>/dev/null || shasum -a 256 "$script") | awk '{print $1}' )
+          test "$got" = "$IYI_INSTALL_SH_SHA256" || { echo "install.sh sha256 mismatch: $got" >&2; exit 1; }
+          for i in 1 2 3 4 5; do
+            sh "$script" && break
             [ "$i" = 5 ] && exit 1
             echo "install failed, retrying in 20 s"
             sleep 20
@@ -252,8 +269,18 @@ jobs:
       - name: Install iyi
         shell: bash
         run: |
+          script=$(mktemp)
+          trap 'rm -f "$script"' EXIT
           for i in 1 2 3 4 5; do
-            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/$IYI_COMMIT/install.sh" -o "$script" && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          got=$( (sha256sum "$script" 2>/dev/null || shasum -a 256 "$script") | awk '{print $1}' )
+          test "$got" = "$IYI_INSTALL_SH_SHA256" || { echo "install.sh sha256 mismatch: $got" >&2; exit 1; }
+          for i in 1 2 3 4 5; do
+            sh "$script" && break
             [ "$i" = 5 ] && exit 1
             echo "install failed, retrying in 20 s"
             sleep 20
@@ -299,8 +326,18 @@ jobs:
       - name: Install iyi
         shell: bash
         run: |
+          script=$(mktemp)
+          trap 'rm -f "$script"' EXIT
           for i in 1 2 3 4 5; do
-            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/$IYI_COMMIT/install.sh" -o "$script" && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          got=$( (sha256sum "$script" 2>/dev/null || shasum -a 256 "$script") | awk '{print $1}' )
+          test "$got" = "$IYI_INSTALL_SH_SHA256" || { echo "install.sh sha256 mismatch: $got" >&2; exit 1; }
+          for i in 1 2 3 4 5; do
+            sh "$script" && break
             [ "$i" = 5 ] && exit 1
             echo "install failed, retrying in 20 s"
             sleep 20
@@ -468,8 +505,18 @@ jobs:
       - name: Install iyi
         shell: bash
         run: |
+          script=$(mktemp)
+          trap 'rm -f "$script"' EXIT
           for i in 1 2 3 4 5; do
-            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/v$IYI_VERSION/install.sh" | sh && break
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/iyilang/iyi/$IYI_COMMIT/install.sh" -o "$script" && break
+            [ "$i" = 5 ] && exit 1
+            echo "install failed, retrying in 20 s"
+            sleep 20
+          done
+          got=$( (sha256sum "$script" 2>/dev/null || shasum -a 256 "$script") | awk '{print $1}' )
+          test "$got" = "$IYI_INSTALL_SH_SHA256" || { echo "install.sh sha256 mismatch: $got" >&2; exit 1; }
+          for i in 1 2 3 4 5; do
+            sh "$script" && break
             [ "$i" = 5 ] && exit 1
             echo "install failed, retrying in 20 s"
             sleep 20

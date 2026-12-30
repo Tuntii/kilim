@@ -365,6 +365,9 @@ def main : Nil
     seen = with_exif(S444, exif[0, n * 2])
     expect(!a.nil? && !seen.nil? && (n < 40 ? all_same?(a, seen) : seen.width == 8), "EXIF data cut after #{n} bytes")
   end
+  # Truncated DQT segment or invalid DQT precision must be refused.
+  expect(Image.from_jpeg(bytes("ffd8ffdb000500010203ffd9")).nil?, "truncated DQT")
+  expect(Image.from_jpeg(bytes("ffd8ffdb004320" + "01" * 64 + "ffd9")).nil?, "DQT precision > 1")
   # The first data that has an orientation counts.
   first = bytes("ffd8" + segment(exif.sub("01120003", "01130003")) + segment(exif) + segment(EXIF_BIG.sub("V", "1")) + S444[4, S444.size])
   twice = Image.from_jpeg(first)

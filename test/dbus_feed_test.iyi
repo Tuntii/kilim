@@ -37,6 +37,11 @@ def main : Int32
 
   f.bytes.concat([0_u8] * 16)
   expect f.next_message.nil? && f.bad, "no message at all"
+
+  # Oversized array length inside DbusReader#each_in_array marks bad instead of skipping silently.
+  r = DbusReader.new([0xFF_u8, 0xFF_u8, 0xFF_u8, 0xFF_u8], 0, 4)
+  r.each_in_array(4) { }
+  expect r.bad, "oversized array sets bad"
   puts "dbus_feed ok"
   0
 end
