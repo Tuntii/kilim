@@ -6,7 +6,7 @@ kilim is before 1.0 and changes; only the newest release gets fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.34.x (latest release) | :white_check_mark: |
+| 0.35.x (latest release) | :white_check_mark: |
 | older 0.x | :x: |
 
 `master` is what a fix lands on, and a fix goes out in the next release; there are no
