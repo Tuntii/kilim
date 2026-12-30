@@ -12,16 +12,14 @@ import tools/bug_server/page::*
 HOUR_MS = 3_600_000_i64
 AUTH_WINDOW_MS = 900_000_i64
 AUTH_MAX_FAILS = 5
-FORGET_INTERVAL_MS = 60_000_i64
 
 pub class App
-  # max_tracked: how many senders the limiter remembers; when that many are busy, a new
-  # one is turned away rather than everyone's count reset.
+  # max_tracked: how many senders, and how many failed logins, are remembered. When full,
+  # a new one takes the place of the one quiet the longest. A refused try counts too, so
+  # whoever keeps trying keeps their count; one that falls silent may start afresh early.
   def initialize(@store : Store, @user : String, @pass : String, @per_hour : Int32 = 60, @max_tracked : Int32 = 10_000)
     @seen = {} of String => Array(Int64)
     @auth_fails = {} of String => Array(Int64)
-    @forgot_at = 0_i64
-    @auth_forgot_at = 0_i64
   end
 
   pub def handle(req : Request, now_ms : Int64) : Response
@@ -61,25 +59,18 @@ pub class App
 
   # Room for one more request from ip in the hour before now_ms.
   def allow?(ip : String, now_ms : Int64) : Bool
-    unless @seen.has_key?(ip)
-      if @seen.size >= @max_tracked && now_ms - @forgot_at >= FORGET_INTERVAL_MS
-        forget(now_ms)
-        @forgot_at = now_ms
-      end
-      return false if @seen.size >= @max_tracked
-    end
     stamps = (@seen[ip]? || [] of Int64).select { |t| now_ms - t < HOUR_MS }
-    if stamps.size >= @per_hour
-      @seen[ip] = stamps
-      return false
-    end
-    stamps << now_ms
-    @seen[ip] = stamps
-    true
+    room = stamps.size < @per_hour
+    stamps << now_ms if room
+    remember(@seen, ip, stamps)
+    room
   end
 
-  def forget(now_ms : Int64) : Nil
-    @seen = @seen.reject { |_, ts| ts.all? { |t| now_ms - t >= HOUR_MS } }
+  # A Hash keeps insertion order: put in anew each time, the first is the longest quiet.
+  def remember(table : Hash(String, Array(Int64)), ip : String, stamps : Array(Int64)) : Nil
+    table.delete(ip)
+    table.shift? if table.size >= @max_tracked
+    table[ip] = stamps
   end
 
   def auth_allowed?(ip : String, now_ms : Int64) : Bool
@@ -89,21 +80,14 @@ pub class App
       @auth_fails.delete(ip)
       return true
     end
-    @auth_fails[ip] = fresh
+    remember(@auth_fails, ip, fresh)
     fresh.size < AUTH_MAX_FAILS
   end
 
   def note_auth_fail(ip : String, now_ms : Int64) : Nil
-    unless @auth_fails.has_key?(ip)
-      if @auth_fails.size >= @max_tracked && now_ms - @auth_forgot_at >= FORGET_INTERVAL_MS
-        @auth_fails = @auth_fails.reject { |_, ts| ts.all? { |t| now_ms - t >= AUTH_WINDOW_MS } }
-        @auth_forgot_at = now_ms
-      end
-      return if @auth_fails.size >= @max_tracked
-    end
     ts = (@auth_fails[ip]? || [] of Int64).select { |t| now_ms - t < AUTH_WINDOW_MS }
     ts << now_ms
-    @auth_fails[ip] = ts
+    remember(@auth_fails, ip, ts)
   end
 
   def authorised?(req : Request) : Bool
