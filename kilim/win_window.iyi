@@ -1163,7 +1163,9 @@ pub class WinClipboard < Clipboard
     if mem.address != 0
       p = LibWin.GlobalLock(mem)
       if p.address != 0
-        s = from_wide(p.as(UInt16*))
+        # Not until its NUL alone: Windows ends a text without one itself, but in a text of an
+        # odd number of bytes that NUL is no whole unit.
+        s = from_wide(p.as(UInt16*), (LibWin.GlobalSize(mem) // 2).clamp(0, 0x7FFF_FFFF).to_i32)
         LibWin.GlobalUnlock(mem)
       end
     end
