@@ -9,7 +9,6 @@ import kilim/event::*
 import kilim/text_area::{TextArea}
 import kilim/textbox::{Textbox}
 import kilim/widget::{Widget}
-import kilim/window::{Window}
 
 # How a sign reaches the window: from a key of a Turkish keyboard, from two of them (a
 # dead acute, then the letter), with AltGr held, one character after another, or from an
@@ -34,7 +33,7 @@ TEXTS = [
 
 # What is wrong, or nil. type types one sign, press presses Left, Right or Backspace, each as
 # the system does it.
-pub def wrong_typing(w : Window, line : Textbox, area : TextArea, type : (By, String) -> Nil, press : Key -> Nil) : String?
+pub def wrong_typing(w : W, line : Textbox, area : TextArea, type : (By, String) -> Nil, press : Key -> Nil) : String? forall W
   saved = w.ui.clipboard.get
   wrong = nil
   TEXTS.each do |by, signs|
@@ -47,7 +46,7 @@ pub def wrong_typing(w : Window, line : Textbox, area : TextArea, type : (By, St
   wrong
 end
 
-def edit_off(w : Window, f : T, by : By, signs : Array(String), type : (By, String) -> Nil, press : Key -> Nil) : String? forall T
+def edit_off(w : W, f : T, by : By, signs : Array(String), type : (By, String) -> Nil, press : Key -> Nil) : String? forall W, T
   all = signs.join
   # An input method hands over a word at once, and the arrows go over its letters.
   steps = by.input_method? ? all.chars.map(&.to_s) : signs

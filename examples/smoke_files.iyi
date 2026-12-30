@@ -88,7 +88,7 @@ pub def send_focus(dpy : Void*, win : UInt64, focus_in : Bool, mode : UInt64 = 0
 end
 
 # Steps the window, 5 s at most, until the block is true.
-pub def wait_for(w : X11Window, what : String, & : -> Bool) : Nil
+pub def wait_for(w : W, what : String, & : -> Bool) : Nil forall W
   t0 = Time.monotonic_nanoseconds
   until yield
     expect(Time.monotonic_nanoseconds - t0 < 5_000_000_000_u64, "#{what} took more than 5 s")

@@ -74,6 +74,20 @@ jobs:
       - name: Test
         run: iyi test --timeout 120
 
+      # `iyi get` compiles every module with a `pub` in it, the examples too, to tell what an
+      # upgrade changes, and says nothing when one of them fails on the user's system.
+      # `iyi mod release` compiles the same, but only next to an earlier release: the tag and
+      # the empty commit, in a copy, stand for one.
+      - name: The whole package compiles
+        shell: bash
+        run: |
+          git clone -q --no-tags . ../whole
+          cd ../whole
+          git tag v0.999.0
+          git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m "after it"
+          iyi mod release | tee ../whole.txt
+          grep -q "^compared with v0.999.0" ../whole.txt
+
       - name: Build deps (Linux)
         if: runner.os == 'Linux'
         run: |
