@@ -120,6 +120,11 @@ def window_test : Nil
   expect_eq w.asked[1].name, "notlar.txt", "the suggested name"
   expect_eq w.asked[1].title, "Kaydet", "the title"
   w.file_dialog_done([] of String)
+  {"../.config/a.txt", "/etc/a.txt", "..\\up\\a.txt", "C:\\a.txt"}.each do |s|
+    w.save_file(s, folder: "/home/a") { |p| log.path = p }
+    expect_eq w.asked.pop.name, "a.txt", "a suggested name picks no folder"
+    w.file_dialog_done([] of String)
+  end
   expect_eq log.path, "/a/çığ.txt", "cancelled: the block does not run"
   expect_eq ui.blocked, false, "and input is back"
 

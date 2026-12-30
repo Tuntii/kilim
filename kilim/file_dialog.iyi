@@ -117,10 +117,14 @@ end
 # just the name it returned; /run/media is where some systems mount USB drives.
 pub def with_ext(path : String, ext : String, & : String -> Bool) : String
   return path if ext.empty? || (path.starts_with?("/run/") && !path.starts_with?("/run/media/"))
-  base = path.split('/').last.split('\\').last
+  base = last_part(path)
   return path if base.empty? || base.includes?(".")
   full = "#{path}.#{ext}"
   (yield(path) || yield(full)) ? path : full
+end
+
+def last_part(path : String) : String
+  path.split('/').last.split('\\').last
 end
 
 # The window's dialogs. Each opens at once and returns; the block runs later, on the UI
@@ -148,9 +152,10 @@ pub trait FileDialogs
   end
 
   # Where to write a file; name is the suggested one. A name typed without an extension
-  # gets its type's. If the file is there, the user has agreed to overwrite it.
+  # gets its type's. If the file is there, the user has agreed to overwrite it. Of a name
+  # with folders in it only the last part is suggested: it may be another's (an attachment).
   def save_file(name : String = "", title : String? = nil, types : Hash(String, Array(String)) = {} of String => Array(String), folder : String? = nil, &fn : String -> Nil) : Nil
-    ask_files(FileRequest.new(FileAsk::Save, title || "", file_types(types), folder || "", name), ->(paths : Array(String)) { fn.call(paths[0]); nil })
+    ask_files(FileRequest.new(FileAsk::Save, title || "", file_types(types), folder || "", last_part(name)), ->(paths : Array(String)) { fn.call(paths[0]); nil })
   end
 
   # One folder.
