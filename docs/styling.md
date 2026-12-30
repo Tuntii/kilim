@@ -234,7 +234,7 @@ A colour, font, padding or spacing given to a builder directly
 | `letter-spacing` | a number, -50 to 100 (extra space after each character) | yes |
 | `line-height` | a number, 0 to 500 (the distance between lines; 0 is the font's own) | yes |
 | `text-align` | `left`, `center` or `right` (a `label` only) | yes |
-| `align-items` | `stretch`, `start`, `center` or `end`: the children of a `row`, a `column` or a `panel` [across it](layout.md#alignment) | no |
+| `align-items` | `stretch`, `start`, `center` or `end`: the children of a `row`, a `column` or a `panel` [across it](layout.md#alignment), those of a `grid` in the height of their row | no |
 | `align-self` | the same or `auto`: this widget in its row or column, whatever that says for the others | no |
 | `text-decoration` | `none` or `line-through` (a `label`, a checkbox) | no |
 | `opacity` | a number from 0 to 1 (the widget with all it holds) | no |
@@ -405,7 +405,7 @@ slider::fill
 | `tabs` | color (the `::tab` chosen), muted-color (the others), accent-color (the `::indicator`) |
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
 | `form` | padding, gap (between the rows, and between a label and its field); its labels are `label`s inside it |
-| `row`, `column` | padding, gap, align-items, and background, border-color, radius if you give them a colour |
+| `row`, `column`, `grid` | padding, gap, align-items, and background, border-color, radius if you give them a colour |
 | `stack` | padding, align-items, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, align-items, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
@@ -415,7 +415,7 @@ slider::fill
 
 Every widget has min-width, max-width, min-height and max-height. Every widget that reads border-color also reads border-width (a toggle's focus
 ring stays a hairline). `button`, `dropdown`, `dropdown-list`, `menu`,
-`textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel`, `dialog` and `toast` draw a shadow; `row` and `column`
+`textbox`, `number`, `color-field`, `color-picker`, `text-area`, `panel`, `dialog` and `toast` draw a shadow; `row`, `column` and `grid`
 only when they have a background. A context menu has the font of the widget it
 belongs to, but the window's colours.
 

@@ -22,6 +22,28 @@ return) has `add`, `insert(i, w)`, `remove`, `clear` and `children`. A widget
 is in one container at a time: putting it into another moves it. A form loses the
 row with its field; a scroll, a pane of a split or a page of tabs is left empty.
 
+## Grid
+
+`Kilim.grid` lays its children out row by row in columns that line up. `columns` is how
+many there are, all as wide as each other, or a list with the [sizing](#sizing) of each:
+
+```iyi
+photos = Kilim.grid(thumbnails, columns: 4, padding: 12, spacing: 8)
+people = Kilim.grid([
+  Kilim.label("Ada"), Kilim.textbox("Role"), Kilim.button("Remove"),
+  Kilim.label("Grace"), Kilim.textbox("Role"), Kilim.button("Remove"),
+] of Widget, columns: [Kilim.fit, Kilim.fill, Kilim.fixed(120)], spacing: 8, align: :center)
+```
+
+A `fit` column is as wide as its widest cell, and the `fill` columns share what the others
+leave. No column gets narrower than the largest `min_width` in it; what is too much for the
+window is cut off. A row is as high as its tallest cell.
+
+A child fills the width of its cell, unless its own sizing is `fixed`. In the height of its
+row it stretches, or stands where [`align`](#alignment) puts it. A hidden child takes no
+cell: the ones after it move up. `columns =` changes the columns later, and the children
+change as those of a row do.
+
 ## Sizing
 
 Each child of a row or column sizes itself **along that box's direction**:

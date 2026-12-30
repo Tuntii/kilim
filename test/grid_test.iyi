@@ -1,0 +1,176 @@
+# Grid: children row by row in columns that line up.
+
+module test/grid_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/css::*
+import kilim/grid::{Grid}
+import kilim/label::{Label}
+import kilim/ui::{Ui}
+import kilim/testing::*
+
+class Dummy < Widget
+  getter layouts : Int32 = 0
+  getter measured : Int32 = 0
+
+  def initialize(@w : Float32 = 40, @h : Float32 = 20)
+  end
+
+  def preferred(c : Canvas) : Size
+    @measured += 1
+    Size.new(@w, @h)
+  end
+
+  def layout(r : Rect, c : Canvas) : Nil
+    @layouts += 1
+    super
+  end
+
+  def draw(c : Canvas) : Nil
+  end
+end
+
+def some(n : Int32) : Array(Widget)
+  kids = [] of Widget
+  n.times { kids << Dummy.new }
+  kids
+end
+
+# "x,y w,h" of each, laid out in w x 300.
+def put(g : Grid, w : Float32 = 200_f32) : Array(String)
+  g.place(Rect.new(0, 0, w, 300), RecordCanvas.new)
+  g.children.map { |k| "#{k.bounds.x.to_i},#{k.bounds.y.to_i} #{k.bounds.w.to_i},#{k.bounds.h.to_i}" }
+end
+
+def main : Int32
+  rc = RecordCanvas.new
+
+  # test_a_number_of_columns
+  g = Grid.new(some(5), 2, 10_f32, 4_f32)
+  expect_eq put(g), ["10,10 88,20", "102,10 88,20", "10,34 88,20", "102,34 88,20", "10,58 88,20"], "as wide as each other"
+  expect_eq g.preferred(rc), Size.new(2_f32 * 10 + 2 * 40 + 4, 2_f32 * 10 + 3 * 20 + 2 * 4), "the size it asks for"
+
+  # test_fit_fixed_and_fill
+  a = [Dummy.new(30, 10), Dummy.new, Dummy.new, Dummy.new(50, 10), Dummy.new(10, 35), Dummy.new] of Widget
+  g = Grid.new(a, [Sizing.fit, Sizing.fixed(60_f32), Sizing.fill], 0_f32, 10_f32)
+  expect_eq put(g), ["0,0 50,20", "60,0 60,20", "130,0 70,20", "0,30 50,35", "60,30 60,35", "130,30 70,35"], "the widest cell, the tallest cell"
+  expect_eq g.preferred(rc), Size.new(50_f32 + 60 + 40 + 20, 20_f32 + 35 + 10), "each column at what it asks for"
+  g = Grid.new(some(2), [Sizing.fill, Sizing.fill(3)], 0_f32, 0_f32)
+  expect_eq put(g), ["0,0 50,20", "50,0 150,20"], "by weight"
+
+  # At the size it asks for, no cell of a share is cut.
+  g = Grid.new([Dummy.new(10, 10), Dummy.new(90, 10)] of Widget, 2, 0_f32, 0_f32)
+  expect_eq g.preferred(rc).w, 180_f32, "both as wide as the wider"
+
+  # test_a_hidden_child_takes_no_cell
+  kids = some(4)
+  g = Grid.new(kids, 2, 0_f32, 0_f32)
+  kids[1].visible = false
+  expect_eq put(g), ["0,0 100,20", "100,0 0,0", "100,0 100,20", "0,20 100,20"], "the next ones move up"
+  expect_eq g.preferred(rc).h, 40_f32, "two rows"
+  kids[3].visible = false
+  expect_eq g.preferred(rc).h, 20_f32, "a row less, and its gap"
+
+  # test_smallest_and_largest_sizes
+  kids = some(4)
+  kids[2].min_width = 150
+  kids[1].max_width = 30
+  kids[3].min_height = 50
+  g = Grid.new(kids, 2, 0_f32, 0_f32)
+  expect_eq put(g), ["0,0 150,20", "150,0 30,20", "0,20 150,50", "150,20 50,50"], "the column makes room for the smallest size"
+  g = Grid.new(kids, [Sizing.fixed(100_f32), Sizing.fit], 0_f32, 0_f32)
+  expect_eq put(g)[2..], ["0,20 150,50", "150,20 40,50"], "a fixed column, too"
+  # Two rounds: what one column needs leaves the next too little.
+  kids = some(3)
+  kids[0].min_width = 100
+  kids[1].min_width = 60
+  expect_eq put(Grid.new(kids, 3, 0_f32, 0_f32)), ["0,0 100,20", "100,0 60,20", "160,0 40,20"], "one after the other"
+
+  # test_a_child_with_a_width_of_its_own
+  kids = some(2)
+  kids[0].sizing = Sizing.fixed(60_f32)
+  expect_eq put(Grid.new(kids, 2, 0_f32, 0_f32)), ["0,0 60,20", "100,0 100,20"], "fixed in its cell"
+  expect_eq put(Grid.new(kids, [Sizing.fit, Sizing.fit], 0_f32, 0_f32)), ["0,0 60,20", "60,0 40,20"], "which it makes as wide"
+  expect_eq put(Grid.new(kids, 2, 0_f32, 0_f32), 80_f32), ["0,0 40,20", "40,0 40,20"], "never over the next one"
+  kids[0].sizing = Sizing.fixed(-5_f32)
+  expect_eq put(Grid.new(kids, 2, 0_f32, 0_f32))[0], "0,0 0,20", "and not below 0"
+
+  # test_align
+  kids = [Dummy.new, Dummy.new(40, 50), Dummy.new] of Widget
+  kids[2].align_self = :end
+  g = Grid.new(kids, 3, 0_f32, 0_f32)
+  expect_eq put(g).map { |s| s.split(' ')[0].split(',')[1] }, ["0", "0", "30"], "one child at the end of its row"
+  g.align = :center
+  expect_eq put(g)[0], "0,15 66,20", "all in the middle"
+
+  # test_odd_input
+  [0, -3].each { |n| expect_eq put(Grid.new(some(2), n, 0_f32, 0_f32)), ["0,0 200,20", "0,20 200,20"], "#{n} columns are one" }
+  expect_eq put(Grid.new(some(2), [] of Sizing, 0_f32, 0_f32)), ["0,0 200,20", "0,20 200,20"], "none, too"
+  g = Grid.new([] of Widget, 3, 10_f32, 4_f32)
+  expect_eq put(g), [] of String, "no children"
+  expect_eq g.preferred(rc), Size.new(28, 20), "only its padding and gaps"
+  expect_eq put(Grid.new(some(1), 4, 0_f32, 0_f32)), ["0,0 50,20"], "fewer children than columns"
+  g = Grid.new(some(3), [Sizing.fixed(150_f32), Sizing.fill, Sizing.fixed(150_f32)], 10_f32, 4_f32)
+  expect_eq put(g), ["10,10 150,20", "164,10 0,20", "168,10 150,20"], "narrower than the fixed columns"
+  put(g, 5_f32)
+  put(Grid.new(some(3), [Sizing.fill(0), Sizing.fill(-1), Sizing.fixed(-20_f32)], 0_f32, 0_f32)).each do |s|
+    expect !s.includes?("-"), "no width below 0: #{s}"
+  end
+
+  # test_changes
+  kids = some(4)
+  g = Grid.new(kids, 2, 0_f32, 0_f32)
+  put(g)
+  g.columns = 4
+  expect_eq put(g)[3], "150,0 50,20", "other columns"
+  g.insert(0, kids[3])
+  expect_eq put(g)[0], "0,0 50,20", "a child moved to the front"
+  expect g.children[0] == kids[3], "it is that one"
+  g.remove(kids[0])
+  expect_eq put(g).size, 3, "one less"
+
+  # test_a_clean_child_is_skipped
+  kids = some(1000)
+  g = Grid.new(kids, 3, 0_f32, 0_f32)
+  put(g)
+  kids[500].invalidate
+  put(g)
+  expect_eq kids.sum { |k| k.as(Dummy).layouts }, 1001, "only the changed one is laid out again"
+  expect_eq kids.sum { |k| k.as(Dummy).measured }, 1001, "and measured"
+
+  # test_in_a_window: the pointer, Tab and the stylesheet
+  b = [Button.new("a"), Button.new("b"), Button.new("c")]
+  g = Grid.new(b.map { |k| k.as(Widget) }, 2)
+  ui = Ui.new(Box.new(Axis::Column, [g] of Widget), rc, MemoryClipboard.new)
+  sheet = Stylesheet.parse("grid { padding: 10; gap: 6; background: #112233 }")
+  raise sheet.to_s if sheet.is_a?(StyleError)
+  ui.stylesheet = sheet
+  ui.resize(200_f32, 200_f32)
+  ui.frame
+  expect_eq b[2].bounds, Rect.new(10, 46, 87, 30), "padding and gap from the sheet"
+  expect rc.calls.includes?("rfill 0.0,0.0,200.0,86.0 r0.0"), "and the background"
+  b.each do |k|
+    expect g.hit(k.bounds.x + 1, k.bounds.y + 1) == k, "#{k.text} is under the pointer"
+    ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+    expect ui.focused == k, "Tab goes on to #{k.text}"
+  end
+  expect g.hit(150, 60) == g, "an empty cell is the grid's"
+
+  # A label that wraps makes its row as high as its lines.
+  l = Label.new("a text that wraps in the width it gets", wrap: true)
+  g = Grid.new([l, Dummy.new, Dummy.new] of Widget, 2, 0_f32, 0_f32)
+  ui = Ui.new(Box.new(Axis::Column, [g] of Widget), rc, MemoryClipboard.new)
+  ui.resize(200_f32, 300_f32)
+  ui.frame
+  ui.frame
+  expect l.bounds.h > 40, "several lines (#{l.bounds.h})"
+  expect_eq g.children[2].bounds.y, l.bounds.h, "the next row is under them"
+  0
+end
+
+exit main
