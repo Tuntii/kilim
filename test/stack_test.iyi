@@ -1,0 +1,280 @@
+# Children on top of each other: how large a stack is, where it puts each child, which of
+# them the pointer and the Tab key reach, and what a change under another child repaints.
+
+module test/stack_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+import kilim/css::{Stylesheet, StyleError}
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::*
+import kilim/button::{Button}
+import kilim/label::{Label}
+import kilim/list_view::{ListView, ListRow}
+import kilim/panel::{Panel}
+import kilim/scroll::{Scroll}
+import kilim/stack::{Stack}
+import kilim/style::{Align}
+import kilim/ui::{Ui}
+import kilim/testing::*
+import test/pixel_canvas::*
+
+class Dummy < Widget
+  property color : Color = Color.hex("#336699")
+
+  def initialize(@w : Float32 = 40, @h : Float32 = 20)
+  end
+
+  def preferred(c : Canvas) : Size
+    Size.new(@w, @h)
+  end
+
+  def draw(c : Canvas) : Nil
+    c.fill_rect(bounds, @color)
+  end
+end
+
+AREA = Rect.new(0, 0, 200, 100)
+
+def sheet(text : String) : Stylesheet
+  r = Stylesheet.parse(text)
+  if r.is_a?(StyleError)
+    puts "FAIL: #{r}\n#{text}"
+    exit 1
+  end
+  r
+end
+
+def put(s : Stack) : Nil
+  s.place(AREA, RecordCanvas.new)
+end
+
+def ui_of(w : Widget, width : Float32 = 200_f32, height : Float32 = 100_f32) : Ui
+  ui = Ui.new(w, RecordCanvas.new, MemoryClipboard.new)
+  ui.resize(width, height)
+  ui.frame
+  ui
+end
+
+def click(ui : Ui, x : Float32, y : Float32) : Nil
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+end
+
+def sizes : Nil
+  rc = RecordCanvas.new
+  expect_eq Stack.new.cached_preferred(rc), Size.new(0, 0), "nothing in it"
+  wide = Dummy.new(80, 10)
+  high = Dummy.new(30, 50)
+  s = Stack.new([wide, high] of Widget)
+  expect_eq s.cached_preferred(rc), Size.new(80, 50), "as wide as the widest, as high as the highest"
+  expect_eq Stack.new([wide, high] of Widget, padding: 5).cached_preferred(rc), Size.new(90, 60), "with its padding"
+  s = Stack.new([wide, high] of Widget)
+  high.visible = false
+  expect_eq s.cached_preferred(rc), Size.new(80, 10), "a hidden child takes no part"
+end
+
+def places : Nil
+  a = Dummy.new
+  put(Stack.new([a] of Widget, padding: 10))
+  expect_eq a.bounds, Rect.new(10, 10, 180, 80), "one child fills it, within the padding"
+  put(Stack.new)
+
+  put(Stack.new([a] of Widget, x: :end, y: :start, padding: 10))
+  expect_eq a.bounds, Rect.new(150, 10, 40, 20), "top right"
+  put(Stack.new([a] of Widget, x: :center, y: :end))
+  expect_eq a.bounds, Rect.new(80, 80, 40, 20), "at the bottom, in the middle"
+  put(Stack.new([a] of Widget, x: :start))
+  expect_eq a.bounds, Rect.new(0, 0, 40, 100), "up and down it still fills"
+
+  # One child differs from the others.
+  under = Dummy.new
+  badge = Dummy.new(10, 10)
+  s = Stack.new([under] of Widget)
+  s.add(badge, x: :end, y: :end)
+  put(s)
+  expect_eq under.bounds, AREA, "the others as the stack says"
+  expect_eq badge.bounds, Rect.new(190, 90, 10, 10), "the badge in its corner"
+  badge = Dummy.new(10, 10)
+  s = Stack.new([] of Widget, x: :center, y: :center)
+  s.add(under, x: :stretch, y: :stretch)
+  s.add(badge)
+  put(s)
+  expect_eq under.bounds, AREA, "one fills it where the others do not"
+  expect_eq badge.bounds, Rect.new(95, 45, 10, 10), "and the others are centred"
+
+  # Its place in the order can change, its corner stays.
+  s = Stack.new([under] of Widget)
+  s.add(badge, x: :end, y: :start)
+  s.insert(0, badge)
+  put(s)
+  expect_eq badge.bounds, Rect.new(190, 0, 10, 10), "moved below the other one"
+  # Not when it has been elsewhere in between.
+  s.remove(badge)
+  put(s)
+  badge.align_self = nil
+  s.add(badge)
+  put(s)
+  expect_eq badge.bounds, AREA, "taken out and put back"
+
+  # Its own smallest and largest sizes hold.
+  small = Dummy.new
+  small.max_width = 60
+  small.max_height = 30
+  put(Stack.new([small] of Widget))
+  expect_eq small.bounds, Rect.new(0, 0, 60, 30), "no larger than it may be, from the start"
+
+  # Larger than its room: cut to it, as in a row or a column.
+  huge = Dummy.new(900, 700)
+  put(Stack.new([huge] of Widget, x: :end, y: :center))
+  expect_eq huge.bounds, AREA, "larger than the window"
+  put(Stack.new([huge] of Widget, x: :end, y: :end, padding: 300))
+  expect_eq huge.bounds, Rect.new(300, 300, 0, 0), "a padding larger than the window"
+end
+
+def from_a_sheet : Nil
+  a = Dummy.new
+  b = Dummy.new
+  b.add_class("low")
+  s = Stack.new([a, b] of Widget)
+  rc = RecordCanvas.new
+  ui = Ui.new(s, rc, MemoryClipboard.new)
+  ui.resize(200_f32, 100_f32)
+  ui.stylesheet = sheet("stack { padding: 10; align-items: center; background: #ff0000; } .low { align-self: end; }")
+  ui.frame
+  expect_eq a.bounds, Rect.new(10, 40, 180, 20), "align-items is up and down, as in a row"
+  expect_eq b.bounds, Rect.new(10, 70, 180, 20), "align-self too"
+  expect rc.calls.any? { |c| c.includes?("fill 0.0,0.0,200.0,100.0") }, "its background"
+end
+
+def order : Nil
+  rc = RecordCanvas.new
+  a = Dummy.new(10, 10)
+  b = Dummy.new(20, 20)
+  s = Stack.new([a, b] of Widget, x: :start, y: :start)
+  s.place(AREA, rc)
+  s.paint(rc)
+  expect_eq rc.calls, ["fill 0.0,0.0,10.0,10.0", "fill 0.0,0.0,20.0,20.0"], "the later child is drawn above"
+end
+
+def pointer : Nil
+  clicked = [] of String
+  under = Button.new("under", -> { clicked << "under"; nil })
+  over = Button.new("over", -> { clicked << "over"; nil })
+  s = Stack.new([under] of Widget)
+  s.add(over, x: :end, y: :start)
+  ui = ui_of(s)
+  b = over.bounds
+  expect b.x > 100 && b.y == 0 && b.h < 50, "over is in the corner (#{b.inspect})"
+
+  click(ui, b.x + 1, b.y + 1)
+  expect_eq clicked, ["over"], "the topmost one at the point"
+  expect ui.hovered == over && !under.hovered, "only that one is under the pointer"
+  click(ui, b.x - 1, b.y + 1)
+  expect_eq clicked, ["over", "under"], "beside it, the one below"
+  expect ui.hovered == under && !over.hovered, "the pointer went on to the one below"
+  click(ui, b.x + 1, b.y + b.h)
+  expect_eq clicked, ["over", "under", "under"], "right under its edge"
+
+  over.visible = false
+  click(ui, b.x + 1, b.y + 1)
+  expect_eq clicked.last, "under", "a hidden one is not in the way"
+  over.visible = true
+  # A disabled one is: it stops the press, as anywhere.
+  over.disabled = true
+  clicked.clear
+  click(ui, b.x + 1, b.y + 1)
+  expect_eq clicked, [] of String, "a disabled one lets nothing through"
+  over.disabled = false
+
+  # The other way round.
+  s.add(under)
+  click(ui, b.x + 1, b.y + 1)
+  expect_eq clicked, ["under"], "added again it is on top"
+
+  # In the padding there is no child.
+  ui = ui_of(Stack.new([Button.new("x")] of Widget, padding: 10))
+  expect ui.root.hit(5_f32, 5_f32) == ui.root, "the padding is the stack's"
+  expect ui.root.hit(205_f32, 5_f32).nil?, "beside it there is nothing"
+end
+
+def wheel : Nil
+  list = ListView.new
+  list.rows = (1..40).map { |i| ListRow.new("row #{i}") }
+  scroll = Scroll.new(list)
+  s = Stack.new([scroll] of Widget)
+  sign = Label.new("Loading")
+  s.add(sign, x: :center, y: :center)
+  ui = ui_of(s)
+  top = list.bounds.y
+  ui.dispatch Wheel.new(5_f32, 5_f32, -1_f32)
+  ui.frame
+  expect list.bounds.y < top, "beside the sign the list scrolls"
+  at = list.bounds.y
+  ui.dispatch Wheel.new(sign.bounds.x + 2, sign.bounds.y + 2, -1_f32)
+  ui.frame
+  expect_eq list.bounds.y, at, "over the sign it does not"
+  click(ui, 5_f32, 5_f32)
+  expect !list.selected.nil?, "a click beside the sign picks a row"
+end
+
+def tab : Nil
+  one = Button.new("one")
+  two = Button.new("two")
+  hidden = Button.new("hidden")
+  hidden.visible = false
+  ui = ui_of(Stack.new([one, hidden, two] of Widget))
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect ui.focused == one, "Tab begins with the lowest"
+  ui.dispatch KeyDown.new(Key::Tab, Mods.new)
+  expect ui.focused == two, "and goes up, past the hidden one"
+end
+
+def damage(density : Float32) : Nil
+  under = Label.new("under, a longer text than the sign")
+  tile = Dummy.new(60, 60)
+  sign = Panel.new([Label.new("Loading")] of Widget)
+  glass = Dummy.new(100, 40)
+  glass.color = Color.new(200_u8, 0_u8, 0_u8, 90_u8)
+  s = Stack.new([tile, under] of Widget)
+  s.add(sign, x: :center, y: :center)
+  s.add(glass, x: :end, y: :end)
+  pc = PixelCanvas.new(density)
+  ui = Ui.new(s, pc, MemoryClipboard.new)
+  ui.resize(W.to_f32, H.to_f32)
+  check(ui, pc, "first frame")
+  tile.color = Color.hex("#99cc33")
+  tile.invalidate
+  expect !check(ui, pc, "the lowest one changes under the others").nil?, "that repaints something"
+  under.text = "another text, that also goes under the sign"
+  check(ui, pc, "a text changes under them")
+  sign.background = Color.hex("#222222")
+  check(ui, pc, "one in the middle changes")
+  sign.visible = false
+  check(ui, pc, "it goes away: what was under it is back")
+  sign.visible = true
+  check(ui, pc, "it is back")
+  s.add(tile)
+  check(ui, pc, "the lowest one goes to the top")
+  s.insert(0, tile)
+  check(ui, pc, "and down again")
+  s.remove(glass)
+  check(ui, pc, "the glass is taken out")
+end
+
+def main : Int32
+  sizes
+  places
+  from_a_sheet
+  order
+  pointer
+  wheel
+  tab
+  [1_f32, 1.25_f32, 1.5_f32].each { |d| damage(d) }
+  puts "stack ok"
+  0
+end
+
+exit main

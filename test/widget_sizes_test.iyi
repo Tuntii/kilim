@@ -28,6 +28,7 @@ import kilim/radio_group::{RadioGroup}
 import kilim/scroll::{Scroll}
 import kilim/slider::{Slider}
 import kilim/split_pane::{SplitPane}
+import kilim/stack::{Stack}
 import kilim/table::{Table, Column, Cell}
 import kilim/form::{Form}
 import kilim/tabs::{Tabs}
@@ -123,6 +124,7 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
   when "form"            then {shown(Form.new(["Hello", "Hi"], [NumberField.new(5.0, 0.0, 9.0), Button.new("OK")] of Widget)), 40_f32 + 8 + 80, 30_f32 + 8 + 30}
   when "split"           then {shown(SplitPane.new(Label.new("Hello"), Label.new("Hello"), 100_f32)), 100_f32 + 9 + 80, 16_f32}
   when "split-divider"   then {shown(SplitPane.new(Label.new("Hello"), Label.new("Hello"), 100_f32)).children[1], 9_f32, 0_f32}
+  when "stack"           then {shown(Stack.new(two, padding: 10_f32)), 48_f32 + 2 * 10, 30_f32 + 2 * 10}
   when "image"           then {shown(ImageView.new(nil, Size.new(20_f32, 10_f32))), 20_f32, 10_f32}
   when "dialog"          then {shown(Dialog.new("Delete it?", "It is gone then.", "OK", ->(ok : Bool) { nil })), 128_f32 + 2 * 16, 16_f32 + 12 + 16 + 12 + 30 + 2 * 16}
   when "toast"           then {shown(Toast.new("Task deleted", "Undo", false, "Close", ->(ok : Bool) { nil })), 12_f32 + 96 + 4 + 48 + 4 + 24 + 4, 30_f32 + 2 * 4}

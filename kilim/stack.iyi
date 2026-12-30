@@ -1,0 +1,91 @@
+# Children on top of each other in one place: a badge over an image, a sign over a list.
+
+module kilim/stack
+
+import std/float
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/box::*
+import kilim/style::{Align}
+import kilim/widget::*
+
+# What apps name. The rest is in StackBody, which only comes along where one is made.
+# The first child is the lowest. `align` is where they stand up and down, as in a row.
+pub abstract class Stack < Box
+  # x is where the children stand from left to right, y from top to bottom. Without them
+  # a child is as large as the stack; a stylesheet's `align-items` is a y, too.
+  pub def self.new(children : Array(Widget) = [] of Widget, x : Align? = nil, y : Align? = nil, padding : Float32? = nil) : Stack forall T
+    StackBody(Nil).new(children, x, y, padding)
+  end
+
+  # Puts w on top. x and y are for w alone; nil: where the others stand. y is its `align_self`.
+  pub abstract def add(w : Widget, x : Align?, y : Align?) : Nil
+end
+
+class StackBody(T) < Stack
+  def initialize(children : Array(Widget) = [] of Widget, @x : Align? = nil, y : Align? = nil, padding : Float32? = nil)
+    @own_x = {} of Widget => Align
+    super(Axis::Row, children, padding, align: y)
+  end
+
+  pub def style_type : String
+    "stack"
+  end
+
+  pub def add(w : Widget, x : Align?, y : Align?) : Nil
+    add(w)
+    @own_x[w] = x if x
+    w.align_self = y if y
+  end
+
+  pub def preferred(c : Canvas) : Size
+    w = 0_f32
+    h = 0_f32
+    children.each do |k|
+      s = k.cached_preferred(c)
+      w = Math.max(w, s.w)
+      h = Math.max(h, s.h)
+    end
+    p = pad
+    Size.new(w + p.l + p.r, h + p.t + p.b)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    @bounds = r
+    # Here and not in remove, which a child only moved in the order goes through as well.
+    @own_x.reject_in_place { |w, _| w.parent != self }
+    p = pad
+    room = Size.new(Math.max(r.w - p.l - p.r, 0_f32), Math.max(r.h - p.t - p.b, 0_f32))
+    down = align || style.align_items
+    children.each do |k|
+      x = @own_x[k]? || @x || Align::Stretch
+      y = k.align_self || k.style.align_self || down
+      s = Size.new(x.stretch? ? room.w : Math.min(k.full_width(c), room.w),
+        y.stretch? ? room.h : Math.min(k.cached_preferred(c).h, room.h))
+      s = k.limited(s) if k.limited?
+      k.place(Rect.new(r.x + p.l + before(x, room.w - s.w), r.y + p.t + before(y, room.h - s.h), s.w, s.h), c)
+    end
+  end
+
+  # How much of what is left goes before the child.
+  def before(a : Align, left : Float32) : Float32
+    return 0_f32 if left <= 0 || a.stretch? || a.start?
+    a.center? ? (left / 2).floor : left
+  end
+
+  # The topmost child there: a Box looks for it along its line.
+  pub def hit(x : Float32, y : Float32) : Widget?
+    return nil unless @bounds.contains?(x, y)
+    children.reverse_each do |k|
+      if h = k.hit(x, y)
+        return h
+      end
+    end
+    self
+  end
+
+  @x : Align?
+  # The x of the children that have one of their own.
+  @own_x : Hash(Widget, Align)
+end
