@@ -19,23 +19,19 @@ Use **Report a vulnerability** on this repository's
 advisory only you and the maintainer can see. GitHub private reporting is the only
 channel; there is no security e-mail address.
 
-> If the Security tab has no **Report a vulnerability** button yet, private reporting has
-> not been switched on for this repository. Open an issue titled `security: <what breaks>`
-> instead and it will be answered the same way.
-
 Please include:
 
 - kilim version and the platform (Windows, macOS or Linux, plus the backend),
-- what the attacker controls: a file the app opens, the clipboard, the X11 server, a
-  D-Bus peer, a font, a stylesheet, or only kilim's own API arguments,
+- what the attacker controls: a file the app opens, an image, a stylesheet, the clipboard,
+  the X11 server, a D-Bus peer, or only kilim's own API arguments,
 - the smallest program that shows it, and what happened (panic, wrong pixels, write past
   a buffer, command run),
 - the build: `--release` or a development build (see the note on telemetry below).
 
 You can expect:
 
-- an acknowledgement within three working days,
-- an assessment (accepted, or why not) within ten working days,
+- an acknowledgement and an assessment (accepted, or why not) when I get to it — kilim is
+  looked after in spare time, so this can take a while,
 - a credit line in the advisory and the CHANGELOG unless you ask to stay unnamed.
 
 ## What is in scope
@@ -44,7 +40,8 @@ kilim runs inside the app's process, next to the user's data, and parses bytes i
 write. In scope:
 
 - the decoders (`kilim/jpeg`, `kilim/bmp`, `Image.from_png`), the markdown reader and the
-  stylesheet reader — a crash, a read past a buffer, or a size that costs unbounded memory,
+  stylesheet reader — images and stylesheets are in scope: a crash, a read past a buffer,
+  or a size that costs unbounded memory,
 - the platform glue: Xlib, XInput, fontconfig/FreeType, Cairo, Win32/Direct2D/DirectWrite,
   AppKit/CoreGraphics/CoreText bindings, and the D-Bus portals kilim speaks to,
 - anything that turns data into a command line (`xdg-open`, `zenity`, `kdialog`,
@@ -53,9 +50,9 @@ write. In scope:
 
 Out of scope, as design:
 
-- a malicious font, image or stylesheet is expected to be handled only as far as the
-  underlying library handles it — FreeType, DirectWrite and CoreText parse the typeface,
-  and the docs say to load only typefaces you trust,
+- a malicious font is expected to be handled only as far as the underlying library handles
+  it — FreeType, DirectWrite and CoreText parse the typeface, and the docs say to load only
+  typefaces you trust,
 - X11 without a compositor is not a security boundary: another client of the same user can
   read the window's pixels,
 - a program that passes its own bad arguments to kilim (a widget index out of range).
