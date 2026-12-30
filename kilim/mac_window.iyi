@@ -397,6 +397,7 @@ pub class MacWindow < OpenWindow
     @handle = null
     @number = 0_i64
     @marked = ""
+    @secret = false
     @ctrl_click = false
     @cursor = Cursor::Default
     @title = title
@@ -1037,12 +1038,14 @@ pub class MacWindow < OpenWindow
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
       return if primary || flags & MOD_CONTROL != 0 || !@ui.types?
     end
-    unless @ui.wants_text_input? && !@ui.secret?
-      # A list or a password field: the letters as they are, without an input method.
+    unless @ui.wants_text_input?
+      # A list: the letters as they are, without an input method.
       s = @ui.types? ? typed(from_nsstring(send(e, "characters"))) : ""
       @ui.dispatch TextInput.new(s) unless s.empty?
       return
     end
+    # An event just before it may have moved the focus.
+    sync_ime
     send(@view, "interpretKeyEvents:", send(cls("NSArray"), "arrayWithObject:", e))
   end
 
@@ -1091,11 +1094,19 @@ pub class MacWindow < OpenWindow
     send(send(cls("NSCursor"), CURSOR_NAMES[c.value]), "set")
   end
 
-  # Ui dropped the preedit (focus moved) or the field is secret: the input method drops its composition too.
+  # Ui dropped the preedit (focus moved): the input method drops its composition too. A password
+  # field takes only Latin keyboards, as AppKit's own does: they still compose dead keys.
   def sync_ime : Nil
-    return if @marked.empty? || (@ui.preedit == @marked && !@ui.secret?)
+    secret = @ui.secret?
+    if secret != @secret
+      @secret = secret
+      # RTLD_DEFAULT (-2)
+      latin = LibMac.dlsym(Pointer(Void).new(0xFFFFFFFFFFFFFFFE_u64), "NSAllRomanInputSourcesLocaleIdentifier").as(Void**).value
+      send(send(@view, "inputContext"), "setAllowedInputSourceLocales:", secret ? send(cls("NSArray"), "arrayWithObject:", latin) : null)
+      @ui.preedit = ""
+    end
+    return if @marked.empty? || @ui.preedit == @marked
     @marked = ""
-    @ui.preedit = "" if @ui.secret?
     ctx = send(@view, "inputContext")
     send(ctx, "discardMarkedText") if ctx.address != 0
   end
@@ -1188,6 +1199,8 @@ pub class MacWindow < OpenWindow
   @box : Void*
   # The input method's marked text, as last set (NSTextInputClient).
   @marked : String
+  # The view's input context takes only Latin keyboards, for a password.
+  @secret : Bool
   # The left button went down with Ctrl held.
   @ctrl_click : Bool
   # The cursor last shown.

@@ -9,6 +9,7 @@ import std/time::{Time}
 import kilim/x11::*
 import kilim/testing::{expect}
 import kilim/box::*
+import kilim/password_field::{PasswordField}
 import kilim/textbox::{Textbox}
 import kilim/widget::{Widget}
 import kilim/x11_window::{X11Window}
@@ -44,7 +45,7 @@ def send(win : X11Window, type : UInt64, mask : Int64, detail : UInt64, at : UIn
 end
 
 # Steps the window, 5 s at most, until the field's text and what is composed are these.
-def shows(w : X11Window, what : String, field : Textbox, text : String, composed : String) : Nil
+def shows(w : X11Window, what : String, field : Textbox | PasswordField, text : String, composed : String) : Nil
   t0 = Time.monotonic_nanoseconds
   until field.text == text && w.ui.preedit == composed
     expect(Time.monotonic_nanoseconds - t0 < 5_000_000_000_u64, "#{what}: the text is #{field.text.inspect} with #{w.ui.preedit.inspect} composed, not #{text.inspect} with #{composed.inspect}")
@@ -83,7 +84,8 @@ def main : Int32
   b = Textbox.new("", "")
   open = [] of X11Window
   a = Textbox.new("", "", on_submit: ->(s : String) { open.each { |x| x.ui.focus(b) }; nil })
-  w = X11Window.new("smoke ime", 300, 120, Box.new(Axis::Column, [a, b] of Widget))
+  secret = PasswordField.new
+  w = X11Window.new("smoke ime", 300, 160, Box.new(Axis::Column, [a, b, secret] of Widget))
   open << w
   w.ui.focus(a)
   w.step
@@ -134,8 +136,22 @@ def main : Int32
   r = a.bounds
   click(w, (r.x + r.w / 2).to_i32, (r.y + r.h / 2).to_i32)
   shows(w, "a click commits it there too", b, "한", "")
+
+  # A password is not composed, and gets nothing of what was.
+  pause(w)
+  han.call
+  shows(w, "before the password", a, "한한ㅎ", "한")
+  w.ui.focus(secret)
+  pause(w)
+  han.call
+  shows(w, "a password", secret, "gks", "")
+  w.ui.focus(a)
+  pause(w)
+  shows(w, "the password's keys stay there", a, "한한ㅎ", "")
+  han.call
+  shows(w, "after the password", a, "한한ㅎ", "한")
   w.close
-  puts "ime OK: composed, committed, taken back, clicked away and dropped"
+  puts "ime OK: composed, committed, taken back, clicked away, dropped, and none in a password"
   0
 end
 

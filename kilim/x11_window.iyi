@@ -922,6 +922,10 @@ pub class X11Window < OpenWindow
       # The events the input method needs to see on top of kilim's own (it filters them).
       LibX11.XGetICValues(@xic, "filterEvents".to_unsafe, pointerof(im_events), null) if @xic.address != 0
     end
+    # With no name set, Xlib takes its own only where the locale has a Compose file, as the
+    # UTF-8 ones do.
+    asked = ENV["XMODIFIERS"]? || ""
+    @built_in = @im_missing || asked == "@im=none" || asked == "@im=local" || (asked.empty? && @utf8_locale && !@composes)
     LibX11.XSelectInput(@dpy, @window, im_events | KEY_PRESS_MASK | KEY_RELEASE_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | ENTER_WINDOW_MASK | LEAVE_WINDOW_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK | FOCUS_CHANGE_MASK)
   end
 
@@ -969,6 +973,8 @@ pub class X11Window < OpenWindow
   # the input method.
   def sync_composition : Nil
     c = @composition
+    # A password is not composed, nor does it get what was composed elsewhere.
+    return drop_composition if @ui.secret? && !c.text.empty?
     if c.changed
       c.changed = false
       @pacer.restart_blink(clock_ms)
@@ -1059,6 +1065,13 @@ pub class X11Window < OpenWindow
 
   def close_input_method : Nil
     @composition.clear
+    @owed.clear
+    @asked = 0_i64
+    LibX11.XDestroyIC(@secret_ic) if @secret_ic.address != 0
+    LibX11.XCloseIM(@secret_im) if @secret_im.address != 0
+    @secret = false
+    @secret_ic = Pointer(Void).new(0_u64)
+    @secret_im = Pointer(Void).new(0_u64)
     # Xlib has closed one that has ended, and freed it with its context.
     unless @im_ended
       LibX11.XDestroyIC(@xic) if @xic.address != 0
@@ -1070,14 +1083,58 @@ pub class X11Window < OpenWindow
     @xim = Pointer(Void).new(0_u64)
   end
 
-  # The input method has the focus only while a non-secret text field in this window has it:
-  # keys typed elsewhere (shortcuts, Space on a button, passwords) are not composed.
+  # The input method has the focus only while a text field in this window has it: keys typed
+  # elsewhere (shortcuts, Space on a button) are not composed. A password's keys never go to
+  # an input method's server: Xlib composes its dead keys itself.
   def sync_text_input : Nil
     sync_composition
-    want = @ui.active && @ui.wants_text_input? && !@ui.secret?
+    types = @ui.active && @ui.wants_text_input?
+    secret = types && @ui.secret?
+    # Keys typed faster than it answers: without the focus it would keep those it still has, and
+    # give them back in the next field.
+    return if secret && @text_input && !@built_in && @owed.any? { |k| k[0] == KEY_PRESS } && clock_ms - @asked < ANSWER_MS
+    sync_secret(secret) if secret != @secret
+    want = types && (!secret || @built_in)
     return if want == @text_input || @xic.address == 0
     @text_input = want
     want ? LibX11.XSetICFocus(@xic) : LibX11.XUnsetICFocus(@xic)
+    return unless want && @given_back
+    # Xlib still waits to see what the input method gave back, and would take the next key for
+    # it: the release of no key ends that.
+    @given_back = false
+    ev = uninitialized LibX11::XEvent
+    w = pointerof(ev).as(UInt64*)
+    24.times { |i| w[i] = 0_u64 }
+    w[0] = KEY_RELEASE.to_u64
+    w[1] = pointerof(@event).as(UInt64*)[1]
+    w[3] = @dpy.address
+    w[4] = @window
+    LibX11.XFilterEvent(pointerof(ev), 0_u64)
+  end
+
+  # A password field gets the focus or loses it.
+  def sync_secret(secret : Bool) : Nil
+    @secret = secret
+    open_secret if secret && !@built_in && @secret_im.address == 0
+    ic = @built_in ? @xic : @secret_ic
+    return if ic.address == 0
+    # Half a dead key does not go on in another field.
+    held = LibX11.Xutf8ResetIC(ic)
+    LibX11.XFree(held) if held.address != 0
+    return if @built_in
+    secret ? LibX11.XSetICFocus(ic) : LibX11.XUnsetICFocus(ic)
+  end
+
+  # Xlib's own input method, for passwords. Only once one is typed: it reads the Compose file.
+  def open_secret : Nil
+    null = Pointer(Void).new(0_u64)
+    LibX11.XSetLocaleModifiers("@im=none".to_unsafe)
+    @secret_im = LibX11.XOpenIM(@dpy, null, null.as(UInt8*), null.as(UInt8*))
+    # Of the whole program: as open_input_method left them.
+    LibX11.XSetLocaleModifiers("".to_unsafe)
+    return if @secret_im.address == 0
+    # XIMPreeditNothing (0x08) | XIMStatusNothing (0x400).
+    @secret_ic = LibX11.XCreateIC(@secret_im, "inputStyle".to_unsafe, 0x408_u64, "clientWindow".to_unsafe, @window, null.as(UInt8*), null, null)
   end
 
   # Default is the parent's (the desktop's) pointer. block's XPending flushes the request.
@@ -1114,18 +1171,28 @@ pub class X11Window < OpenWindow
     sync_text_input if t == KEY_PRESS
     # The input method gets first refusal (dead keys, compose); a consumed event is dropped.
     taken = LibX11.XFilterEvent(ev, 0_u64) != 0
+    own = @secret && @secret_ic.address != 0
+    # Text that a password field's own context made comes right after the key it took. Any other
+    # is from the input method, for the field before.
+    late = commit && !@text_input && !@secret_key
+    @given_back = true if late
+    @secret_key = taken && own && (t == KEY_PRESS || t == KEY_RELEASE)
     open_input_method if @im_ended
     sync_composition
     if t == KEY_PRESS || t == KEY_RELEASE
       sent = {t, keycode(w)}
       if taken
-        # From the first key it owes an answer to.
-        @asked = clock_ms if @asked == 0 || @heard
-        @heard = false
-        @sent = sent
-      elsif sent == @sent
+        # From the first key it owes an answer to; Xlib's own owes none.
+        unless own || @built_in
+          @asked = clock_ms if @asked == 0 || @heard
+          @heard = false
+          @owed << sent
+        end
+      elsif i = @owed.index(sent)
         # It came back, so the input method has done with those before it too.
-        @asked = 0_i64
+        (i + 1).times { @owed.shift }
+        @asked = 0_i64 if @owed.empty?
+        @given_back = true unless @text_input
       end
     elsif taken && t == CLIENT_MESSAGE
       @heard = true
@@ -1197,9 +1264,9 @@ pub class X11Window < OpenWindow
       repeat = !commit && @down[kc]
       @down[kc] = true
       ks = 0_u64
-      text = lookup(ev, pointerof(ks))
+      text = lookup(ev, pointerof(ks), own && !late ? @secret_ic : @xic)
       if commit
-        return if clock_ms < @deaf
+        return if late || clock_ms < @deaf
         @composition.committed(text, @draws)
         sync_composition
       end
@@ -1319,17 +1386,17 @@ pub class X11Window < OpenWindow
 
   # Fills @keysym with the keysym and returns any committed UTF-8 text (empty for none or a
   # bare control char). Uses the input method when one is open, else plain XLookupString.
-  def lookup(ev : LibX11::XEvent*, keysym : UInt64*) : String
+  def lookup(ev : LibX11::XEvent*, keysym : UInt64*, ic : Void*) : String
     buf = uninitialized StaticArray(UInt8, 64)
     p = pointerof(buf).as(UInt8*)
-    if @xic.address != 0
+    if ic.address != 0
       status = 0
-      n = LibX11.Xutf8LookupString(@xic, ev, p, 64, keysym, pointerof(status))
+      n = LibX11.Xutf8LookupString(ic, ev, p, 64, keysym, pointerof(status))
       # XBufferOverflow (-1): a commit over 64 bytes; buf is untouched and n is the size
       # needed. Xlib's contract: call again with the same event and a big enough buffer.
       if status == -1 && n > 0
         p = Pointer(UInt8).malloc(n.to_u64)
-        n = LibX11.Xutf8LookupString(@xic, ev, p, n, keysym, pointerof(status))
+        n = LibX11.Xutf8LookupString(ic, ev, p, n, keysym, pointerof(status))
         return "" if status == -1
       end
     else
@@ -1504,10 +1571,20 @@ pub class X11Window < OpenWindow
   @xic : Void* = Pointer(Void).new(0_u64)
   # XMODIFIERS names an input method that is not running.
   @im_missing : Bool = false
+  # @xim is Xlib's own, with no server behind it.
+  @built_in : Bool = false
   # Set by Xlib when the input method has ended.
   @im_ended : Bool = false
   # The input method has the focus.
   @text_input : Bool = false
+  # A password field has the focus, and Xlib's own input method for it where @xim is not that.
+  @secret : Bool = false
+  @secret_im : Void* = Pointer(Void).new(0_u64)
+  @secret_ic : Void* = Pointer(Void).new(0_u64)
+  # The input method gave back a key or a text while it did not have the focus.
+  @given_back : Bool = false
+  # @secret_ic took the last event, a key.
+  @secret_key : Bool = false
   # It tells what it composes, instead of showing it itself.
   @composes : Bool = false
   @composition : Composition
@@ -1521,10 +1598,10 @@ pub class X11Window < OpenWindow
   @spot : {Int16, Int16} = {-1_i16, -1_i16}
   # Runs until it is told.
   @spot_timer : Int32? = nil
-  # When the input method took the key event @sent (type, keycode), which has not come back;
-  # 0: none. It swallows most presses, but no releases.
+  # When the input method took the first of the key events @owed (type, keycode), which have
+  # not come back; 0: none. It swallows most presses, but no releases.
   @asked : Int64 = 0_i64
-  @sent : {Int32, Int32} = {0, 0}
+  @owed = [] of {Int32, Int32}
   # Whether it has said anything since.
   @heard : Bool = false
   # How often it had drawn when it took an Escape or a Backspace.
