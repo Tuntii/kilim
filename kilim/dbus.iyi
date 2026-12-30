@@ -305,18 +305,53 @@ pub class DbusMessage
   end
 end
 
-# How long the message at the start of bytes is: 0 until all of it is there, -1 when it is
-# none kilim can read.
-pub def message_size(bytes : Array(UInt8)) : Int32
-  return 0 if bytes.size < 16
-  return -1 if bytes[0] != LITTLE_ENDIAN || bytes[3] != PROTOCOL
-  r = DbusReader.new(bytes, 4, 16)
+# How long the message at `from` in bytes is: 0 until all of it is there, -1 when it is none
+# kilim can read.
+pub def message_size(bytes : Array(UInt8), from : Int32 = 0) : Int32
+  head = bytes[from, 16]
+  return 0 if head.size < 16
+  return -1 if head[0] != LITTLE_ENDIAN || head[3] != PROTOCOL
+  r = DbusReader.new(head, 4, 16)
   body = r.u32
   r.u32
   fields = r.u32
   return -1 if body > MAX_MESSAGE || fields > MAX_MESSAGE
   size = (16 + fields.to_i32 + 7) // 8 * 8 + body.to_i32
-  bytes.size < size ? 0 : size
+  bytes.size - from < size ? 0 : size
+end
+
+# What the bus has sent, cut into messages.
+pub class DbusFeed
+  # Read and not handled yet.
+  getter bytes : Array(UInt8)
+  # What came next is none kilim can read.
+  getter bad : Bool = false
+  # Where the next message starts.
+  @at : Int32 = 0
+
+  def initialize
+    @bytes = [] of UInt8
+  end
+
+  pub def clear : Nil
+    @bytes.clear
+    @at = 0
+  end
+
+  # The next message, nil when no whole one is left.
+  pub def next_message : DbusMessage?
+    n = message_size(@bytes, @at)
+    @bad = true if n < 0
+    if n <= 0
+      # Only now: a copy of the rest after each message takes seconds when there are many.
+      @bytes = @bytes[@at, @bytes.size] if @at > 0
+      @at = 0
+      return nil
+    end
+    m = DbusMessage.new(@bytes[@at, n])
+    @at += n
+    m
+  end
 end
 
 # The session bus's sockets as DBUS_SESSION_BUS_ADDRESS lists them, to be tried in order:
