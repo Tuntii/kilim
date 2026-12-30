@@ -1,4 +1,4 @@
-# Opens an address in the system's browser. Ui#open_url lets only http and https through;
+# Opens an address in the system's browser. Only http and https addresses are allowed;
 # no shell reads the address on any platform.
 
 @[Unsafe("asks the system through its C and Objective-C calls")]
@@ -6,6 +6,12 @@ module kilim/browser
 
 import std/static_array
 import std/text
+import kilim/markdown::{web_address?}
+
+pub def browse(url : String) : Bool
+  return false unless web_address?(url)
+  open_browser(url)
+end
 
 {% if flag?(:win32) %}
   import kilim/win32::{null, wide}
@@ -15,7 +21,7 @@ import std/text
     fun ShellExecuteW(window : Void*, verb : UInt16*, file : UInt16*, args : UInt16*, dir : UInt16*, show : Int32) : Void*
   end
 
-  pub def browse(url : String) : Bool
+  def open_browser(url : String) : Bool
     verb = wide("open")
     file = wide(url)
     none = null.as(UInt16*)
@@ -25,7 +31,7 @@ import std/text
 {% elsif flag?(:darwin) %}
   import kilim/cocoa::*
 
-  pub def browse(url : String) : Bool
+  def open_browser(url : String) : Bool
     # NSURL took only ASCII before macOS 14.
     plain = String.build do |o|
       url.each_byte { |b| b < 0x80_u8 ? o.write_byte(b) : (o << "%#{b.to_s(16).upcase}") }
@@ -65,7 +71,7 @@ import std/text
     end
   end
 
-  pub def browse(url : String) : Bool
+  def open_browser(url : String) : Bool
     Opener.start(url)
   end
 {% end %}
