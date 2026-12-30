@@ -633,8 +633,14 @@ pub class MacWindow < OpenWindow
 
   # Takes the window off the screen; it keeps running.
   pub def hide : Nil
-    send(@handle, "orderOut:", null)
+    order_out
     @ui.active = false
+  end
+
+  # Not in hide itself: iyi 0.22 loses this file's imports there when the app's window is a
+  # subclass in a module of its own, as only the list of open windows calls it.
+  def order_out : Nil
+    send(@handle, "orderOut:", null)
   end
 
   # Shown by `show` or at start, and not hidden since (minimized still counts as shown).

@@ -160,9 +160,15 @@ lib ::LibX11
   fun setlocale(category : Int32, locale : UInt8*) : UInt8*
   fun nl_langinfo(item : Int32) : UInt8*
   fun pipe2(fds : Int32*, flags : Int32) : Int32
-  fun poll(fds : Pollfd*, nfds : UInt64, timeout : Int32) : Int32
-  fun read(fd : Int32, buf : UInt8*, n : UInt64) : Int64
-  fun write(fd : Int32, buf : UInt8*, n : UInt64) : Int64
+  # X11 is compiled on macOS, too, with the rest of the package, and poll, read and write
+  # must be there as iyi's library has them.
+  {% if flag?(:darwin) %}
+    fun poll(fds : Void*, nfds : UInt32, timeout : Int32) : Int32
+  {% else %}
+    fun poll(fds : Void*, nfds : UInt64, timeout : Int32) : Int32
+  {% end %}
+  fun read(fd : Int32, buf : Void*, n : UInt64) : Int64
+  fun write(fd : Int32, buf : Void*, n : UInt64) : Int64
   fun signal(number : Int32, handler : Int32 -> Void) : Void*
   fun _exit(status : Int32) : NoReturn
   fun close(fd : Int32) : Int32
