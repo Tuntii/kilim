@@ -207,6 +207,10 @@ pub class DbusReader
   # Runs the block until the array is read; it must read one element, aligned to n.
   pub def each_in_array(n : Int32, & : -> Nil) : Nil
     len = length(u32)
+    if len < 0
+      @bad = true
+      return
+    end
     align(n)
     stop = @pos + len
     while !@bad && @pos < stop
