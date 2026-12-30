@@ -426,13 +426,14 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
+      # What runs beside the token that writes to master is what package-lock.json names by hash.
+      # Newer versions: npm update --package-lock-only --ignore-scripts, there, in a pull request.
+      - name: Install semantic-release
+        run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
       - name: semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >-
-          npx --yes -p semantic-release@24 -p conventional-changelog-conventionalcommits@8
-          -p @semantic-release/changelog@6 -p @semantic-release/exec@7 -p @semantic-release/git@10
-          semantic-release
+        run: scripts/release/node_modules/.bin/semantic-release
 
   # The documentation site: screenshots from real windows (Xvfb, Xft.dpi 192 for 2x),
   # the guides and the API reference. Every run uploads it as an artifact; a release
