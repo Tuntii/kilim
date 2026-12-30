@@ -13,17 +13,17 @@ The plan is driven by a real app: [**loser**](https://github.com/Tuntii/loser)
 sync and an MCP server, built with kilim in its own repository. What
 loser needs and kilim lacks comes first.
 
-## Where we are (v0.32, December 2026)
+## Where we are (v0.35, December 2026)
 
 What shipped, release by release, is under [Done](#done); what is left is under
 [Still to do](#still-to-do).
 
-- Widget tree with row/column layout, focus and Tab order, scrolling, live
-  resize. Widgets: label (wrapping, font size and weight), button, checkbox,
+- Widget tree with row/column layout, alignment across it, smallest and largest sizes,
+  focus and Tab order, scrolling, live resize. Widgets: label (wrapping, font size and weight), button, checkbox,
   toggle, radio group, slider, progress bar, tabs, panel, split pane, form,
-  text field, password field, mask field, autocomplete, number field, colour field and
+  text field, search field, password field, mask field, autocomplete, number field, colour field and
   multi-line text area (selection, word moves, undo/redo, finding text), selectable list
-  (hover, drag and drop between lists), table with columns that sort, dropdown, image view,
+  (hover, drag and drop between lists), table with columns that sort and resize and rows that filter, dropdown, image view,
   Markdown view, context menu, confirmation dialog, toast.
   Any of them, or a whole form, can be disabled.
 - Screen readers read the widgets on Windows, and hear messages on macOS and Linux.
@@ -39,7 +39,7 @@ What shipped, release by release, is under [Done](#done); what is left is under
 - Light and dark palettes; PNG and JPEG images on every backend.
 - **Native backends everywhere**: Windows (Win32 + Direct2D + DirectWrite,
   DXGI swap chain, inline IME), macOS (AppKit + CoreGraphics + CoreText, inline IME) and
-  Linux (Xlib + Cairo + FreeType + HarfBuzz).
+  Linux (Xlib + Cairo + FreeType + HarfBuzz, inline IME with ibus).
 - Partial layout and redraw: only changed subtrees are laid out, and only the
   area that looks different is drawn again.
 - CI on all five platforms: Windows x86-64, Linux x86-64 and arm64, macOS
@@ -102,6 +102,9 @@ details.
 
 | Release | Date | What it brought |
 |---|---|---|
+| v0.35.0 | Dec 2026 | What an input method composes is drawn in the text on every system, not over it; a password never goes through an input method; many limits against odd files and messages. |
+| v0.34.0 | Dec 2026 | Rows and columns align their children; smallest and largest sizes for every widget; a search field; a table's columns can be resized and its rows filtered. |
+| v0.33.0 | Dec 2026 | On Linux, characters the typeface lacks and emoji come from the system's fonts, and what an input method composes is drawn in the field. |
 | v0.32.0 | Dec 2026 | What an IME composes is drawn in the field on Windows, as on macOS. |
 | v0.31.0 | Dec 2026 | Autocomplete: a text field that offers matching options. |
 | v0.30.0 | Dec 2026 | A tray icon with a menu on Windows, macOS and Linux, in the window's own loop. |
@@ -145,10 +148,7 @@ a week whose items run out early starts the next one.
 
 ### Week 1, to 10 January: text input and alignment
 
-1. test: text editing on every backend, including Turkish, emoji and CJK.
-2. docs: a text-input guide.
-3. feat: cross-axis alignment (start, centre, end, stretch).
-4. feat: minimum and maximum sizes.
+All of it shipped in December, up to v0.34.0. Week 2 starts early.
 
 ### Week 2, 11 to 17 January: layout and small widgets
 
@@ -164,9 +164,8 @@ a week whose items run out early starts the next one.
 1. feat: a virtual list benchmarked at 100,000 rows (rows out of view are
    already skipped when drawing).
 2. feat: multiple selection in lists (keyboard included).
-3. feat: resizable columns in the table.
-4. feat: horizontal and two-axis scrolling.
-5. feat: tree view.
+3. feat: horizontal and two-axis scrolling.
+4. feat: tree view.
 
 ### Week 4, 25 to 31 January: rich text
 
