@@ -21,6 +21,7 @@ import kilim/widget::{Widget}
 import kilim/box::*
 import kilim/label::{Label}
 import kilim/button::{Button}
+import kilim/password_field::{PasswordField}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
 import kilim/dropdown::{Dropdown}
@@ -343,6 +344,25 @@ def main : Int32
   fail("a focus change kept the composition") if has_marked.call(view, sel("hasMarkedText")) || !win.ui.preedit.empty?
   fail("a dropped composition was typed: #{input.text.inspect}") unless input.text == "a日本😀"
   puts "input method: ok"
+
+  # A password field takes only Latin keyboards, and still what their dead keys compose.
+  secret = PasswordField.new
+  pw = Window.new("smoke password", 200, 100, Box.new(Axis::Column, [secret, Textbox.new] of Widget))
+  pw.ui.focus(secret)
+  pw.step
+  pview = send(pw.handle, "contentView")
+  locales = -> { send(send(pview, "inputContext"), "allowedInputSourceLocales") }
+  fail("a password field takes every input method") if locales.call.address == 0
+  set_marked.call(pview, sel("setMarkedText:selectedRange:replacementRange:"), nsstring("´"), 1_u64, 0_u64, NS_NOT_FOUND, 0_u64)
+  pw.step
+  fail("a dead key in a password field is dropped") unless has_marked.call(pview, sel("hasMarkedText"))
+  insert.call(pview, sel("insertText:replacementRange:"), nsstring("é"), NS_NOT_FOUND, 0_u64)
+  fail("a dead key and e typed #{secret.text.inspect} in a password field") unless secret.text == "é"
+  pw.inject KeyDown.new(Key::Tab, Mods.new)
+  pw.step
+  fail("a text field after a password takes only Latin keyboards") unless locales.call.address == 0
+  pw.close
+  puts "password: ok"
 
   # A real double-click (AppKit counts the clicks) past the end of the text selects its
   # last word; typed text replaces it.

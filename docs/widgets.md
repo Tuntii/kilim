@@ -271,6 +271,8 @@ A text field that shows a dot for each character. The user can paste into it but
 cut from it, a double click and Ctrl with an arrow take all of it as one word, and a screen
 reader hears that it is a password, not what it is. `text` gives your code the text as typed.
 
+Input methods do not see what is typed into it. Accents typed with a dead key still work.
+
 `shown = true` shows the text, and the field is then one like any other.
 
 kilim keeps the text in memory like any other text and does not wipe it afterwards.
