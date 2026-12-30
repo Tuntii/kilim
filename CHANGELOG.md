@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.35.0](https://github.com/Tuntii/kilim/compare/v0.34.0...v0.35.0) (2026-12-30)
+
+### Features
+
+* **text:** what an input method composes is drawn in the text, not over it ([aa95f0e](https://github.com/Tuntii/kilim/commit/aa95f0e694b6e74ec6191ddf41a9423dd5664454))
+
+### Bug Fixes
+
+* a password field keeps its dead keys, without an input method ([3ac8678](https://github.com/Tuntii/kilim/commit/3ac86786acc241832833ca4e0ef96dc585e652c1))
+* **browser:** enforce web_address? inside browse ([32961b1](https://github.com/Tuntii/kilim/commit/32961b16767ba373261031364e89d8ad83096ce2))
+* **bug_server:** a full limiter makes room for new senders ([2d7d4aa](https://github.com/Tuntii/kilim/commit/2d7d4aa526d3dcfddefde66a9ce23e5cc481da56))
+* **bug_server:** throttle Basic Auth failures, validate X-Real-IP, and avoid per-request limiter scans ([bb7ffbd](https://github.com/Tuntii/kilim/commit/bb7ffbd155391ec1b4f40a18090feb583aa7798d))
+* **ci:** validate docs tarball before extraction and verify iyi installer checksums ([c4303ec](https://github.com/Tuntii/kilim/commit/c4303ec6e4f79b4e0d01cb0f9a7ab7c7153d4edc))
+* **examples:** the whole package compiles on every system ([ae81f27](https://github.com/Tuntii/kilim/commit/ae81f2730e9b1f75e50b3bcb345e1be363f7c75b))
+* **image:** a picture too large to hold is refused before any work ([5089a08](https://github.com/Tuntii/kilim/commit/5089a086b7798b7ccab6006ab00ae806fb0e5ad6))
+* **image:** avoid Int32 overflow in buffer size calculations ([9761c03](https://github.com/Tuntii/kilim/commit/9761c03d8b356baca000be1de39002ac176216d2))
+* **ime:** disable IME composition in secret fields on X11 and macOS ([63f2020](https://github.com/Tuntii/kilim/commit/63f2020056eed73602b0cc784353c55691e137e4))
+* **macos:** an app's own window class may live in a module ([b070eb1](https://github.com/Tuntii/kilim/commit/b070eb1176234cf619dede84a68e4b3490f2473c))
+* **macos:** avoid Int32 overflow in CgCanvas[#resize](https://github.com/Tuntii/kilim/issues/resize) ([78da5bd](https://github.com/Tuntii/kilim/commit/78da5bdb0436e030ee61340ad27a397ebfc5d342))
+* **report:** ignore word-internal apostrophes when closing quotes ([17c702b](https://github.com/Tuntii/kilim/commit/17c702b29792f6dba928df02e672b0e117b1d36f))
+* **report:** no word of the sheet stays in a report, whatever quotes it holds ([5be9627](https://github.com/Tuntii/kilim/commit/5be9627daa474f507ef5b2716552d21296d25706))
+* tighten bounds checks in JPEG, Win32 IME, and D-Bus reader ([427b2bf](https://github.com/Tuntii/kilim/commit/427b2bf20ac550f5e7fc052fd446c19d0e4dd7f4))
+* **x11:** poll, read and write are declared on macOS as iyi's library has them ([3619cec](https://github.com/Tuntii/kilim/commit/3619cecb8d2ec3df3f1bb78b7412d706b0a17867))
+* **x11:** stop read_ready when read returns an error ([76959a0](https://github.com/Tuntii/kilim/commit/76959a02738ebcba6dd3be024e5ba14470da36ec))
+
 ## [0.34.0](https://github.com/Tuntii/kilim/compare/v0.33.0...v0.34.0) (2026-12-30)
 
 ### Features
