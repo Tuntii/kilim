@@ -21,7 +21,8 @@ docker run -d --name kilim-bugs --restart unless-stopped \
 ```
 
 `/root/kilim-bugs.env` holds `BUG_USER=` and `BUG_PASS=` (the page's login: make the
-password long and random, the page has no lockout); it is not in the repository.
+password long and random; five wrong logins lock an address out for up to 15 minutes);
+it is not in the repository.
 
 ## First install of the site
 

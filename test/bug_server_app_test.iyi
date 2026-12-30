@@ -71,18 +71,43 @@ def main : Int32
   lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "2001:db8:1:2::a"}, from: "127.0.0.1"), NOW)
   expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "2001:db8:1:2::b"}, from: "127.0.0.1"), NOW).status, 429, "the same /64 shares a quota"
 
-  # test_full_limiter_does_not_reset (review I2)
+  # test_full_limiter_drops_the_quietest
   lim = App.new(Store.new(dir), "admin", "pw", 1, 2)
   lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW)
   lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.2"), NOW)
-  lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.3"), NOW)
-  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW).status, 429, "a busy address keeps its count when the table is full"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW).status, 429, "over its limit"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.3"), NOW).status, 202, "a new address has room when the table is full"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.1"), NOW).status, 429, "one that keeps sending keeps its count"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", from: "198.51.100.2"), NOW).status, 202, "the quietest was dropped"
+
+  # test_full_login_table_drops_the_quietest
+  bad = {"Authorization" => "Basic " + Base64.encode("admin:no")}
+  good = {"Authorization" => AUTH}
+  lim = App.new(Store.new(dir), "admin", "pw", 60, 2)
+  5.times { lim.handle(req("GET", "/", headers: bad, from: "198.51.100.1"), NOW) }
+  lim.handle(req("GET", "/", headers: bad, from: "198.51.100.2"), NOW)
+  expect_eq lim.handle(req("GET", "/", headers: good, from: "198.51.100.1"), NOW).status, 429, "locked out"
+  5.times { lim.handle(req("GET", "/", headers: bad, from: "198.51.100.3"), NOW) }
+  expect_eq lim.handle(req("GET", "/", headers: good, from: "198.51.100.3"), NOW).status, 429, "a new address is counted when the table is full"
+  expect_eq lim.handle(req("GET", "/", headers: good, from: "198.51.100.1"), NOW).status, 429, "one that keeps trying stays locked out"
+
+  # test_no_login_is_no_failed_login: a browser's first request has no Authorization.
+  6.times { expect_eq lim.handle(req("GET", "/", from: "198.51.100.4"), NOW).status, 401, "asked to log in" }
+  expect_eq lim.handle(req("GET", "/", headers: good, from: "198.51.100.4"), NOW).status, 200, "and not locked out"
 
   # test_page_auth
   r = app.handle(req("GET", "/"), NOW)
   expect_eq r.status, 401, "no auth"
   expect_eq r.headers["WWW-Authenticate"]?, "Basic realm=\"kilim reports\"", "asks for basic auth"
   expect_eq app.handle(req("GET", "/", headers: {"Authorization" => "Basic " + Base64.encode("admin:no")}), NOW).status, 401, "wrong password"
+  4.times { expect_eq app.handle(req("GET", "/", headers: {"Authorization" => "Basic " + Base64.encode("admin:no")}), NOW).status, 401, "wrong password before lockout" }
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW).status, 429, "locked out after repeated failures"
+  expect_eq app.handle(req("GET", "/", headers: {"Authorization" => AUTH}), NOW + 900_001_i64).status, 200, "allowed again after auth window"
+
+  # test_invalid_x_real_ip
+  lim = App.new(Store.new(dir), "admin", "pw", 1)
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "not-an-ip"}, from: "127.0.0.1"), NOW).status, 202, "invalid X-Real-IP falls back to peer"
+  expect_eq lim.handle(req("POST", "/v1/events", "[#{ev}]", {"X-Real-IP" => "also:bad:ip!"}, from: "127.0.0.1"), NOW).status, 429, "invalid X-Real-IP shares peer quota"
 
   # test_page_groups
   FileUtils.rm_rf(dir)

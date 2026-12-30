@@ -51,7 +51,9 @@ pub class Image
   # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
   # nil if *rgba* is not width * height * 4 bytes.
   pub def self.from_rgba(width : Int32, height : Int32, rgba : String) : Image?
-    return nil if width <= 0 || height <= 0 || rgba.bytesize != width * height * 4
+    return nil if width <= 0 || height <= 0
+    px = width.to_i64 * height
+    return nil if px > 536_870_911_i64 || rgba.bytesize.to_i64 != px * 4
     bytes = String.build(rgba.bytesize) do |io|
       i = 0
       n = rgba.bytesize
@@ -182,11 +184,14 @@ pub class Image
   end
 
   # A copy w x h pixels big (each at least 1): the average of the pixels each new
-  # one covers when it shrinks, a blend of the four nearest when it grows.
+  # one covers when it shrinks, a blend of the four nearest when it grows. Raises when
+  # an image cannot have that many.
   pub def scaled(w : Int32, h : Int32) : Image
     w = 1 if w < 1
     h = 1 if h < 1
     return self if w == @width && h == @height
+    # The most a String holds: iyi counts its bytes, and 9 of its own, in an Int32.
+    raise "image: #{w} x #{h} pixels are more than an image can have" if w.to_i64 * h > (2_147_483_647 - 9) // 4
     return Image.new(w, h, "\0" * (w * h * 4)) if @width == 0 || @height == 0
     return grown(w, h) if w >= @width && h >= @height
     # Shrinks one side and grows the other: shrink first, then grow.

@@ -6,11 +6,25 @@ import std/file::{File}
 import std/dir::{Dir}
 import std/file_utils::{FileUtils}
 import std/json::{JSON}
+import kilim/css::{Stylesheet, StyleError}
 import kilim/report::{Report}
 import kilim/report_impl::{ReportImpl}
 import kilim/testing::*
 
 DIR = "test_tmp_report"
+# kilim's messages that quote the sheet, by code.
+QUOTING = {
+  "unknown property '…'" => "css.unknown_property", "unknown type '…'" => "css.unknown_type",
+  "unknown unit '…'" => "css.unknown_unit", "unknown state '…'" => "css.unknown_state",
+  "unknown function '…'" => "css.unknown_function", "unknown rule '…'" => "css.unknown_rule",
+  "unknown variable '…'" => "css.unknown_variable", "bad colour '…'" => "css.bad_colour",
+  "unknown variable '…': write colours as #rrggbb or rgb()" => "css.unknown_variable",
+  "widget() cannot read '…'" => "css.widget_property", "no widget has a part '…'" => "css.unknown_part",
+  "'…' is a keyword" => "css.keyword_as_variable", "'…' has no indented block" => "css.no_indented_block",
+}
+# What a line of a sheet may hold: the developer's words, some of them kilim's too, and marks.
+BITS = ["acme", "Acme", "merger", "привет", "it's", "gap", "width", "is a keyword", "has no part", "takes a colour",
+        "'", "'", "'", "\"", "`", "‘", "’", "“", "”", "«", "»", " ", " ", " ", ":", "/", "@", "#", "(", "}", "5"]
 
 def lines : Array(String)
   t = File.read?("#{DIR}/reports.jsonl")
@@ -58,6 +72,40 @@ def main : Int32
   expect !lines.empty? && lines.none? { |l| l.includes?("Acme") || l.includes?("мир") }, "no word of the sheet in #{lines}"
   Report.style_error("line 2, col 3: calc() is not closed")
   expect lines.any? { |l| l.includes?("calc() is not closed") }, "kilim's own words stay"
+
+  # test_random_quotes: whatever marks the quoted text holds, only kilim's words are left
+  fresh
+  seed = 7_i64
+  300.times do |i|
+    text = String.build do |b|
+      9.times do
+        seed = (seed * 1_103_515_245 + 12_345) & 0x7fff_ffff
+        b << BITS[((seed >> 8) % BITS.size).to_i32]
+      end
+    end
+    QUOTING.each_key { |m| Report.style_error("line #{i}, col 3: #{m.sub("…", "w#{text}w")}") if i % QUOTING.size == QUOTING.keys.index(m) }
+    ["label #{text}\n", "label\n  #{text}\n", "label\n  label #{text}\n", "label { #{text} }"].each do |sheet|
+      r = Stylesheet.parse(sheet)
+      Report.style_error(r.to_s) if r.is_a?(StyleError)
+    end
+  end
+  expect lines.none? { |l| ["acme", "merger", "привет", "it's"].any? { |w| l.downcase.includes?(w) } }, "no word of the sheet in #{lines}"
+  QUOTING.each do |m, code|
+    expect lines.any? { |l| (e = JSON.parse(l)) && e["code"].as_s == code && e["message"].as_s == "line N, col N: #{m}" }, "#{m} is kept as #{code}"
+  end
+  # And of these messages nothing but the template, not even a word that kilim uses as well.
+  codes = QUOTING.values
+  lines.each do |l|
+    e = JSON.parse(l)
+    m = e["message"].as_s.sub("line N, col N: ", "")
+    expect QUOTING.has_key?(m) || m == "'…' has no part '…'", "only a template: #{m}" if codes.includes?(e["code"].as_s)
+  end
+
+  # test_a_letter_kilim_does_not_write
+  fresh
+  Report.style_error("line 1, col 1: unexpected '§'")
+  Report.style_error("line 1, col 1: Acme takes a colour")
+  expect_eq lines.map { |l| e = JSON.parse(l); "#{e["code"].as_s} #{e["message"].as_s}" }, ["css.unexpected ", "css.takes_colour "], "the code goes alone"
 
   # test_only_catalogue (what the receiver would refuse is not queued)
   fresh

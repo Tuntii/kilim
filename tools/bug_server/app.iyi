@@ -10,12 +10,16 @@ import tools/bug_server/store::*
 import tools/bug_server/page::*
 
 HOUR_MS = 3_600_000_i64
+AUTH_WINDOW_MS = 900_000_i64
+AUTH_MAX_FAILS = 5
 
 pub class App
-  # max_tracked: how many senders the limiter remembers; when that many are busy, a new
-  # one is turned away rather than everyone's count reset.
+  # max_tracked: how many senders, and how many failed logins, are remembered. When full,
+  # a new one takes the place of the one quiet the longest. A refused try counts too, so
+  # whoever keeps trying keeps their count; one that falls silent may start afresh early.
   def initialize(@store : Store, @user : String, @pass : String, @per_hour : Int32 = 60, @max_tracked : Int32 = 10_000)
     @seen = {} of String => Array(Int64)
+    @auth_fails = {} of String => Array(Int64)
   end
 
   pub def handle(req : Request, now_ms : Int64) : Response
@@ -30,7 +34,13 @@ pub class App
       text(202, "ok")
     when "/"
       return text(405, "GET only") unless req.method == "GET"
-      return Response.new(401, "who are you?", {"WWW-Authenticate" => "Basic realm=\"kilim reports\"", "Content-Type" => "text/plain; charset=utf-8"}) unless authorised?(req)
+      ip = limit_key(client_ip(req))
+      return text(429, "too many failed logins; try again later") unless auth_allowed?(ip, now_ms)
+      unless authorised?(req)
+        note_auth_fail(ip, now_ms) if req.header("Authorization")
+        return Response.new(401, "who are you?", {"WWW-Authenticate" => "Basic realm=\"kilim reports\"", "Content-Type" => "text/plain; charset=utf-8"})
+      end
+      @auth_fails.delete(ip)
       q = query(req.query)
       d = q["days"]?
       days = ((d ? d.to_i? : nil) || 30).clamp(1, 90)
@@ -49,22 +59,35 @@ pub class App
 
   # Room for one more request from ip in the hour before now_ms.
   def allow?(ip : String, now_ms : Int64) : Bool
-    unless @seen.has_key?(ip)
-      forget(now_ms) if @seen.size >= @max_tracked
-      return false if @seen.size >= @max_tracked
-    end
     stamps = (@seen[ip]? || [] of Int64).select { |t| now_ms - t < HOUR_MS }
-    if stamps.size >= @per_hour
-      @seen[ip] = stamps
-      return false
-    end
-    stamps << now_ms
-    @seen[ip] = stamps
-    true
+    room = stamps.size < @per_hour
+    stamps << now_ms if room
+    remember(@seen, ip, stamps)
+    room
   end
 
-  def forget(now_ms : Int64) : Nil
-    @seen = @seen.reject { |_, ts| ts.all? { |t| now_ms - t >= HOUR_MS } }
+  # A Hash keeps insertion order: put in anew each time, the first is the longest quiet.
+  def remember(table : Hash(String, Array(Int64)), ip : String, stamps : Array(Int64)) : Nil
+    table.delete(ip)
+    table.shift? if table.size >= @max_tracked
+    table[ip] = stamps
+  end
+
+  def auth_allowed?(ip : String, now_ms : Int64) : Bool
+    return true unless ts = @auth_fails[ip]?
+    fresh = ts.select { |t| now_ms - t < AUTH_WINDOW_MS }
+    if fresh.empty?
+      @auth_fails.delete(ip)
+      return true
+    end
+    remember(@auth_fails, ip, fresh)
+    fresh.size < AUTH_MAX_FAILS
+  end
+
+  def note_auth_fail(ip : String, now_ms : Int64) : Nil
+    ts = (@auth_fails[ip]? || [] of Int64).select { |t| now_ms - t < AUTH_WINDOW_MS }
+    ts << now_ms
+    remember(@auth_fails, ip, ts)
   end
 
   def authorised?(req : Request) : Bool
@@ -83,10 +106,56 @@ pub def client_ip(req : Request) : String
   ip = host_of(req.remote_address || "")
   if private?(ip)
     if real = req.header("X-Real-IP")
-      return real.strip unless real.strip.empty?
+      s = real.strip
+      return s if valid_ip?(s)
     end
   end
   ip
+end
+
+def valid_ip?(ip : String) : Bool
+  return false if ip.empty? || ip.bytesize > 45
+  ip.includes?(":") ? valid_ipv6?(ip) : valid_ipv4?(ip)
+end
+
+def valid_ipv4?(ip : String) : Bool
+  parts = ip.split('.')
+  return false unless parts.size == 4
+  parts.all? do |p|
+    return false if p.empty? || p.bytesize > 3
+    return false if p.bytesize > 1 && p.starts_with?("0")
+    n = 0
+    p.each_char do |c|
+      return false unless c >= '0' && c <= '9'
+      n = n * 10 + (c.ord - 48)
+    end
+    n <= 255
+  end
+end
+
+def valid_ipv6?(ip : String) : Bool
+  return false unless ip.count(':') >= 2 && ip.count(':') <= 7
+  return false if ip.includes?(":::")
+  halves = ip.split("::", 2)
+  return false if halves.size == 2 && halves[1].includes?("::")
+  groups = 0
+  halves.each_with_index do |half, idx|
+    next if half.empty?
+    parts = half.split(':')
+    parts.each_with_index do |g, gi|
+      if idx == halves.size - 1 && gi == parts.size - 1 && g.includes?(".")
+        return false unless valid_ipv4?(g)
+        groups += 2
+      else
+        return false if g.empty? || g.bytesize > 4
+        g.each_char do |c|
+          return false unless (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+        end
+        groups += 1
+      end
+    end
+  end
+  halves.size == 2 ? groups < 8 : groups == 8
 end
 
 # Loopback or a private range: only nginx and Docker's proxy connect from there.

@@ -6,6 +6,9 @@ module kilim/report_text
 
 # The longest message a report carries, in characters.
 MAX_MESSAGE = 300
+# Between the two quoted names of "'…' has no part '…'".
+@[SafeReach("set before the first parallel task starts, then only read")]
+TWO_QUOTED = "' has no part '".chars
 
 # The message without what is the developer's: quoted text becomes '…', a file path or
 # URL <path>, an address with @ <id>, a number N. Hex error codes (0x887A0005) stay:
@@ -44,7 +47,8 @@ pub def normalise(message : String) : String
   String.build { |b| out.each { |c| b << c } }
 end
 
-# Every quoted part ('', "", ``, ‘’, “”, «») becomes '…', but for one punctuation mark.
+# From a quote's first mark to its last ('', "", ``, ‘’, “”, «») becomes '…', but for one
+# punctuation mark.
 def unquote(cs : Array(Char)) : Array(Char)
   out = [] of Char
   i = 0
@@ -141,18 +145,19 @@ def syntax_quote?(cs : Array(Char), i : Int32, j : Int32) : Bool
   j == i + 2 && !letter?(cs[i + 1]) && !digit?(cs[i + 1])
 end
 
-# Where the quote opened at i closes, on the same message; nil when it does not.
-# An apostrophe inside a word (it's) opens nothing.
+# Where the quote opened at i closes: at the last such mark, as the text in it may hold
+# marks of its own; nil when there is none. An apostrophe inside a word (it's) opens nothing.
 def close_quote(cs : Array(Char), i : Int32, close : Char) : Int32?
   return nil if cs[i] == '\'' && i > 0 && letter?(cs[i - 1])
-  j = i + 1
-  while j < cs.size
-    return j if cs[j] == close
-    j += 1
+  ends = [] of Int32
+  (i + 1...cs.size).each { |j| ends << j if cs[j] == close }
+  return nil if ends.empty?
+  # The one message that quotes two things, both names without a mark.
+  if ends.size == 3 && ends[2] == cs.size - 1 && cs[ends[0]..ends[1]] == TWO_QUOTED
+    return ends[0]
   end
-  nil
+  ends[ends.size - 1]
 end
-
 
 # Stylesheet error templates, after normalise and without "line N, col N: ".
 @[SafeReach("set before the first parallel task starts, then only read")]
@@ -191,7 +196,6 @@ pub EXACT_CODES = {
   "shadow takes x y blur [spread] colour, or none" => "css.shadow_values",
   "border takes a width and a colour" => "css.border_values",
   "'…' has no part '…'" => "css.unknown_part",
-  # Not by how it begins: it quotes a whole line of the sheet, whose own quotes end the '…'.
   "'…' has no indented block" => "css.no_indented_block",
   "no widget has a part '…'" => "css.unknown_part",
   "a part ends a selector" => "css.part_not_last",
