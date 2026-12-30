@@ -167,6 +167,10 @@ def main : Int32
   expect too_many.call(list + "  .b\n" * 101), "with nothing in them either"
   expect too_many.call((list + "  .b { gap: 1 }\n") * 101), "nor under many lists"
   expect_eq sheet("label { gap: 1 }\n" * 100001).rules.size, 100001, "rules on their own do not count"
+  # Each nested one holds all of its parent.
+  expect too_many.call("label " * 20000 + "\n" + "  :hover\n    gap 1\n" * 100), "a long selector counts as many"
+  expect too_many.call("label" + ".a" * 20000 + "\n" + "  :hover\n    gap 1\n" * 100), "and one of many classes"
+  expect too_many.call("row, label\n" + "  " + "label " * 2000000 + "\n    gap 1\n"), "also where it is the nested one"
   # A selector whose block is on a later line is CSS, as before.
   expect_eq selectors(sheet("#side\nlabel { gap: 1 }")), ["#side label"], "a descendant across lines"
   expect_eq selectors(sheet("button\n.primary { gap: 1 }")), ["button .primary"], "a class across lines"
