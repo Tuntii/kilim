@@ -11,6 +11,7 @@ module kilim
 
 pub import kilim/widget
 pub import kilim/box
+pub import kilim/grid
 pub import kilim/label
 pub import kilim/button
 pub import kilim/checkbox
@@ -23,6 +24,7 @@ pub import kilim/password_field
 pub import kilim/search_field
 pub import kilim/text_area
 pub import kilim/scroll
+pub import kilim/stack
 pub import kilim/list_view
 pub import kilim/markdown_view
 pub import kilim/dropdown
@@ -126,6 +128,14 @@ pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widge
   w = Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing, align)
   styled(w, id, classes, style)
   w
+end
+
+# Children row by row in columns that line up: `columns: 3`, all as wide as each other, or
+# the sizing of each, `columns: [Kilim.fit, Kilim.fill]`.
+pub def grid(children : Array(Kilim::Widget::Widget), columns : Int32 | Array(Kilim::Widget::Sizing), padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, align : Kilim::Style::Align? = nil) : Kilim::Grid::Grid forall T
+  g = Kilim::Grid::Grid.new(children, columns, padding, spacing, sizing, align)
+  styled(g, id, classes, style)
+  g
 end
 
 # size, bold and face set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
@@ -245,6 +255,16 @@ end
 
 pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Scroll::Scroll
   s = Kilim::Scroll::Scroll.new(child)
+  s.sizing = sizing
+  styled(s, id, classes, style)
+  s
+end
+
+# Children on top of each other, the last one above the others. x and y (`:stretch`, `:start`,
+# `:center` or `:end`) are where they stand; `add(w, x: :end, y: :start)` puts one more on top,
+# with a place of its own.
+pub def stack(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, x : Kilim::Style::Align? = nil, y : Kilim::Style::Align? = nil, padding : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Stack::Stack forall T
+  s = Kilim::Stack::Stack.new(children, x, y, padding)
   s.sizing = sizing
   styled(s, id, classes, style)
   s

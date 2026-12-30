@@ -22,6 +22,28 @@ return) has `add`, `insert(i, w)`, `remove`, `clear` and `children`. A widget
 is in one container at a time: putting it into another moves it. A form loses the
 row with its field; a scroll, a pane of a split or a page of tabs is left empty.
 
+## Grid
+
+`Kilim.grid` lays its children out row by row in columns that line up. `columns` is how
+many there are, all as wide as each other, or a list with the [sizing](#sizing) of each:
+
+```iyi
+photos = Kilim.grid(thumbnails, columns: 4, padding: 12, spacing: 8)
+people = Kilim.grid([
+  Kilim.label("Ada"), Kilim.textbox("Role"), Kilim.button("Remove"),
+  Kilim.label("Grace"), Kilim.textbox("Role"), Kilim.button("Remove"),
+] of Widget, columns: [Kilim.fit, Kilim.fill, Kilim.fixed(120)], spacing: 8, align: :center)
+```
+
+A `fit` column is as wide as its widest cell, and the `fill` columns share what the others
+leave. No column gets narrower than the largest `min_width` in it; what is too much for the
+window is cut off. A row is as high as its tallest cell.
+
+A child fills the width of its cell, unless its own sizing is `fixed`. In the height of its
+row it stretches, or stands where [`align`](#alignment) puts it. A hidden child takes no
+cell: the ones after it move up. `columns =` changes the columns later, and the children
+change as those of a row do.
+
 ## Sizing
 
 Each child of a row or column sizes itself **along that box's direction**:
@@ -108,6 +130,39 @@ field is as wide as it needs. Beside a text area or a radio group the label stan
 the first line. Several widgets for one label go into a `row`. `add(label, field)` puts
 a row at the end and returns its label, whose `text =` can change; `insert(i, label, field)`
 puts it at row `i`, and `remove(field)` takes a row out.
+
+## On top of each other
+
+`Kilim.stack` puts its children on top of each other, the last one above the others. It is
+as large as its largest child, and each child fills it. With `x:` (left to right) and `y:`
+(top to bottom) they are as large as they ask to be, but never larger than the stack, and
+stand at the `:start`, in the `:center` or at the `:end`. `add` takes both for one child, so
+a badge goes into a corner:
+
+```iyi
+photo = Kilim.stack([Kilim.image(picture)] of Widget)
+photo.add(Kilim.label("New", classes: "badge"), x: :end, y: :start)
+```
+
+A sign over a list, shown while it loads:
+
+```iyi
+loading = Kilim.label("Loading...")
+page = Kilim.stack([Kilim.scroll(list)] of Widget, sizing: Kilim.fill)
+page.add(loading, x: :center, y: :center)
+loading.visible = false
+```
+
+A click, a hover or a turn of the wheel is for the topmost child at that point, also where
+that is only a label or an empty part of a container; beside it, for the one below. So give
+a child that covers little an `x` and a `y`, rather than a container that fills the stack.
+Tab goes through all of them, the lowest first: `list.disabled = true` keeps the keys from a
+list that is covered.
+
+`add` with a widget that is already in the stack brings it to the top, and `insert(0, w)`
+to the bottom; it keeps its place. `y` is the child's `align_self`, and `align-items` and
+`align-self` in a stylesheet are up and down, too, as in a row. A child's `sizing` plays no
+part here; its smallest and largest sizes do.
 
 ## Scrolling
 

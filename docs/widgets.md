@@ -10,6 +10,7 @@ returns the widget, so you can keep it and change it later.
 | `window(title, width, height, child, show:)` | The app window; `.run` starts the event loop. See [Windows, timers and threads](windows.md). |
 | `column(children, padding:, spacing:, sizing:)` | Lays its children out top to bottom. See [Layout](layout.md). |
 | `row(children, padding:, spacing:, sizing:)` | Lays its children out left to right. |
+| `grid(children, columns:, padding:, spacing:, sizing:)` | Children row by row in columns that line up. See [Grid](layout.md#grid). |
 | `panel(children, padding:, spacing:, background:, border:, radius:, sizing:)` | A column on a card: background, border, round corners. |
 | `label(text, wrap:, size:, bold:, color:, muted:)` | Text. |
 | `button(text, on_click:, primary:, sizing:)` | A clickable button; `primary` fills it with the accent. |
@@ -33,6 +34,7 @@ returns the widget, so you can keep it and change it later.
 | `table(columns, on_select:, on_open:, sizing:)` | Rows of cells under headings that sort them. |
 | `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
 | `scroll(child, sizing:)` | A vertically scrolling viewport. |
+| `stack(children, x:, y:, padding:, sizing:)` | Its children on top of each other. See [On top of each other](layout.md#on-top-of-each-other). |
 | `form(labels, fields, padding:, spacing:, sizing:)` | Labels in one column, their fields in the next. See [Forms](layout.md#forms). |
 | `split(first, second, at:, min_first:, min_second:, on_change:, sizing:)` | Two panes and a line between them that the user moves. |
 | `tabs(titles, pages, selected:, on_change:, sizing:)` | Pages behind a row of tabs, one shown at a time. |

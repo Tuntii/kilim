@@ -1172,7 +1172,7 @@ TRANSITIONS = ["all", "background", "background-color", "color", "border-color",
 pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "textbox", "number", "text-area", "dropdown",
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
-                   "split", "split-divider", "form", "color-field", "color-picker", "toast",
+                   "split", "split-divider", "stack", "form", "grid", "color-field", "color-picker", "toast",
                    "table", "table-heading", "table-grip", "table-rows", "spinner"]
 
 # State bits a compound selector can ask for.

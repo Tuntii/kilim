@@ -1,0 +1,161 @@
+# Children row by row in columns that line up.
+
+module kilim/grid
+
+import std/float
+import std/indexable
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas}
+import kilim/widget::*
+import kilim/box::*
+import kilim/style::{Align}
+
+# What apps name. The rest is in GridBody, which only comes along where one is made.
+# `align` puts the children in the height of their row, as a row does.
+pub abstract class Grid < Box
+  # columns: how many, all as wide as each other, or the sizing of each. Fewer than one is one.
+  pub def self.new(children : Array(Widget), columns : Int32 | Array(Sizing), padding : Float32? = nil, spacing : Float32? = nil,
+                   sizing : Sizing = Sizing.fit, align : Align? = nil) : Grid forall T
+    GridBody(Nil).new(children, columns, padding, spacing, sizing, align)
+  end
+
+  pub abstract def columns : Array(Sizing)
+  pub abstract def columns=(v : Int32 | Array(Sizing)) : Nil
+end
+
+class GridBody(T) < Grid
+  getter columns : Array(Sizing)
+
+  def initialize(children : Array(Widget), columns : Int32 | Array(Sizing), padding : Float32?, spacing : Float32?, sizing : Sizing, align : Align?)
+    @columns = sizings(columns)
+    super(Axis::Row, children, padding, spacing, sizing, align)
+  end
+
+  pub def columns=(v : Int32 | Array(Sizing)) : Nil
+    @columns = sizings(v)
+    invalidate
+  end
+
+  def sizings(v : Int32 | Array(Sizing)) : Array(Sizing)
+    v = Array(Sizing).new(Math.max(v, 1), Sizing.fill) if v.is_a?(Int32)
+    v.empty? ? [Sizing.fill] : v
+  end
+
+  pub def style_type : String
+    "grid"
+  end
+
+  # What the widest cell of each column asks for, the least each can do with, and the
+  # height of each row.
+  def measure(c : Canvas) : {Array(Float32), Array(Float32), Array(Float32)}
+    n = @columns.size
+    asked = Array(Float32).new(n, 0_f32)
+    least = Array(Float32).new(n, 0_f32)
+    heights = [] of Float32
+    i = 0
+    @kids.each do |w|
+      next unless w.visible
+      heights << 0_f32 if i == 0
+      s = w.cached_preferred(c)
+      asked[i] = Math.max(asked[i], w.sizing.mode.fixed? ? limit(w, w.sizing.value) : s.w)
+      least[i] = Math.max(least[i], limit(w, 0_f32))
+      heights[-1] = Math.max(heights[-1], s.h)
+      i = (i + 1) % n
+    end
+    {asked, least, heights}
+  end
+
+  # The gaps between n rows or columns.
+  def gaps(n : Int32) : Float32
+    gap * Math.max(n - 1, 0)
+  end
+
+  # Wide enough for each Fill column to have what it asks for in a share by weight.
+  pub def preferred(c : Canvas) : Size
+    asked, least, heights = measure(c)
+    w = gaps(@columns.size)
+    share = 0_f32
+    weights = 0_f32
+    @columns.each_with_index do |s, i|
+      if s.mode.fill? && s.value > 0
+        share = Math.max(share, asked[i] / s.value)
+        weights += s.value
+      else
+        w += s.mode.fit? ? asked[i] : Math.max(s.value, least[i])
+      end
+    end
+    p = pad
+    Size.new(p.l + w + share * weights + p.r, p.t + heights.sum + gaps(heights.size) + p.b)
+  end
+
+  # How wide each column is in room. A Fill column whose share is less than it can do with
+  # gets that, and the others share what is then left.
+  def widths(asked : Array(Float32), least : Array(Float32), room : Float32) : Array(Float32)
+    # Below 0: a share, not known yet.
+    sizes = @columns.map_with_index do |s, i|
+      s.mode.fill? ? -1_f32 : (s.mode.fit? ? asked[i] : Math.max(s.value, least[i]))
+    end
+    loop do
+      free = room
+      weights = 0_f32
+      sizes.each_with_index { |v, i| v < 0 ? (weights += @columns[i].value) : (free -= v) }
+      share = weights > 0 ? Math.max(free, 0_f32) / weights : 0_f32
+      short = false
+      sizes.each_with_index do |v, i|
+        next unless v < 0 && least[i] > share * @columns[i].value
+        sizes[i] = least[i]
+        short = true
+      end
+      return sizes.map_with_index { |v, i| v < 0 ? share * @columns[i].value : v } unless short
+    end
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    @bounds = r
+    p = pad
+    spacing = gap
+    asked, least, heights = measure(c)
+    sizes = widths(asked, least, r.w - p.l - p.r - gaps(@columns.size))
+    align = @align || style.align_items
+    x = r.x + p.l
+    y = r.y + p.t
+    col = 0
+    row = 0
+    @kids.each do |w|
+      unless w.visible
+        w.place(Rect.new(x, y, 0_f32, 0_f32), c)
+        next
+      end
+      h = heights[row]
+      off = 0_f32
+      a = w.align_self || w.style.align_self || align
+      unless a.stretch?
+        off = h - w.cached_preferred(c).h
+        h -= off
+        off = (off / 2).floor if a.center?
+        off = 0_f32 if a.start?
+      end
+      wide = w.sizing.mode.fixed? ? w.sizing.value.clamp(0_f32, sizes[col]) : sizes[col]
+      w.place(Rect.new(x, y + off, wide, h), c)
+      x += sizes[col] + spacing
+      col += 1
+      next if col < sizes.size
+      col = 0
+      x = r.x + p.l
+      y += heights[row] + spacing
+      row += 1
+    end
+  end
+
+  # Not a Box's search: its children are not in one line.
+  pub def hit(x : Float32, y : Float32) : Widget?
+    return nil unless @bounds.contains?(x, y)
+    @kids.each do |w|
+      if h = w.hit(x, y)
+        return h
+      end
+    end
+    self
+  end
+end
