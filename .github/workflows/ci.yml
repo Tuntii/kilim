@@ -486,6 +486,8 @@ jobs:
         run: |
           iyi run examples/notes_check.iyi
           iyi run examples/server_check.iyi
+      - name: Site receiver check
+        run: sh scripts/check-docs-receive.sh
       - name: Screenshots
         run: >-
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"

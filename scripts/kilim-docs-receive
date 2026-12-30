@@ -2,12 +2,16 @@
 # Installed on the docs host as the forced command of CI's deploy key
 # (command="/usr/local/bin/kilim-docs-receive",restrict in root's authorized_keys):
 # whatever the client asks to run, this unpacks the gzipped tarball on stdin and
-# replaces /var/www/kilim with it. A tarball without index.html changes nothing.
+# replaces /var/www/kilim (or the folder given, for scripts/check-docs-receive.sh) with
+# it. A tarball without index.html, or with more than files and folders, changes nothing.
 set -eu
+site=${1:-/var/www/kilim}
 tmp=$(mktemp -d /tmp/kilim-docs.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 tar -xzf - -C "$tmp" --no-same-owner --no-same-permissions
 test -f "$tmp/index.html" || { echo "no index.html, nothing published" >&2; exit 1; }
+odd=$(find "$tmp" ! -type f ! -type d)
+test -z "$odd" || { echo "not a file or a folder, nothing published:" $odd >&2; exit 1; }
 chmod -R u=rwX,go=rX "$tmp"
-rsync -a --delete "$tmp"/ /var/www/kilim/
+rsync -a --delete "$tmp"/ "$site"/
 echo "published"
