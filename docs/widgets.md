@@ -10,6 +10,7 @@ returns the widget, so you can keep it and change it later.
 | `window(title, width, height, child, show:)` | The app window; `.run` starts the event loop. See [Windows, timers and threads](windows.md). |
 | `column(children, padding:, spacing:, sizing:)` | Lays its children out top to bottom. See [Layout](layout.md). |
 | `row(children, padding:, spacing:, sizing:)` | Lays its children out left to right. |
+| `grid(children, columns:, padding:, spacing:, sizing:)` | Children row by row in columns that line up. See [Grid](layout.md#grid). |
 | `panel(children, padding:, spacing:, background:, border:, radius:, sizing:)` | A column on a card: background, border, round corners. |
 | `label(text, wrap:, size:, bold:, color:, muted:)` | Text. |
 | `button(text, on_click:, primary:, sizing:)` | A clickable button; `primary` fills it with the accent. |
