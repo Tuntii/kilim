@@ -87,6 +87,17 @@ def main : Nil
 
     expect(GC.stats.mapped_bytes - was < 32_000_000, "and no memory for its pixels")
 
+    # Over PIXELS_MAX even when the compressed IDAT size would cover INFLATE_MAX, and invalid IHDR fields.
+    huge_hdr = "\0\0\0\x0dIHDR\0\x01\x86\xa0\0\0\x03\xe8\x01\x00\0\0\0\0\0\0\0"
+    big_idat = "\0\0\x40\x00IDAT" + ("\0" * 16_384) + "\0\0\0\0"
+    expect(Image.from_png(png[0, 8] + huge_hdr + big_idat + png[last, 12]).nil?, "a PNG past PIXELS_MAX")
+    zero_hdr = "\0\0\0\x0dIHDR\0\0\0\0\0\0\0\x0a\x08\x06\0\0\0\0\0\0\0"
+    bad_depth = "\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x00\x06\0\0\0\0\0\0\0"
+    bad_color = "\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\x09\0\0\0\0\0\0\0"
+    [zero_hdr, bad_depth, bad_color].each do |h|
+      expect(Image.from_png(png[0, 8] + h + "\0\0\0\x0aIDAT\x78\x9c\x63\0\0\0\x02\0\x01\0\0\0\0" + png[last, 12]).nil?, "invalid IHDR")
+    end
+
   else
     expect(false, "from_png")
   end

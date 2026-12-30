@@ -77,6 +77,8 @@ pub class Image
 
   # Deflate makes at most this many bytes of one.
   INFLATE_MAX = 1032
+  # Matches kilim/jpeg: avoids allocating multi-gigabyte buffers from valid-ratio deflate bombs.
+  PIXELS_MAX = 89_478_485
 
   # *data* without the chunks that the pixels do not depend on; nil if what is left is too
   # short for its size, for which std/png would take the memory first. It inflates every text
@@ -103,25 +105,30 @@ pub class Image
       kept << data[from, data.bytesize - from]
       data = kept.join
     end
-    png_bytes(data) > packed * INFLATE_MAX ? nil : data
+    bytes = png_bytes(data)
+    bytes < 0 || bytes > packed * INFLATE_MAX ? nil : data
   end
 
   # What the image data of a PNG file inflates to, or a little less: the bits of its pixels
-  # and a byte for each row. A Float64, as a header can claim any size.
+  # and a byte for each row; -1 when the IHDR header is missing or out of bounds.
   def self.png_bytes(data : String) : Float64
-    return 0_f64 if data.bytesize < 33
-    w = h = 0_f64
+    return -1_f64 if data.bytesize < 33 || data[12, 4] != "IHDR"
+    w = h = 0_i64
     4.times do |i|
-      w = w * 256 + data.byte_at(16 + i)
-      h = h * 256 + data.byte_at(20 + i)
+      w = w << 8 | data.byte_at(16 + i)
+      h = h << 8 | data.byte_at(20 + i)
     end
+    return -1_f64 if w <= 0 || h <= 0 || w > PIXELS_MAX || h > PIXELS_MAX.to_i64 // w
+    depth = data.byte_at(24)
+    return -1_f64 unless depth == 1_u8 || depth == 2_u8 || depth == 4_u8 || depth == 8_u8 || depth == 16_u8
     channels = case data.byte_at(25)
-               when 2 then 3
-               when 4 then 2
-               when 6 then 4
-               else        1
+               when 0_u8, 3_u8 then 1
+               when 2_u8       then 3
+               when 4_u8       then 2
+               when 6_u8       then 4
+               else                 return -1_f64
                end
-    h + w * h * channels * data.byte_at(24) / 8
+    h.to_f64 + w.to_f64 * h.to_f64 * channels * depth / 8
   end
 
   # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
