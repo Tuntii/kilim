@@ -77,8 +77,8 @@ pub class Image
 
   # Deflate makes at most this many bytes of one.
   INFLATE_MAX = 1032
-  # Matches kilim/jpeg: avoids allocating multi-gigabyte buffers from valid-ratio deflate bombs.
-  PIXELS_MAX = 89_478_485
+  # 8000 x 8000; std/png's own limit is 89_478_485.
+  PIXELS_MAX = 64_000_000
 
   # *data* without the chunks that the pixels do not depend on; nil if what is left is too
   # short for its size, for which std/png would take the memory first. It inflates every text
