@@ -1,7 +1,9 @@
 name: ci
 
+# A branch is built through its pull request; without one: gh workflow run ci.yml --ref BRANCH.
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -18,8 +20,33 @@ env:
   IYI_INSTALL_PS1_SHA256: dc7b24ba59837b01b61828794e841a66f76cc70c33e1df6d4733534775c9884f
 
 jobs:
+  # A pull request of Markdown alone skips what builds and runs the code. The docs job still
+  # builds the site.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The merge commit GitHub tests, and its first parent: master.
+          fetch-depth: 2
+      - id: look
+        shell: bash
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --no-renames --name-only HEAD^1)
+            echo "$files"
+            grep -qv '\.md$' <<< "$files" || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   smoke:
     name: smoke (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +116,7 @@ jobs:
       # The tests need no window library, so they run before Linux's are installed.
       # test/monkey takes most of the usual 60 s on a slow Windows runner.
       - name: Test
-        run: iyi test --timeout 120
+        run: iyi test --timeout 120 -p 4
 
       # `iyi get` compiles every module with a `pub` in it, the examples too, to tell what an
       # upgrade changes, and says nothing when one of them fails on the user's system.
@@ -273,7 +300,8 @@ jobs:
   # when a case got slower than scripts/bench_compare.py allows.
   slowdown:
     name: slowdown check
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -318,6 +346,8 @@ jobs:
   # links and runs them, the same checks as the smoke job's.
   cross-build:
     name: cross-build (${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -450,7 +480,7 @@ jobs:
   benchmarks:
     name: benchmarks
     needs: [smoke, cross]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.smoke.result != 'skipped' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -503,10 +533,10 @@ jobs:
   # publishes it to kilim.tuntii.com, so the site describes the version people get.
   docs:
     name: docs
-    needs: [smoke, cross, release]
+    needs: [changes, smoke, cross, release]
     if: >-
-      !cancelled() && needs.smoke.result == 'success' && needs.cross.result == 'success'
-      && needs.release.result != 'failure'
+      !cancelled() && needs.release.result != 'failure' && (needs.changes.outputs.code == 'false'
+      || needs.smoke.result == 'success' && needs.cross.result == 'success')
     concurrency:
       group: docs-${{ github.ref }}
       cancel-in-progress: true
