@@ -3,8 +3,9 @@
 @[Unsafe("writes pixels through raw pointers")]
 module kilim/bmp
 
-# Writes 32-bit top-down BGRA pixels as a BMP (opaque).
+# Writes 32-bit top-down BGRA pixels as a BMP (opaque). Raises when they are too many for one.
 pub def save_bmp(path : String, px : UInt32*, w : Int32, h : Int32) : Nil
+  raise "bmp: #{w} x #{h} pixels do not fit in a file" if w.to_i64 * h > (2_147_483_647 - 54) // 4
   n = w * h
   n.times { |i| px[i] = px[i] | 0xFF000000_u32 }
   data = n * 4
