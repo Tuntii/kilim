@@ -28,6 +28,7 @@ def main : Int32
   expect known_words?("win32 error 0x5"), "an error code"
   expect !known_words?("unknown variable '…' you idiot"), "a word kilim never says"
   expect !known_words?("hello"), "free text"
+  expect !known_words?("unknown variable 'привет'") && !known_words?("你好"), "free text in another script"
   expect !known_words?("0xZZ"), "not a hex code"
 
   # test_every_real_error_is_known

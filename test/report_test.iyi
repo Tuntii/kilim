@@ -50,6 +50,15 @@ def main : Int32
   Report.record("platform", "d2d.id2d1factory1_createdevice", "ID2D1Factory1::CreateDevice: HRESULT 0x887a0005")
   expect_eq JSON.parse(lines[1])["install"].as_s, install, "the install id is kept"
 
+  # test_quotes_in_a_quoted_line: what is between them is the developer's as well
+  fresh
+  ["label font 'Acme Merger' bold", "label Привет 'мир' x", "a' has no indented block 'b' Acme"].each do |s|
+    Report.style_error("line 2, col 3: '#{s}' has no indented block")
+  end
+  expect !lines.empty? && lines.none? { |l| l.includes?("Acme") || l.includes?("мир") }, "no word of the sheet in #{lines}"
+  Report.style_error("line 2, col 3: calc() is not closed")
+  expect lines.any? { |l| l.includes?("calc() is not closed") }, "kilim's own words stay"
+
   # test_only_catalogue (what the receiver would refuse is not queued)
   fresh
   Report.record("misuse", "nope.code", "not a hex colour")
