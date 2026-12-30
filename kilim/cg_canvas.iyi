@@ -112,15 +112,15 @@ pub class CgCanvas < Canvas
 
   # A bitmap of pw x ph device pixels; the old one is dropped if the size changed.
   pub def resize(pw : Int32, ph : Int32) : Nil
-    pw = 1 if pw < 1
-    ph = 1 if ph < 1
+    pw = pw.clamp(1, 32768)
+    ph = ph.clamp(1, 32768)
     return if pw == @pw && ph == @ph && @ctx.address != 0
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
     @pw = pw
     @ph = ph
     # Owned here and kept in an ivar: CoreGraphics' copy of the pointer is invisible to the GC.
-    @bits = Pointer(UInt32).malloc((pw * ph).to_u64)
-    @ctx = LibMac.CGBitmapContextCreate(@bits.as(Void*), pw.to_u64, ph.to_u64, 8_u64, (pw * 4).to_u64, @space, BGRA)
+    @bits = Pointer(UInt32).malloc(pw.to_u64 * ph.to_u64)
+    @ctx = LibMac.CGBitmapContextCreate(@bits.as(Void*), pw.to_u64, ph.to_u64, 8_u64, pw.to_u64 * 4_u64, @space, BGRA)
     mac_fatal("CGBitmapContextCreate #{pw}x#{ph}") if @ctx.address == 0
     # As on the other platforms: glyphs at fractional positions, not thickened.
     LibMac.CGContextSetShouldSubpixelPositionFonts(@ctx, true)
