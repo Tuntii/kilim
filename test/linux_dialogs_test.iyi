@@ -89,6 +89,16 @@ def bus_messages : Nil
     broken[i] = 0xFF_u8
     portal_answer(DbusMessage.new(broken).body)
   end
+  # A variant in a variant in a variant: D-Bus allows 64, and each takes some of the stack.
+  [60, 100_000].each do |deep|
+    w = DbusWriter.new
+    deep.times { w.signature("v") }
+    w.signature("y")
+    w.byte(7_u8)
+    r = DbusReader.new(w.bytes, 0, w.bytes.size)
+    r.skip("v")
+    expect_eq r.bad, deep > 64, "#{deep} variants in each other"
+  end
   expect_eq message_size([66_u8] + signal[1, signal.size]), -1, "big-endian"
 end
 
