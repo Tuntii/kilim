@@ -8,6 +8,7 @@ import std/gc::{GC}
 import std/png
 import std/png::{Png, Layout}
 import std/weak_ref::{WeakRef}
+import kilim/bmp::{save_bmp}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color}
 import kilim/image::{Image}
@@ -30,6 +31,23 @@ def glanced(list : DisplayList) : WeakRef(Image)
   list.draw_image(img, Rect.new(0_f32, 0_f32, 20_f32, 20_f32))
   WeakRef.new(img)
 end
+
+# iyi 0.22 has no group/spawn on x86_64-darwin.
+{% unless flag?(:darwin) && flag?(:x86_64) %}
+# What the block panics with, or "".
+def panic_of(&work : -> Nil) : String
+  text = ""
+  group do |g|
+    task = g.spawn do
+      work.call
+      nil
+    end
+    got = task.value
+    text = got.text if got.is_a?(Panicked)
+  end
+  text
+end
+{% end %}
 
 def main : Nil
   # Straight RGBA to premultiplied BGRA: opaque kept, half-transparent halved, clear zero.
@@ -293,6 +311,18 @@ def main : Nil
   got = ch.receive
   expect(got.is_a?(Image), "an image from another thread")
   expect_eq(got.pixel(0, 0), {10_u8, 20_u8, 30_u8, 255_u8}, "its pixels") if got.is_a?(Image)
+
+  # More pixels than an image can have are refused before the first is made.
+  dot = Image.new(2, 2, "\0" * 16)
+  {
+    {dot, 30_000, 30_000},
+    {dot, 2_147_483_647, 2_147_483_647},
+    {dot, 1, 600_000_000},
+    {Image.new(0, 0, ""), 30_000, 30_000},
+  }.each do |img, w, h|
+    expect_eq(panic_of { img.scaled(w, h) }, "image: #{w} x #{h} pixels are more than an image can have", "#{img.width} wide")
+  end
+  expect_eq(panic_of { save_bmp("too_large.bmp", Pointer(UInt32).new(0_u64), 30_000, 30_000) }, "bmp: 30000 x 30000 pixels do not fit in a file", "too large a BMP")
   {% end %}
   puts "image_test ok"
 end

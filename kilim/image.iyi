@@ -157,7 +157,7 @@ pub class Image
     src = @bgra
     fx = sw.to_f64 / w
     fy = sh.to_f64 / h
-    bytes = String.build(Image.bytes_cap(w, h)) do |io|
+    bytes = String.build(w * h * 4) do |io|
       h.times do |y|
         v = ((y + 0.5) * fy - 0.5).clamp(0.0, (sh - 1).to_f64)
         y0 = v.floor.to_i
@@ -184,19 +184,22 @@ pub class Image
   end
 
   # A copy w x h pixels big (each at least 1): the average of the pixels each new
-  # one covers when it shrinks, a blend of the four nearest when it grows.
+  # one covers when it shrinks, a blend of the four nearest when it grows. Raises when
+  # an image cannot have that many.
   pub def scaled(w : Int32, h : Int32) : Image
     w = 1 if w < 1
     h = 1 if h < 1
     return self if w == @width && h == @height
-    return Image.new(w, h, "\0" * Image.bytes_cap(w, h)) if @width == 0 || @height == 0
+    # The most a String holds: iyi counts its bytes, and 9 of its own, in an Int32.
+    raise "image: #{w} x #{h} pixels are more than an image can have" if w.to_i64 * h > (2_147_483_647 - 9) // 4
+    return Image.new(w, h, "\0" * (w * h * 4)) if @width == 0 || @height == 0
     return grown(w, h) if w >= @width && h >= @height
     # Shrinks one side and grows the other: shrink first, then grow.
     return scaled(Math.min(w, @width), Math.min(h, @height)).grown(w, h) if w > @width || h > @height
     sw = @width
     sh = @height
     src = @bgra
-    bytes = String.build(Image.bytes_cap(w, h)) do |io|
+    bytes = String.build(w * h * 4) do |io|
       y = 0
       while y < h
         # In Int64: one side of a picture can have tens of millions of pixels.
@@ -258,9 +261,7 @@ pub class Image
   # (close to a Gaussian), with the edge pixels repeated outwards. radius <= 0: self.
   pub def blurred(radius : Int32) : Image
     return self if radius <= 0 || @width == 0 || @height == 0
-    px = @width.to_i64 * @height
-    return self if px > 536_870_911_i64
-    n = (px * 4).to_i32
+    n = @width * @height * 4
     a = Array(Int32).new(n) { |i| @bgra.byte_at(i).to_i32 }
     t = Array(Int32).new(n, 0)
     3.times do
@@ -304,16 +305,14 @@ pub class Image
   pub def average_color : Color
     wr = wg = wb = wsum = 0_f64
     asum = 0_f64
-    i = 0_i64
-    px_count = @width.to_i64 * @height
-    n = px_count <= 536_870_911_i64 ? px_count * 4 : @bgra.bytesize.to_i64
+    i = 0
+    n = @width * @height * 4
     while i < n
-      b_i = i.to_i32
-      a = @bgra.byte_at(b_i + 3).to_i32
+      a = @bgra.byte_at(i + 3).to_i32
       if a > 0
-        b = @bgra.byte_at(b_i).to_f64 * 255 / a
-        g = @bgra.byte_at(b_i + 1).to_f64 * 255 / a
-        r = @bgra.byte_at(b_i + 2).to_f64 * 255 / a
+        b = @bgra.byte_at(i).to_f64 * 255 / a
+        g = @bgra.byte_at(i + 1).to_f64 * 255 / a
+        r = @bgra.byte_at(i + 2).to_f64 * 255 / a
         mx = Math.max(r, Math.max(g, b))
         mn = Math.min(r, Math.min(g, b))
         sat = mx > 0 ? (mx - mn) / mx : 0_f64
@@ -327,7 +326,7 @@ pub class Image
       i += 4
     end
     return Color.new(0_u8, 0_u8, 0_u8, 0_u8) if wsum <= 0
-    px = @width.to_f64 * @height.to_f64
+    px = (@width * @height).to_f64
     Color.new((wr / wsum).round.clamp(0, 255).to_u8, (wg / wsum).round.clamp(0, 255).to_u8,
       (wb / wsum).round.clamp(0, 255).to_u8, (asum / px).round.clamp(0, 255).to_u8)
   end
@@ -343,7 +342,7 @@ pub class Image
     w = @width
     h = @height
     src = @bgra
-    bytes = String.build(Image.bytes_cap(w, h)) do |io|
+    bytes = String.build(w * h * 4) do |io|
       y = 0
       while y < h
         x = 0
@@ -361,12 +360,6 @@ pub class Image
       end
     end
     Image.new(w, h, bytes)
-  end
-
-  def self.bytes_cap(w : Int32, h : Int32) : Int32
-    px = w.to_i64 * h
-    return 0 if px <= 0
-    px > 536_870_911_i64 ? 2_147_483_647 : (px * 4).to_i32
   end
 
   # How much of pixel x, y lies inside the rounded rect: 4 x 4 samples in a corner.
