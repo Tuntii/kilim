@@ -1,0 +1,266 @@
+# Spinner: it turns by a timer, asks for one only while it is seen, and stands still with
+# animations off.
+
+module test/spinner_test
+
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+import kilim/widget::*
+import kilim/box::*
+import kilim/ui::{Ui}
+import kilim/css::{Stylesheet}
+import kilim/scroll::{Scroll}
+import kilim/tabs::{Tabs}
+import kilim/spinner::{Spinner, STEP_MS, DOTS}
+import kilim/testing::*
+
+# A window's timers, by hand.
+class Hand
+  getter ui : Ui
+  getter canvas : RecordCanvas = RecordCanvas.new
+  getter waiting : Array(Tuple(Int64, Proc(Nil))) = [] of Tuple(Int64, Proc(Nil))
+  # How many timers were ever set.
+  getter asked : Int32 = 0
+  @now : Int64 = 0_i64
+
+  def initialize(root : Widget)
+    @ui = Ui.new(root, @canvas, MemoryClipboard.new)
+    @ui.now_ms = 0_i64
+    @ui.later = ->(ms : Int32, fn : Proc(Nil)) { set(ms, fn); nil }
+    @ui.resize(200_f32, 100_f32)
+  end
+
+  def set(ms : Int32, fn : Proc(Nil)) : Nil
+    @asked += 1
+    @waiting << {@now + ms, fn}
+  end
+
+  # Draws, as a window does once everything else is done.
+  def frame : Rect?
+    @canvas.calls.clear
+    @canvas.colors.clear
+    r = @ui.prepare
+    @ui.paint_damage if r
+    r
+  end
+
+  # ms go by; what is due runs. The frame is up to the caller.
+  def pass(ms : Int32) : Nil
+    @now += ms
+    @ui.now_ms = @now
+    due = @waiting.select { |t| t[0] <= @now }
+    @waiting = @waiting.reject { |t| t[0] <= @now }
+    due.each { |t| t[1].call }
+  end
+
+  # After what was due has run, it sleeps: no timer, no frame.
+  def asleep? : Bool
+    pass(STEP_MS)
+    frame
+    a = @asked
+    idle = @waiting.empty? && !@ui.needs_frame?
+    pass(10 * STEP_MS)
+    idle && @waiting.empty? && !@ui.needs_frame? && @asked == a
+  end
+end
+
+# A container of an app's own, which draws what is out of its view too.
+class Loose < Widget
+  property y : Float32 = 0_f32
+
+  def initialize(@kid : Widget)
+    @kid.parent = self
+  end
+
+  def children : Array(Widget)
+    [@kid]
+  end
+
+  def preferred(c : Canvas) : Size
+    Size.new(50_f32, 50_f32)
+  end
+
+  def layout(r : Rect, c : Canvas) : Nil
+    super
+    @kid.place(Rect.new(r.x, r.y + @y, 20_f32, 20_f32), c)
+  end
+
+  def draw(c : Canvas) : Nil
+    c.push_clip(bounds)
+    @kid.paint(c)
+    c.pop_clip
+  end
+end
+
+def turning(root : Widget, *spinners : Spinner) : Hand
+  h = Hand.new(root)
+  spinners.each { |s| s.ui = h.ui }
+  h.frame
+  h
+end
+
+def col(w : Widget) : Box
+  Box.new(Axis::Column, [w] of Widget)
+end
+
+# Where the strongest dot is, among those drawn.
+def head(h : Hand) : Int32
+  a = h.canvas.colors.map { |c| c.a.to_i }
+  dots = [] of Int32
+  h.canvas.calls.each_with_index { |c, i| dots << a[i] if c.starts_with?("rfill") }
+  expect_eq dots.size, DOTS, "all its dots"
+  dots.index(dots.max) || -1
+end
+
+def main : Int32
+  # test_turns
+  s = Spinner.new
+  h = turning(col(s), s)
+  expect_eq h.waiting.size, 1, "shown, it waits for its next step"
+  expect_eq head(h), 0, "starts at the top"
+  h.pass(STEP_MS - 1)
+  expect !h.ui.needs_frame?, "no frame between two steps"
+  h.pass(1)
+  expect h.ui.needs_frame?, "a step is a frame"
+  r = h.frame
+  expect !r.nil?, "which paints"
+  if r
+    # The column gives it its whole width; the ring is in the middle.
+    x = s.bounds.x + (s.bounds.w - 20) / 2
+    expect r.x >= x - 4 && r.y >= -4 && r.x + r.w <= x + 24 && r.y + r.h <= 24, "only its own place, not #{r.x},#{r.y} #{r.w}x#{r.h}"
+  end
+  expect_eq head(h), 1, "one dot on"
+  expect_eq h.waiting.size, 1, "and one timer again"
+  h.ui.repaint_all
+  h.frame
+  expect_eq h.waiting.size, 1, "a frame for something else sets no second one"
+  h.pass(3 * STEP_MS)
+  h.frame
+  expect_eq head(h), 4, "a late timer does not slow it"
+  h.pass((DOTS - 4) * STEP_MS)
+  h.frame
+  expect_eq head(h), 0, "round and round"
+
+  # test_two_in_step
+  a = Spinner.new
+  b = Spinner.new
+  h = turning(Box.new(Axis::Row, [a, b] of Widget), a, b)
+  h.pass(30)
+  h.ui.repaint_all
+  h.frame
+  expect_eq h.waiting.map { |t| t[0] }.uniq.size, 1, "two spinners wake the window together"
+
+  # test_stopped
+  s = Spinner.new
+  h = turning(col(s), s)
+  s.running = false
+  expect h.ui.needs_frame?, "stopping shows"
+  h.frame
+  expect !h.canvas.calls.any? { |c| c.starts_with?("rfill") }, "stopped, it draws nothing"
+  expect_eq s.bounds.h, 20_f32, "but keeps its place"
+  expect h.asleep?, "stopped: no timer, no frame"
+  s.running = true
+  h.frame
+  expect_eq h.waiting.size, 1, "started again, it turns"
+
+  # test_made_stopped
+  s = Spinner.new(false)
+  h = turning(col(s), s)
+  expect_eq h.asked, 0, "made stopped, it never asks for a timer"
+
+  # test_hidden
+  s = Spinner.new
+  inner = col(s)
+  h = turning(col(inner), s)
+  [s.as(Widget), inner.as(Widget)].each do |w|
+    w.visible = false
+    h.frame
+    h.pass(STEP_MS)
+    expect !h.ui.needs_frame?, "the last timer of a hidden one asks for no frame"
+    expect h.asleep?, "hidden: no timer, no frame"
+    w.visible = true
+    h.frame
+    expect_eq h.waiting.size, 1, "shown again, it turns"
+  end
+
+  # test_removed
+  inner.remove(s)
+  h.frame
+  h.pass(STEP_MS)
+  expect !h.ui.needs_frame?, "the last timer of a removed one asks for no frame"
+  expect h.asleep?, "removed: no timer, no frame"
+  inner.add(s)
+  h.frame
+  expect_eq h.waiting.size, 1, "put back, it turns"
+
+  # test_scrolled_away
+  s = Spinner.new
+  far = Box.new(Axis::Column, [s] of Widget)
+  far.min_height = 1000_f32
+  sc = Scroll.new(far)
+  sc.sizing = Sizing.fill
+  h = turning(col(sc), s)
+  expect_eq h.waiting.size, 1, "in view, it turns"
+  sc.reveal(Rect.new(0_f32, 990_f32, 1_f32, 1_f32))
+  h.frame
+  expect s.bounds.y < -20, "scrolled out of view"
+  expect h.asleep?, "out of view: no timer, no frame"
+
+  s = Spinner.new
+  own = Loose.new(s)
+  h = turning(col(own), s)
+  expect_eq h.waiting.size, 1, "in view in an app's own container, it turns"
+  own.y = -60_f32
+  own.invalidate
+  h.frame
+  expect h.asleep?, "out of view there: no timer, no frame"
+
+  # test_other_page
+  s = Spinner.new
+  t = Tabs.new(["a", "b"], [s, Box.new(Axis::Column, [] of Widget)] of Widget)
+  h = turning(col(t), s)
+  expect_eq h.waiting.size, 1, "on the page shown, it turns"
+  t.selected = 1
+  h.frame
+  expect h.asleep?, "on another page: no timer, no frame"
+
+  # test_another_window
+  s = Spinner.new
+  one = col(s)
+  h = turning(one, s)
+  one.remove(s)
+  two = col(s)
+  g = turning(two, s)
+  expect_eq g.waiting.size, 1, "moved to another window, it turns by that one's timer"
+  expect h.asleep?, "and leaves the first alone"
+
+  # test_no_motion
+  s = Spinner.new
+  h = Hand.new(col(s))
+  s.ui = h.ui
+  h.ui.animations = false
+  h.pass(5 * STEP_MS)
+  h.frame
+  expect_eq head(h), 0, "without motion it is a still sign"
+  expect_eq h.asked, 0, "that asks for no timer"
+  s = Spinner.new
+  h = turning(col(s), s)
+  h.ui.system_animations = false
+  expect h.asleep?, "the system's setting stops one that turns"
+
+  # test_style
+  s = Spinner.new
+  h = turning(col(s), s)
+  sheet = Stylesheet.parse("spinner { height: 40; accent-color: #ff0000; }")
+  expect sheet.is_a?(Stylesheet), "a sheet may name it"
+  h.ui.stylesheet = sheet if sheet.is_a?(Stylesheet)
+  h.frame
+  expect_eq s.cached_preferred(h.canvas), Size.new(40_f32, 40_f32), "as large as its height"
+  i = h.canvas.calls.index { |c| c.starts_with?("rfill") } || 0
+  expect_eq h.canvas.colors[i], Color.rgb(255, 0, 0), "in its accent colour"
+
+  puts "spinner_test OK"
+  0
+end
+
+exit main

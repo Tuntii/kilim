@@ -28,6 +28,7 @@ returns the widget, so you can keep it and change it later.
 | `menu_item(text, on_click:, shortcut:, checked:)`, `menu_separator` | A row of a menu, and a line between two rows. |
 | `slider(min, max, value:, step:, on_change:, sizing:)` | A value in a range, dragged or set with the keys. |
 | `progress_bar(value, sizing:)` | How much of something is done, 0 to 1. |
+| `spinner(running, sizing:)` | A turning sign that something is going on. |
 | `list_view(on_select:, sizing:)` | A selectable list of one- or two-line rows. |
 | `table(columns, on_select:, on_open:, sizing:)` | Rows of cells under headings that sort them. |
 | `markdown(text, on_link:, sizing:)` | A Markdown text to read, select and copy. |
@@ -361,6 +362,25 @@ A progress bar has nothing to click. Set its `value` as the work goes on, from
 the UI thread (see [background work](windows.md#background-work-the-inbox)).
 
 <!-- shot: slider | A volume slider with its value, and a progress bar two thirds full -->
+
+## Spinner
+
+```iyi
+busy = Kilim.spinner
+busy.running = false   # over: nothing is drawn, the place stays
+large = Kilim.spinner(style: "height: 40; accent-color: #e5484d")
+```
+
+For work that nobody can say the length of; where you can, use a progress bar. Give it
+`Kilim.fill` to have it in the middle of an empty place, and `visible = false` to give its
+place away. Its size is the stylesheet's `height` (20 unless set) and its colour
+`accent-color`, for all of them with a rule for `spinner`.
+
+It moves 12.5 times a second and only while it is seen: one that is stopped, hidden, on
+another tab or scrolled out of view does not wake the window. With
+[animations off](styling.md), by the app or by the system, it is drawn but stands still.
+
+A screen reader is not told of it. Put a label beside it that says what is going on.
 
 ## List view
 
