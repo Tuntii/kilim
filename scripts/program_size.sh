@@ -21,6 +21,9 @@ cp -R ../last_release ../this_kilim
 rm -rf ../this_kilim/kilim ../this_kilim/assets
 cp -R kilim kilim.iyi assets ../this_kilim/
 
+# A cache of their own: iyi keeps the last 10 builds, and on Windows two builds that clear the
+# same old one at the same time stop with "Access is denied". These are six.
+export IYI_CACHE_DIR="$(cd .. && pwd)/size_cache"
 for l in $LIMITS; do echo "last_release ${l%:*}"; echo "this_kilim ${l%:*}"; done |
   xargs -P 4 -L 1 bash -c 'cd "../$0" && iyi build --release "examples/$1.iyi" -o "$1"'
 
