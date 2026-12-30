@@ -15,9 +15,13 @@ backports to earlier tags.
 ## Reporting a vulnerability
 
 Use **Report a vulnerability** on this repository's
-[Security tab](https://github.com/Tuntii/kilim/security/advisories/new) — a private
+[Security tab](https://github.com/Tuntii/kilim/security) — a private
 advisory only you and the maintainer can see. GitHub private reporting is the only
 channel; there is no security e-mail address.
+
+> If the Security tab has no **Report a vulnerability** button yet, private reporting has
+> not been switched on for this repository. Open an issue titled `security: <what breaks>`
+> instead and it will be answered the same way.
 
 Please include:
 
