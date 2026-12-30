@@ -45,6 +45,9 @@ pub class TextEdit
   # The last change as {from, old length, new length}; nil after set (all of it changed).
   getter last_change : Tuple(Int32, Int32, Int32)? = nil
 
+  # Between lend and give_back: which characters an input method composes.
+  getter composed : Tuple(Int32, Int32)? = nil
+
   # The most characters the user can bring the text to; nil: any number.
   property max : Int32? = nil
 
@@ -277,6 +280,28 @@ pub class TextEdit
     @undo << st
     @merge = false
     true
+  end
+
+  # Until give_back the text is as it would be with s typed and the caret after `caret` of its
+  # characters (nil: all). For a field to draw while an input method composes s: no edit.
+  pub def lend(s : String, caret : Int32?) : Nil
+    from, upto = selection || {@cursor, @cursor}
+    add = chars_of(s)
+    @own = {@chars, @cursor, @anchor, @last_change}
+    @chars = @chars.dup
+    @chars[from, upto - from] = add
+    @rtl ||= rtl?(add, 0, add.size)
+    @last_change = {from, upto - from, add.size}
+    @composed = {from, from + add.size}
+    @anchor = nil
+    @cursor = from + (caret || add.size).clamp(0, add.size)
+  end
+
+  pub def give_back : Nil
+    return unless own = @own
+    @chars, @cursor, @anchor, @last_change = own
+    @own = nil
+    @composed = nil
   end
 
   # Every change to the text goes through here: characters [from, upto) become add and
@@ -669,6 +694,8 @@ pub class TextEdit
   end
 
   @chars : Array(Char)
+  # What give_back brings back.
+  @own : Tuple(Array(Char), Int32, Int32?, Tuple(Int32, Int32, Int32)?)? = nil
   @undo : Array(EditStep)
   @redo : Array(EditStep)
   @merge : Bool

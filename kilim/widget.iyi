@@ -817,6 +817,13 @@ pub abstract class Widget
     nil
   end
 
+  # An input method composes s here, its caret after `caret` characters, nil: at the end; "" when
+  # that is over. True if the widget draws it in its text: else Ui does, over what follows
+  # the caret.
+  pub def compose(s : String, caret : Int32?) : Bool
+    false
+  end
+
   # Ui calls this when focus changes, and when the window has the keyboard again.
   pub def focus_changed : Nil
   end

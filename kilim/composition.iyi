@@ -5,14 +5,18 @@ module kilim/composition
 
 pub class Composition
   getter text : String = ""
+  # The input method's caret, after so many of its characters; nil: at the end.
+  getter caret : Int32? = nil
   # How many times the input method has drawn.
   getter draws : Int32 = 0
   # Something changed since the window last looked.
   property changed : Bool = false
 
   # length characters from first on become s. The input method's numbers are not trusted.
-  pub def draw(first : Int32, length : Int32, s : String) : Nil
+  pub def draw(first : Int32, length : Int32, s : String, caret : Int32? = nil) : Nil
     @draws &+= 1
+    @changed = true if caret != @caret
+    @caret = caret
     from = first.clamp(0, 0xFFFF)
     upto = from + length.clamp(0, 0xFFFF)
     i = 0

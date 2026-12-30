@@ -63,6 +63,9 @@ pub class Ui < Context
   # Text an input method is still composing (macOS marked text), drawn at the caret
   # until it is committed as TextInput. The window sets it; a focus change clears it.
   getter preedit : String = ""
+  @preedit_caret : Int32? = nil
+  # Does the focused widget draw it?
+  @preedit_drawn : Bool = false
   # The drag in progress, if any.
   getter dragging : DragData? = nil
   # Set while a system dialog is open over the window: input stops here. Only a button's
@@ -836,14 +839,21 @@ pub class Ui < Context
   end
 
   pub def preedit=(s : String) : Nil
-    return if s == @preedit
+    compose(s, nil)
+  end
+
+  # The same with the input method's caret after `caret` of its characters, not at its end.
+  pub def compose(s : String, caret : Int32?) : Nil
+    return if s == @preedit && caret == @preedit_caret
     @preedit = s
+    @preedit_caret = caret
+    @preedit_drawn = (f = @focused) ? f.compose(s, caret) : false
     @paint_pending = true
   end
 
-  # Over the text after the caret, underlined.
+  # In a widget that does not draw it itself: over the text after the caret, underlined.
   def draw_preedit(c : Canvas) : Nil
-    return if @preedit.empty?
+    return if @preedit.empty? || @preedit_drawn
     r = caret_rect
     return unless r
     s = secret? ? "•" * @preedit.size : @preedit
@@ -1413,6 +1423,7 @@ pub class Ui < Context
     end
     if f = @focused
       if !in_reach?(f)
+        self.preedit = ""
         f.focused = false
         @focused = nil
       elsif !f.enabled?
