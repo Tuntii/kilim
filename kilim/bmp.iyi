@@ -5,9 +5,11 @@ module kilim/bmp
 
 # Writes 32-bit top-down BGRA pixels as a BMP (opaque).
 pub def save_bmp(path : String, px : UInt32*, w : Int32, h : Int32) : Nil
-  n = w * h
-  n.times { |i| px[i] = px[i] | 0xFF000000_u32 }
-  data = n * 4
+  return if w <= 0 || h <= 0
+  n = w.to_i64 * h
+  return if n > (2_147_483_647_i64 - 54) // 4
+  data = (n * 4).to_i32
+  n.to_i32.times { |i| px[i] = px[i] | 0xFF000000_u32 }
   hdr = Pointer(UInt8).malloc(54_u64)
   put = ->(off : Int32, v : UInt32, len : Int32) do
     len.times { |i| hdr[off + i] = ((v >> (8 * i)) & 0xFF_u32).to_u8 }

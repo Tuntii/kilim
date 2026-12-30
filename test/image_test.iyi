@@ -45,6 +45,8 @@ def main : Nil
     expect_eq(i.bgra.byte_at(12), 30_u8, "blue first")
   end
   expect(Image.from_rgba(2, 2, "short").nil?, "wrong size refused")
+  expect(Image.from_rgba(65536, 16384, "").nil?, "Int32 overflow in from_rgba refused")
+  expect(Image.from_rgba(1_073_741_824, 1, "").nil?, "width * 4 wrap to 0 refused")
   expect(Image.from_png("not a png").nil?, "not a png")
 
   # Over 8.4 million opaque pixels in one: their sum does not fit an Int32.
