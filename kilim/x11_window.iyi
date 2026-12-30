@@ -1070,11 +1070,11 @@ pub class X11Window < OpenWindow
     @xim = Pointer(Void).new(0_u64)
   end
 
-  # The input method has the focus only while a text field in this window has it: keys typed
-  # elsewhere (shortcuts, Space on a button) are not composed.
+  # The input method has the focus only while a non-secret text field in this window has it:
+  # keys typed elsewhere (shortcuts, Space on a button, passwords) are not composed.
   def sync_text_input : Nil
     sync_composition
-    want = @ui.active && @ui.wants_text_input?
+    want = @ui.active && @ui.wants_text_input? && !@ui.secret?
     return if want == @text_input || @xic.address == 0
     @text_input = want
     want ? LibX11.XSetICFocus(@xic) : LibX11.XUnsetICFocus(@xic)

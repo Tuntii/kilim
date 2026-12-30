@@ -1037,8 +1037,8 @@ pub class MacWindow < OpenWindow
       @ui.dispatch KeyDown.new(key(code, from_nsstring(send(e, "charactersIgnoringModifiers"))), mods, repeat)
       return if primary || flags & MOD_CONTROL != 0 || !@ui.types?
     end
-    unless @ui.wants_text_input?
-      # A list: the letters as they are, without an input method.
+    unless @ui.wants_text_input? && !@ui.secret?
+      # A list or a password field: the letters as they are, without an input method.
       s = @ui.types? ? typed(from_nsstring(send(e, "characters"))) : ""
       @ui.dispatch TextInput.new(s) unless s.empty?
       return
@@ -1091,10 +1091,11 @@ pub class MacWindow < OpenWindow
     send(send(cls("NSCursor"), CURSOR_NAMES[c.value]), "set")
   end
 
-  # Ui dropped the preedit (focus moved): the input method drops its composition too.
+  # Ui dropped the preedit (focus moved) or the field is secret: the input method drops its composition too.
   def sync_ime : Nil
-    return if @marked.empty? || @ui.preedit == @marked
+    return if @marked.empty? || (@ui.preedit == @marked && !@ui.secret?)
     @marked = ""
+    @ui.preedit = "" if @ui.secret?
     ctx = send(@view, "inputContext")
     send(ctx, "discardMarkedText") if ctx.address != 0
   end
