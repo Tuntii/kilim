@@ -191,7 +191,8 @@ read at start (`Face.new(File.read(path))`). `Face.new(regular, bold: Face.new(h
 gives it a bold of its own. Without one the backend makes bold from the regular:
 DirectWrite and Cairo embolden the glyphs, and CoreText strokes them, so
 on macOS such a bold measures as wide as regular. Make each face once and keep it. A
-file the platform cannot read is drawn in Kilim Sans. Before Windows 10 1703
+file the platform cannot read is drawn in Kilim Sans. Load only typefaces you trust: the
+platform reads them inside your app, and a damaged one can hold it up. Before Windows 10 1703
 no font can be loaded from memory and text is in Segoe UI. A stylesheet cannot
 set the typeface yet.
 

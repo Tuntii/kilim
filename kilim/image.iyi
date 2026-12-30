@@ -69,30 +69,59 @@ pub class Image
 
   # A PNG file's bytes, read with std/png; nil if it is not a PNG std/png can read.
   pub def self.from_png(data : String) : Image?
-    f = Png.decode(without_large_gamma(data))
+    return nil unless pixels = pixel_chunks(data)
+    f = Png.decode(pixels)
     return nil unless f.is_a?(PngFile)
     from_rgba(f.image.width, f.image.height, f.image.to_rgba8)
   end
 
-  # *data* without the gAMA chunks whose value does not fit an Int32: iyi 0.22's std/png
-  # panics at one. The pixels do not depend on it, so the picture is read all the same.
-  def self.without_large_gamma(data : String) : String
+  # Deflate makes at most this many bytes of one.
+  INFLATE_MAX = 1032
+
+  # *data* without the chunks that the pixels do not depend on; nil if what is left is too
+  # short for its size, for which std/png would take the memory first. It inflates every text
+  # and colour profile and keeps them, and iyi 0.22's panics at a gAMA value past Int32.
+  def self.pixel_chunks(data : String) : String?
     kept = [] of String
     from = 0
     at = 8
+    packed = 0_i64
     while data.bytesize - at >= 16
       len = 0_i64
       4.times { |i| len = len << 8 | data.byte_at(at + i) }
       break if len > data.bytesize - at - 12
-      if len == 4 && data.byte_at(at + 8) > 127_u8 && data[at + 4, 4] == "gAMA"
-        kept << data[from, at - from]
-        from = at + 16
+      name = data[at + 4, 4]
+      packed += len if name == "IDAT"
+      # A small first letter: a reader may pass over it.
+      if data.byte_at(at + 4) >= 97_u8 && name != "tRNS"
+        kept << data[from, at - from] if at > from
+        from = at + 12 + len.to_i
       end
       at += 12 + len.to_i
     end
-    return data if kept.empty?
-    kept << data[from, data.bytesize - from]
-    kept.join
+    if from > 0
+      kept << data[from, data.bytesize - from]
+      data = kept.join
+    end
+    png_bytes(data) > packed * INFLATE_MAX ? nil : data
+  end
+
+  # What the image data of a PNG file inflates to, or a little less: the bits of its pixels
+  # and a byte for each row. A Float64, as a header can claim any size.
+  def self.png_bytes(data : String) : Float64
+    return 0_f64 if data.bytesize < 33
+    w = h = 0_f64
+    4.times do |i|
+      w = w * 256 + data.byte_at(16 + i)
+      h = h * 256 + data.byte_at(20 + i)
+    end
+    channels = case data.byte_at(25)
+               when 2 then 3
+               when 4 then 2
+               when 6 then 4
+               else        1
+               end
+    h + w * h * channels * data.byte_at(24) / 8
   end
 
   # A JPEG file's bytes, read with kilim/jpeg: baseline and extended
@@ -168,12 +197,13 @@ pub class Image
     bytes = String.build(w * h * 4) do |io|
       y = 0
       while y < h
-        y0 = y * sh // h
-        y1 = Math.max((y + 1) * sh // h, y0 + 1)
+        # In Int64: one side of a picture can have tens of millions of pixels.
+        y0 = (y.to_i64 * sh // h).to_i
+        y1 = Math.max(((y + 1).to_i64 * sh // h).to_i, y0 + 1)
         x = 0
         while x < w
-          x0 = x * sw // w
-          x1 = Math.max((x + 1) * sw // w, x0 + 1)
+          x0 = (x.to_i64 * sw // w).to_i
+          x1 = Math.max(((x + 1).to_i64 * sw // w).to_i, x0 + 1)
           sb = sg = sr = sa = 0_i64
           yy = y0
           while yy < y1

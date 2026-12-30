@@ -48,6 +48,7 @@ pub class X11FileDialog
     @handle = ""
     @pid = 0
     kde = (ENV["XDG_CURRENT_DESKTOP"]? || "").includes?("KDE")
+    @program = ""
     @programs = kde ? ["kdialog", "zenity"] : ["zenity", "kdialog"]
   end
 
@@ -161,6 +162,7 @@ pub class X11FileDialog
     @in.clear
     until @programs.empty?
       name = @programs.shift
+      @program = name
       if start(name == "zenity" ? zenity_args(@r, @window) : kdialog_args(@r, @window, ENV["HOME"]? || "/"))
         @stage = Stage::Program
         return nil
@@ -198,7 +200,7 @@ pub class X11FileDialog
     case reap
     when 0
       text = String.new(@in).chomp('\n')
-      paths = @r.ask.open_many? ? text.split('\n') : [text]
+      paths = @r.ask.open_many? ? picked_paths(text, @program) : [text]
       finish(text.empty? ? [] of String : paths)
     when 1 then finish([] of String)
     else        fall_back
@@ -240,6 +242,8 @@ pub class X11FileDialog
   @handle : String
   # The program running, or 0.
   @pid : Int32
+  # The one started last.
+  @program : String
   # Those not tried yet.
   @programs : Array(String)
 end

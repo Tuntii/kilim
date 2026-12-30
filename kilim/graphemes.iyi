@@ -3,25 +3,52 @@
 
 module kilim/graphemes
 
+import std/math::{Math}
 import std/unicode::{Unicode}
 
 # The start of the grapheme that ends at i.
 # NoInline here and below: each of the many callers would have its own copy.
 @[NoInline]
 pub def grapheme_before(chars : Array(Char), i : Int32) : Int32
-  return 0 if i <= 1
   s = i - 1
-  while s > 0 && !starts?(chars, s)
+  while s > 0 && !starts?(chars, s) && !boundary?(chars, s)
     s -= 1
   end
-  return s if s == i - 1
-  last = s
-  Unicode.each_grapheme(chars_between(chars, s, i)) do |g|
-    last = s
-    s += g.size
+  Math.max(s, 0)
+end
+
+# Whether a grapheme starts at i. Told from the letter before with its marks, not from the
+# start of the word: in most scripts starts? is sure of no letter, and a word can be long.
+def boundary?(chars : Array(Char), i : Int32) : Bool
+  j = i - 1
+  if flag?(chars[i]) && flag?(chars[j])
+    # Two of them are one flag: counted from the first.
+    while j > 0 && flag?(chars[j - 1])
+      j -= 1
+    end
+    return (i - j).even?
+  end
+  unless mark?(chars[i])
+    while j > 0 && mark?(chars[j])
+      j -= 1
+    end
+  end
+  last = 0
+  Unicode.each_grapheme(chars_between(chars, j, i + 1)) do |g|
+    last = g.size
     nil
   end
-  last
+  last == 1
+end
+
+# Half of a flag.
+def flag?(ch : Char) : Bool
+  ch.ord >= 0x1f1e6 && ch.ord <= 0x1f1ff
+end
+
+# Whether ch joins the letter before it.
+def mark?(ch : Char) : Bool
+  ch.ord >= 0x300 && Unicode.grapheme_size("a#{ch}") == 1
 end
 
 # The end of the grapheme that starts at i.

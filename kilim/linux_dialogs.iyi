@@ -93,9 +93,9 @@ end
 # --attach does nothing in zenity 4, which has no way to name the window. Given just a
 # folder, zenity 4.0.1 (Ubuntu 24.04) opens the one above it, without the type menu's
 # first type; with a name in it, which need not exist, all versions open the folder. A
-# suggested name 4.0.1 does not show.
+# suggested name 4.0.1 does not show. No path GTK gives has a // in it; a line break it may.
 pub def zenity_args(r : FileRequest, window : UInt64) : Array(String)
-  a = ["zenity", "--file-selection", "--modal", "--attach=#{window}", "--separator=\n"]
+  a = ["zenity", "--file-selection", "--modal", "--attach=#{window}", "--separator=//"]
   a << "--multiple" if r.ask.open_many?
   a << "--directory" if r.ask.folder?
   a << "--save" << "--confirm-overwrite" if r.ask.save?
@@ -117,6 +117,12 @@ pub def kdialog_args(r : FileRequest, window : UInt64, home : String) : Array(St
   a << (folder.empty? ? "" : "#{folder}/#{r.name}")
   a << r.types.to_a.map { |t| "#{no_bar(t.name)} (#{t.globs})" }.join("|") unless r.types.empty?
   a
+end
+
+# What one of them printed of several files. shortcut: kdialog can only say one to a line,
+# so there a name with a line break in it is still two.
+pub def picked_paths(text : String, program : String) : Array(String)
+  text.split(program == "zenity" ? "//" : "\n")
 end
 
 # Both programs end a type's name, or the type, at a |.
