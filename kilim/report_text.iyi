@@ -142,12 +142,18 @@ def syntax_quote?(cs : Array(Char), i : Int32, j : Int32) : Bool
 end
 
 # Where the quote opened at i closes, on the same message; nil when it does not.
-# An apostrophe inside a word (it's) opens nothing.
+# An apostrophe inside a word (it's) neither opens nor closes a quote.
 def close_quote(cs : Array(Char), i : Int32, close : Char) : Int32?
   return nil if cs[i] == '\'' && i > 0 && letter?(cs[i - 1])
   j = i + 1
   while j < cs.size
-    return j if cs[j] == close
+    if cs[j] == close
+      if close == '\'' && j + 1 < cs.size && letter?(cs[j - 1]) && letter?(cs[j + 1])
+        j += 1
+        next
+      end
+      return j
+    end
     j += 1
   end
   nil

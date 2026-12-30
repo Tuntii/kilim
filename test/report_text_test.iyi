@@ -13,6 +13,7 @@ def main : Int32
   expect_eq normalise("unknown type \"meter\""), "unknown type '…'", "double quotes"
   expect_eq normalise("'a' then 'b'"), "'…' then '…'", "two quoted parts"
   expect_eq normalise("it's 'x"), "it's 'x", "an unclosed quote is left (no secret inside a pair)"
+  expect_eq normalise("'it's secret'"), "'…'", "an apostrophe inside a quoted part does not end it early"
   expect_eq normalise("'}' is missing"), "'}' is missing", "quoted punctuation is kilim's syntax, not the developer's"
   expect_eq normalise("unexpected 'q'"), "unexpected '…'", "a quoted letter is the developer's"
 
