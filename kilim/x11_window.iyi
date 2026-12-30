@@ -833,7 +833,7 @@ pub class X11Window < OpenWindow
       end
     end
     # The wake pipes are emptied by deliver, which run calls after this.
-    LibX11.poll(fds.to_unsafe, fds.size.to_u64, wait_ms)
+    LibX11.poll(fds.to_unsafe, {{ flag?(:darwin) ? "fds.size.to_u32".id : "fds.size.to_u64".id }}, wait_ms)
   end
 
   # What wakes the loop for this window: the X connection, the wake pipe, an open file dialog,

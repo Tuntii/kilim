@@ -128,5 +128,5 @@ pub def readable?(fd : Int32, ms : Int32 = 0) : Bool
   p.fd = fd
   p.events = POLLIN
   p.revents = 0_i16
-  LibX11.poll(pointerof(p), 1_u64, ms) > 0
+  LibX11.poll(pointerof(p), 1, ms) > 0
 end

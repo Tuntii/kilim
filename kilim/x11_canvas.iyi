@@ -948,7 +948,7 @@ pub class X11Clipboard < Clipboard
       else
         # The checks have read all there was.
         fd.revents = 0_i16
-        LibX11.poll(pointerof(fd), 1_u64, 50)
+        LibX11.poll(pointerof(fd), 1, 50)
       end
     end
     false
