@@ -3,10 +3,13 @@
 # Code that builds a Ui with `Kilim.window` compiles as it is. What moves, sizes or captures a
 # desktop window (position, maximize, tray, step, screenshot) is not here.
 
+@[Unsafe("asks the Android host to wake its UI thread")]
 module kilim/android_window
 
 import std/float
 import std/time::{Time}
+import std/mutex::{Mutex}
+import std/shared_proc::{SharedProc}
 import kilim/android_canvas::{AndroidCanvas}
 import kilim/canvas::{Palette}
 import kilim/clipboard::{Clipboard}
@@ -18,6 +21,12 @@ import kilim/timers::{Pacer}
 import kilim/touch::{Touch}
 import kilim/ui::{Ui}
 import kilim/widget::{Widget}
+import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+
+lib LibAndroidWake
+  fun wake = kilim_android_wake : Void
+end
 
 # What the app copied last, inside the app.
 # Android's own clipboard is not wired up yet, so a copy does not leave the app.
@@ -49,6 +58,8 @@ pub class AndroidWindow < OpenWindow
     @pacer = Pacer.new
     @on_close = nil
     @on_end = nil
+    @gone = Mutex.new { false }
+    @inboxes = [] of Bool -> Bool
     @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
     @canvas.resize(width, height)
     @ui.resize(width.to_f32, height.to_f32)
@@ -70,7 +81,14 @@ pub class AndroidWindow < OpenWindow
   # Writes a frame if anything changed; how many numbers it has, 0: the last one stands.
   # Android draws every frame on the system's canvas, so it paints straight into it.
   pub def draw(now : Int64) : Int32
+    return 0 if leaving
     beat(now)
+    return 0 if leaving
+    deliver
+    if leaving
+      finish
+      return 0
+    end
     @touch.step(now)
     return 0 unless @ui.needs_frame?
     @canvas.begin_frame
@@ -83,6 +101,8 @@ pub class AndroidWindow < OpenWindow
 
   # When to come back: 0 for the next frame, else in so many ms; -1: when something happens.
   pub def due(now : Int64) : Int32
+    return -1 if leaving
+    return 0 if @more
     return 0 if @touch.running? || @ui.needs_frame?
     rest(now)
   end
@@ -103,17 +123,30 @@ pub class AndroidWindow < OpenWindow
   end
 
   pub def deliver : Nil
+    return if @delivering
+    @delivering = true
+    @more = false
+    @inboxes.each { |pump| @more = true if pump.call(!leaving) }
+    @delivering = false
   end
 
   pub def refresh : Nil
   end
 
   pub def finish : Nil
+    return if @closed
+    @closed = true
+    leave
+    @gone.update { |_g| true }
+    deliver
+    WINDOWS.delete(self)
     @ui.close
   end
 
   pub def close : Nil
     leave
+    @gone.update { |_g| true }
+    finish unless @delivering
   end
 
   pub def hide : Nil
@@ -192,6 +225,13 @@ pub class AndroidWindow < OpenWindow
     @pacer.timers.cancel(id)
   end
 
+  # A sender wakes the host, which schedules draw on the UI thread.
+  pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
+    box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| LibAndroidWake.wake; nil }, @gone)
+    @inboxes << box.pump(&handler)
+    box
+  end
+
   pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
     @ui.shortcut(key, primary, shift, alt, &fn)
   end
@@ -209,4 +249,15 @@ pub class AndroidWindow < OpenWindow
   @pacer : Pacer
   @on_close : (-> Bool)?
   @on_end : (-> Nil)?
+  @gone : Mutex(Bool)
+  @inboxes : Array(Bool -> Bool)
+  @more : Bool = false
+  @delivering : Bool = false
+  @closed : Bool = false
+end
+
+impl FileDialogs for AndroidWindow
+  pub def show_file_dialog(r : FileRequest) : String?
+    "file dialogs are not available on Android yet"
+  end
 end

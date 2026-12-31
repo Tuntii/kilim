@@ -2,6 +2,9 @@
 
 static int32_t words[65536];
 static int forgotten[64];
+static int wakes;
+void kilim_android_wake(void) { wakes++; }
+int32_t android_test_wakes(void) { return wakes; }
 int32_t *kilim_android_room(int32_t n) { (void)n; return words; }
 void kilim_android_font(int32_t n, float px, int32_t b, int32_t i, int32_t f) { (void)n; (void)px; (void)b; (void)i; (void)f; }
 float kilim_android_ascent(int32_t n) { (void)n; return 10; }

@@ -1,5 +1,5 @@
 # Run with: cc -c test/android_canvas_host.c -o /tmp/kilim-android-host.o
-# iyi run test/android_canvas_probe.iyi --link-flags /tmp/kilim-android-host.o
+# iyi run --link-flags /tmp/kilim-android-host.o test/android_canvas_probe.iyi
 @[Unsafe("test host functions")]
 module test/android_canvas_probe
 
