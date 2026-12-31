@@ -32,13 +32,23 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdkmanager --install 'platforms;android-37.2' 'ndk;27.2.12479018' 'emulator' 'system-images;android-36;google_apis;x86_64'
           ./gradlew :demo:assembleDebug "-Piyi.compiler=$RUNNER_TEMP/iyi/bin/iyi" --no-daemon
+          # avdmanager and the emulator each look in a few places for AVDs: name one, so they agree.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
           echo no | avdmanager create avd -n kilim-ci -k 'system-images;android-36;google_apis;x86_64' --force
+          emulator -list-avds | grep -qx kilim-ci || {
+            echo "The emulator does not see the AVD that avdmanager made:"
+            ls -la "$ANDROID_AVD_HOME"
+            env | grep -E '^(ANDROID|HOME)' || true
+            exit 1
+          }
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
           emulator -avd kilim-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          adb wait-for-device
+          # An emulator that does not start says so at once and is gone; do not wait for the job's timeout.
+          timeout 180 adb wait-for-device || { echo "The emulator did not register with adb in 3 minutes."; exit 1; }
           for i in $(seq 1 120); do
+            kill -0 "$emulator_pid" 2>/dev/null || { echo "The emulator left before it booted."; exit 1; }
             [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
             sleep 5
           done
