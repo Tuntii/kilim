@@ -323,8 +323,13 @@ pub class Textbox < Widget
       case e.key
       when Key::Backspace, Key::Delete
         @edit.erase(e, 0)
-      when Key::Left, Key::Right
-        @edit.arrow(@canvas, 0, @edit.size, e.key == Key::Right, e.mods.word, e.mods.shift)
+      when Key::Left
+        # Allow directional navigation to leave a field at the start of the text.
+        return false if ui.arrows && !e.mods.shift && !e.mods.primary && @edit.selection.nil? && @edit.cursor == 0
+        @edit.arrow(@canvas, 0, @edit.size, false, e.mods.word, e.mods.shift)
+      when Key::Right
+        return false if ui.arrows && !e.mods.shift && !e.mods.primary && @edit.selection.nil? && @edit.cursor >= @edit.size
+        @edit.arrow(@canvas, 0, @edit.size, true, e.mods.word, e.mods.shift)
       when Key::Home
         @edit.home(e.mods.shift)
       when Key::End
