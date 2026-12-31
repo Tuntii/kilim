@@ -485,9 +485,6 @@ pub class Ui < Context
     @paint_pending = true
   end
 
-  # Lays out what changed and records the frame. Returns the area of the window that
-  # differs from the last frame painted (all of it after repaint_all), or nil when
-  # nothing does: then there is nothing to paint or present.
   # Android paints every frame onto a hardware canvas that keeps no pixels of its own:
   # draw straight to the backend, without the intermediate display list and its diff.
   pub def paint_direct(c : Canvas) : Bool
@@ -510,6 +507,9 @@ pub class Ui < Context
     true
   end
 
+  # Lays out what changed and records the frame. Returns the area of the window that
+  # differs from the last frame painted (all of it after repaint_all), or nil when
+  # nothing does: then there is nothing to paint or present.
   pub def prepare : Rect?
     # Timer and inbox handlers change the tree outside dispatch: no ghost popup, modal or focus.
     sanitize
@@ -1344,7 +1344,9 @@ pub class Ui < Context
       # To a side, a list next to it wins whatever else is nearer; up and down, what is
       # off to a side may still be nearer than what lies far away in line.
       sideways = dir.left? || dir.right?
-      return bb if sideways || (bb ? gap(dir, a, b) <= gap(dir, a, c) + a.h : gap(dir, a, c) > gap(dir, a, b) + a.h)
+      return bb if sideways
+      return true if bb && gap(dir, a, b) <= gap(dir, a, c) + a.h
+      return false if cb && gap(dir, a, c) <= gap(dir, a, b) + a.h
     end
     cost(dir, a, b) < cost(dir, a, c)
   end
