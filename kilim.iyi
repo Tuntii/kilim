@@ -11,6 +11,7 @@ module kilim
 
 pub import kilim/widget
 pub import kilim/box
+pub import kilim/grid
 pub import kilim/label
 pub import kilim/button
 pub import kilim/checkbox
@@ -125,6 +126,14 @@ pub def row(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widge
   w = Kilim::Box::Box.new(Kilim::Box::Axis::Row, children, padding, spacing, sizing, align)
   styled(w, id, classes, style)
   w
+end
+
+# Children row by row in columns that line up: `columns: 3`, all as wide as each other, or
+# the sizing of each, `columns: [Kilim.fit, Kilim.fill]`.
+pub def grid(children : Array(Kilim::Widget::Widget), columns : Int32 | Array(Kilim::Widget::Sizing), padding : Float32? = nil, spacing : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil, align : Kilim::Style::Align? = nil) : Kilim::Grid::Grid forall T
+  g = Kilim::Grid::Grid.new(children, columns, padding, spacing, sizing, align)
+  styled(g, id, classes, style)
+  g
 end
 
 # size, bold and face set its font (kilim/canvas's Font): `label("Title", size: 22, bold: true)`.
