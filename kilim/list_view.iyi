@@ -38,6 +38,9 @@ pub ROW_STATES = [0_u8, HOVER, SELECTED, SELECTED | HOVER, SELECTED | FOCUS, SEL
               SELECTED | FOCUS | FOCUS_VISIBLE, SELECTED | FOCUS | FOCUS_VISIBLE | HOVER]
 
 pub class ListView < Widget
+  pub def defer_touch_press? : Bool
+    true
+  end
   # The array `rows=` got, not a copy. After a change to it in place call `invalidate`.
   getter rows : Array(ListRow) = [] of ListRow
   getter selected : Int32? = nil
@@ -364,7 +367,7 @@ pub class ListView < Widget
       @pressed_row = nil
       return false unless i && @bounds.contains?(e.x, e.y)
       measure_now
-      return false unless row_at(e.y - @bounds.y) == i
+      return false unless row_at(e.y - @bounds.y) == i && !@rows[i].header
       choose(i)
       if f = @on_open
         f.call(i)
