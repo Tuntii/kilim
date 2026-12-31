@@ -118,6 +118,12 @@ jobs:
       - name: Test
         run: iyi test --timeout 120 -p 4
 
+      - name: Android canvas regression (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cc -c test/android_canvas_host.c -o /tmp/kilim-android-host.o
+          iyi run --link-flags /tmp/kilim-android-host.o test/android_canvas_probe.iyi
+
       # `iyi get` compiles every module with a `pub` in it, the examples too, to tell what an
       # upgrade changes, and says nothing when one of them fails on the user's system.
       # `iyi mod release` compiles the same, but only next to an earlier release: the tag and
