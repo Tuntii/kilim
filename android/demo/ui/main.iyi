@@ -1,0 +1,253 @@
+@[Unsafe("Android host entry points use buffers for the duration of each call")]
+import std/float
+import kilim/android_window::{AndroidWindow}
+import kilim/access
+import kilim/access::{Spot, Role}
+import kilim/box::{Box, Axis}
+import kilim/button::{Button}
+import kilim/event::*
+import kilim/geom::{Rect}
+import kilim/label::{Label}
+import kilim/list_view::{ListView}
+import kilim/scroll::{Scroll}
+import kilim/ui::{Ui}
+import kilim/widget::*
+
+FIELD = '\u001f'
+RECORD = '\u001e'
+
+class Demo
+  getter root : Box
+  @count : Int32 = 0
+  @value : Label
+
+  def initialize
+    title = Label.new("Kilim on Android")
+    @value = Label.new("Count: 0")
+    add = Button.new("Add one", -> { @count += 1; @value.text = "Count: #{@count}"; nil }, primary: true)
+    reset = Button.new("Reset", -> { @count = 0; @value.text = "Count: 0"; nil })
+    @root = Box.new(Axis::Column, [title, @value, add, reset] of Widget, spacing: 12_f32)
+  end
+
+  def message(s : String) : Nil
+    @value.text = "Message: #{s}"
+  end
+end
+
+class Main
+  @@win : AndroidWindow? = nil
+  @@demo : Demo? = nil
+
+  def self.win : AndroidWindow
+    @@win || raise "the interface was not started"
+  end
+
+  def self.start(w : Int32, h : Int32, d : Float32) : Nil
+    return if @@win
+    demo = Demo.new
+    @@demo = demo
+    @@win = AndroidWindow.new("Kilim Demo", w, h, demo.root)
+    win.surface(w, h, d)
+  end
+
+  def self.text(s : UInt8*, n : Int32) : String
+    n <= 0 ? "" : String.new(n) { |b| b.copy_from(s, n) }
+  end
+
+  def self.message(s : String) : Nil
+    if demo = @@demo
+      demo.message(s)
+    end
+  end
+end
+
+fun kilim_app_start(w : Int32, h : Int32, density : Float32, text : Float32, mode : Int32) : Void
+  Main.start(w, h, density)
+end
+fun kilim_app_surface(w : Int32, h : Int32, density : Float32, text : Float32, mode : Int32, l : Float32, t : Float32, r : Float32, b : Float32) : Void
+  Main.win.surface(w, h, density)
+end
+fun kilim_app_draw(now : Int64) : Int32
+  Main.win.draw(now)
+end
+fun kilim_app_due(now : Int64) : Int32
+  Main.win.due(now)
+end
+fun kilim_app_touch(action : Int32, x : Float32, y : Float32, t : Int64) : Void
+  w = Main.win
+  d = w.density
+  case action
+  when 0 then w.touch.down(x / d, y / d, t)
+  when 1 then w.touch.up(x / d, y / d, t)
+  when 2 then w.touch.move(x / d, y / d, t)
+  else        w.touch.cancel
+  end
+end
+fun kilim_app_wheel(x : Float32, y : Float32, dx : Float32, dy : Float32) : Void
+  d = Main.win.density
+  Main.win.inject Wheel.new(x / d, y / d, dy)
+end
+fun kilim_app_hover(x : Float32, y : Float32, inside : Int32) : Void
+  d = Main.win.density
+  inside != 0 ? Main.win.inject(MouseMove.new(x / d, y / d)) : Main.win.inject(MouseLeave.new)
+end
+fun kilim_app_key(key : Int32, mods : Int32, repeat : Int32, at : Int64) : Int32
+  Main.win.inject KeyDown.new(Key.new(key), Mods.new(mods & 1 != 0, mods & 2 != 0, mods & 2 != 0, mods & 4 != 0), repeat != 0)
+  1
+end
+fun kilim_app_text(s : UInt8*, n : Int32) : Void
+  ui = Main.win.ui
+  ui.dispatch TextInput.new(Main.text(s, n)) if ui.wants_letters?
+end
+fun kilim_app_preedit(s : UInt8*, n : Int32) : Void
+  ui = Main.win.ui
+  ui.preedit = Main.text(s, n) if ui.wants_text_input?
+end
+fun kilim_app_message(s : UInt8*, n : Int32) : Void
+  Main.message(Main.text(s, n))
+end
+fun kilim_app_field(what : Int32) : Int32
+  0
+end
+fun kilim_app_spoken(out : UInt8**) : Int32
+  return 0 if out.address == 0_u64
+  s = Spoken.list
+  out.value = s.to_unsafe
+  s.bytesize
+end
+fun kilim_app_spoken_act(id : Int32, action : Int32, s : UInt8*, n : Int32) : Int32
+  Spoken.act(id, action, Main.text(s, n)) ? 1 : 0
+end
+fun kilim_app_state(dst : UInt8*, cap : Int32) : Int32
+  0
+end
+fun kilim_app_restore(s : UInt8*, n : Int32) : Void
+end
+class Spoken
+  @@numbers = {} of Tuple(UInt64, Int32) => Int32
+  @@spots = {} of Int32 => Spot
+  @@said = ""
+
+  def self.number(s : Spot) : Int32
+    w = s.widget
+    key = {w.object_id, s.row < 0 ? s.row : w.spoken_key(s.row)}
+    if n = @@numbers[key]?
+      return n
+    end
+    n = @@numbers.size + 1
+    @@numbers[key] = n
+    n
+  end
+
+  def self.list : String
+    ui = Main.win.ui
+    @@spots.clear
+    @@numbers.clear if @@numbers.size > 5000
+    at = Kilim::Access.focus(ui)
+    @@said = String.build do |io|
+      all = Kilim::Access.inside(ui)
+      all = all + Kilim::Access.inside(ui, all[0]) if ui.modal && !all.empty?
+      all.each do |s|
+        parts = s.parts
+        if parts == 0
+          write(io, s, at, ui)
+        elsif s.widget.is_a?(ListView)
+          # row_under takes window coordinates. The list origin moves with the scroll.
+          list = s.widget.as(ListView)
+          clip = list_clip(list, ui)
+          next if clip.w < 1 || clip.h < 1
+          first = list.row_under(clip.y) || 0
+          last = list.row_under(clip.y + clip.h - 0.01_f32) || (parts - 1)
+          i = first
+          while i <= last
+            write(io, s.part(i), at, ui)
+            i += 1
+          end
+        else
+          i = 0
+          while i < parts
+            write(io, s.part(i), at, ui)
+            i += 1
+          end
+        end
+      end
+    end
+    @@said
+  end
+
+  def self.list_clip(list : ListView, ui : Ui) : Rect
+    clip = list.bounds.intersect(ui.surface)
+    parent = list.parent
+    while parent
+      clip = clip.intersect(parent.bounds) if parent.is_a?(Scroll)
+      parent = parent.parent
+    end
+    clip
+  end
+
+  def self.write(io : String::Builder, s : Spot, at : Spot?, ui : Ui) : Nil
+    role = s.role
+    return unless role
+    name = s.name
+    return if name.empty? && !role.edit?
+    widget = s.widget
+    clip = widget.is_a?(ListView) ? list_clip(widget.as(ListView), ui) : ui.surface
+    r = s.rect.intersect(clip)
+    return if r.w < 1 || r.h < 1
+    w = s.widget
+    id = number(s)
+    @@spots[id] = s
+    d = Main.win.density
+    kind = case role
+           when .button?  then s.checked.nil? ? "button" : "check"
+           when .check_box? then "check"
+           when .edit?, .spinner? then "edit"
+           when .slider?  then "slider"
+           when .row?, .tab?, .choice? then "row"
+           when .menu_item? then "menu"
+           else                "text"
+           end
+    flags = 0
+    flags |= 1 if s.reachable? && role != Role::Text
+    flags |= 2 if at && at.same?(s)
+    flags |= 4 if s.checked == true || s.selected?
+    flags |= 8 unless s.enabled?
+    flags |= 16 if w.secret?
+    flags |= 32 if s.row >= 0 && w.spoken_holds?
+    flags |= 64 if role == Role::Text && w.has_class?("alert")
+    value = role.edit? || role.spinner? ? (w.secret? ? "" : s.value || "") : role.slider? ? s.value || "" : ""
+    [id.to_s, kind, (r.x * d).to_i.to_s, (r.y * d).to_i.to_s, ((r.x + r.w) * d).to_i.to_s, ((r.y + r.h) * d).to_i.to_s, flags.to_s, name, value].each_with_index do |v, i|
+      io << FIELD if i > 0
+      io << v
+    end
+    io << RECORD
+  end
+
+  def self.act(id : Int32, action : Int32, text : String) : Bool
+    ui = Main.win.ui
+    return false unless (s = @@spots[id]?) && s.there?(ui)
+    w = s.widget
+    case action
+    when 1
+      if w.is_a?(Button) || w.focusable?
+        ui.focus(w)
+      end
+      s.press(ui)
+    when 2 then s.row >= 0 && w.spoken_hold(s.row)
+    when 3 then s.write(ui, text)
+    when 4, 5
+      at = w.as(Widget?)
+      while at
+        a = at.pan_axis
+        if a != 0
+          b = at.bounds
+          k = action == 4 ? -0.8_f32 : 0.8_f32
+          return at.pan(a & PAN_X != 0 ? b.w * k : 0_f32, a & PAN_X != 0 ? 0_f32 : b.h * k)
+        end
+        at = at.parent
+      end
+      false
+    else false
+    end
+  end
+end

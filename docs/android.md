@@ -52,6 +52,11 @@ focus.
   affected view (or all views); the function has no window argument. Keep the host wake
   facility alive until the window has closed.
 
+The experimental runtime included in `android/` is single-threaded. Its managed
+objects, including an `Inbox`, cannot be used from worker threads. For that runtime,
+workers should post copied data through `KilimView.postMessage` and let the UI thread
+call İyi; the host wake callback does not change the collector's threading guarantees.
+
 The command stream is internal: build the host and the library from the same version.
 The replay needs clips, rectangles and rounded rectangles, lines, text, images, layers
 and gradients. Android paints every frame straight to its canvas; desktop windows keep

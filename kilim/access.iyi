@@ -233,10 +233,8 @@ pub struct Spot
   pub def checked : Bool?
     w = @widget
     return w.checked if w.is_a?(Checkbox)
-    {% if flag?(:android) %}
-      # A button of the app that stays pressed: a filter, a switch.
-      return true if @row == -1 && w.is_a?(Button) && w.checked_state?
-    {% end %}
+    # A button of the app that stays pressed: a filter, a switch.
+    return true if @row == -1 && w.is_a?(Button) && w.checked_state?
     i = item
     i ? i.checked : nil
   end
@@ -375,9 +373,7 @@ pub struct Spot
       end
       return true
     end
-    {% if flag?(:android) %}
-      return choose(ui) if @row >= 0
-    {% end %}
+    return choose(ui) if @row >= 0
     return true if @widget.spoken_press(-1, ui)
     return false unless focused?(ui)
     ui.dispatch KeyDown.new(Key::Space, Mods.new)

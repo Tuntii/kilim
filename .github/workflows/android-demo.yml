@@ -1,0 +1,45 @@
+name: Android demo
+on:
+  pull_request:
+    paths: ["android/**", "kilim/**", "assets/fonts/**", ".github/workflows/android-demo.yml"]
+  push:
+    branches: [master]
+    paths: ["android/**", "kilim/**", "assets/fonts/**", ".github/workflows/android-demo.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install İyi 0.22.0
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/iyi"
+          cd "$RUNNER_TEMP/iyi"
+          base=https://github.com/iyilang/iyi/releases/download/v0.22.0
+          curl -fsSLO "$base/iyi-0.22.0-linux-x86_64.tar.gz"
+          curl -fsSLO "$base/SHA256SUMS"
+          grep 'iyi-0.22.0-linux-x86_64.tar.gz' SHA256SUMS | sha256sum -c -
+          tar -xzf iyi-0.22.0-linux-x86_64.tar.gz
+      - name: Build and test on Android
+        shell: bash
+        working-directory: android
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-37.2' 'ndk;27.2.12479018' 'emulator' 'system-images;android-36;google_apis;x86_64'
+          ./gradlew :demo:assembleDebug "-Piyi.compiler=$RUNNER_TEMP/iyi/bin/iyi" --no-daemon
+          echo no | avdmanager create avd -n kilim-ci -k 'system-images;android-36;google_apis;x86_64' --force
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          emulator -avd kilim-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          python3 smoke.py --serial "$(adb devices | awk 'NR>1 && $2 == "device" {print $1; exit}')"

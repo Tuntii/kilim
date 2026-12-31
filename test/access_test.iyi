@@ -27,6 +27,12 @@ import kilim/color_field::{ColorField}
 import kilim/access::*
 import kilim/testing::*
 
+class CheckedButton < Button
+  pub def checked_state? : Bool
+    true
+  end
+end
+
 class Case
   getter told : Array(String) = [] of String
   getter save : Button
@@ -96,6 +102,7 @@ def said(s : Spot?, ui : Ui? = nil) : String
 end
 
 def main : Int32
+  expect_eq Spot.new(CheckedButton.new("Selected")).checked, true, "screen readers see a checked button on every platform"
   # test_everything_in_the_order_of_tab
   k = Case.new
   expect_eq inside_said(k.ui), [
@@ -250,6 +257,7 @@ def parts : Nil
   key(ui, Key::Right)
   expect_eq said(focus(ui)), "Keys|Tab|selected|3 of 3", "and goes on with the keys"
   expect Spot.new(tabs, 0).choose(ui), "a reader shows a page"
+  expect Spot.new(tabs, 0).press(ui), "a reader can activate a tab on every platform"
   expect_eq told, ["tab 2", "tab 0"], "the app hears of both"
   ui.frame
   expect_eq inside_said(ui)[1], "first page|Text", "the page shown now"

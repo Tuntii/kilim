@@ -459,6 +459,11 @@ pub abstract class Canvas
     1_f32
   end
 
+  # Backends that rasterize at device pixels can align scrolled content to that grid.
+  pub def snap_scroll_to_pixels? : Bool
+    false
+  end
+
   # The size of the copy a backend draws over r for img: its own, each side halved as long
   # as it still covers r's device pixels. A filter looks at the few pixels next to each
   # point; in a much larger picture it would miss the rest, and thin lines come and go.

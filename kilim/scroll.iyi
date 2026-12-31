@@ -81,11 +81,11 @@ pub class Scroll < Widget
     r = @bounds
     sw = scrollbar_w
     y = offset
-    {% if flag?(:android) %}
-      # Keep text and boxes aligned when Android rounds them to device pixels.
+    if c.snap_scroll_to_pixels?
+      # Keep text and boxes aligned when the backend rounds them to device pixels.
       d = c.density
-      y = (y * d).round / d
-    {% end %}
+      y = (y * d).round / d if d > 0
+    end
     @child.place(Rect.new(r.x, r.y - y, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
   end
 

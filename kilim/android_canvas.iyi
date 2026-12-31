@@ -67,6 +67,9 @@ struct AndroidFont
 end
 
 pub class AndroidCanvas < Canvas
+  pub def snap_scroll_to_pixels? : Bool
+    true
+  end
   getter density : Float32 = 1_f32
   # Drawn in the frame being written.
   getter ops : Int32 = 0

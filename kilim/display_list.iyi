@@ -229,6 +229,10 @@ pub class DisplayList < Canvas
     @real.density
   end
 
+  pub def snap_scroll_to_pixels? : Bool
+    @real.snap_scroll_to_pixels?
+  end
+
   # NoInline here and below for the program's size, as in Style#paint_shadow.
   @[NoInline]
   pub def fill_rect(r : Rect, c : Color) : Nil
