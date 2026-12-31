@@ -1,0 +1,117 @@
+# Spinner: something is going on, and nobody knows for how long.
+
+module kilim/spinner
+
+import std/float
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color}
+import kilim/widget::*
+import kilim/ui::{Ui}
+import kilim/open_windows::{WINDOWS}
+
+# A ring of dots; the strongest goes one on every STEP_MS, so a turn takes about a second.
+pub DOTS    = 12
+pub STEP_MS = 80
+# How wide the ring is where the stylesheet does not say.
+RING = 20_f32
+# What is left of the colour in the weakest dot.
+FAINT = 0.12_f32
+
+pub abstract class Spinner < Widget
+  pub def self.new(running : Bool = true) : Spinner forall T
+    SpinnerBody(Nil).new(running)
+  end
+
+  # false: it draws nothing, but keeps its place.
+  pub abstract def running : Bool
+  pub abstract def running=(on : Bool) : Nil
+  # Whose timers it turns by. It finds the window it is in itself; a Ui without one, as in
+  # a test, has to be set.
+  pub abstract def ui=(ui : Ui) : Nil
+end
+
+class SpinnerBody(T) < Spinner
+  getter running : Bool
+  @ui : Ui?
+  # The one with a timer of this spinner's.
+  @waits : Ui?
+
+  def initialize(@running : Bool)
+  end
+
+  pub def running=(on : Bool) : Nil
+    return if on == @running
+    @running = on
+    root.needs_frame = true
+  end
+
+  pub def ui=(ui : Ui) : Nil
+    @ui = ui
+  end
+
+  pub def style_type : String
+    "spinner"
+  end
+
+  pub def preferred(c : Canvas) : Size
+    d = part_size(style.height, RING)
+    Size.new(d, d)
+  end
+
+  # A timer is asked for here, where it is drawn: hidden, on another page or out of view
+  # it is not drawn, and the timer set last is the end of it.
+  pub def draw(c : Canvas) : Nil
+    return unless @running && c.visible?(bounds)
+    ui = find_ui
+    head = 0
+    if ui && ui.animations
+      now = ui.now_ms
+      head = (now / STEP_MS % DOTS).to_i
+      # All spinners step at the same moments: many wake a window no more often than one.
+      wait(ui, STEP_MS - (now % STEP_MS).to_i)
+    end
+    ring(c, head)
+  end
+
+  def ring(c : Canvas, head : Int32) : Nil
+    d = Math.min(part_size(style.height, RING), Math.min(bounds.w, bounds.h))
+    dot = d * 0.16_f32
+    far = (d - dot) / 2
+    x = bounds.x + (bounds.w - dot) / 2
+    y = bounds.y + (bounds.h - dot) / 2
+    col = style.accent
+    DOTS.times do |i|
+      turn = Math::PI * 2 * i / DOTS.to_f64
+      behind = (head - i + DOTS) % DOTS
+      a = col.a * (1 - (1 - FAINT) * behind.to_f32 / (DOTS - 1).to_f32)
+      c.fill_round_rect(Rect.new(x + far * Math.sin(turn).to_f32, y - far * Math.cos(turn).to_f32, dot, dot), dot / 2,
+        Color.new(col.r, col.g, col.b, a.round.to_u8))
+    end
+  end
+
+  def wait(ui : Ui, ms : Int32) : Nil
+    return if @waits == ui
+    @waits = ui
+    ui.after(ms) do
+      if @waits == ui
+        @waits = nil
+        root.needs_frame = true if @running && ui.attached?(self) && attached_to?(root)
+      end
+      nil
+    end
+  end
+
+  # shortcut: on macOS a window with `focus: false`, hidden and shown again, may draw no
+  # frame of its own accord; the ring stands still until something else draws one.
+  def find_ui : Ui?
+    if ui = @ui
+      return ui
+    end
+    WINDOWS.each do |w|
+      next unless w.visible? && (ui = w.ui)
+      return ui if ui.attached?(self)
+    end
+    nil
+  end
+end

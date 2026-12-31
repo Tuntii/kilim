@@ -28,6 +28,7 @@ import kilim/radio_group::{RadioGroup}
 import kilim/scroll::{Scroll}
 import kilim/slider::{Slider}
 import kilim/split_pane::{SplitPane}
+import kilim/spinner::{Spinner}
 import kilim/stack::{Stack}
 import kilim/table::{Table, Column, Cell}
 import kilim/form::{Form}
@@ -109,6 +110,7 @@ def sample(type : String) : Tuple(Widget, Float32, Float32)
   when "dropdown-list"   then {drop_list, 88_f32 + 2 * 8 + 6, 2_f32 * 30}
   when "slider"          then {shown(Slider.new(0_f32, 1_f32, 0.5_f32)), 160_f32, 30_f32}
   when "progress-bar"    then {shown(ProgressBar.new(0.5_f32)), 160_f32, 8_f32}
+  when "spinner"         then {shown(Spinner.new), 20_f32, 20_f32}
   when "list-view"
     l = ListView.new
     l.rows = [ListRow.new("Head", header: true), ListRow.new("One"), ListRow.new("Two", "with a detail")]

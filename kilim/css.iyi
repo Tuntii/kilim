@@ -1173,7 +1173,7 @@ pub KNOWN_TYPES = ["button", "label", "checkbox", "toggle", "radio-group", "text
                    "dropdown-list", "dropdown-option", "slider", "progress-bar", "list-view", "scroll", "row",
                    "column", "panel", "tabs", "image", "dialog", "menu", "menu-item", "menu-separator", "markdown",
                    "split", "split-divider", "stack", "form", "grid", "color-field", "color-picker", "toast",
-                   "table", "table-heading", "table-grip", "table-rows"]
+                   "table", "table-heading", "table-grip", "table-rows", "spinner"]
 
 # State bits a compound selector can ask for.
 pub HOVER = 1_u8

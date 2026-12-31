@@ -30,6 +30,7 @@ pub import kilim/markdown_view
 pub import kilim/dropdown
 pub import kilim/slider
 pub import kilim/progress_bar
+pub import kilim/spinner
 pub import kilim/toggle
 pub import kilim/radio_group
 pub import kilim/tabs
@@ -316,6 +317,15 @@ pub def progress_bar(value : Float32 = 0_f32, sizing : Kilim::Widget::Sizing = K
   p.sizing = sizing
   styled(p, id, classes, style)
   p
+end
+
+# Something is going on, for nobody knows how long. `running = false` when it is over: it
+# draws nothing then, but keeps its place.
+pub def spinner(running : Bool = true, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Spinner::Spinner forall T
+  s = Kilim::Spinner::Spinner.new(running)
+  s.sizing = sizing
+  styled(s, id, classes, style)
+  s
 end
 
 # An on/off switch; on_change gets the new state. `checked =` sets it without calling back.
