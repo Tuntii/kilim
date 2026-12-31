@@ -29,6 +29,7 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdkmanager --install 'platforms;android-37.2' 'ndk;27.2.12479018' 'emulator' 'system-images;android-36;google_apis;x86_64'
           ./gradlew :demo:assembleDebug "-Piyi.compiler=$RUNNER_TEMP/iyi/bin/iyi" --no-daemon
           echo no | avdmanager create avd -n kilim-ci -k 'system-images;android-36;google_apis;x86_64' --force
