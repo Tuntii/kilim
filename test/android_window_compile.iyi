@@ -1,0 +1,18 @@
+# Compile for Android in CI; native View functions are supplied by the host at link time.
+module test/android_window_compile
+
+import kilim/android_window::{AndroidWindow}
+import kilim/box::{Box, Axis}
+import kilim/widget::{Widget}
+
+def main : Int32
+  w = AndroidWindow.new("Example", 100, 100, Box.new(Axis::Column, [] of Widget))
+  inbox = w.inbox(Int32) { |_n| nil }
+  inbox.send(1)
+  w.open_file { |_path| nil }
+  w.draw(0_i64)
+  w.close
+  0
+end
+
+exit main

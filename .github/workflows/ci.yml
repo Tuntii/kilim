@@ -118,6 +118,13 @@ jobs:
       - name: Test
         run: iyi test --timeout 120 -p 4
 
+      - name: Android host regression tests
+        if: runner.os == 'Linux'
+        run: |
+          cc -c test/android_canvas_host.c -o /tmp/kilim-android-host.o
+          iyi run --link-flags /tmp/kilim-android-host.o test/android_canvas_probe.iyi
+          iyi run --link-flags /tmp/kilim-android-host.o test/android_window_probe.iyi
+
       # `iyi get` compiles every module with a `pub` in it, the examples too, to tell what an
       # upgrade changes, and says nothing when one of them fails on the user's system.
       # `iyi mod release` compiles the same, but only next to an earlier release: the tag and
@@ -352,6 +359,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - label: android-arm64
+            os: ubuntu-24.04
+            target: aarch64-linux-android
+            programs: test/android_input_test.iyi test/android_window_compile.iyi examples/backend_name.iyi
           - label: linux-arm64
             os: ubuntu-24.04
             target: aarch64-linux-gnu

@@ -1,0 +1,37 @@
+# Link with test/android_canvas_host.c as for android_canvas_probe.
+@[Unsafe("test host functions")]
+module test/android_window_probe
+
+import kilim/android_window::{AndroidWindow}
+import kilim/box::{Box, Axis}
+import kilim/widget::{Widget}
+import kilim/label::{Label}
+import kilim/testing::*
+
+lib TestHost
+  fun wakes = android_test_wakes : Int32
+end
+
+def main : Int32
+  root = Box.new(Axis::Column, [Label.new("Hello")] of Widget)
+  w = AndroidWindow.new("test", 300, 200, root)
+  received = [] of Int32
+  inbox = w.inbox(Int32) { |n| received << n; nil }
+  expect inbox.send(42), "an open window accepts a value"
+  expect_eq TestHost.wakes, 1, "the first value wakes the host"
+  expect inbox.send(43), "another value is accepted"
+  expect_eq TestHost.wakes, 1, "pending values share a wake"
+  w.draw(1_i64)
+  expect_eq received, [42, 43], "the UI thread receives values in order"
+  called = false
+  w.open_file { |_path| called = true; nil }
+  expect !called, "an unavailable file dialog does not invent a path"
+  expect !w.ui.blocked, "an unavailable file dialog unblocks the UI"
+  expect inbox.send(44), "a value before close is accepted"
+  w.close
+  expect_eq received, [42, 43, 44], "close delivers accepted values"
+  expect !inbox.send(45), "a closed window rejects sends"
+  0
+end
+
+exit main

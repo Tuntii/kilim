@@ -1,0 +1,263 @@
+# The window on Android: a view that draws a Ui. The system owns the loop, so nothing here
+# waits; the host's View asks for a frame when one is due and hands over what the user does.
+# Code that builds a Ui with `Kilim.window` compiles as it is. What moves, sizes or captures a
+# desktop window (position, maximize, tray, step, screenshot) is not here.
+
+@[Unsafe("asks the Android host to wake its UI thread")]
+module kilim/android_window
+
+import std/float
+import std/time::{Time}
+import std/mutex::{Mutex}
+import std/shared_proc::{SharedProc}
+import kilim/android_canvas::{AndroidCanvas}
+import kilim/canvas::{Palette}
+import kilim/clipboard::{Clipboard}
+import kilim/css::{Stylesheet}
+import kilim/event::*
+import kilim/open_windows::{OpenWindow, WINDOWS}
+import kilim/theme::*
+import kilim/timers::{Pacer}
+import kilim/touch::{Touch}
+import kilim/ui::{Ui}
+import kilim/widget::{Widget}
+import kilim/inbox::{Inbox}
+import kilim/file_dialog::{FileDialogs, FileRequest}
+
+lib LibAndroidWake
+  fun wake = kilim_android_wake : Void
+end
+
+# What the app copied last, inside the app.
+# Android's own clipboard is not wired up yet, so a copy does not leave the app.
+pub class AppClipboard < Clipboard
+  @text : String = ""
+
+  pub def get : String
+    @text
+  end
+
+  pub def set(s : String) : Bool
+    @text = s
+    true
+  end
+end
+
+pub class AndroidWindow < OpenWindow
+  getter ui : Ui
+  getter canvas : AndroidCanvas
+  getter touch : Touch
+
+  def initialize(@title : String, width : Int32, height : Int32, root : Widget, show : Bool = true, transparent : Bool = false, app_id : String = "", frame : Bool = true, taskbar : Bool = true, focus : Bool = true)
+    @canvas = AndroidCanvas.new
+    @clipboard = AppClipboard.new
+    @ui = Ui.new(root, @canvas, @clipboard, true)
+    @ui.transparent = transparent
+    @ui.arrows = true
+    @touch = Touch.new(@ui)
+    @pacer = Pacer.new
+    @on_close = nil
+    @on_end = nil
+    @gone = Mutex.new { false }
+    @inboxes = [] of Bool -> Bool
+    @ui.later = ->(ms : Int32, fn : -> Nil) { after(ms, &fn); nil }
+    @canvas.resize(width, height)
+    @ui.resize(width.to_f32, height.to_f32)
+    WINDOWS.add(self)
+  end
+
+  # --- what the view calls --------------------------------------------------------
+
+  # The view has that many pixels, d of them to a unit.
+  pub def surface(pw : Int32, ph : Int32, d : Float32) : Nil
+    if d != density
+      @canvas.set_density(d)
+      @ui.drop_caches
+    end
+    @canvas.resize(pw, ph)
+    @ui.resize(pw / density, ph / density)
+  end
+
+  # Writes a frame if anything changed; how many numbers it has, 0: the last one stands.
+  # Android draws every frame on the system's canvas, so it paints straight into it.
+  pub def draw(now : Int64) : Int32
+    return 0 if leaving
+    beat(now)
+    return 0 if leaving
+    deliver
+    if leaving
+      finish
+      return 0
+    end
+    @touch.step(now)
+    return 0 unless @ui.needs_frame?
+    @canvas.begin_frame
+    unless @ui.paint_direct(@canvas)
+      @canvas.cancel_frame
+      return 0
+    end
+    @canvas.end_frame
+  end
+
+  # When to come back: 0 for the next frame, else in so many ms; -1: when something happens.
+  pub def due(now : Int64) : Int32
+    return -1 if leaving
+    return 0 if @more
+    return 0 if @touch.running? || @ui.needs_frame?
+    rest(now)
+  end
+
+  # --- the windows' common side ---------------------------------------------------
+
+  pub def rest(now : Int64) : Int32
+    @ui.frame_wait(@pacer.wait_ms(now, @ui.blinks?))
+  end
+
+  pub def beat(now : Int64) : Nil
+    @ui.blink if @pacer.blink?(now, @ui.blinks?, false)
+    @pacer.timers.fire(now)
+  end
+
+  pub def restart_blink : Nil
+    @pacer.restart_blink(clock_ms)
+  end
+
+  pub def deliver : Nil
+    return if @delivering
+    @delivering = true
+    @more = false
+    @inboxes.each { |pump| @more = true if pump.call(!leaving) }
+    @delivering = false
+  end
+
+  pub def refresh : Nil
+  end
+
+  pub def finish : Nil
+    return if @closed
+    @closed = true
+    leave
+    @gone.update { |_g| true }
+    deliver
+    WINDOWS.delete(self)
+    @ui.close
+  end
+
+  pub def close : Nil
+    leave
+    @gone.update { |_g| true }
+    finish unless @delivering
+  end
+
+  pub def hide : Nil
+  end
+
+  pub def show : Nil
+  end
+
+  pub def visible? : Bool
+    true
+  end
+
+  # The host's loop runs.
+  pub def run : Nil
+  end
+
+  pub def on_close(&fn : -> Bool) : Nil
+    @on_close = fn
+  end
+
+  pub def on_end(&fn : -> Nil) : Nil
+    @on_end = fn
+  end
+
+  pub def ending : Nil
+    if f = @on_end
+      f.call
+    end
+  end
+
+  pub def title : String
+    @title
+  end
+
+  pub def title=(s : String) : Nil
+    @title = s
+  end
+
+  pub def size : Tuple(Int32, Int32)
+    @ui.size
+  end
+
+  pub def on_resize(&fn : Int32, Int32 -> Nil) : Nil
+    @ui.on_resize = fn
+  end
+
+  pub def density : Float32
+    @canvas.density
+  end
+
+  pub def palette : Palette
+    @ui.palette
+  end
+
+  pub def palette=(p : Palette) : Nil
+    @ui.palette = p
+  end
+
+  pub def stylesheet : Stylesheet?
+    @ui.stylesheet
+  end
+
+  pub def stylesheet=(s : Stylesheet?) : Nil
+    @ui.stylesheet = s
+  end
+
+  pub def every(ms : Int32, &fn : -> Nil) : Int32
+    @pacer.timers.add(ms, true, clock_ms, &fn)
+  end
+
+  pub def after(ms : Int32, &fn : -> Nil) : Int32
+    @pacer.timers.add(ms, false, clock_ms, &fn)
+  end
+
+  pub def cancel_timer(id : Int32) : Nil
+    @pacer.timers.cancel(id)
+  end
+
+  # A sender wakes the host, which schedules draw on the UI thread.
+  pub def inbox(type : T.class, &handler : T -> Nil) : Inbox(T) forall T
+    box = Inbox(T).new(SharedProc(Nil, Nil).of { |_x| LibAndroidWake.wake; nil }, @gone)
+    @inboxes << box.pump(&handler)
+    box
+  end
+
+  pub def shortcut(key : Key, primary : Bool = true, shift : Bool = false, alt : Bool = false, &fn : -> Nil) : Nil
+    @ui.shortcut(key, primary, shift, alt, &fn)
+  end
+
+  pub def inject(e : Event) : Nil
+    @ui.dispatch(e)
+  end
+
+  def clock_ms : Int64
+    (Time.monotonic_nanoseconds / 1_000_000_u64).unsafe_to_i64
+  end
+
+  @title : String
+  @clipboard : AppClipboard
+  @pacer : Pacer
+  @on_close : (-> Bool)?
+  @on_end : (-> Nil)?
+  @gone : Mutex(Bool)
+  @inboxes : Array(Bool -> Bool)
+  @more : Bool = false
+  @delivering : Bool = false
+  @closed : Bool = false
+end
+
+impl FileDialogs for AndroidWindow
+  pub def show_file_dialog(r : FileRequest) : String?
+    "file dialogs are not available on Android yet"
+  end
+end
