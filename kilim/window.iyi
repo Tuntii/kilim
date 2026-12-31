@@ -1,6 +1,6 @@
 # The platform window. On Windows it is the native backend (Win32 + Direct2D +
 # DirectWrite), on macOS the native AppKit + CoreGraphics + CoreText one, and on Linux
-# the native X11 one (Xlib + Cairo + FreeType + HarfBuzz).
+# the native X11 one (Xlib + Cairo + FreeType + HarfBuzz). Android draws into a host View.
 
 module kilim/window
 
@@ -16,6 +16,12 @@ module kilim/window
   pub BACKEND = "cocoa"
 
   pub alias Window = Kilim::MacWindow::MacWindow
+{% elsif flag?(:android) %}
+  pub import kilim/android_window
+
+  pub BACKEND = "android"
+
+  pub alias Window = Kilim::AndroidWindow::AndroidWindow
 {% else %}
   pub import kilim/x11_window
 

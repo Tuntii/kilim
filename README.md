@@ -12,7 +12,7 @@
   <a href="https://github.com/Tuntii/kilim/actions/workflows/ci.yml"><img src="https://github.com/Tuntii/kilim/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Tuntii/kilim" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/iyi-0.22.0-blue" alt="iyi 0.22.0">
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="Platforms: Windows, Linux, macOS">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20(experimental)-lightgrey" alt="Platforms: Windows, Linux, macOS, Android (experimental)">
 </p>
 
 <p align="center">
@@ -78,6 +78,9 @@ Markdown files and syncs with GitHub. Built something? Open a pull request to ad
 
 - kilim is young: before 1.0 the API can change between minor releases. See
   [what is not there yet](https://kilim.tuntii.com/platforms.html#not-supported-yet).
+- Android is **experimental**: nothing has run on a device yet in CI, there are no file
+  dialogs, and the host has to bring its own `View` and the native functions. See
+  [docs/android.md](docs/android.md).
 - While you develop, kilim sends anonymous reports of errors inside it, never from
   `--release` builds. [What is sent and how to turn it off](https://kilim.tuntii.com/telemetry.html).
 - Issues and pull requests are welcome: see [Contributing](https://kilim.tuntii.com/contributing.html).

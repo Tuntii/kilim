@@ -1,0 +1,450 @@
+# Canvas for Android. A frame is written as one list of numbers, which the view reads in
+# its onDraw and draws on the system's hardware-accelerated canvas: one call from Java to
+# iyi for a frame, whatever is in it. Texts, fonts and pictures are handed over once and
+# then named by a number. What text measures comes from the system's own text engine, so
+# it is drawn as wide as it was laid out.
+#
+# The other side is the host's View, which is not part of this library: docs/android.md says
+# what it has to provide.
+
+@[Unsafe("writes the frame into a buffer the Java side reads, and hands it texts and pixels by address")]
+module kilim/android_canvas
+
+import std/float
+import std/math::{Math}
+import kilim/geom::{Rect, Size}
+import kilim/canvas::{Canvas, Color, Font}
+import kilim/face::{Face}
+import kilim/gradient::{Gradient}
+import kilim/image::{Image}
+import kilim/text_cache::{TextCache}
+
+lib LibKilimAndroid
+  # The list of the frame, with room for that many numbers; what is in it stays.
+  fun room = kilim_android_room(words : Int32) : Int32*
+  # A font by number, made on first use: size in pixels, 1 for bold, 1 for italic.
+  fun font = kilim_android_font(number : Int32, pixels : Float32, bold : Int32, italic : Int32, face : Int32) : Void
+  fun ascent = kilim_android_ascent(font : Int32) : Float32
+  fun descent = kilim_android_descent(font : Int32) : Float32
+  # A text by number, which replaces the one that had it.
+  fun text = kilim_android_text(number : Int32, bytes : UInt8*, count : Int32) : Void
+  fun width = kilim_android_width(text : Int32, font : Int32) : Float32
+  # Pixels as Image#bgra has them.
+  fun image = kilim_android_image(number : Int32, width : Int32, height : Int32, bgra : UInt8*) : Void
+  fun forget = kilim_android_forget(number : Int32) : Void
+end
+
+# What the numbers of the list begin with. The host's View has the same.
+OP_END      =  0
+OP_CLIP     =  1
+OP_UNCLIP   =  2
+OP_FILL     =  3
+OP_STROKE   =  4
+OP_RFILL    =  5
+OP_RSTROKE  =  6
+OP_LINE     =  7
+OP_TEXT     =  8
+OP_IMAGE    =  9
+# The most picture bytes a window keeps before letting the coldest go; as the display list.
+IMAGES_MAX = 64_000_000_i64
+OP_CLEAR    = 10
+OP_FADE     = 11
+OP_GRADIENT = 12
+
+# Texts named by a number, at most. Far more than two frames show: one that the frame on
+# screen draws is not given to another text.
+TEXTS_MAX = 4096
+WIDTHS_MAX = 8192
+
+# A font as the host's side has it, with its height in logical units.
+struct AndroidFont
+  getter number : Int32
+  getter ascent : Float32
+  getter height : Float32
+
+  def initialize(@number : Int32, @ascent : Float32, @height : Float32)
+  end
+end
+
+pub class AndroidCanvas < Canvas
+  pub def snap_scroll_to_pixels? : Bool
+    true
+  end
+  getter density : Float32 = 1_f32
+  # Drawn in the frame being written.
+  getter ops : Int32 = 0
+
+  def initialize
+    @list = LibKilimAndroid.room(16384)
+    @most = 16384
+    @used = 0
+    @w = 0_f32
+    @h = 0_f32
+    @clips = [] of Rect
+    @fonts = {} of Tuple(Float32, Bool, Bool, Face?) => AndroidFont
+    @texts = TextCache(String, Int32).new(TEXTS_MAX)
+    @free = [] of Int32
+    @next_text = 0
+    @widths = TextCache(Tuple(String, Int32), Float32).new(WIDTHS_MAX)
+    @sent = {} of Int64 => Tuple(Int32, Int32, Int32)
+    @next_image = 0
+    @free_images = [] of Int32
+  end
+
+  pub def set_density(d : Float32) : Nil
+    return if d == @density || !(d > 0)
+    @density = d
+    @fonts.clear
+    @widths.clear { |_| nil }
+  end
+
+  pub def resize(pw : Int32, ph : Int32) : Nil
+    @w = pw / @density
+    @h = ph / @density
+  end
+
+  # The frame begins; what the last one wrote may still be drawn from its copy.
+  pub def begin_frame : Nil
+    @frame += 1
+    @used = 0
+    @ops = 0
+    @clips.clear
+    next_paint_frame
+  end
+
+  # Nothing was drawn this time: the list stays empty and the view keeps its last picture.
+  pub def cancel_frame : Nil
+    @used = 0
+    @ops = 0
+    @clips.clear
+  end
+
+  # How many numbers the frame has.
+  pub def end_frame : Int32
+    until @clips.empty?
+      pop_clip
+    end
+    put(OP_END)
+    @used
+  end
+
+  # The font's number, and its height.
+  def font_of(font : Font) : AndroidFont
+    key = {font.size, font.bold, font.italic, font.face}
+    if f = @fonts[key]?
+      return f
+    end
+    n = @fonts.size
+    face = font.face || Face.default
+    LibKilimAndroid.font(n, font.size * @density, font.bold ? 1 : 0, font.italic ? 1 : 0, face.host)
+    up = LibKilimAndroid.ascent(n)
+    made = AndroidFont.new(n, up / @density, (up + LibKilimAndroid.descent(n)).ceil / @density)
+    @fonts[key] = made
+    made
+  end
+
+  def text_of(s : String) : Int32
+    if n = @texts[s]
+      return n
+    end
+    n = @free.pop? || -1
+    if n < 0
+      n = @next_text
+      @next_text += 1
+    end
+    LibKilimAndroid.text(n, s.to_unsafe, s.bytesize)
+    @texts.put(s, s.bytesize, n) { |old| @free << old }
+    n
+  end
+
+  pub def measure(s : String) : Size
+    measure(s, Font.new)
+  end
+
+  pub def measure(s : String, font : Font) : Size
+    return spaced_measure(s, font) unless font.plain?
+    f = font_of(font)
+    return Size.new(0_f32, f.height) if s.empty?
+    key = {s, f.number}
+    if w = @widths[key]
+      return Size.new(w, f.height)
+    end
+    w = LibKilimAndroid.width(text_of(s), f.number) / @density
+    @widths.put(key, s.bytesize, w) { |_| nil }
+    Size.new(w, f.height)
+  end
+
+  pub def line_height : Float32
+    font_of(Font.new).height
+  end
+
+  pub def line_height(font : Font) : Float32
+    return font.leading if font.leading > 0
+    font_of(font.core).height
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color) : Nil
+    text(x, y, s, c, Font.new)
+  end
+
+  pub def text(x : Float32, y : Float32, s : String, c : Color, font : Font) : Nil
+    return spaced_text(x, y, s, c, font) unless font.plain?
+    return if s.empty? || c.a == 0
+    f = font_of(font)
+    n = text_of(s)
+    # The baseline on a whole pixel, so that a line of text does not blur.
+    start(OP_TEXT, 6)
+    put(n)
+    put(f.number)
+    put(x * @density)
+    put(((y + f.ascent) * @density).round)
+    put(c)
+  end
+
+  # Square edges on whole pixels, as a clip has them.
+  pub def fill_rect(r : Rect, c : Color) : Nil
+    return if c.a == 0
+    start(OP_FILL, 6)
+    box(r)
+    put(c)
+  end
+
+  pub def stroke_rect(r : Rect, c : Color) : Nil
+    return if c.a == 0
+    start(OP_STROKE, 6)
+    box(r)
+    put(c)
+  end
+
+  pub def fill_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    return if c.a == 0
+    rad = Canvas.corner(r, radius)
+    return fill_rect(r, c) if rad <= 0
+    start(OP_RFILL, 7)
+    box(r)
+    put(rad * @density)
+    put(c)
+  end
+
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color) : Nil
+    outline(r, radius, c, 1_f32)
+  end
+
+  pub def stroke_round_rect(r : Rect, radius : Float32, c : Color, width : Float32) : Nil
+    return unless width > 0
+    outline(r, radius, c, width == 1 ? 1_f32 : (width * @density).round)
+  end
+
+  # `pixels` wide, inside r.
+  def outline(r : Rect, radius : Float32, c : Color, pixels : Float32) : Nil
+    return if c.a == 0
+    start(OP_RSTROKE, 8)
+    box(r)
+    put(Canvas.corner(r, radius) * @density)
+    put(c)
+    put(pixels < 1 ? 1_f32 : pixels)
+  end
+
+  pub def line(x1 : Float32, y1 : Float32, x2 : Float32, y2 : Float32, c : Color) : Nil
+    return if c.a == 0
+    start(OP_LINE, 6)
+    put(x1 * @density)
+    put(y1 * @density)
+    put(x2 * @density)
+    put(y2 * @density)
+    put(c)
+  end
+
+  # The system rounds and fades pictures itself, so none is copied for a radius.
+  pub def native_paint? : Bool
+    true
+  end
+
+  pub def draw_image(img : Image, r : Rect) : Nil
+    draw_image(img, r, 0_f32)
+  end
+
+  pub def draw_image(img : Image, r : Rect, radius : Float32) : Nil
+    return unless r.w > 0 && r.h > 0
+    n = img.host
+    if n == 0
+      # A picture made here. Its pixels go over once.
+      # Keep the oldest unused image first, and protect every image drawn this frame.
+      sent = @sent.delete(img.number)
+      n = sent ? sent[0] : 0
+      @sent[img.number] = {n, @frame, sent[2]} if sent
+      if n == 0
+        n = @free_images.pop? || (@next_image += 1)
+        bytes = img.bgra.bytesize
+        @sent[img.number] = {n, @frame, bytes}
+        @sent_bytes += bytes
+        LibKilimAndroid.image(n, img.width, img.height, img.bgra.to_unsafe)
+        trim_images
+      end
+    else
+      # One the host decoded and keeps.
+      n = -n
+    end
+    start(OP_IMAGE, 7)
+    put(n)
+    d = @density
+    put(r.x * d)
+    put(r.y * d)
+    put((r.x + r.w) * d)
+    put((r.y + r.h) * d)
+    put(Canvas.corner(r, radius) * d)
+  end
+
+  pub def forget_image(img : Image) : Nil
+    drop(img.number)
+  end
+
+  def drop(number : Int64) : Nil
+    return unless e = @sent.delete(number)
+    @sent_bytes -= e[2]
+    LibKilimAndroid.forget(e[0])
+    @free_images << e[0]
+  end
+
+  # Lets go of every picture still held. The window closed; nothing will be drawn again.
+  pub def release_images : Nil
+    @sent.each_key { |k| drop(k) }
+  end
+
+  # Past what a window keeps of pictures, lets go of those the last frame did not draw.
+  # Those of the last frame stay, however large. As the display list keeps its own.
+  def trim_images : Nil
+    while @sent_bytes > IMAGES_MAX
+      oldest : Int64? = nil
+      @sent.each do |k, e|
+        oldest = k if e[1] != @frame
+        break
+      end
+      return unless k = oldest
+      drop(k)
+    end
+  end
+
+  pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
+    return unless r.w > 0 && r.h > 0 && r.w.finite? && r.h.finite?
+    n = g.stops.size
+    return if n == 0
+    start(OP_GRADIENT, 8 + 2 * n)
+    box(r)
+    put(Canvas.corner(r, radius) * @density)
+    put(g.angle)
+    put(n)
+    g.stops.each do |s|
+      put(s.pos)
+      put(s.color)
+    end
+  end
+
+  pub def push_clip(r : Rect) : Nil
+    c = @clips.empty? ? r : @clips.last.intersect(r)
+    @clips << c
+    p = clip_pixels(c)
+    start(OP_CLIP, 5)
+    put(p.x)
+    put(p.y)
+    put(p.x + p.w)
+    put(p.y + p.h)
+  end
+
+  pub def pop_clip : Nil
+    return if @clips.empty?
+    @clips.pop
+    put(OP_UNCLIP)
+  end
+
+  # A layer as large as the clip, which the caller has set to what will be drawn.
+  pub def push_opacity(a : Float32) : Nil
+    start(OP_FADE, 2)
+    put(a)
+  end
+
+  pub def pop_opacity : Nil
+    put(OP_UNCLIP)
+  end
+
+  pub def visible?(r : Rect) : Bool
+    return r.overlaps?(@clips.last) unless @clips.empty?
+    r.overlaps?(Rect.new(0_f32, 0_f32, @w, @h))
+  end
+
+  pub def clear_transparent(r : Rect) : Nil
+    start(OP_CLEAR, 5)
+    box(r)
+  end
+
+  # --- the list -------------------------------------------------------------------
+
+  # An operation of so many numbers, itself among them.
+  def start(op : Int32, words : Int32) : Nil
+    if @used + words + 1 > @most
+      @most = (@used + words) * 2
+      @list = LibKilimAndroid.room(@most)
+    end
+    @ops += 1
+    @list[@used] = op
+    @used += 1
+  end
+
+  def put(v : Int32) : Nil
+    if @used + 1 > @most
+      @most *= 2
+      @list = LibKilimAndroid.room(@most)
+    end
+    @list[@used] = v
+    @used += 1
+  end
+
+  def put(v : Float32) : Nil
+    (@list + @used).as(Float32*).value = v
+    @used += 1
+  end
+
+  # As the system has colours: 0xAARRGGBB, not premultiplied.
+  def put(c : Color) : Nil
+    v = (c.a.to_u32 << 24) | (c.r.to_u32 << 16) | (c.g.to_u32 << 8) | c.b.to_u32
+    (@list + @used).as(UInt32*).value = v
+    @used += 1
+  end
+
+  # r's edges, each on the nearest pixel.
+  def box(r : Rect) : Nil
+    d = @density
+    x = (r.x * d).round
+    y = (r.y * d).round
+    x2 = ((r.x + r.w) * d).round
+    y2 = ((r.y + r.h) * d).round
+    # What has a size shows, thin as it may be.
+    x2 = x + 1 if x2 <= x && r.w > 0
+    y2 = y + 1 if y2 <= y && r.h > 0
+    put(x)
+    put(y)
+    put(x2)
+    put(y2)
+  end
+
+  @list : Int32*
+  @most : Int32
+  @used : Int32
+  @w : Float32
+  @h : Float32
+  @clips : Array(Rect)
+  @fonts : Hash(Tuple(Float32, Bool, Bool, Face?), AndroidFont)
+  @texts : TextCache(String, Int32)
+  # Numbers of texts that were let go.
+  @free : Array(Int32)
+  @next_text : Int32
+  @widths : TextCache(Tuple(String, Int32), Float32)
+  # The frame being drawn, so pictures it still shows are not trimmed.
+  @frame : Int32 = 0
+  # Bytes of the pictures held, for the same reason.
+  @sent_bytes : Int64 = 0_i64
+  # Pictures handed over, by Image#number.
+  @sent : Hash(Int64, Tuple(Int32, Int32, Int32))
+  @next_image : Int32
+  @free_images : Array(Int32)
+end

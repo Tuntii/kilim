@@ -14,6 +14,16 @@ import kilim/label::{Label}
 import kilim/textbox::{Textbox}
 import kilim/testing::*
 
+class PixelCanvas < RecordCanvas
+  pub def density : Float32
+    2_f32
+  end
+
+  pub def snap_scroll_to_pixels? : Bool
+    true
+  end
+end
+
 class Dummy < Widget
   pub def preferred(c : Canvas) : Size
     Size.new(50_f32, 10_f32)
@@ -99,6 +109,17 @@ def wheel(ui : Ui, s : Scroll, dy : Float32) : Nil
 end
 
 def main : Int32
+  # The canvas decides whether layout should align to its device-pixel grid.
+  content = Box.new(Axis::Column, Array(Widget).new(10) { Dummy.new.as(Widget) })
+  aligned = Scroll.new(content)
+  aligned.sizing = Sizing.fixed(40_f32)
+  aligned_ui = Ui.new(Box.new(Axis::Column, [aligned] of Widget), PixelCanvas.new, MemoryClipboard.new)
+  aligned_ui.resize(200_f32, 100_f32)
+  aligned_ui.frame
+  aligned.pan(0_f32, -10.3_f32)
+  aligned_ui.frame
+  expect (content.bounds.y + 10.5_f32).abs < 0.01_f32, "scroll aligns on a canvas that requests it"
+  aligned_ui.close
   # test_wheel
   col, scroll, ui, rc = setup
   expect_eq scroll.bounds.h, 200_f32, "viewport height"

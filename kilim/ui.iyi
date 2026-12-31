@@ -96,14 +96,14 @@ pub class Ui < Context
   @transitions = {} of UInt64 => {Widget, Style, Int64}
   @transitions_end = 0_i64
 
-  def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard)
+  def initialize(@root : Widget, @canvas : Canvas, @clipboard : Clipboard, direct : Bool = false)
     @shortcuts = [] of Shortcut
     @w = 0_f32
     @h = 0_f32
     @mx = 0_f32
     @my = 0_f32
     @mouse = false
-    @list = DisplayList.new(@canvas)
+    @list = direct ? nil : DisplayList.new(@canvas)
     @styler = Styler.new(default_sheet)
     @styler.record = true
     @root.needs_frame = true
@@ -136,12 +136,19 @@ pub class Ui < Context
 
   # Lets go of the last frame's images. A window calls it as it closes.
   pub def close : Nil
-    @list.close
+    if l = @list
+      l.close
+    else
+      # Nothing lists the frames on the direct path, so the backend's own copies go here.
+      @canvas.release_images
+    end
   end
 
   # After a font size or pixel density change: every widget measures again.
   pub def drop_caches : Nil
-    @list.drop_inks
+    if l = @list
+      l.drop_inks
+    end
     layers { |w| w.drop_caches }
     @root.needs_frame = true
     @fresh = true
@@ -322,7 +329,10 @@ pub class Ui < Context
     stop_transitions
     layers { |w| @styler.stale_all(w) }
     # The window itself and widgets that draw with `c.palette` follow the sheet too.
-    @list.palette = @canvas.palette = @styler.sheet_palette
+    @canvas.palette = @styler.sheet_palette
+    if l = @list
+      l.palette = @canvas.palette
+    end
     @paint_pending = true
   end
 
@@ -475,6 +485,28 @@ pub class Ui < Context
     @paint_pending = true
   end
 
+  # Android paints every frame onto a hardware canvas that keeps no pixels of its own:
+  # draw straight to the backend, without the intermediate display list and its diff.
+  pub def paint_direct(c : Canvas) : Bool
+    sanitize
+    return false unless needs_frame?
+    layout_pending
+    if @mouse
+      set_hover(hit_at(@mx, @my))
+      layout_pending
+      if (h = @hovered) && h.hovered
+        h.pointer_move(@mx, @my) unless @dragging || @captured
+      end
+    end
+    step_transitions
+    @paint_pending = false
+    draw(c)
+    @damage_parts.clear
+    @damage_parts << surface
+    @fresh = false
+    true
+  end
+
   # Lays out what changed and records the frame. Returns the area of the window that
   # differs from the last frame painted (all of it after repaint_all), or nil when
   # nothing does: then there is nothing to paint or present.
@@ -495,8 +527,9 @@ pub class Ui < Context
     step_transitions
     @paint_pending = false
     whole = surface
-    @list.begin(whole)
-    draw(@list)
+    list = @list || raise "no display list"
+    list.begin(whole)
+    draw(list)
     @damage_parts.clear
     if @fresh
       @fresh = false
@@ -504,14 +537,14 @@ pub class Ui < Context
       return whole
     end
     all : Rect? = nil
-    @list.parts.each do |d|
+    list.parts.each do |d|
       # Whole units and two more on each side, so pixels cut by the clip edge hold no change.
       x = (d.x - 2).floor
       y = (d.y - 2).floor
       r = Rect.new(x, y, (d.x + d.w + 2).ceil - x, (d.y + d.h + 2).ceil - y).intersect(whole)
       next unless r.w > 0 && r.h > 0
       @damage_parts << r
-      all = (a = all) ? @list.join(a, r) : r
+      all = (a = all) ? list.join(a, r) : r
     end
     all
   end
@@ -528,7 +561,7 @@ pub class Ui < Context
 
   # Paints r, from prepare, from the recorded frame; the canvas keeps its other pixels.
   pub def paint(r : Rect) : Nil
-    @list.replay(@canvas, r, r != surface)
+    (@list || raise "no display list").replay(@canvas, r, r != surface)
   end
 
   # Lays out and draws the whole window if anything changed; true if it drew. For a
@@ -935,12 +968,19 @@ pub class Ui < Context
   # Whether the window has the keyboard; the window says so. While another has it, no caret
   # shows here, and what was open above the window closes, as the system's menus do.
   pub def active : Bool
-    @list.active
+    if l = @list
+      l.active
+    else
+      @canvas.active
+    end
   end
 
   pub def active=(on : Bool) : Nil
     return if on == active
-    @list.active = on
+    @canvas.active = on
+    if l = @list
+      l.active = on
+    end
     @paint_pending = true
     hide_overlay unless on
     # The caret comes back lit.
@@ -1085,6 +1125,11 @@ pub class Ui < Context
     end
   end
 
+  # Escape, or Android's Back: both dismiss what is open, in the same order.
+  def dismiss?(e : Event) : Bool
+    e.is_a?(KeyDown) && (e.key.escape? || e.key.back?)
+  end
+
   pub def dispatch(e : Event) : Nil
     return if @blocked && !e.is_a?(MouseUp) && !e.is_a?(Resize)
     sanitize
@@ -1194,9 +1239,9 @@ pub class Ui < Context
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
-      elsif e.is_a?(KeyDown) && e.key.escape? && @dragging
+      elsif dismiss?(e) && @dragging
         cancel_drag
-      elsif e.is_a?(KeyDown) && e.key.escape? && (o = @overlay)
+      elsif dismiss?(e) && (o = @overlay)
         o.escaped
         hide_overlay
       elsif m = open_menu
@@ -1222,9 +1267,10 @@ pub class Ui < Context
         if !handled && e.is_a?(KeyDown) && @modal == m
           if m
             handled = m.handle(e, self) if m.enabled?
-          elsif e.key.escape? && (t = toast_of(@focused))
+          elsif dismiss?(e) && (t = toast_of(@focused))
             close_toast(t)
           end
+          handled = arrow(e.key) if !handled && @arrows && !e.mods.primary && !e.mods.shift
           scroll_keys(e) unless handled
         end
         # What opened or closed a modal is no key for what has the focus now.
@@ -1246,6 +1292,94 @@ pub class Ui < Context
     !e.mods.word && !f.nil? && f.wants_tab?
   end
 
+  # Moves the focus that way. False if there is nothing.
+  pub def arrow(dir : Key) : Bool
+    return false unless dir.up? || dir.down? || dir.left? || dir.right?
+    return false if @overlay
+    order = [] of Widget
+    collect(@modal || @root, order)
+    f = @focused
+    unless f
+      first = order.find { |w| w.enabled? && w.bounds.w > 0 }
+      return false unless first
+      focus(first)
+      first.reveal
+      return true
+    end
+    from = f.bounds
+    best = nil.as(Widget?)
+    order.each do |w|
+      next if w == f || !w.enabled?
+      b = w.bounds
+      next unless b.w > 0 && b.h > 0 && Ui.lies?(dir, from, b)
+      best = w if best.nil? || Ui.nearer?(dir, from, b, best.bounds)
+    end
+    return false unless t = best
+    focus(t)
+    return true unless @focused == t
+    t.reveal
+    true
+  end
+
+  # Is any of b that way from a?
+  def self.lies?(dir : Key, a : Rect, b : Rect) : Bool
+    ar = a.x + a.w
+    ab = a.y + a.h
+    br = b.x + b.w
+    bb = b.y + b.h
+    case dir
+    when .left?  then (ar > br || a.x >= br) && a.x > b.x
+    when .right? then (a.x < b.x || ar <= b.x) && ar < br
+    when .up?    then (ab > bb || a.y >= bb) && a.y > b.y
+    else              (a.y < b.y || ab <= b.y) && ab < bb
+    end
+  end
+
+  # Is b a better place than c, from a? What stands in the way of the arrow goes before
+  # what is off to a side; then the nearer one, by the gap and, less, by the shift.
+  def self.nearer?(dir : Key, a : Rect, b : Rect, c : Rect) : Bool
+    bb = beam?(dir, a, b)
+    cb = beam?(dir, a, c)
+    if bb != cb
+      # To a side, a list next to it wins whatever else is nearer; up and down, what is
+      # off to a side may still be nearer than what lies far away in line.
+      sideways = dir.left? || dir.right?
+      return bb if sideways
+      return true if bb && gap(dir, a, b) <= gap(dir, a, c) + a.h
+      return false if cb && gap(dir, a, c) <= gap(dir, a, b) + a.h
+    end
+    cost(dir, a, b) < cost(dir, a, c)
+  end
+
+  def self.beam?(dir : Key, a : Rect, b : Rect) : Bool
+    if dir.left? || dir.right?
+      b.y < a.y + a.h && a.y < b.y + b.h
+    else
+      b.x < a.x + a.w && a.x < b.x + b.w
+    end
+  end
+
+  def self.gap(dir : Key, a : Rect, b : Rect) : Float32
+    g = case dir
+        when .left?  then a.x - (b.x + b.w)
+        when .right? then b.x - (a.x + a.w)
+        when .up?    then a.y - (b.y + b.h)
+        else              b.y - (a.y + a.h)
+        end
+    Math.max(g, 0_f32)
+  end
+
+  def self.cost(dir : Key, a : Rect, b : Rect) : Float32
+    g = gap(dir, a, b)
+    s = if dir.left? || dir.right?
+          (a.y + a.h / 2) - (b.y + Math.min(b.h, a.h) / 2)
+        else
+          # The left edges count for wide ones, the middles for the rest.
+          (a.x + a.w / 2) - (b.x + b.w / 2)
+        end
+    13 * g * g + s * s
+  end
+
   # A key that nobody took scrolls what is around the focus, or else under the pointer. In a
   # text field only a page's keys do: the others are its own or type.
   def scroll_keys(e : KeyDown) : Nil
@@ -1262,7 +1396,8 @@ pub class Ui < Context
     end
   end
 
-  def in_overlay?(w : Widget?) : Bool
+  # Whether w is part of the open popup (the touch layer asks before closing it).
+  pub def in_overlay?(w : Widget?) : Bool
     return false unless w
     if o = @overlay
       return w.attached_to?(o)
@@ -1493,7 +1628,7 @@ pub class Ui < Context
   # Laid out (or hover moved) since the last drawing.
   @paint_pending : Bool = false
   @canvas : Canvas
-  @list : DisplayList
+  @list : DisplayList?
   # The next prepare repaints the whole window.
   @fresh : Bool = true
   @w : Float32

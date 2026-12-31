@@ -439,6 +439,16 @@ pub abstract class Canvas
 
   # --- gradients and rounded images: rendered once per size, then drawn as images ---
 
+  # Does it draw gradients and round pictures itself? Then a DisplayList hands them on as
+  # they are, and nothing is rendered or copied here.
+  pub def native_paint? : Bool
+    false
+  end
+
+  # Lets go of every picture the backend keeps. A window calls it as it closes.
+  pub def release_images : Nil
+  end
+
   # Makes r fully transparent (a see-through window's frame starts so). Only a
   # canvas that draws into a window with an alpha channel does anything.
   pub def clear_transparent(r : Rect) : Nil
@@ -447,6 +457,11 @@ pub abstract class Canvas
   # Device pixels per logical unit; the backends that scale answer their own.
   pub def density : Float32
     1_f32
+  end
+
+  # Backends that rasterize at device pixels can align scrolled content to that grid.
+  pub def snap_scroll_to_pixels? : Bool
+    false
   end
 
   # The size of the copy a backend draws over r for img: its own, each side halved as long
@@ -480,9 +495,15 @@ pub abstract class Canvas
   # The hash keeps insertion order and a hit is moved to the end, so its first
   # entry is the one drawn least lately. Each with the frame that drew it last.
   @paint = {} of String => {Array(Piece), Int64}
-  # Counted by a DisplayList; 0 where there are no frames.
+  # Counted by a DisplayList or a direct backend; 0 where there are no frames.
   @paint_frame : Int64 = 0_i64
   getter paint_bytes : Int32 = 0
+
+  # A backend that paints straight to the screen advances it at each frame, so that the
+  # renders of the last frame stay past the byte limits.
+  def next_paint_frame : Nil
+    @paint_frame += 1_i64
+  end
   # Bytes deleted from it since it was last made anew.
   @paint_gone = 0
   getter gradient_renders : Int32 = 0

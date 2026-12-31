@@ -1,0 +1,201 @@
+# The input and direct frame paths also work without an Android host.
+module test/android_input_test
+
+import kilim/event::*
+import kilim/widget::*
+import kilim/box::{Box, Axis}
+import kilim/button::{Button}
+import kilim/textbox::{Textbox}
+import kilim/ui::{Ui}
+import kilim/touch::{Touch}
+import kilim/testing::*
+import kilim/list_view::{ListView, ListRow}
+import kilim/slider::{Slider}
+import kilim/scroll::{Scroll}
+import kilim/label::{Label}
+import kilim/dropdown::{Dropdown}
+import kilim/geom::{Rect}
+
+class Sideways < Label
+  pub def pan_axis : UInt8
+    PAN_X
+  end
+
+  pub def pan(dx : Float32, dy : Float32) : Bool
+    false
+  end
+end
+
+# A column of n lines, tall enough to scroll.
+def tall(n : Int32) : Box
+  Box.new(Axis::Column, Array(Widget).new(n) { |i| Label.new("line #{i}").as(Widget) })
+end
+
+def main : Int32
+  a = Rect.new(0_f32, 0_f32, 20_f32, 20_f32)
+  near = Rect.new(30_f32, 25_f32, 20_f32, 20_f32)
+  far = Rect.new(0_f32, 300_f32, 20_f32, 20_f32)
+  expect Ui.nearer?(Key::Down, a, near, far), "near focus wins over far aligned focus"
+  expect !Ui.nearer?(Key::Down, a, far, near), "focus choice does not depend on tree order"
+  clicks = [] of String
+  b = Button.new("Start", ->{ clicks << "tap"; nil })
+  field = Textbox.new("Query")
+  row = Box.new(Axis::Row, [b, field] of Widget)
+  canvas = RecordCanvas.new
+  ui = Ui.new(row, canvas, MemoryClipboard.new, true)
+  ui.resize(400_f32, 100_f32)
+  expect ui.paint_direct(canvas), "first frame"
+  ui.focus(b)
+  ui.dispatch KeyDown.new(Key::Right, Mods.new)
+  expect b.focused, "desktop arrows do not move focus by default"
+  ui.arrows = true
+  ui.dispatch KeyDown.new(Key::Right, Mods.new)
+  expect field.focused, "directional focus can enter a field"
+  ui.dispatch KeyDown.new(Key::Left, Mods.new)
+  expect b.focused, "directional focus can leave an empty field"
+  touch = Touch.new(ui)
+  x = b.bounds.x + b.bounds.w / 2
+  y = b.bounds.y + b.bounds.h / 2
+  touch.down(x, y, 100_i64)
+  touch.cancel
+  expect clicks.empty?, "cancel is not a click"
+  touch.down(x, y, 200_i64)
+  touch.up(x, y, 220_i64)
+  expect_eq clicks.size, 1, "one tap, one click"
+  ui.close
+  opened = [] of Int32
+  list = ListView.new(nil, ->(i : Int32) { opened << i; nil })
+  list.rows = [ListRow.new("First"), ListRow.new("Second")]
+  page = Ui.new(Box.new(Axis::Column, [list] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  page.resize(300_f32, 300_f32)
+  page.frame
+  finger = Touch.new(page)
+  finger.down(10_f32, 10_f32, 300_i64)
+  finger.up(10_f32, 10_f32, 320_i64)
+  expect opened.empty?, "single click only selects by default"
+  list.open_on_release = true
+  finger.down(10_f32, 10_f32, 400_i64)
+  finger.move(10_f32, 60_f32, 430_i64)
+  finger.up(10_f32, 60_f32, 450_i64)
+  expect opened.empty?, "swiping must not open a row"
+  page.dispatch MouseDown.new(10_f32, 10_f32, MouseButton::Left)
+  page.mouse_lost
+  page.dispatch MouseUp.new(10_f32, 10_f32, MouseButton::Left)
+  expect opened.empty?, "lost capture cancels activation"
+  finger.down(10_f32, 10_f32, 500_i64)
+  finger.up(10_f32, 10_f32, 520_i64)
+  expect_eq opened, [0], "one tap opens one row"
+  page.close
+  # With open_on_release a press selects nothing until the finger lifts.
+  picked = [] of Int32
+  lazy = ListView.new(->(i : Int32) { picked << i; nil }, nil)
+  lazy.rows = [ListRow.new("One"), ListRow.new("Two")]
+  lazy.open_on_release = true
+  slow = Ui.new(Box.new(Axis::Column, [lazy] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  slow.resize(300_f32, 300_f32)
+  slow.frame
+  press = Touch.new(slow)
+  press.down(10_f32, 10_f32, 700_i64)
+  expect lazy.selected.nil?, "a press does not select when the row waits for release"
+  press.move(10_f32, 70_f32, 800_i64)
+  press.up(10_f32, 70_f32, 810_i64)
+  expect picked.empty?, "the swipe that followed selected nothing"
+  press.down(10_f32, 10_f32, 900_i64)
+  press.up(10_f32, 10_f32, 920_i64)
+  expect_eq lazy.selected, 0, "the tap that did not move selects on release"
+  expect_eq picked, [0], "and tells the app once"
+  slow.close
+  # A delayed press in an ordinary list must not select during a swipe either.
+  picked = [] of Int32
+  ordinary = ListView.new(->(i : Int32) { picked << i; nil }, nil)
+  ordinary.rows = [ListRow.new("One"), ListRow.new("Two")]
+  delayed = Ui.new(Box.new(Axis::Column, [ordinary] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  waits = [] of Tuple(Int32, (-> Nil))
+  delayed.later = ->(ms : Int32, fn : -> Nil) { waits << {ms, fn}; nil }
+  delayed.resize(300_f32, 300_f32)
+  delayed.frame
+  finger2 = Touch.new(delayed)
+  finger2.down(10_f32, 10_f32, 1000_i64)
+  waits.each { |w| w[1].call if w[0] == 70 }
+  finger2.move(10_f32, 60_f32, 1100_i64)
+  finger2.up(10_f32, 60_f32, 1120_i64)
+  expect picked.empty?, "a slow swipe does not select in an ordinary list"
+  finger2.down(10_f32, 10_f32, 1200_i64)
+  finger2.up(10_f32, 10_f32, 1220_i64)
+  expect_eq picked, [0], "a tap still selects in an ordinary list"
+  delayed.close
+  opened = [] of Int32
+  headings = ListView.new(nil, ->(i : Int32) { opened << i; nil })
+  headings.rows = [ListRow.new("Heading", header: true), ListRow.new("Item")]
+  headings.open_on_release = true
+  headings_ui = Ui.new(Box.new(Axis::Column, [headings] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  headings_ui.resize(300_f32, 300_f32)
+  headings_ui.frame
+  finger3 = Touch.new(headings_ui)
+  finger3.down(10_f32, 10_f32, 1300_i64)
+  finger3.up(10_f32, 10_f32, 1320_i64)
+  expect opened.empty?, "a header cannot be opened"
+  headings_ui.close
+  side = Sideways.new("sideways")
+  side.sizing = Sizing.fixed(100_f32)
+  side_page = Scroll.new(Box.new(Axis::Column, [side, tall(40)] of Widget))
+  side_page.sizing = Sizing.fixed(200_f32)
+  side_ui = Ui.new(Box.new(Axis::Column, [side_page] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  side_ui.resize(300_f32, 300_f32)
+  side_ui.frame
+  side_finger = Touch.new(side_ui)
+  side_finger.down(10_f32, 80_f32, 1400_i64)
+  side_finger.move(40_f32, 70_f32, 1420_i64)
+  side_finger.move(70_f32, 55_f32, 1440_i64)
+  expect_eq side_page.offset, 0_f32, "a sideways swipe does not pan a vertical parent"
+  side_ui.close
+  # A short list of its own does not hold the page behind it.
+  page1 = Scroll.new(Box.new(Axis::Column, [Label.new("a"), Label.new("b")] of Widget))
+  page1.sizing = Sizing.fixed(60_f32)
+  page2 = Scroll.new(Box.new(Axis::Column, [page1, tall(40)] of Widget))
+  page2.sizing = Sizing.fixed(200_f32)
+  root = Ui.new(Box.new(Axis::Column, [page2] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  root.resize(300_f32, 300_f32)
+  root.frame
+  drag = Touch.new(root)
+  drag.down(10_f32, 40_f32, 1000_i64)
+  drag.move(10_f32, 20_f32, 1020_i64)
+  drag.move(10_f32, 5_f32, 1040_i64)
+  expect page2.offset > 0_f32, "the page behind a short list scrolls"
+  drag.up(10_f32, 5_f32, 1100_i64)
+  root.close
+  # A scroll that starts beside an open popup closes it.
+  dd = Dropdown.new(["one", "two"])
+  body = Scroll.new(Box.new(Axis::Column, [dd, tall(40)] of Widget))
+  body.sizing = Sizing.fixed(280_f32)
+  menu = Ui.new(Box.new(Axis::Column, [body] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  menu.resize(320_f32, 300_f32)
+  menu.frame
+  open = Touch.new(menu)
+  open.down(dd.bounds.x + 4_f32, dd.bounds.y + 4_f32, 1200_i64)
+  open.up(dd.bounds.x + 4_f32, dd.bounds.y + 4_f32, 1210_i64)
+  menu.frame
+  expect !menu.overlay.nil?, "the dropdown is open"
+  folder_down = 250_f32
+  open.down(10_f32, folder_down, 1300_i64)
+  open.move(10_f32, folder_down - 80_f32, 1320_i64)
+  menu.frame
+  expect menu.overlay.nil?, "a scroll beside it closes the popup"
+  open.up(10_f32, folder_down - 80_f32, 1400_i64)
+  menu.close
+  volume = Slider.new(0_f32, 100_f32, 0_f32, 1_f32)
+  mixer = Ui.new(Box.new(Axis::Column, [volume] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  mixer.resize(300_f32, 100_f32)
+  mixer.frame
+  thumb = Touch.new(mixer)
+  mid = volume.bounds.y + volume.bounds.h / 2
+  thumb.down(volume.bounds.x + 2_f32, mid, 600_i64)
+  thumb.move(volume.bounds.x + volume.bounds.w - 2_f32, mid, 640_i64)
+  thumb.up(volume.bounds.x + volume.bounds.w - 2_f32, mid, 660_i64)
+  expect_eq volume.value, 100_f32, "a dragged slider follows the finger"
+  mixer.close
+  puts "android input ok"
+  0
+end
+
+exit main

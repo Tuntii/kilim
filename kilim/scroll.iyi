@@ -80,7 +80,13 @@ pub class Scroll < Widget
   def place_child(c : Canvas) : Nil
     r = @bounds
     sw = scrollbar_w
-    @child.place(Rect.new(r.x, r.y - offset, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
+    y = offset
+    if c.snap_scroll_to_pixels?
+      # Keep text and boxes aligned when the backend rounds them to device pixels.
+      d = c.density
+      y = (y * d).round / d if d > 0
+    end
+    @child.place(Rect.new(r.x, r.y - y, (r.w > sw ? r.w - sw : 0_f32), @content_h), c)
   end
 
   # Scrolls the least amount that makes r (screen coordinates) fully visible; the top wins if r is taller.
@@ -106,6 +112,14 @@ pub class Scroll < Widget
     return if turn &- @turn < 0
     @turn = turn
     @waiting = w
+  end
+
+  pub def pan_axis : UInt8
+    PAN_Y
+  end
+
+  pub def pan(dx : Float32, dy : Float32) : Bool
+    scroll_by(-dy)
   end
 
   # Moves the offset; the next frame lays the content out. False if nothing moved.
