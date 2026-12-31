@@ -110,7 +110,9 @@ pub class Touch
       @x = x
       @y = y
       if w = @target
-        @across ? w.pan(dx, 0_f32) : w.pan(0_f32, dy)
+        if t = pan_up(w, dx, dy)
+          @target = t
+        end
       end
     when .waiting?, .pressed?, .spent?
       return if @now.spent? && !@again
@@ -124,6 +126,11 @@ pub class Touch
       if @target.nil? && @across && fy.abs * 2 > fx.abs
         @across = false
         @target = scroller(PAN_Y)
+      end
+      # A popup stays where it was while the page behind it moves: close it, as the wheel
+      # does. Over the popup itself the finger is the popup's and it stays.
+      if @ui.overlay
+        @ui.hide_overlay unless @ui.in_overlay?(@ui.hit_at(@x0, @y0))
       end
       @now = @target ? Now::Panning : Now::Spent
       @again = false
@@ -188,6 +195,17 @@ pub class Touch
     nil
   end
 
+  # Pans from w, going on to the next parent that can while w cannot: a short list of its
+  # own at its end, or one that does not take a touch, does not block the page behind it.
+  # The widget that took the move.
+  def pan_up(w : Widget, dx : Float32, dy : Float32) : Widget?
+    while w
+      return w if w.pan(dx, dy)
+      w = w.parent
+    end
+    nil
+  end
+
   def let_run(t : Int64) : Nil
     last = @samples.last?
     return unless last
@@ -218,7 +236,8 @@ pub class Touch
     left = Math.exp(-DRAG * s).to_f32
     # The way at a speed that falls evenly to `left` of itself.
     way = (1 - left) / DRAG
-    moved = @across ? w.pan(@vx * way, 0_f32) : w.pan(0_f32, @vy * way)
+    moved = pan_up(w, @across ? @vx * way : 0_f32, @across ? 0_f32 : @vy * way)
+    @target = moved if moved
     @vx *= left
     @vy *= left
     stop if !moved || (@vx.abs < SLOW && @vy.abs < SLOW) || !@ui.attached?(w)

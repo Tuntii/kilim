@@ -11,6 +11,14 @@ import kilim/touch::{Touch}
 import kilim/testing::*
 import kilim/list_view::{ListView, ListRow}
 import kilim/slider::{Slider}
+import kilim/scroll::{Scroll}
+import kilim/label::{Label}
+import kilim/dropdown::{Dropdown}
+
+# A column of n lines, tall enough to scroll.
+def tall(n : Int32) : Box
+  Box.new(Axis::Column, Array(Widget).new(n) { |i| Label.new("line #{i}").as(Widget) })
+end
 
 def main : Int32
   clicks = [] of String
@@ -62,6 +70,59 @@ def main : Int32
   finger.up(10_f32, 10_f32, 520_i64)
   expect_eq opened, [0], "one tap opens one row"
   page.close
+  # With open_on_release a press selects nothing until the finger lifts.
+  picked = [] of Int32
+  lazy = ListView.new(->(i : Int32) { picked << i; nil }, nil)
+  lazy.rows = [ListRow.new("One"), ListRow.new("Two")]
+  lazy.open_on_release = true
+  slow = Ui.new(Box.new(Axis::Column, [lazy] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  slow.resize(300_f32, 300_f32)
+  slow.frame
+  press = Touch.new(slow)
+  press.down(10_f32, 10_f32, 700_i64)
+  expect lazy.selected.nil?, "a press does not select when the row waits for release"
+  press.move(10_f32, 70_f32, 800_i64)
+  press.up(10_f32, 70_f32, 810_i64)
+  expect picked.empty?, "the swipe that followed selected nothing"
+  press.down(10_f32, 10_f32, 900_i64)
+  press.up(10_f32, 10_f32, 920_i64)
+  expect_eq lazy.selected, 0, "the tap that did not move selects on release"
+  expect_eq picked, [0], "and tells the app once"
+  slow.close
+  # A short list of its own does not hold the page behind it.
+  page1 = Scroll.new(Box.new(Axis::Column, [Label.new("a"), Label.new("b")] of Widget))
+  page1.sizing = Sizing.fixed(60_f32)
+  page2 = Scroll.new(Box.new(Axis::Column, [page1, tall(40)] of Widget))
+  page2.sizing = Sizing.fixed(200_f32)
+  root = Ui.new(Box.new(Axis::Column, [page2] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  root.resize(300_f32, 300_f32)
+  root.frame
+  drag = Touch.new(root)
+  drag.down(10_f32, 40_f32, 1000_i64)
+  drag.move(10_f32, 20_f32, 1020_i64)
+  drag.move(10_f32, 5_f32, 1040_i64)
+  expect page2.offset > 0_f32, "the page behind a short list scrolls"
+  drag.up(10_f32, 5_f32, 1100_i64)
+  root.close
+  # A scroll that starts beside an open popup closes it.
+  dd = Dropdown.new(["one", "two"])
+  body = Scroll.new(Box.new(Axis::Column, [dd, tall(40)] of Widget))
+  body.sizing = Sizing.fixed(280_f32)
+  menu = Ui.new(Box.new(Axis::Column, [body] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  menu.resize(320_f32, 300_f32)
+  menu.frame
+  open = Touch.new(menu)
+  open.down(dd.bounds.x + 4_f32, dd.bounds.y + 4_f32, 1200_i64)
+  open.up(dd.bounds.x + 4_f32, dd.bounds.y + 4_f32, 1210_i64)
+  menu.frame
+  expect !menu.overlay.nil?, "the dropdown is open"
+  folder_down = 250_f32
+  open.down(10_f32, folder_down, 1300_i64)
+  open.move(10_f32, folder_down - 80_f32, 1320_i64)
+  menu.frame
+  expect menu.overlay.nil?, "a scroll beside it closes the popup"
+  open.up(10_f32, folder_down - 80_f32, 1400_i64)
+  menu.close
   volume = Slider.new(0_f32, 100_f32, 0_f32, 1_f32)
   mixer = Ui.new(Box.new(Axis::Column, [volume] of Widget), RecordCanvas.new, MemoryClipboard.new)
   mixer.resize(300_f32, 100_f32)

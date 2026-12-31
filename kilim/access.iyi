@@ -367,8 +367,19 @@ pub struct Spot
       return true
     end
     {% if flag?(:android) %}
-      # TalkBack's double tap on a row chooses it.
-      return choose(ui) if @row >= 0
+      # TalkBack's double tap on a row chooses it, and opens it where a lifting finger
+      # would have: one gesture, the same two steps.
+      if @row >= 0
+        opened = false
+        if (l = @widget).is_a?(ListView) && l.open_on_release && @row < l.rows.size
+          opened = choose(ui)
+          if opened && (f = l.on_open)
+            f.call(@row)
+          end
+        end
+        return true if opened
+        return choose(ui)
+      end
     {% end %}
     return true if @widget.spoken_press(-1, ui)
     return false unless focused?(ui)

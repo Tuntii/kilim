@@ -445,6 +445,10 @@ pub abstract class Canvas
     false
   end
 
+  # Lets go of every picture the backend keeps. A window calls it as it closes.
+  pub def release_images : Nil
+  end
+
   # Makes r fully transparent (a see-through window's frame starts so). Only a
   # canvas that draws into a window with an alpha channel does anything.
   pub def clear_transparent(r : Rect) : Nil

@@ -43,6 +43,8 @@ pub class ListView < Widget
   getter selected : Int32? = nil
   # The selected row's key as it was chosen: the app may have changed the array since.
   @selected_key : String = ""
+  # The row the finger went down on, while it is down.
+  @pressed_row : Int32? = nil
   @hover_row : Int32? = nil
   property on_select : (Int32 -> Nil)?
   # Opt in to opening a selected row on release, for single-tap lists.
@@ -340,9 +342,13 @@ pub class ListView < Widget
     when MouseDown
       return false unless e.button.left?
       measure_now
-      if i = row_at(e.y - @bounds.y)
+      @pressed_row = row_at(e.y - @bounds.y)
+      if i = @pressed_row
+        # With open_on_release the row waits for the finger to lift: a swipe that starts
+        # on a row then selects nothing.
+        return true if @open_on_release
         # The first click of the two has selected it.
-        if !@open_on_release && e.clicks == 2 && i == @selected && (f = @on_open)
+        if e.clicks == 2 && i == @selected && (f = @on_open)
           f.call(i)
         else
           choose(i)
@@ -351,12 +357,18 @@ pub class ListView < Widget
       true
     when MouseUp
       # Ui only delivers this to the captured widget. Cancellation and pans
-      # drop capture before the finger leaves the screen.
-      return false unless @open_on_release && e.button.left? && @bounds.contains?(e.x, e.y)
-      return false unless (f = @on_open) && (i = @selected)
+      # drop capture before the finger leaves the screen, so a swipe ends here
+      # without one.
+      return false unless @open_on_release && e.button.left?
+      i = @pressed_row
+      @pressed_row = nil
+      return false unless i && @bounds.contains?(e.x, e.y)
       measure_now
       return false unless row_at(e.y - @bounds.y) == i
-      f.call(i)
+      choose(i)
+      if f = @on_open
+        f.call(i)
+      end
       true
     when TextInput
       go(@typed.find(e.text, ui.now_ms, @selected || -1, @rows.size) { |i| @rows[i].header ? nil : @rows[i].title })

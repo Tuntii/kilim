@@ -138,6 +138,9 @@ pub class Ui < Context
   pub def close : Nil
     if l = @list
       l.close
+    else
+      # Nothing lists the frames on the direct path, so the backend's own copies go here.
+      @canvas.release_images
     end
   end
 
@@ -1122,6 +1125,11 @@ pub class Ui < Context
     end
   end
 
+  # Escape, or Android's Back: both dismiss what is open, in the same order.
+  def dismiss?(e : Event) : Bool
+    e.is_a?(KeyDown) && (e.key.escape? || e.key.back?)
+  end
+
   pub def dispatch(e : Event) : Nil
     return if @blocked && !e.is_a?(MouseUp) && !e.is_a?(Resize)
     sanitize
@@ -1231,9 +1239,9 @@ pub class Ui < Context
       if e.is_a?(KeyDown) && e.mods.alt && !e.mods.word
         # A shortcut's or the system's, never the key alone. (Option moves by words.)
         @alt_ran = open_menu.nil? && run_shortcut(e)
-      elsif e.is_a?(KeyDown) && e.key.escape? && @dragging
+      elsif dismiss?(e) && @dragging
         cancel_drag
-      elsif e.is_a?(KeyDown) && e.key.escape? && (o = @overlay)
+      elsif dismiss?(e) && (o = @overlay)
         o.escaped
         hide_overlay
       elsif m = open_menu
@@ -1259,7 +1267,7 @@ pub class Ui < Context
         if !handled && e.is_a?(KeyDown) && @modal == m
           if m
             handled = m.handle(e, self) if m.enabled?
-          elsif e.key.escape? && (t = toast_of(@focused))
+          elsif dismiss?(e) && (t = toast_of(@focused))
             close_toast(t)
           end
           handled = arrow(e.key) if !handled && @arrows && !e.mods.primary && !e.mods.shift
@@ -1386,7 +1394,8 @@ pub class Ui < Context
     end
   end
 
-  def in_overlay?(w : Widget?) : Bool
+  # Whether w is part of the open popup (the touch layer asks before closing it).
+  pub def in_overlay?(w : Widget?) : Bool
     return false unless w
     if o = @overlay
       return w.attached_to?(o)

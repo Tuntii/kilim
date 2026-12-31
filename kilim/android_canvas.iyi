@@ -14,7 +14,7 @@ import std/float
 import std/math::{Math}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
-import kilim/face::{Face, KILIM_SANS}
+import kilim/face::{Face}
 import kilim/gradient::{Gradient}
 import kilim/image::{Image}
 import kilim/text_cache::{TextCache}
@@ -45,6 +45,8 @@ OP_RSTROKE  =  6
 OP_LINE     =  7
 OP_TEXT     =  8
 OP_IMAGE    =  9
+# The most picture bytes a window keeps before letting the coldest go; as the display list.
+IMAGES_MAX = 64_000_000_i64
 OP_CLEAR    = 10
 OP_FADE     = 11
 OP_GRADIENT = 12
@@ -81,7 +83,7 @@ pub class AndroidCanvas < Canvas
     @free = [] of Int32
     @next_text = 0
     @widths = TextCache(Tuple(String, Int32), Float32).new(WIDTHS_MAX)
-    @sent = {} of Int64 => Int32
+    @sent = {} of Int64 => Tuple(Int32, Int32, Int32)
     @next_image = 0
     @free_images = [] of Int32
   end
@@ -100,6 +102,7 @@ pub class AndroidCanvas < Canvas
 
   # The frame begins; what the last one wrote may still be drawn from its copy.
   pub def begin_frame : Nil
+    @frame += 1
     @used = 0
     @ops = 0
     @clips.clear
@@ -263,11 +266,15 @@ pub class AndroidCanvas < Canvas
     n = img.host
     if n == 0
       # A picture made here. Its pixels go over once.
-      n = @sent[img.number]? || 0
+      sent = @sent[img.number]?
+      n = sent ? sent[0] : 0
       if n == 0
         n = @free_images.pop? || (@next_image += 1)
-        @sent[img.number] = n
+        bytes = img.bgra.bytesize
+        @sent[img.number] = {n, @frame, bytes}
+        @sent_bytes += bytes
         LibKilimAndroid.image(n, img.width, img.height, img.bgra.to_unsafe)
+        trim_images
       end
     else
       # One the host decoded and keeps.
@@ -284,9 +291,33 @@ pub class AndroidCanvas < Canvas
   end
 
   pub def forget_image(img : Image) : Nil
-    return unless n = @sent.delete(img.number)
-    LibKilimAndroid.forget(n)
-    @free_images << n
+    drop(img.number)
+  end
+
+  def drop(number : Int64) : Nil
+    return unless e = @sent.delete(number)
+    @sent_bytes -= e[2]
+    LibKilimAndroid.forget(e[0])
+    @free_images << e[0]
+  end
+
+  # Lets go of every picture still held. The window closed; nothing will be drawn again.
+  pub def release_images : Nil
+    @sent.each_key { |k| drop(k) }
+  end
+
+  # Past what a window keeps of pictures, lets go of those the last frame did not draw.
+  # Those of the last frame stay, however large. As the display list keeps its own.
+  def trim_images : Nil
+    while @sent_bytes > IMAGES_MAX
+      oldest : Int64? = nil
+      @sent.each do |k, e|
+        oldest = k if e[1] != @frame
+        break
+      end
+      return unless k = oldest
+      drop(k)
+    end
   end
 
   pub def fill_gradient(r : Rect, radius : Float32, g : Gradient) : Nil
@@ -403,8 +434,12 @@ pub class AndroidCanvas < Canvas
   @free : Array(Int32)
   @next_text : Int32
   @widths : TextCache(Tuple(String, Int32), Float32)
+  # The frame being drawn, so pictures it still shows are not trimmed.
+  @frame : Int32 = 0
+  # Bytes of the pictures held, for the same reason.
+  @sent_bytes : Int64 = 0_i64
   # Pictures handed over, by Image#number.
-  @sent : Hash(Int64, Int32)
+  @sent : Hash(Int64, Tuple(Int32, Int32, Int32))
   @next_image : Int32
   @free_images : Array(Int32)
 end

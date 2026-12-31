@@ -352,6 +352,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - label: android-arm64
+            os: ubuntu-24.04
+            target: aarch64-linux-android
+            programs: test/android_input_test.iyi examples/backend_name.iyi
           - label: linux-arm64
             os: ubuntu-24.04
             target: aarch64-linux-gnu
