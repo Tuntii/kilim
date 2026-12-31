@@ -79,7 +79,7 @@ pub class Touch
     end
     no = @no
     @ui.after(SHOW_MS) do
-      if no == @no && @now.waiting?
+      if no == @no && @now.waiting? && !defer_press?
         @now = Now::Pressed
         press
       end
@@ -185,6 +185,15 @@ pub class Touch
     false
   end
 
+  def defer_press? : Bool
+    w = @ui.hit_at(@x0, @y0)
+    while w
+      return true if w.defer_touch_press?
+      w = w.parent
+    end
+    false
+  end
+
   # The nearest widget around where the finger went down that moves this way.
   def scroller(axis : UInt8) : Widget?
     w = @ui.hit_at(@x0, @y0)
@@ -200,7 +209,8 @@ pub class Touch
   # The widget that took the move.
   def pan_up(w : Widget, dx : Float32, dy : Float32) : Widget?
     while w
-      return w if w.pan(dx, dy)
+      axis = @across ? PAN_X : PAN_Y
+      return w if w.pan_axis & axis != 0 && w.pan(dx, dy)
       w = w.parent
     end
     nil

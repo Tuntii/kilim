@@ -14,6 +14,17 @@ import kilim/slider::{Slider}
 import kilim/scroll::{Scroll}
 import kilim/label::{Label}
 import kilim/dropdown::{Dropdown}
+import kilim/geom::{Rect}
+
+class Sideways < Label
+  pub def pan_axis : UInt8
+    PAN_X
+  end
+
+  pub def pan(dx : Float32, dy : Float32) : Bool
+    false
+  end
+end
 
 # A column of n lines, tall enough to scroll.
 def tall(n : Int32) : Box
@@ -21,6 +32,11 @@ def tall(n : Int32) : Box
 end
 
 def main : Int32
+  a = Rect.new(0_f32, 0_f32, 20_f32, 20_f32)
+  near = Rect.new(30_f32, 25_f32, 20_f32, 20_f32)
+  far = Rect.new(0_f32, 300_f32, 20_f32, 20_f32)
+  expect Ui.nearer?(Key::Down, a, near, far), "near focus wins over far aligned focus"
+  expect !Ui.nearer?(Key::Down, a, far, near), "focus choice does not depend on tree order"
   clicks = [] of String
   b = Button.new("Start", ->{ clicks << "tap"; nil })
   field = Textbox.new("Query")
@@ -89,6 +105,50 @@ def main : Int32
   expect_eq lazy.selected, 0, "the tap that did not move selects on release"
   expect_eq picked, [0], "and tells the app once"
   slow.close
+  # A delayed press in an ordinary list must not select during a swipe either.
+  picked = [] of Int32
+  ordinary = ListView.new(->(i : Int32) { picked << i; nil }, nil)
+  ordinary.rows = [ListRow.new("One"), ListRow.new("Two")]
+  delayed = Ui.new(Box.new(Axis::Column, [ordinary] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  waits = [] of Tuple(Int32, (-> Nil))
+  delayed.later = ->(ms : Int32, fn : -> Nil) { waits << {ms, fn}; nil }
+  delayed.resize(300_f32, 300_f32)
+  delayed.frame
+  finger2 = Touch.new(delayed)
+  finger2.down(10_f32, 10_f32, 1000_i64)
+  waits.each { |w| w[1].call if w[0] == 70 }
+  finger2.move(10_f32, 60_f32, 1100_i64)
+  finger2.up(10_f32, 60_f32, 1120_i64)
+  expect picked.empty?, "a slow swipe does not select in an ordinary list"
+  finger2.down(10_f32, 10_f32, 1200_i64)
+  finger2.up(10_f32, 10_f32, 1220_i64)
+  expect_eq picked, [0], "a tap still selects in an ordinary list"
+  delayed.close
+  opened = [] of Int32
+  headings = ListView.new(nil, ->(i : Int32) { opened << i; nil })
+  headings.rows = [ListRow.new("Heading", header: true), ListRow.new("Item")]
+  headings.open_on_release = true
+  headings_ui = Ui.new(Box.new(Axis::Column, [headings] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  headings_ui.resize(300_f32, 300_f32)
+  headings_ui.frame
+  finger3 = Touch.new(headings_ui)
+  finger3.down(10_f32, 10_f32, 1300_i64)
+  finger3.up(10_f32, 10_f32, 1320_i64)
+  expect opened.empty?, "a header cannot be opened"
+  headings_ui.close
+  side = Sideways.new("sideways")
+  side.sizing = Sizing.fixed(100_f32)
+  side_page = Scroll.new(Box.new(Axis::Column, [side, tall(40)] of Widget))
+  side_page.sizing = Sizing.fixed(200_f32)
+  side_ui = Ui.new(Box.new(Axis::Column, [side_page] of Widget), RecordCanvas.new, MemoryClipboard.new)
+  side_ui.resize(300_f32, 300_f32)
+  side_ui.frame
+  side_finger = Touch.new(side_ui)
+  side_finger.down(10_f32, 80_f32, 1400_i64)
+  side_finger.move(40_f32, 70_f32, 1420_i64)
+  side_finger.move(70_f32, 55_f32, 1440_i64)
+  expect_eq side_page.offset, 0_f32, "a sideways swipe does not pan a vertical parent"
+  side_ui.close
   # A short list of its own does not hold the page behind it.
   page1 = Scroll.new(Box.new(Axis::Column, [Label.new("a"), Label.new("b")] of Widget))
   page1.sizing = Sizing.fixed(60_f32)

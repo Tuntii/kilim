@@ -910,6 +910,11 @@ pub abstract class Widget
     false
   end
 
+  # Some controls commit on mouse-down, so touch must wait until a tap is certain.
+  pub def defer_touch_press? : Bool
+    false
+  end
+
   # What a screen reader is told of a widget kilim/access does not know; nil: nothing.
   pub def spoken_role : UInt8
     0_u8
