@@ -131,6 +131,39 @@ the first line. Several widgets for one label go into a `row`. `add(label, field
 a row at the end and returns its label, whose `text =` can change; `insert(i, label, field)`
 puts it at row `i`, and `remove(field)` takes a row out.
 
+## On top of each other
+
+`Kilim.stack` puts its children on top of each other, the last one above the others. It is
+as large as its largest child, and each child fills it. With `x:` (left to right) and `y:`
+(top to bottom) they are as large as they ask to be, but never larger than the stack, and
+stand at the `:start`, in the `:center` or at the `:end`. `add` takes both for one child, so
+a badge goes into a corner:
+
+```iyi
+photo = Kilim.stack([Kilim.image(picture)] of Widget)
+photo.add(Kilim.label("New", classes: "badge"), x: :end, y: :start)
+```
+
+A sign over a list, shown while it loads:
+
+```iyi
+loading = Kilim.label("Loading...")
+page = Kilim.stack([Kilim.scroll(list)] of Widget, sizing: Kilim.fill)
+page.add(loading, x: :center, y: :center)
+loading.visible = false
+```
+
+A click, a hover or a turn of the wheel is for the topmost child at that point, also where
+that is only a label or an empty part of a container; beside it, for the one below. So give
+a child that covers little an `x` and a `y`, rather than a container that fills the stack.
+Tab goes through all of them, the lowest first: `list.disabled = true` keeps the keys from a
+list that is covered.
+
+`add` with a widget that is already in the stack brings it to the top, and `insert(0, w)`
+to the bottom; it keeps its place. `y` is the child's `align_self`, and `align-items` and
+`align-self` in a stylesheet are up and down, too, as in a row. A child's `sizing` plays no
+part here; its smallest and largest sizes do.
+
 ## Scrolling
 
 `Kilim.scroll(child)` is a vertically scrolling viewport with a scrollbar. The

@@ -24,6 +24,7 @@ pub import kilim/password_field
 pub import kilim/search_field
 pub import kilim/text_area
 pub import kilim/scroll
+pub import kilim/stack
 pub import kilim/list_view
 pub import kilim/markdown_view
 pub import kilim/dropdown
@@ -253,6 +254,16 @@ end
 
 pub def scroll(child : Kilim::Widget::Widget, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fill, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Scroll::Scroll
   s = Kilim::Scroll::Scroll.new(child)
+  s.sizing = sizing
+  styled(s, id, classes, style)
+  s
+end
+
+# Children on top of each other, the last one above the others. x and y (`:stretch`, `:start`,
+# `:center` or `:end`) are where they stand; `add(w, x: :end, y: :start)` puts one more on top,
+# with a place of its own.
+pub def stack(children : Array(Kilim::Widget::Widget) = [] of Kilim::Widget::Widget, x : Kilim::Style::Align? = nil, y : Kilim::Style::Align? = nil, padding : Float32? = nil, sizing : Kilim::Widget::Sizing = Kilim::Widget::Sizing.fit, id : String? = nil, classes : String = "", style : String? = nil) : Kilim::Stack::Stack forall T
+  s = Kilim::Stack::Stack.new(children, x, y, padding)
   s.sizing = sizing
   styled(s, id, classes, style)
   s

@@ -406,6 +406,7 @@ slider::fill
 | `split-divider` | background, min-width (how wide the line's place is), cursor |
 | `form` | padding, gap (between the rows, and between a label and its field); its labels are `label`s inside it |
 | `row`, `column`, `grid` | padding, gap, align-items, and background, border-color, radius if you give them a colour |
+| `stack` | padding, align-items, and background, border-color, radius if you give them a colour |
 | `panel` | padding, gap, align-items, background, border-color, radius |
 | `dialog` | padding, gap, background, border-color, radius |
 | `toast` | padding, gap, background, border-color, radius, color (the mark); its text is a `label` inside it, its buttons `button`s, the × with the class `close` |
