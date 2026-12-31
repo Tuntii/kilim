@@ -3,6 +3,8 @@
 
 module kilim/open_windows
 
+import kilim/ui::{Ui}
+
 # A window, as the loop sees it.
 pub abstract class OpenWindow
   # Closing: nothing more is done for it, and it goes at the end of the pass.
@@ -27,6 +29,11 @@ pub abstract class OpenWindow
   pub abstract def visible? : Bool
   # The app's last moment to save.
   pub abstract def ending : Nil
+
+  # What is in it, for a widget that looks for its window; nil: it cannot say.
+  pub def ui : Ui?
+    nil
+  end
 
   pub def leave : Nil
     @leaving = true

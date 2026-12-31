@@ -8,6 +8,7 @@ import kilim/canvas::{Canvas, Color}
 import kilim/widget::*
 import kilim/box::*
 import kilim/ui::{Ui}
+import kilim/open_windows::{OpenWindow, WINDOWS}
 import kilim/css::{Stylesheet}
 import kilim/scroll::{Scroll}
 import kilim/tabs::{Tabs}
@@ -61,6 +62,45 @@ class Hand
     idle = @waiting.empty? && !@ui.needs_frame?
     pass(10 * STEP_MS)
     idle && @waiting.empty? && !@ui.needs_frame? && @asked == a
+  end
+end
+
+# An open window, as far as a spinner that looks for its own is concerned.
+class Pane < OpenWindow
+  getter ui : Ui
+  property seen : Bool = true
+
+  def initialize(@ui : Ui)
+    WINDOWS.add(self)
+  end
+
+  pub def visible? : Bool
+    @seen
+  end
+
+  pub def rest(now : Int64) : Int32
+    -1
+  end
+
+  pub def beat(now : Int64) : Nil
+  end
+
+  pub def deliver : Nil
+  end
+
+  pub def refresh : Nil
+  end
+
+  pub def finish : Nil
+  end
+
+  pub def close : Nil
+  end
+
+  pub def hide : Nil
+  end
+
+  pub def ending : Nil
   end
 end
 
@@ -233,6 +273,20 @@ def main : Int32
   g = turning(two, s)
   expect_eq g.waiting.size, 1, "moved to another window, it turns by that one's timer"
   expect h.asleep?, "and leaves the first alone"
+
+  # test_finds_its_window
+  s = Spinner.new
+  other = Hand.new(col(Spinner.new(false)))
+  h = Hand.new(col(s))
+  Pane.new(other.ui)
+  pane = Pane.new(h.ui)
+  h.frame
+  expect_eq [other.asked, h.asked], [0, 1], "it turns by the timer of the window it is in"
+  pane.seen = false
+  h.pass(STEP_MS)
+  h.ui.repaint_all
+  h.frame
+  expect_eq h.asked, 1, "its window hidden, it asks for no timer"
 
   # test_no_motion
   s = Spinner.new
