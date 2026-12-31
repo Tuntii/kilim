@@ -58,6 +58,17 @@ pub abstract class MenuSource
   pub abstract def popup : Widget?
 end
 
+# Widget#pan_axis.
+pub PAN_X = 1_u8
+pub PAN_Y = 2_u8
+
+# Widget#spoken_role.
+pub SPOKEN_BUTTON = 1_u8
+pub SPOKEN_LIST   = 2_u8
+pub SPOKEN_TEXT   = 3_u8
+pub SPOKEN_IMAGE  = 4_u8
+pub SPOKEN_SLIDER = 5_u8
+
 # The parts of a widget type without any; the one state set of a plain part.
 @[SafeReach("set before the first parallel task starts, then only read")]
 NO_PARTS = [] of String
@@ -882,6 +893,75 @@ pub abstract class Widget
     caret_rect || @bounds
   end
 
+  # ---- Touch and directional navigation ----
+
+  # Which way a finger moves what is in here: PAN_X, PAN_Y, both or neither.
+  pub def pan_axis : UInt8
+    0_u8
+  end
+
+  # The finger went so far. False if nothing moved: the end is reached.
+  pub def pan(dx : Float32, dy : Float32) : Bool
+    false
+  end
+
+  # A finger that goes down here drags at once, as on a slider, and scrolls nothing.
+  pub def holds_touch? : Bool
+    false
+  end
+
+  # Some controls commit on mouse-down, so touch must wait until a tap is certain.
+  pub def defer_touch_press? : Bool
+    false
+  end
+
+  # What a screen reader is told of a widget kilim/access does not know; nil: nothing.
+  pub def spoken_role : UInt8
+    0_u8
+  end
+
+  pub def spoken_text : String
+    ""
+  end
+
+  # The parts of such a widget: how many there are, and each one's name and place.
+  pub def spoken_parts : Int32
+    0
+  end
+
+  pub def spoken_part(i : Int32) : String
+    ""
+  end
+
+  pub def spoken_place(i : Int32) : Rect
+    @bounds
+  end
+
+  # Which part the user is at, -1: none.
+  pub def spoken_at : Int32
+    -1
+  end
+
+  # A number part i keeps while others come and go, as in a list that is scrolled.
+  pub def spoken_key(i : Int32) : Int32
+    i
+  end
+
+  # A long press on part i does something?
+  pub def spoken_holds? : Bool
+    false
+  end
+
+  # Does it. False: nothing.
+  pub def spoken_hold(i : Int32) : Bool
+    false
+  end
+
+  # A reader's double tap on part i, or on the widget itself (-1). False: nothing to do.
+  pub def spoken_press(i : Int32, ui : Context) : Bool
+    false
+  end
+
   # Drag source. Asked once per press, when the pointer has moved DRAG_THRESHOLD
   # with the button held, if this widget handled the MouseDown. x, y is where the
   # press was. nil keeps the ordinary capture drag (text selection, scrollbars).
@@ -1054,6 +1134,10 @@ end
 
 # The surface widgets need from Ui. Ui implements it (avoids a widget -> ui cycle).
 pub abstract class Context
+  # Opt in to directional focus when the focused widget leaves an arrow key unused.
+  # The default keeps Tab navigation.
+  property arrows : Bool = false
+
   pub abstract def clipboard : Clipboard
 
   # Opens an http or https address in the system's browser; false if it is neither or there
@@ -1079,6 +1163,7 @@ pub abstract class Context
 
   # The clock, in ms.
   pub abstract def now_ms : Int64
+
   # How many lines a notch of the wheel scrolls, as the system is set: 3 unless it says
   # otherwise; negative for a page.
   property wheel_lines : Float32 = 3_f32

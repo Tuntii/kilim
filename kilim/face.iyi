@@ -16,7 +16,17 @@ pub class Face
   getter data : String
   getter bold : Face?
 
+  # Not 0: the host has the typeface under this number, and there are no bytes here. Only a
+  # canvas the host draws for shows it.
+  getter host : Int32 = 0
+
   def initialize(@data : String, @bold : Face? = nil)
+  end
+
+  def initialize(host hosted : Int32)
+    @data = ""
+    @bold = nil
+    @host = hosted
   end
 
   # The file text is drawn from: the face's bold for bold text, if it has one.

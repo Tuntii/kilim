@@ -100,6 +100,10 @@ end
 
 # The app's own dialog with a question over it.
 def check_over_a_dialog : Nil
+  back = Fixture.new
+  back.confirm
+  key(back.ui, Key::Back)
+  expect back.ui.modal.nil?, "Back cancels a confirm dialog"
   # test_cancel: the dialog is back as it was, and typing goes on where it stopped
   f = Fixture.new
   f.ui.focus(f.text)

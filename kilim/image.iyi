@@ -23,6 +23,10 @@ pub class Image
   # width * height * 4 bytes: B, G, R, A, premultiplied.
   getter bgra : String
 
+  # Not 0: the host (an Android app, say) decoded the picture and keeps it under this
+  # number. There are no pixels here; only a canvas the host draws for shows it.
+  getter host : Int32 = 0
+
   # Images made so far, on any thread.
   @@made = Atomic(Int64).new(0_i64)
   @number : Int64
@@ -46,6 +50,14 @@ pub class Image
   # Stands for an image: its size and its number, and no pixels.
   def initialize(@width : Int32, @height : Int32, @number : Int64)
     @bgra = ""
+  end
+
+  # A picture the host keeps as number *host* (above 0). Make one for each and keep it: a
+  # frame that draws another object for the same picture is another frame.
+  def initialize(@width : Int32, @height : Int32, host hosted : Int32)
+    @bgra = ""
+    @host = hosted
+    @number = -1_i64 - hosted
   end
 
   # From straight (not premultiplied) RGBA bytes, as most decoders answer them.
