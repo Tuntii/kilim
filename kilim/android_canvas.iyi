@@ -266,8 +266,10 @@ pub class AndroidCanvas < Canvas
     n = img.host
     if n == 0
       # A picture made here. Its pixels go over once.
-      sent = @sent[img.number]?
+      # Keep the oldest unused image first, and protect every image drawn this frame.
+      sent = @sent.delete(img.number)
       n = sent ? sent[0] : 0
+      @sent[img.number] = {n, @frame, sent[2]} if sent
       if n == 0
         n = @free_images.pop? || (@next_image += 1)
         bytes = img.bgra.bytesize

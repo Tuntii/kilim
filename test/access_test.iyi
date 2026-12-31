@@ -219,10 +219,17 @@ def main : Int32
   expect Spot.new(k.size).write(k.ui, "20"), "a number"
   expect_eq k.size.value, 20.0, "taken at once"
   expect_eq k.told, ["saved", "start true", "row 4"], "the app hears of it as from the user"
+  opened = [] of Int32
+  k.tasks.on_open = ->(i : Int32) { opened << i; nil }
+  k.tasks.open_on_release = true
+  expect Spot.new(k.tasks, 4).press(k.ui), "a reader activates a row"
+  expect_eq opened, [4], "activation opens a row waiting for release"
+  expect !Spot.new(k.tasks, 3).press(k.ui), "a reader cannot open a header"
+  expect !Spot.new(k.tasks, 40).press(k.ui), "a reader cannot open a stale row"
   k.save.disabled = true
   k.ui.focus(k.start)
   expect !Spot.new(k.save).press(k.ui), "not one that is off"
-  expect_eq k.told.size, 3, "and nothing else is pressed instead"
+  expect_eq k.told.size, 4, "and nothing else is pressed instead"
   parts
   popups
   0
