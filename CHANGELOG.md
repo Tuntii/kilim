@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.36.0](https://github.com/Tuntii/kilim/compare/v0.35.0...v0.36.0) (2026-12-31)
+
+### Features
+
+* **layout:** a grid container ([0762a1b](https://github.com/Tuntii/kilim/commit/0762a1ba4ec6bf636c04436209f98e8418b6937a))
+* **layout:** a stack container ([23abc9f](https://github.com/Tuntii/kilim/commit/23abc9f0d0b0588fb021e4e69d7906ef0db28e68))
+* **spinner:** a sign that something is going on ([afe1d1e](https://github.com/Tuntii/kilim/commit/afe1d1e22093de83d7f047c286f57e4e52c33172))
+
+### Bug Fixes
+
+* **image:** a PNG has at most 64 million pixels ([3c1f9ec](https://github.com/Tuntii/kilim/commit/3c1f9ec796082e665a74cc165c2be68f548d8d8c))
+* **image:** cap PNG pixel count and validate IHDR fields ([8caccb7](https://github.com/Tuntii/kilim/commit/8caccb77bdf9a04cbd1fad28b42c3bf51898b9b9))
+* **spinner:** finding its window does not bring the window libraries along ([e56bcad](https://github.com/Tuntii/kilim/commit/e56bcad04e81193e0e558e373dab52067881d3a2))
+
 ## [0.35.0](https://github.com/Tuntii/kilim/compare/v0.34.0...v0.35.0) (2026-12-30)
 
 ### Features
