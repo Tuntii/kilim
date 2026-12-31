@@ -32,12 +32,14 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdkmanager --install 'platforms;android-37.2' 'ndk;27.2.12479018' 'emulator' 'system-images;android-36;google_apis;x86_64'
           ./gradlew :demo:assembleDebug "-Piyi.compiler=$RUNNER_TEMP/iyi/bin/iyi" --no-daemon
-          # avdmanager and the emulator each look in a few places for AVDs: name one, so they agree.
+          # avdmanager and the emulator each look in a few places for AVDs: name one, so they
+          # agree. avdmanager ignores a named folder that does not exist yet, so make it first.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n kilim-ci -k 'system-images;android-36;google_apis;x86_64' --force
           emulator -list-avds | grep -qx kilim-ci || {
             echo "The emulator does not see the AVD that avdmanager made:"
-            ls -la "$ANDROID_AVD_HOME"
+            ls -la "$ANDROID_AVD_HOME" || true
             env | grep -E '^(ANDROID|HOME)' || true
             exit 1
           }
