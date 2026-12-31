@@ -65,6 +65,11 @@ pub class Slider < Widget
     true
   end
 
+  # A finger on the slider drags it; it does not scroll what is around.
+  pub def holds_touch? : Bool
+    true
+  end
+
   pub def style_type : String
     "slider"
   end
