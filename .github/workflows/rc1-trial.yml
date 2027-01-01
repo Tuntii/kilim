@@ -1,0 +1,69 @@
+# Temporary: kilim on iyi 0.23.0-rc1, in parts that run side by side. Not for master.
+name: rc1 trial
+
+on:
+  push:
+    branches: [feat/iyi-0.23-rc1]
+
+permissions:
+  contents: read
+
+env:
+  NEW: 0.23.0-rc1
+  OLD: 0.22.0
+  IYI_COMMIT: b946fed6f260ca467b482bd583da8d69349d3dfe
+
+jobs:
+  # Every test file, plain and with --release, each system in thirds.
+  test:
+    name: test ${{ matrix.os }} ${{ matrix.mode || 'plain' }} ${{ matrix.part }}/3
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        mode: ["", "--release"]
+        part: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install iyi
+        run: bash scripts/rc1-install.sh "$NEW" new
+      - name: Test
+        run: |
+          files=$(ls test/*_test.iyi | awk 'NR % 3 == ${{ matrix.part }} % 3')
+          echo "$files" | wc -l
+          ../new/bin/iyi test --timeout 120 -p 4 ${{ matrix.mode }} $files
+
+  # The same benchmark built by both compilers, run in turn on one machine.
+  speed:
+    name: speed ${{ matrix.os }} ${{ matrix.mode || 'plain' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-15]
+        mode: ["", "--release"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install both
+        run: |
+          bash scripts/rc1-install.sh "$OLD" old
+          bash scripts/rc1-install.sh "$NEW" new
+      - name: Build both
+        run: |
+          for v in old new; do
+            /usr/bin/env time -p ../$v/bin/iyi build ${{ matrix.mode }} bench/core.iyi -o ../core_$v
+          done
+          ls -l ../core_*
+      - name: Compare
+        run: |
+          x=; [ "$RUNNER_OS" = Windows ] && x=.exe
+          python3 scripts/bench_compare.py ../core_old$x ../core_new$x | tee -a "$GITHUB_STEP_SUMMARY"
