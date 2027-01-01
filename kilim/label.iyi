@@ -9,7 +9,7 @@ import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas, Color, Font}
 import kilim/widget::*
 import kilim/wrap::{Line, wrap, lf}
-import kilim/graphemes::{chars_of, chars_between}
+import kilim/graphemes
 import kilim/theme::*
 
 pub class Label < Widget
@@ -151,12 +151,12 @@ pub class Label < Widget
   def line_x(c : Canvas, s : String, f : Font) : Float32
     k = style.text_align
     return bounds.x if k == 0_u8
-    chars = chars_of(s)
+    chars = Kilim::Graphemes.chars_of(s)
     n = chars.size
     while n > 0 && (chars[n - 1] == ' ' || chars[n - 1] == '\t')
       n -= 1
     end
-    d = bounds.w - c.measure(chars_between(chars, 0, n), f).w
+    d = bounds.w - c.measure(Kilim::Graphemes.chars_between(chars, 0, n), f).w
     return bounds.x if d <= 0_f32
     bounds.x + (k == 1_u8 ? d / 2_f32 : d)
   end
@@ -175,12 +175,12 @@ pub class Label < Widget
       @cut.each_with_index { |s, i| line(c, bounds.y + i * lh, s, f) if c.visible?(Rect.new(bounds.x, bounds.y + i * lh, bounds.w, lh)) }
       return
     end
-    chars = chars_of(@lf_text)
+    chars = Kilim::Graphemes.chars_of(@lf_text)
     y = bounds.y
     lines.each do |l|
       line = Rect.new(bounds.x, y, bounds.w, lh)
       if c.visible?(line)
-        t = chars_between(chars, l.start, l.stop)
+        t = Kilim::Graphemes.chars_between(chars, l.start, l.stop)
         line(c, y, t, f)
       end
       y += lh
