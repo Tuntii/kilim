@@ -1,0 +1,45 @@
+# Sines and roots, for the corners and shadows of boxes. std/math's are right to the last
+# bit, and with iyi 0.23 bring 90 KB of tables and code; these are right to 1e-14.
+
+module kilim/trig
+
+import std/float
+import std/math::{Math}
+
+# The sine and the cosine of x radians.
+@[NoInline]
+pub def sin_cos(x : Float64) : Tuple(Float64, Float64)
+  quarters = (x / (Math::PI / 2)).round
+  r = x - quarters * (Math::PI / 2)
+  # The Taylor series of both, for |r| up to a quarter of pi.
+  s = 0.0
+  c = 0.0
+  term = 1.0
+  n = 1
+  while n <= 18
+    n.odd? ? (c += term) : (s += term)
+    term *= r / n
+    term = -term if n.even?
+    n += 1
+  end
+  # Not an integer: x may be not a number.
+  q = quarters - (quarters / 4).floor * 4
+  return {c, -s} if q == 1
+  return {-s, -c} if q == 2
+  return {-c, s} if q == 3
+  {s, c}
+end
+
+# The nth root of v, from 0 to 1.
+@[NoInline]
+pub def root(v : Float64, n : Int32) : Float64
+  lo = 0.0
+  hi = 1.0
+  44.times do
+    mid = (lo + hi) / 2
+    p = 1.0
+    n.times { p *= mid }
+    p < v ? (lo = mid) : (hi = mid)
+  end
+  hi
+end

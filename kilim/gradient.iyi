@@ -5,6 +5,7 @@
 module kilim/gradient
 
 import std/math::{Math}
+import kilim/trig::{sin_cos}
 import kilim/color::{Color}
 import kilim/image::{Image}
 
@@ -86,9 +87,9 @@ pub class Gradient
   pub def render(pw : Int32, ph : Int32, radius_px : Float32) : Image
     pw = 1 if pw < 1
     ph = 1 if ph < 1
-    rad = @angle * Math::PI.to_f32 / 180
-    dx = Math.sin(rad)
-    dy = -Math.cos(rad)
+    sin, cos = sin_cos(@angle * Math::PI / 180)
+    dx = sin.to_f32
+    dy = -cos.to_f32
     len = (pw * dx).abs + (ph * dy).abs
     len = 1_f32 if len <= 0
     cx = pw / 2_f32

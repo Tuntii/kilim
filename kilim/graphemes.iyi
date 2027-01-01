@@ -4,7 +4,7 @@
 module kilim/graphemes
 
 import std/math::{Math}
-import std/unicode::{Unicode}
+import kilim/clusters::{cluster_end, joins?}
 
 # The start of the grapheme that ends at i.
 # NoInline here and below: each of the many callers would have its own copy.
@@ -33,12 +33,10 @@ def boundary?(chars : Array(Char), i : Int32) : Bool
       j -= 1
     end
   end
-  last = 0
-  Unicode.each_grapheme(chars_between(chars, j, i + 1)) do |g|
-    last = g.size
-    nil
+  while j < i
+    j = cluster_end(chars, j, i + 1)
   end
-  last == 1
+  j == i
 end
 
 # Half of a flag.
@@ -48,7 +46,7 @@ end
 
 # Whether ch joins the letter before it.
 def mark?(ch : Char) : Bool
-  ch.ord >= 0x300 && Unicode.grapheme_size("a#{ch}") == 1
+  ch.ord >= 0x300 && joins?(ch)
 end
 
 # The end of the grapheme that starts at i.
@@ -57,18 +55,7 @@ pub def grapheme_after(chars : Array(Char), i : Int32) : Int32
   n = chars.size
   return n if i + 1 >= n
   return i + 1 if starts?(chars, i + 1)
-  # A longer piece only when one grapheme fills all of this one.
-  span = 16
-  while true
-    e = i + span < n ? i + span : n
-    len = 0
-    Unicode.each_grapheme(chars_between(chars, i, e)) do |g|
-      len = g.size if len == 0
-      nil
-    end
-    return i + len if i + len < e || e == n
-    span *= 2
-  end
+  cluster_end(chars, i, n)
 end
 
 # i, or the start of the grapheme i is inside.
@@ -119,16 +106,13 @@ end
 
 @[NoInline]
 pub def chars_between(chars : Array(Char), from : Int32, upto : Int32) : String
-  # Not String.build, which asks for room at each byte.
+  # Not String.build for plain letters: it asks for room at each byte.
   bytes = Array(UInt8).new(Math.max(upto - from, 0))
   i = from
   while i < upto
     ch = chars[i]
-    if ch.ord < 0x80
-      bytes << ch.ord.to_u8
-    else
-      ch.each_byte { |b| bytes << b }
-    end
+    return String.build { |b| (from...upto).each { |k| b << chars[k] } } if ch.ord >= 0x80
+    bytes << ch.ord.to_u8
     i += 1
   end
   String.new(bytes)

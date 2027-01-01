@@ -5,6 +5,7 @@ module kilim/split_pane
 
 import std/float
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/default_sheet::{more_rules}
@@ -21,7 +22,7 @@ end
 
 class DividerBody(T) < Divider
   pub def split : SplitPane
-    parent.as(SplitPane)
+    sure(parent, SplitPane)
   end
 
   pub def focusable? : Bool

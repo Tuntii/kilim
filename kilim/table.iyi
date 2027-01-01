@@ -5,6 +5,7 @@ module kilim/table
 
 import std/float
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/button::{Button}
@@ -147,7 +148,7 @@ class Heading(T) < Button
   end
 
   def table : Table
-    parent.as(Table)
+    sure(parent, Table)
   end
 
   pub def style_type : String
@@ -226,7 +227,7 @@ class Grip(T) < Widget
   pub def pressed=(v : Bool) : Nil
     was = pressed
     super
-    parent.as(Table).told if was && !v
+    sure(parent, Table).told if was && !v
   end
 
   pub def preferred(c : Canvas) : Size
@@ -250,7 +251,7 @@ class Grip(T) < Widget
       # Where on it the mouse has it.
       @grab = e.x - bounds.x - bounds.w / 2
     when MouseMove
-      t = parent.as(Table)
+      t = sure(parent, Table)
       t.move_edge(@i, e.x - @grab - t.bounds.x) if pressed
     when MouseUp
       self.pressed = false
@@ -272,7 +273,7 @@ class RowsBody(T) < TableRows
   end
 
   pub def table : Table
-    parent.as(Widget).parent.as(Table)
+    sure(sure(parent, Widget).parent, Table)
   end
 
   pub def size : Int32

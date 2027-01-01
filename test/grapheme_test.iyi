@@ -13,6 +13,7 @@ import kilim/textbox::{Textbox}
 import kilim/text_edit::{TextEdit}
 import kilim/list_view::{ellipsize}
 import kilim/graphemes::*
+import kilim/clusters::*
 import kilim/theme::*
 import kilim/wrap::*
 import kilim/testing::*
@@ -46,6 +47,39 @@ def edit(s : String) : TextEdit
 end
 
 def main : Int32
+  # test_the_rules_are_those_of_std_unicode
+  # Every character after and before one of each class, then random texts of such characters.
+  near = ['a', '\r', '\n', '\u0301', '🇹', '\u0903', '\u0600', 'ᄀ', 'ᅡ', 'ᆨ', '가', '각', '\u200d', '👩', 'क', '\u094d']
+  wrong = 0
+  (0..0x10ffff).each do |o|
+    next if o >= 0xd800 && o <= 0xdfff
+    # The planes without an assigned character: a few are enough.
+    next if o >= 0x32000 && o < 0xe0000 && o % 997 != 0
+    ch = o.chr
+    wrong += 1 if joins?(ch) != (Unicode.grapheme_size("a#{ch}") == 1)
+    other = near[o % near.size]
+    wrong += 1 if (cluster_end([ch, other], 0, 2) == 2) != (Unicode.grapheme_size("#{ch}#{other}") == 1)
+    wrong += 1 if (cluster_end([other, ch], 0, 2) == 2) != (Unicode.grapheme_size("#{other}#{ch}") == 1)
+  end
+  expect_eq wrong, 0, "characters with another rule than std/unicode's"
+  seed = 7_u32
+  3000.times do
+    cs = Array(Char).new(12) do
+      seed = seed &* 1664525_u32 &+ 1013904223_u32
+      near[(seed >> 16).to_i % near.size]
+    end
+    sizes = [] of Int32
+    chars_between(cs, 0, cs.size).each_grapheme { |g| sizes << g.size; nil }
+    at = 0
+    mine = [] of Int32
+    while at < cs.size
+      e = cluster_end(cs, at, cs.size)
+      mine << e - at
+      at = e
+    end
+    expect_eq mine, sizes, "graphemes of #{cs}"
+  end
+
   # test_boundaries_are_the_standard_ones
   chain = String.build { |b| 20.times { b << "👩\u200d" }; b << "👩" }
   ["plain", "a#{FAMILY}b", "🇹🇷🇩🇪🇫🇷x", "🇹🇷" * 40, chain * 2, "e\u0301g\u0306", "\r\n\n", "क्षि कि", "กำลัง", "漢字かな\u3099", "👍🏽1️⃣❤️"].each do |s|
