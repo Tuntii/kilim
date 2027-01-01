@@ -52,6 +52,20 @@ jobs:
           done
           [ -z "$bad" ]
 
+  # Intel Macs stay on 0.22.0, so the code has to keep working with it.
+  old:
+    name: test 0.22.0 ${{ matrix.part }}/3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: |
+          bash scripts/rc1-install.sh "$OLD" old
+          ../old/bin/iyi test --timeout 120 -p 4 $(ls test/*_test.iyi | awk 'NR % 3 == ${{ matrix.part }} % 3')
+
   # bench/core.iyi built two ways, run in turn on one machine: this branch on rc1 against
   # master on 0.22.0 (compiler), and against master on rc1 (code).
   speed:
