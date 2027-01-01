@@ -93,20 +93,45 @@ end
 
 @[NoInline]
 pub def chars_of(s : String) : Array(Char)
+  chars = Array(Char).new(s.bytesize)
+  i = 0
+  # Plain letters without decoding them, which takes three times as long.
+  while i < s.bytesize && (ch = s[i]).ord < 0x80
+    chars << ch
+    i += 1
+  end
+  return chars if i == s.bytesize
   chars = [] of Char
   s.each_char { |ch| chars << ch }
   chars
 end
 
+# Whether all of s is ASCII.
+@[NoInline]
+pub def ascii?(s : String) : Bool
+  i = 0
+  while i < s.bytesize
+    return false if s[i].ord >= 0x80
+    i += 1
+  end
+  true
+end
+
 @[NoInline]
 pub def chars_between(chars : Array(Char), from : Int32, upto : Int32) : String
-  String.build do |b|
-    i = from
-    while i < upto
-      b << chars[i]
-      i += 1
+  # Not String.build, which asks for room at each byte.
+  bytes = Array(UInt8).new(Math.max(upto - from, 0))
+  i = from
+  while i < upto
+    ch = chars[i]
+    if ch.ord < 0x80
+      bytes << ch.ord.to_u8
+    else
+      ch.each_byte { |b| bytes << b }
     end
+    i += 1
   end
+  String.new(bytes)
 end
 
 # Whether a grapheme surely starts at i. Answers ordinary letters without the Unicode

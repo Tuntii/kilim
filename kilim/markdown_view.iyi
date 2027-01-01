@@ -82,8 +82,9 @@ struct Run
   getter font : Font
   getter x : Float32
   getter w : Float32
+  getter text : String
 
-  def initialize(@start : Int32, @stop : Int32, @flags : UInt8, @link : Int32, @font : Font, @x : Float32, @w : Float32)
+  def initialize(@start : Int32, @stop : Int32, @flags : UInt8, @link : Int32, @font : Font, @x : Float32, @w : Float32, @text : String)
   end
 end
 
@@ -630,8 +631,9 @@ class MarkdownViewBody(T) < MarkdownView
         e = Math.min(e, span.start)
       end
       g = set(f, flags)
-      w = c.measure(chars_between(@doc.chars, s, e), g).w
-      found << Run.new(s, e, flags, link, g, x, w)
+      text = chars_between(@doc.chars, s, e)
+      w = c.measure(text, g).w
+      found << Run.new(s, e, flags, link, g, x, w, text)
       x += w + g.spacing
       s = e
     end
@@ -659,7 +661,7 @@ class MarkdownViewBody(T) < MarkdownView
       end
     end
     found.each do |r|
-      s = chars_between(@doc.chars, r.start, r.stop)
+      s = r.text
       if r.link >= 0
         focus = focused && r.link == @link
         link = part_style("link", (hovered && r.link == @hover ? HOVER : 0_u8) | (focus ? FOCUS : 0_u8))
@@ -692,7 +694,7 @@ class MarkdownViewBody(T) < MarkdownView
       a = Math.max(from, r.start)
       z = Math.min(upto, r.stop)
       next if a >= z
-      c.letters(chars_between(@doc.chars, r.start, r.stop), r.font).spans(a - r.start, z - r.start).each { |s| spans << {r.x + s[0], s[1]} }
+      c.letters(r.text, r.font).spans(a - r.start, z - r.start).each { |s| spans << {r.x + s[0], s[1]} }
     end
     spans << {found.last.x + found.last.w, past} if past > 0
     spans
@@ -730,7 +732,7 @@ class MarkdownViewBody(T) < MarkdownView
     return row.start if found.empty?
     r = found.find { |q| x < q.x + q.w } || found.last
     if rtl?(@doc.chars, r.start, r.stop)
-      l = c.letters(chars_between(@doc.chars, r.start, r.stop), r.font)
+      l = c.letters(r.text, r.font)
       u = under ? l.under(x - r.x) : nil
       return r.start + (u ? u.start : l.near(x - r.x))
     end

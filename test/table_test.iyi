@@ -77,6 +77,15 @@ test "a press on a heading sorts up, then down, then as given" do
   expect_eq c.table.sorted_by, nil, "as given again"
 end
 
+test "a column with numbers and texts" do
+  t = Table.new([Column.new("Value")])
+  t.rows = [[Cell.new("b")], [Cell.new("2", 2.0)], [Cell.new("not one", 0.0 / 0.0)], [] of Cell, [Cell.new("-1", -1.0)], [Cell.new("A")], [Cell.new("2", 2.0)]]
+  t.sort_by(0)
+  expect_eq t.order, [4, 1, 6, 3, 5, 0, 2], "numbers first; an empty text before the others, NaN as its text"
+  t.sort_by(0, true)
+  expect_eq t.order, [2, 0, 5, 3, 1, 6, 4], "down: texts first, equal rows as given"
+end
+
 test "numbers sort as numbers, and equal rows keep their order" do
   c = Case.new
   c.click(290_f32, 10_f32)

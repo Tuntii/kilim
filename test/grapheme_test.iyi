@@ -162,6 +162,16 @@ def main : Int32
   expect_eq wrap(EmojiCanvas.new, FAMILY, 4_f32).size, 1, "too narrow for one: still whole"
   expect_eq ellipsize(EmojiCanvas.new, "a#{FAMILY}bcd", 24_f32), "a#{FAMILY}…", "cut after the family"
   expect_eq ellipsize(RecordCanvas.new, "a#{FAMILY}bcd", 40_f32), "a…", "or before it"
+
+  # test_chars_and_back
+  ["", "plain", "şöğüt", "a😀é\u{0}b", "abc ığ", FAMILY].each do |s|
+    chars = chars_of(s)
+    expect_eq chars.size, s.size, "#{s.inspect}: each character once"
+    expect_eq chars_between(chars, 0, chars.size), s, "#{s.inspect}: and back"
+    expect_eq ascii?(s), s.size == s.bytesize, "#{s.inspect}: ASCII or not"
+  end
+  expect_eq chars_between(chars_of("aşkb"), 1, 3), "şk", "a part"
+  expect_eq chars_between(chars_of("abc"), 2, 1), "", "a part that ends before it starts"
   puts "grapheme ok"
   0
 end
