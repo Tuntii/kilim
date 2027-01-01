@@ -151,6 +151,7 @@ pub class Label < Widget
   def line_x(c : Canvas, s : String, f : Font) : Float32
     k = style.text_align
     return bounds.x if k == 0_u8
+    # Named in full: iyi 0.22.0 looks it up again in the file of a subclass.
     chars = Kilim::Graphemes.chars_of(s)
     n = chars.size
     while n > 0 && (chars[n - 1] == ' ' || chars[n - 1] == '\t')
