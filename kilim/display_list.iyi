@@ -63,6 +63,11 @@ struct Cmd
 
   def initialize(@kind : UInt8, @a : Float32, @b : Float32, @c : Float32, @d : Float32, @color : Color, @text : String, @ink : Rect, @image : Image? = nil, @font : Font = Font.new, @radius : Float32 = 0_f32, @width : Float32 = 1_f32)
   end
+
+  # Equal for equal commands, and hardly ever for others: a whole command takes long to compare.
+  def mark : Float64
+    (@kind.to_f64 * 65536 + @a) * 65536 + @b
+  end
 end
 
 pub class DisplayList < Canvas
@@ -71,6 +76,8 @@ pub class DisplayList < Canvas
     @cmds = [] of Cmd
     @was = [] of Cmd
     @parts = [] of Rect
+    @marks = [] of Float64
+    @was_marks = [] of Float64
     @clips = [] of Rect
     @images = {} of Int64 => Tuple(Image, Int64, Int64)
     @inks = TextCache(Tuple(String, Float32, Bool, Bool, Float32, Float32, Face?), Rect).new(INKS_MAX)
@@ -101,9 +108,13 @@ pub class DisplayList < Canvas
   # has. Two changes far apart are two parts. The array is reused by the next call.
   pub def parts : Array(Rect)
     @parts.clear
+    @marks.clear
+    @cmds.each { |m| @marks << m.mark }
+    @was_marks.clear
+    @was.each { |m| @was_marks << m.mark }
     i = j = 0
     while i < @was.size && j < @cmds.size
-      if @was[i] == @cmds[j]
+      if same?(i, j)
         i += 1
         j += 1
         next
@@ -115,7 +126,7 @@ pub class DisplayList < Canvas
       while p <= RESYNC && i + p < @was.size
         q = 0
         while q <= RESYNC && p + q < near && j + q < @cmds.size
-          if @was[i + p] == @cmds[j + q]
+          if same?(i + p, j + q)
             near = p + q
             di = p
             dj = q
@@ -138,6 +149,11 @@ pub class DisplayList < Canvas
       j += 1
     end
     @parts
+  end
+
+  # Is command i of the last frame command j of this one?
+  def same?(i : Int32, j : Int32) : Bool
+    @was_marks[i] == @marks[j] && @was[i] == @cmds[j]
   end
 
   # Draws on c, inside r, the commands of this frame whose ink reaches r.
