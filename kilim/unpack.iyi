@@ -1,0 +1,148 @@
+# Reads what scripts/pack_fonts.py packed: a raw deflate stream (RFC 1951) of blocks with
+# codes of their own. For kilim's own files only, which test/unpack_test.iyi unpacks;
+# std/compress reads any stream, and adds ten times as much to a program.
+
+@[Unsafe("reads and writes two buffers by address, each place checked against its size")]
+module kilim/unpack
+
+import std/static_array
+
+# In this order a block gives the lengths of the codes for its codes.
+ORDER = StaticArray[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+pub class Unpack
+  # Writes `size` bytes at `all`.
+  def initialize(@from : String, @all : Pointer(UInt8), @size : Int32)
+  end
+
+  # The `size` bytes that `packed` unpacks to.
+  pub def self.text(packed : String, size : Int32) : String
+    String.new(size) { |all| Unpack.new(packed, all, size).run }
+  end
+
+  def run : Nil
+    last = false
+    until last
+      fill
+      last = take(1) == 1
+      raise "unpack: a block without codes of its own" if take(2) != 2
+      letters = take(5) + 257
+      ways = take(5) + 1
+      lengths = Array(Int32).new(19, 0)
+      (take(4) + 4).times do |i|
+        fill
+        lengths[ORDER[i]] = take(3)
+      end
+      codes = table(lengths, 0, 19)
+      lengths = Array(Int32).new(letters + ways)
+      while lengths.size < letters + ways
+        fill
+        n = code(codes)
+        if n < 16
+          lengths << n
+        else
+          again = n == 16 ? lengths.last : 0
+          (n == 16 ? 3 + take(2) : (n == 17 ? 3 + take(3) : 11 + take(7))).times { lengths << again }
+        end
+      end
+      block(table(lengths, 0, letters), table(lengths, letters, ways))
+    end
+    raise "unpack: too short" if @o != @size
+  end
+
+  def block(letters : Array(Int32), ways : Array(Int32)) : Nil
+    all = @all
+    o = @o
+    while true
+      fill
+      c = code(letters)
+      break if c == 256
+      if c < 256
+        raise "unpack: too long" if o >= @size
+        all[o] = c.to_u8
+        o += 1
+        next
+      end
+      n = 258
+      if c < 265
+        n = c - 254
+      elsif c < 285
+        more = (c - 261) >> 2
+        n = ((4 + ((c - 261) & 3)) << more) + 3 + take(more)
+      end
+      fill
+      d = code(ways)
+      back = d + 1
+      if d >= 4
+        more = (d >> 1) - 1
+        back = ((2 + (d & 1)) << more) + 1 + take(more)
+      end
+      raise "unpack: outside" if back > o || o + n > @size
+      to = o + n
+      while o < to
+        all[o] = all[o - back]
+        o += 1
+      end
+    end
+    @o = o
+  end
+
+  # For all bits that can come next, the code they start with: its number * 16 and its length.
+  def table(lengths : Array(Int32), from : Int32, n : Int32) : Array(Int32)
+    longest = 1
+    n.times { |k| longest = lengths[from + k] if lengths[from + k] > longest }
+    all = Array(Int32).new(1 << longest, 0)
+    next_code = 0
+    (1..longest).each do |bits|
+      n.times do |k|
+        next if lengths[from + k] != bits
+        # Codes come with their first bit lowest.
+        at = 0
+        bits.times { |b| at |= 1 << (bits - 1 - b) if next_code & (1 << b) != 0 }
+        while at < all.size
+          all[at] = k * 16 + bits
+          at += 1 << bits
+        end
+        next_code += 1
+      end
+      next_code <<= 1
+    end
+    all
+  end
+
+  # The next code's number.
+  def code(table : Array(Int32)) : Int32
+    c = table.to_unsafe[(@bits & (table.size - 1).to_u64).to_i32]
+    @bits >>= c & 15
+    @count -= c & 15
+    c >> 4
+  end
+
+  def take(n : Int32) : Int32
+    v = (@bits & ((1_u64 << n) - 1)).to_i32
+    @bits >>= n
+    @count -= n
+    v
+  end
+
+  # 32 bits or more at hand, enough for a code and what follows it; past the end they are zeros.
+  def fill : Nil
+    return if @count >= 32
+    if @at + 4 <= @from.bytesize
+      @bits |= (@from.to_unsafe + @at).as(UInt32*).value.to_u64 << @count
+      @at += 4
+      @count += 32
+      return
+    end
+    while @count < 32
+      @bits |= @from.byte_at(@at).to_u64 << @count if @at < @from.bytesize
+      @at += 1
+      @count += 8
+    end
+  end
+
+  @o : Int32 = 0
+  @at : Int32 = 0
+  @bits : UInt64 = 0_u64
+  @count : Int32 = 0
+end

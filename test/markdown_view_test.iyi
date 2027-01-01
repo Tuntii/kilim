@@ -149,6 +149,17 @@ def main : Int32
   b.md.text = "one\ntwo"
   expect_eq b.texts.map { |c| c.split(',')[2] }, ["one", "two"], "text= draws the new text"
 
+  # test_resize_as_new: what was measured is wrapped by a loop of its own on a resize; the
+  # lines are those of a view that starts at that width.
+  mixed = "# A heading of some words\n\nOne **bold word** and *more of them* with `code` and averyveryverylongwordthatfitsnowhereatall, then  \na break.\n\n- an item that goes on for a while\n- b\n\n> quoted text, and a [link to somewhere](u)\n\n```\ncode that is longer than the line is\n\nend\n```\n"
+  b = Bench.new(mixed, 400_f32, 3000_f32)
+  (5..60).each do |k|
+    w = (k * 37 % 56 + 5).to_f32 * 9
+    b.ui.resize(w, 3000_f32)
+    b.ui.frame
+    expect_eq b.draw, Bench.new(mixed, w, 3000_f32).draw, "resized to #{w}"
+  end
+
   # test_blocks
   b = Bench.new("- one\n- two\n  1. deep\n\n> said\n\n```\nlet  x\n  y\n```\n\n- [ ] todo\n- [x] done\n\n---\n\nlast")
   c = b.draw

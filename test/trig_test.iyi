@@ -1,0 +1,33 @@
+# The small sine, cosine and root against std/math's.
+
+module test/trig_test
+
+import std/math::{Math}
+import kilim/trig::*
+import kilim/testing::*
+
+def main : Int32
+  # test_sine_and_cosine
+  worst = 0.0
+  (-4000..4000).each do |i|
+    x = i * 0.0123456789
+    s, c = sin_cos(x)
+    worst = Math.max(worst, Math.max((s - Math.sin(x)).abs, (c - Math.cos(x)).abs))
+  end
+  expect worst < 1e-13, "off by #{worst}"
+  s, c = sin_cos(0.0 / 0.0)
+  expect s != s && c != c, "not a number stays one"
+
+  # test_the_layers_of_every_shadow
+  (0..255).each do |a|
+    (2..12).each do |n|
+      v = 1 - a / 255.0
+      mine = ((1 - root(v, n)) * 255).round
+      expect_eq mine, ((1 - Math.pow(v, 1.0 / n)) * 255).round, "alpha #{a} in #{n} layers"
+    end
+  end
+  puts "trig ok"
+  0
+end
+
+exit main

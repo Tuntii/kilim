@@ -4,6 +4,7 @@ module kilim/dropdown
 
 import std/float
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/event::*
@@ -29,7 +30,7 @@ pub class Popup < Scroll
 
   # Its rows from the dropdown's options; without any it closes.
   pub def refill : Nil
-    box = @child.as(Box)
+    box = sure(@child, Box)
     box.clear
     @dropdown.options.each_with_index { |o, i| box.add(OptionRow.new(@dropdown, i, o, i == @dropdown.highlight)) }
     @show_row = @dropdown.options.empty? ? -1 : @dropdown.highlight
@@ -48,7 +49,7 @@ pub class Popup < Scroll
   end
 
   def row(i : Int32) : OptionRow
-    @child.children[i].as(OptionRow)
+    sure(@child.children[i], OptionRow)
   end
 
   # The pointer lies at x, y. Until it moves, an option that comes under it is not marked:

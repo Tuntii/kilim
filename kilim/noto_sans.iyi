@@ -5,4 +5,4 @@ module kilim/noto_sans
 
 import kilim/face::{Face}
 
-pub NOTO_SANS = Face.new({{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }})
+pub NOTO_SANS = Face.new({{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.deflate") }}, unpacked: 621572)

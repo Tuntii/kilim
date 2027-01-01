@@ -180,7 +180,7 @@ typeface of the whole app; `face:` changes one text's:
 ```iyi
 import github.com/tuntii/kilim/kilim/noto_sans::{NOTO_SANS}
 
-Kilim.face = NOTO_SANS          # what kilim used up to 0.14; adds about 620 KB
+Kilim.face = NOTO_SANS          # what kilim used up to 0.14; adds about 310 KB
 
 MINE = Kilim::Face::Face.new({{ read_file("#{__DIR__}/my.ttf") }})
 title = Kilim.label("Settings", size: 22, face: MINE)
@@ -203,7 +203,7 @@ set the typeface yet.
 `KILIM_MONO` is Kilim Sans's monospace sibling, for code, logs and columns: every character
 is as wide, the zero has a dot, and `l`, `1`, `I` and `|` are told apart. It has a regular
 and a bold. Only a program that imports `kilim/kilim_mono`, as above, carries it (about
-200 KB).
+60 KB).
 
 It has the letters of the languages of Europe in Latin script, Turkish among them, of
 Azerbaijani and Vietnamese, and common punctuation, currency and number signs, but no Greek,

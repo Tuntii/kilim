@@ -3,7 +3,8 @@ name: ci
 # A branch is built through its pull request; without one: gh workflow run ci.yml --ref BRANCH.
 on:
   push:
-    branches: [master]
+    # beta: kilim for the next iyi, from a branch of its own.
+    branches: [master, beta]
   pull_request:
   workflow_dispatch:
 
@@ -14,10 +15,10 @@ permissions:
 # Actions are named by commit, with the version beside it: a tag can move.
 
 env:
-  IYI_VERSION: 0.22.0
-  IYI_COMMIT: 259a875b07087d98b35aea38e762c17d39cc53c1
-  IYI_INSTALL_SH_SHA256: af7b38613f9ab2de31a491253f70ff8a75cca00ca1dc173415a838889ac58aeb
-  IYI_INSTALL_PS1_SHA256: dc7b24ba59837b01b61828794e841a66f76cc70c33e1df6d4733534775c9884f
+  IYI_VERSION: 0.23.0-rc1
+  IYI_COMMIT: b946fed6f260ca467b482bd583da8d69349d3dfe
+  IYI_INSTALL_SH_SHA256: 81d40fc47a94ac7b078e07aa5e6b1f3d3d441da70102d1ebf43585a55eb87520
+  IYI_INSTALL_PS1_SHA256: 3c3eec9b359ee4e599aa8ef8557fdedf6d1ac201671a38ccd9fe2792f4041eaf
 
 jobs:
   # A pull request of Markdown alone skips what builds and runs the code. The docs job still
@@ -68,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      # --- iyi 0.22.0 (installer from the same tag, pinned by IYI_VERSION) ---
+      # --- iyi (installer from the same tag, pinned by IYI_VERSION) ---
       # The installers download the release without retrying, and GitHub answers a 5xx
       # now and then (504 on 17 Dec): the whole install is tried up to 5 times.
       - name: Install iyi (Windows)
@@ -363,11 +364,15 @@ jobs:
           - label: macos-intel
             os: macos-15
             target: x86_64-apple-darwin
+            # The last release that builds for Intel Macs.
+            iyi: 0.22.0
             programs: $(ls test/*_test.iyi | grep -v '/inbox_test\|/bug_server_\|/report_test\|/report_send_test\|/report_sites_test\|/report_codes_test') examples/backend_name.iyi examples/smoke_macos.iyi examples/todo.iyi bench/core.iyi bench/render.iyi bench/idle.iyi
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install iyi
+        env:
+          IYI_VERSION: ${{ matrix.iyi || env.IYI_VERSION }}
         shell: bash
         run: |
           script=$(mktemp)

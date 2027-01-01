@@ -5,6 +5,7 @@ module kilim/ui
 import std/float
 import std/time::{Time}
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/style::{Style, Cursor}
 import kilim/geom::{Rect}
 import kilim/canvas::{Canvas, Font, Palette}
@@ -629,13 +630,13 @@ pub class Ui < Context
 
   pub def show_toast(w : Widget) : Nil
     return unless w.is_a?(Toast) && (box = @toast_box)
-    all = box.children.map { |t| t.as(Toast) }
+    all = box.children.map { |t| sure(t, Toast) }
     # An app may say it again at each try. With an action it is about another thing.
     if old = all.find { |t| t.text == w.text && t.bad == w.bad && t.action.nil? && w.action.nil? }
       return time_toast(old)
     end
     close_toast(all.find { |t| !t.bad } || all[0]) if all.size == MAX_TOASTS
-    box.as(Box).add(w)
+    sure(box, Box).add(w)
     time_toast(w)
     a = w.action
     announce(a ? "#{w.text}, #{a.text}" : w.text)
@@ -644,7 +645,7 @@ pub class Ui < Context
   pub def close_toast(w : Widget) : Nil
     return unless (box = @toast_box) && w.parent == box
     back = toast_of(@focused) == w
-    box.as(Box).remove(w)
+    sure(box, Box).remove(w)
     @paint_pending = true
     return unless back
     # To where the user was before.

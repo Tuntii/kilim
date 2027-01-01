@@ -5,6 +5,7 @@ module kilim/table
 
 import std/float
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/geom::{Rect, Size}
 import kilim/canvas::{Canvas}
 import kilim/button::{Button}
@@ -147,7 +148,7 @@ class Heading(T) < Button
   end
 
   def table : Table
-    parent.as(Table)
+    sure(parent, Table)
   end
 
   pub def style_type : String
@@ -226,7 +227,7 @@ class Grip(T) < Widget
   pub def pressed=(v : Bool) : Nil
     was = pressed
     super
-    parent.as(Table).told if was && !v
+    sure(parent, Table).told if was && !v
   end
 
   pub def preferred(c : Canvas) : Size
@@ -250,7 +251,7 @@ class Grip(T) < Widget
       # Where on it the mouse has it.
       @grab = e.x - bounds.x - bounds.w / 2
     when MouseMove
-      t = parent.as(Table)
+      t = sure(parent, Table)
       t.move_edge(@i, e.x - @grab - t.bounds.x) if pressed
     when MouseUp
       self.pressed = false
@@ -272,7 +273,7 @@ class RowsBody(T) < TableRows
   end
 
   pub def table : Table
-    parent.as(Widget).parent.as(Table)
+    sure(sure(parent, Widget).parent, Table)
   end
 
   pub def size : Int32
@@ -606,35 +607,30 @@ class TableBody(T) < Table
     # What each row is sorted by is worked out once, not at each comparison.
     plain = TypeAhead.new
     f = @sort_key
-    numbers = [] of Float64?
+    # NaN for a row that is sorted by its text.
+    numbers = [] of Float64
     texts = [] of String
     @rows.each do |r|
       cell = r[k]?
-      n = cell ? cell.number : nil
-      n = nil if n && n != n
+      n = (cell ? cell.number : nil) || 0.0 / 0.0
       numbers << n
-      s = cell && n.nil? ? cell.text : ""
+      s = cell && n != n ? cell.text : ""
       texts << (s.empty? ? s : (f ? f.call(s) : plain.plain(s)))
     end
     sign = @down ? -1 : 1
-    all.sort_in_place do |a, b|
-      d = compare(numbers[a], numbers[b], texts[a], texts[b]) * sign
+    counted = all.select { |i| numbers[i] == numbers[i] }
+    counted.sort_in_place do |a, b|
+      x = numbers[a]
+      y = numbers[b]
+      x == y ? a <=> b : (x < y ? -sign : sign)
+    end
+    named = all.select { |i| numbers[i] != numbers[i] }
+    named.sort_in_place do |a, b|
+      d = (texts[a] <=> texts[b]) * sign
       d == 0 ? a <=> b : d
     end
-    all
-  end
-
-  # Numbers stand before texts.
-  def compare(a : Float64?, b : Float64?, s : String, t : String) : Int32
-    if a && b
-      a < b ? -1 : (a > b ? 1 : 0)
-    elsif a
-      -1
-    elsif b
-      1
-    else
-      s <=> t
-    end
+    # Numbers stand before texts.
+    @down ? named + counted : counted + named
   end
 
   pub def edge(i : Int32, w : Float32) : Float32

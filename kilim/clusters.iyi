@@ -1,0 +1,170 @@
+# Where one grapheme ends and the next begins: the rules of Unicode's UAX #29 over the tables
+# of Unicode 17.0.0. std/unicode has them too, but iyi 0.23 puts all of its tables in every
+# program that imports it, 200 KB. test/grapheme_test.iyi compares the two.
+
+module kilim/clusters
+
+import std/text
+
+# A character's Grapheme_Cluster_Break, in the low four bits of its value; 0 is any other.
+PREPEND =  1
+CR      =  2
+LF      =  3
+CONTROL =  4
+EXTEND  =  5
+FLAG    =  6
+SPACING =  7
+L       =  8
+V       =  9
+T       = 10
+LV      = 11
+LVT     = 12
+ZWJ     = 13
+# Extended_Pictographic.
+PICTURE = 16
+# Indic_Conjunct_Break, the value shifted right by five.
+CONSONANT = 1
+LINKER    = 3
+
+# Runs of characters with the same value, but for Hangul syllables: a letter for the value, how far
+# the run starts after the end of the last one and, after a point, its length less one. Numbers
+# are to the base 36.
+ROWS = "D0.9C1D1.1B1D1.hD2o.wKaD4K1Mgi.33M7o.6M7c.18M2M2.1M2.1M2A1l.5Mb.aD2M1b.kMhM2u.6A1M2.5M3.1M2.3AyM2Mv." \
+       "qM2k.aM1n.8MaMp.3M2.8M2.2M2.4M18.2A1h.1M6.8M17.nA1M1.vG1Li.10M1G1M1G2.2M1.7G1.3O1G1.1M2.6L1.7M3.1Ll." \
+       "7M2G1.1Li.jL2.6L2L4.3M3M2G1.1M1.3G3.1G3.1O1MaL5.1L2M3.1Ld.1MdM3.1G1M1lG2.2M1.1M5.1M3.2M4Mv.1M4Mc.1G1" \
+       "Li.jL2.6L2.1L2.4M3G2.2M1.4M2.1G1G2.1O1Ml.1LmM1.5M2G1.1Li.jL2.6L2.1L2.4M3M2.1G1M1.3G3.1G3.1O1M8.2L5.1" \
+       "L2M3.1LeMhM1oG1M1G1.1G4.2G2.2M1MaM15G1.2M1Lh.jL2.fM3M2.2G1.3M2.2M2.2O1M8.1L2.2M8.1MuG1.1M1lG2M1.1G1M" \
+       "1G1.1M2.2M2.3M8.1Mc.1GgMd.1G1.1Li.11M1.1M2G1.1M1.3G2.2G2.2O1A1M9Mb.1MuG1.1M1zM5G1.1M1.2M2G2.6M1Gj.1M" \
+       "1qG2M1.6Md.7M2rG2M1.8Mc.6M22.1MsM2M2G5.1M1e.dG1M1.4M2.1M6.aM2.zMaL1m.16M3.3G1M1.5O2M1G1.1M1.1L1Lh.5G" \
+       "1.1M1.1L1.3M1.2L1L4.1L8.2M1.3L1.cM1G2M1.1M7L1MfH2r.2nI1.1zJ1.2fM9q.2Mqb.3Mt.2Mu.1Mv.1Ld.1fM1.1G1M1.6" \
+       "G1.7M1G1.1M1.8O1M1MaM1a.2D1M1M3a.1MzM3b.2G1.3M1.1G1.2G5.1M1G1.5M1.2M64.1G1.1M1L5.1gG1M1G1M1.6O2M2M3." \
+       "7G1.5M1.9M3M1d.19M3.bMl.3G1L7.1L7.wM1.9G1.3M1.1O1L1.7Mv.8Md.1G1L1.tG1M1.3G1.1M1.2O1M1.1L1.1Lc.2M15G1" \
+       "M1.1G1.2M1G1M1.4G1d.7M1.7G1.1M1.1M49.2M2.cG1M1.6M5M7G3M1.1M5j.1rDekE1N1D1.1Dp.6KeKdDn.fM2p.wK1eKnK2j" \
+       ".5Kg.1Ka8.1KdK4nKq.aK5.2K5kK6g.1KbKaK1n.3K2.4KaK3K3.1K3K5K3K2.1K3K4K4.1K9.2K6K2K6.bKc.1K3K2.1K2KjK3." \
+       "1Kj.5K2K2.1K4.1K6K3.1K5.1Kc.1K6.1K3K6.1K2K2.1Kl.1K6.5K2.3K3K5K3K3.5K2K3K2K2K7K4K7Kb.1KgK3K5K2K5.2K2K" \
+       "c.1K1d.2KaKfKfKad.1Kcw.2Kk.1K1gK5Mbe.2M3yM2p.vMff.5K1KdM2k.1Ke5K2Mmvq.3M2.9Mx.1M29.1M7lM4M5Go.1M1.1G" \
+       "1M5G2c.1G1f.fM1.1Mr.hMeM13.7Mq.aG1M1Hd.sM4.2G1L6.2L4.zM1G1.1M1.3G1.1M1.1G1.1O1Lw.4M1L2.8Lb.4M17.5G1." \
+       "1M1.1G1.1M1.1MdM9G1Lj.fL2.2L7M2L2.1M1dM2.2M3.1M6.1M2Lv.aG1M1.1G1.1G6O1L5m.qG9.1M1G1.1M1G1.1G2M1I8n7." \
+       "mJ5.1cM6xvMki.fMh.fD5sM4f.1D29.bMeaM6bM46.4L1aeM1.2M2.1M6.3L1.3L2.2L2.sM3.2O5M4m.1Mfy.3M1u.4M8u.1M26" \
+       ".5M1z.aM1e.3G3fM1G1M1i.eM16M3.1Mb.2G1G1a.2M1.3G1.1M1.1A3M5AbM1f.2L1.zM1.4G1M1.5O1M1LgG1.1L1M18Md.1G1" \
+       "G1d.2M1.8G1M1A2.1M6.3G2M1G2l.2M1.2G1.1M1.3M7M3M4eG1.2M1.7Mm.1G1.1M1k.1M2G1M1G1.3G3.1G3.1M1MaGb.1M3.6" \
+       "M4.4Lc.9L2L3L2.11M3G1.1M1.5M2M3M2.2G1G2.1M1.1O1A1M1Mf.1G2b.2M1.7G1.1M1.2G1M1MoM2aG1.1M1.5G1M1G1.1M1G" \
+       "1M1.1G1M1.1M6kG1.1M1.3G3.3M1.1G1M1.1Ms.1G2b.2M1.7G1.1M1G1M1.1M2zG1M1G1.1M1.7M2uG1M1M3.3G1M1.4G75.2M1" \
+       ".8G1M1.1L5i.6L3L3.7L2.1L2.nM1G1.4G2.1M3.2O1A1G1A1G1M1G3y.2M1.3M3.1G1.3M1G4LsM1.9L1.13M1.5G1M2.3O9L9M" \
+       "1.5G1.1M1.2L1.13A1.5M1.cG1M1O1M5jG1M1.2G1M1G1G5kM1.6M2.5G1M1M2b.lG2M1.6G1M1.1G1M1.1M3f.5M4M2.1M2.6A1" \
+       "M1G1v.4M2.1G2.1M1G1M1M9o.1G1.1Ma.1A1G1L1.cL2.xG1.1M1.4G4.1M1.1O1MoD446.fM1M7.eM8uh.bG1.2M1.2M1xd.4M1" \
+       "o.6IfhI4.3MdhG2.1iM8.3M2aMc.1Mf58.1D2.3M3ml.19M3.mMf3.4M4.5D1.7M1.7M3.6Mv.3M45.2M1j0.1iM5.1dM9MfMn.4" \
+       "M2.eM11t.6M2.gM3.6M2.1M2.4M2tM4h.6MagM1q.3Me5.3M73.1M6sM3M8.1M6Md7.6M32.6K1buK14.3K2t.bKg.1KgKf.1K12" \
+       ".9K35.1Kd.1KfK3.9Kk.1jF1.pK2.eKbKlK3.8K2.3Ka.mK7.57K3.33K3.1K2.2K3.2aK3.2K2.3M1.4K1.71K2.1qKc.5K2.nK" \
+       "8.1K3.7KdK3.3K3K5.1Ke.1K3K9.1KaK6.2Kd.2K9.2K3K2K5K7K4K7.2dK1d.1xK6.7K3.gK4K2.5K3.cK63.11Kd.3K1l.7Kb." \
+       "5K15.7Kv.1Kd.3K3.dKa.12Kd.1aK2.9K2.54K2h.7Kf.41K75.sdDgutf.vM1.2nD1.3jM1.6nD1.2rz"
+
+# First, last and value of each run.
+@[SafeReach("set before the first parallel task starts, then only read")]
+RUNS = runs
+
+def runs : Array(Int32)
+  values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 32, 69, 77, 101]
+  all = Array(Int32).new(2500)
+  value = first = n = 0
+  long = false
+  ROWS.each_byte do |b|
+    if b >= 65_u8 && b <= 90_u8
+      close(all, value, first, n, long) if value > 0
+      value = values[b.to_i32 - 65]
+      n = 0
+      long = false
+    elsif b == 46_u8
+      first = n
+      n = 0
+      long = true
+    else
+      n = n * 36 + b.to_i32 - (b >= 97_u8 ? 87 : 48)
+    end
+  end
+  close(all, value, first, n, long)
+  all
+end
+
+def close(all : Array(Int32), value : Int32, first : Int32, n : Int32, long : Bool) : Nil
+  from = (all.empty? ? 0 : all[all.size - 2]) + (long ? first : n)
+  all << from
+  all << (long ? from + n : from)
+  all << value
+end
+
+@[NoInline]
+def value_of(ch : Char) : Int32
+  o = ch.ord
+  return 0 if o >= 0x20 && o < 0x7f
+  return (o - 0xac00) % 28 == 0 ? LV : LVT if o >= 0xac00 && o <= 0xd7a3
+  lo = 0
+  hi = RUNS.size // 3
+  while lo < hi
+    mid = (lo + hi) // 2
+    if o > RUNS[mid * 3 + 1]
+      lo = mid + 1
+    elsif o < RUNS[mid * 3]
+      hi = mid
+    else
+      return RUNS[mid * 3 + 2]
+    end
+  end
+  0
+end
+
+# Whether ch joins the letter before it.
+pub def joins?(ch : Char) : Bool
+  k = value_of(ch) & 15
+  k == EXTEND || k == ZWJ || k == SPACING
+end
+
+# The end of the grapheme that starts at i; upto if it goes on past that.
+@[NoInline]
+pub def cluster_end(chars : Array(Char), i : Int32, upto : Int32) : Int32
+  return upto if i >= upto
+  left = value_of(chars[i])
+  # Flag halves in a row; a picture and its marks, and a joiner after them; a conjunct's
+  # consonant with its marks, and a linker among them.
+  flags = left & 15 == FLAG ? 1 : 0
+  picture = left & PICTURE != 0
+  joined = false
+  conjunct = left >> 5 == CONSONANT
+  linked = false
+  i += 1
+  while i < upto
+    right = value_of(chars[i])
+    return i if break?(left, right, flags, joined, conjunct && linked)
+    k = right & 15
+    flags = k == FLAG ? flags + 1 : 0
+    joined = k == ZWJ && picture
+    picture = right & PICTURE != 0 || (picture && k == EXTEND)
+    indic = right >> 5
+    if indic == CONSONANT
+      conjunct = true
+      linked = false
+    elsif conjunct && indic > 0
+      linked ||= indic == LINKER
+    else
+      conjunct = linked = false
+    end
+    left = right
+    i += 1
+  end
+  upto
+end
+
+# UAX #29's rules between two characters, in its order.
+def break?(left : Int32, right : Int32, flags : Int32, joined : Bool, linked : Bool) : Bool
+  l = left & 15
+  r = right & 15
+  return false if l == CR && r == LF                                         # GB3
+  return true if (l >= CR && l <= CONTROL) || (r >= CR && r <= CONTROL)      # GB4, GB5
+  return false if l == L && (r == L || r == V || r == LV || r == LVT)        # GB6
+  return false if (l == LV || l == V) && (r == V || r == T)                  # GB7
+  return false if (l == LVT || l == T) && r == T                             # GB8
+  return false if r == EXTEND || r == ZWJ || r == SPACING || l == PREPEND    # GB9, GB9a, GB9b
+  return false if linked && right >> 5 == CONSONANT                          # GB9c
+  return false if joined && right & PICTURE != 0                             # GB11
+  !(l == FLAG && r == FLAG && flags.odd?)                                    # GB12, GB13
+end

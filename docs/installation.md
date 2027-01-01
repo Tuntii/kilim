@@ -5,28 +5,37 @@ need nothing else: kilim uses only libraries the system already has. The same
 holds for the program you give to others: the compiler's runtime, which Windows does
 not have (`vcruntime140.dll`), is linked in.
 
-## iyi 0.22.0
+## iyi 0.23.0-rc1
 
-kilim is pinned to iyi **0.22.0**. The official installers pin the version
-with the `IYI_VERSION` environment variable (without it they install the
-latest release). Fetch the installer from the same tag:
+This is the beta of kilim, for iyi **0.23.0-rc1**, a release candidate. The released kilim is
+for iyi 0.22.0.
+
+The official installers pin the version with the `IYI_VERSION` environment variable (without
+it they install the latest full release). Fetch the installer from the same tag:
 
 ```powershell
 # Windows (needs the Visual C++ build tools: "Desktop development with C++")
-$env:IYI_VERSION = '0.22.0'
-irm https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.ps1 | iex
+$env:IYI_VERSION = '0.23.0-rc1'
+irm https://raw.githubusercontent.com/iyilang/iyi/v0.23.0-rc1/install.ps1 | iex
 ```
 
 ```sh
 # Linux / macOS (needs cc)
-curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.sh | IYI_VERSION=0.22.0 sh
+curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.23.0-rc1/install.sh | IYI_VERSION=0.23.0-rc1 sh
 ```
+
+The beta compiles with iyi 0.22.0 too, the last release that builds for Intel Macs.
+
+Two things in your own code make a program much bigger with 0.23.0-rc1 than with 0.22.0:
+
+- `x.as(T)` that can fail, even one, adds the names of all types (about 350 KB). `if x.is_a?(T)`
+  does not.
+- `import std/unicode` adds all of its tables, used or not (about 260 KB).
 
 ## Adding kilim to a project
 
-Add it to your `iyi.mod` with `iyi get github.com/tuntii/kilim@<version>`, or
-write the `require` line by hand. The [quick start](quick-start.md) always
-shows the latest release.
+Add the beta to your `iyi.mod` with `iyi get github.com/tuntii/kilim@beta`. Run it again
+for a newer one. `iyi get github.com/tuntii/kilim` goes back to the latest release.
 
 The module path is lower-case because iyi does not allow upper-case paths. To
 work against a local clone, add `replace github.com/tuntii/kilim => ../kilim`
@@ -47,11 +56,13 @@ such as `xvfb-run`.
 
 ## Linux arm64 and Intel Macs
 
-iyi 0.22.0 ships compilers for Windows x86-64, Linux x86-64 and macOS arm64
-only. For Linux arm64 and Intel Macs (x86-64), build on one of those:
+iyi 0.23.0-rc1 has a compiler for Linux arm64, so you can build there. You can also build
+for it on another system. For Intel Macs (x86-64) that is the only way, and it takes
+iyi 0.22.0:
 
 ```sh
-iyi build --cross-compile --target aarch64-linux-gnu main.iyi   # or x86_64-apple-darwin
+iyi build --cross-compile --target aarch64-linux-gnu main.iyi     # Linux arm64
+iyi build --cross-compile --target x86_64-apple-darwin main.iyi   # Intel Macs, iyi 0.22.0
 ```
 
 It writes `main.o` and prints the `cc` line that links it, which you run on the

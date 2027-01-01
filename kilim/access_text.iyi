@@ -4,6 +4,7 @@
 module kilim/access_text
 
 import std/math::{Math}
+import kilim/sure::{sure}
 import kilim/geom::{Rect}
 import kilim/textbox::{Textbox}
 import kilim/text_area::{TextArea}
@@ -27,7 +28,7 @@ pub class Stretch
   end
 
   def edit : TextEdit
-    @spot.edit.as(TextEdit)
+    sure(@spot.edit, TextEdit)
   end
 
   pub def from : Int32
@@ -133,24 +134,24 @@ pub class Stretch
   # Where it is seen, line by line.
   pub def rects : Array(Rect)
     w = @spot.widget
-    all = w.is_a?(TextArea) ? w.text_rects(from, upto) : w.as(Textbox).text_rects(from, upto)
+    all = w.is_a?(TextArea) ? w.text_rects(from, upto) : sure(w, Textbox).text_rects(from, upto)
     all.map { |r| r.intersect(w.bounds) }.select { |r| r.w > 0 }
   end
 
   # Selects it in the field, or puts the caret there.
   pub def select : Nil
     w = @spot.widget
-    w.is_a?(TextArea) ? w.select(from, upto) : w.as(Textbox).select(from, upto)
+    w.is_a?(TextArea) ? w.select(from, upto) : sure(w, Textbox).select(from, upto)
   end
 end
 
 pub def whole_text(s : Spot) : Stretch
-  Stretch.new(s, 0, s.edit.as(TextEdit).size)
+  Stretch.new(s, 0, sure(s.edit, TextEdit).size)
 end
 
 # What is selected, or the caret's place.
 pub def stretch_at_user(s : Spot) : Stretch
-  e = s.edit.as(TextEdit)
+  e = sure(s.edit, TextEdit)
   a = e.selection || {e.cursor, e.cursor}
   Stretch.new(s, a[0], a[1])
 end
@@ -158,6 +159,6 @@ end
 # The caret's place nearest to x, y of the window.
 pub def stretch_under(s : Spot, x : Float32, y : Float32) : Stretch
   w = s.widget
-  i = w.is_a?(TextArea) ? w.index_at(x, y) : w.as(Textbox).index_at(x)
+  i = w.is_a?(TextArea) ? w.index_at(x, y) : sure(w, Textbox).index_at(x)
   Stretch.new(s, i, i)
 end

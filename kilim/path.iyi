@@ -12,6 +12,7 @@
 module kilim/path
 
 import std/math::{Math}
+import kilim/trig::{sin_cos}
 import kilim/geom::{Rect}
 
 # How an open stroke ends: flat at the end point, or rounded past it by half
@@ -87,25 +88,26 @@ pub class Path
   pub def arc(cx : Float32, cy : Float32, r : Float32, from : Float32, to : Float32) : Path
     sweep = (to - from).to_f64
     return self unless sweep.finite?
-    sx = cx + r * Math.cos(from).to_f32
-    sy = cy + r * Math.sin(from).to_f32
+    sa, ca = sin_cos(from.to_f64)
+    sx = cx + r * ca.to_f32
+    sy = cy + r * sa.to_f32
     @open ? line_to(sx, sy) : move_to(sx, sy)
     return self if sweep == 0 || r <= 0
     n = Math.max(1, (sweep.abs / (Math::PI / 2)).ceil.to_i)
     step = sweep / n
     # A quarter or less as one cubic: control points k * r along the tangents.
-    k = 4.0 / 3.0 * Math.tan(step / 4)
+    sin, cos = sin_cos(step / 4)
+    k = 4.0 / 3.0 * sin / cos
     a = from.to_f64
     n.times do
       b = a + step
-      ca = Math.cos(a)
-      sa = Math.sin(a)
-      cb = Math.cos(b)
-      sb = Math.sin(b)
+      sb, cb = sin_cos(b)
       cubic_to((cx + r * (ca - k * sa)).to_f32, (cy + r * (sa + k * ca)).to_f32,
         (cx + r * (cb + k * sb)).to_f32, (cy + r * (sb - k * cb)).to_f32,
         (cx + r * cb).to_f32, (cy + r * sb).to_f32)
       a = b
+      sa = sb
+      ca = cb
     end
     self
   end

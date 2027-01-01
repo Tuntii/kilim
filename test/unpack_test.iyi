@@ -1,0 +1,27 @@
+# The packed fonts are the ones in assets/fonts.
+
+module test/unpack_test
+
+import kilim/face::{KILIM_SANS}
+import kilim/kilim_mono::{KILIM_MONO}
+import kilim/noto_sans::{NOTO_SANS}
+import kilim/testing::*
+
+def main : Int32
+  # test_the_fonts_unpack_to_their_files
+  regular = {{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Regular.ttf") }}
+  bold = {{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Bold.ttf") }}
+  expect KILIM_SANS.data == regular, "the regular: run scripts/pack_fonts.py"
+  expect KILIM_SANS.cut(true).data == bold, "the bold: run scripts/pack_fonts.py"
+  expect KILIM_SANS.data == regular, "the same when asked again"
+  mono = {{ read_file("#{__DIR__}/../assets/fonts/KilimMono-Regular.ttf") }}
+  mono_bold = {{ read_file("#{__DIR__}/../assets/fonts/KilimMono-Bold.ttf") }}
+  noto = {{ read_file("#{__DIR__}/../assets/fonts/NotoSans-Regular.ttf") }}
+  expect KILIM_MONO.data == mono, "the mono: run scripts/pack_fonts.py"
+  expect KILIM_MONO.cut(true).data == mono_bold, "the bold mono: run scripts/pack_fonts.py"
+  expect NOTO_SANS.data == noto, "Noto Sans: run scripts/pack_fonts.py"
+  puts "unpack ok"
+  0
+end
+
+exit main

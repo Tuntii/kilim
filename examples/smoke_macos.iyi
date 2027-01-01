@@ -513,12 +513,12 @@ def main : Int32
   was = win.system_dark?
   [!was, was].each do |dark|
     msg(Proc(Void*, Void*, Void*, Void*, Nil)).call(defaults, sel("setObject:forKey:"), nsstring(dark ? "Dark" : "Light"), nsstring("AppleInterfaceStyle"))
-    n = told.size
+    before = told.size
     # deliverImmediately
     msg(Proc(Void*, Void*, Void*, Void*, Void*, Bool, Nil)).call(send(cls("NSDistributedNotificationCenter"), "defaultCenter"),
       sel("postNotificationName:object:userInfo:deliverImmediately:"), nsstring("AppleInterfaceThemeChangedNotification"), null, null, true)
     t0 = LibMac.clock_gettime_nsec_np(8)
-    while told.size == n && LibMac.clock_gettime_nsec_np(8) - t0 < 3_000_000_000_u64
+    while told.size == before && LibMac.clock_gettime_nsec_np(8) - t0 < 3_000_000_000_u64
       win.step
     end
   end

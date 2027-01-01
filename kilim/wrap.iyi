@@ -19,6 +19,12 @@ end
 # s with each of its line breaks as one "\n", or *to*: "\r\n", a lone "\r", and those Unicode
 # has besides, such as the U+000B Word writes for Shift+Enter. DirectWrite breaks at them all.
 pub def lf(s : String, to : Char = '\n') : String
+  i = 0
+  # Up to the first character that may be a break; most texts have none.
+  while i < s.bytesize && (b = s[i]).ord < 0x80 && !other_break?(b) && (b != '\n' || to == '\n')
+    i += 1
+  end
+  return s if i == s.bytesize
   change = false
   s.each_char { |ch| change ||= other_break?(ch) || ch == '\n' && to != '\n' }
   return s unless change
@@ -58,8 +64,7 @@ end
 # s cut with a trailing "…" so that it fits width; unchanged if it already fits.
 pub def shorten(c : Canvas, s : String, width : Float32, font : Font = Font.new) : String
   return s if c.measure(s, font).w <= width
-  chars = [] of Char
-  s.each_char { |ch| chars << ch }
+  chars = chars_of(s)
   n = last_fit(chars, 0, chars.size) { |i| c.measure(chars_between(chars, 0, i) + "…", font).w <= width }
   chars_between(chars, 0, n) + "…"
 end

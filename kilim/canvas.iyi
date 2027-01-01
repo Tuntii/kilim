@@ -3,6 +3,7 @@
 module kilim/canvas
 
 import std/math::{Math}
+import kilim/trig::{root, sin_cos}
 import kilim/geom::{Rect, Size}
 pub import kilim/color
 # Color lives in kilim/color (Image needs it too); the name stays here for importers.
@@ -371,7 +372,7 @@ pub abstract class Canvas
     n = Math.min(12, b.ceil.to_i)
     n = 2 if n < 2
     # n layers over each other add up to the colour's alpha in the middle.
-    a = 1 - Math.pow(1 - c.a / 255_f32, 1_f32 / n.to_f32)
+    a = 1 - root(1 - c.a / 255.0, n)
     lc = Color.new(c.r, c.g, c.b, (a * 255).round.clamp(1_f32, 255_f32).to_u8)
     # From `blur` outside the box to half of it inside, as CSS's blur fades across
     # the edge rather than starting at full strength there.
@@ -387,13 +388,14 @@ pub abstract class Canvas
   # A quarter circle around (cx, cy), from `from` half-turns (0 is +x, 0.5 is +y, down).
   def arc(cx : Float32, cy : Float32, rad : Float32, from : Float32, c : Color) : Nil
     n = 6
-    px = cx + rad * Math.cos(from * Math::PI).to_f32
-    py = cy + rad * Math.sin(from * Math::PI).to_f32
+    sin, cos = sin_cos(from * Math::PI)
+    px = cx + rad * cos.to_f32
+    py = cy + rad * sin.to_f32
     i = 1
     while i <= n
-      a = (from + 0.5_f32 * i.to_f32 / n.to_f32) * Math::PI
-      x = cx + rad * Math.cos(a).to_f32
-      y = cy + rad * Math.sin(a).to_f32
+      sin, cos = sin_cos((from + 0.5_f32 * i.to_f32 / n.to_f32) * Math::PI)
+      x = cx + rad * cos.to_f32
+      y = cy + rad * sin.to_f32
       line(px, py, x, y, c)
       px = x
       py = y

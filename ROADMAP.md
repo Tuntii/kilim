@@ -257,6 +257,6 @@ the API that 1.0 promises to keep.
 
 Each native row runs `iyi test`, the smoke test, the to-do selftest with a
 screenshot, and the benchmarks; the two cross-compiled rows run the tests, the
-smoke test and the to-do selftest. iyi 0.22.0 publishes compiler binaries only
-for Windows x86-64, Linux x86-64 and macOS arm64, and has no `group`/`spawn` on
-x86-64 macOS, so the Intel row skips the threaded inbox checks.
+smoke test and the to-do selftest. All are built with iyi 0.23.0-rc1 but the Intel row:
+0.22.0 is the last release that builds for it, and has no `group`/`spawn` there, so that
+row skips the threaded inbox checks.

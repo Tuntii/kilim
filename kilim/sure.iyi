@@ -1,0 +1,8 @@
+module kilim/sure
+
+# x.as(T) without the names of types in its message. One such cast, anywhere in a program,
+# puts the name of every type in it with iyi 0.23: 350 KB.
+pub def sure(x : U, type : T.class) : T forall T, U
+  return x if x.is_a?(T)
+  raise "kilim: a value of another kind than expected"
+end

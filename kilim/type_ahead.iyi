@@ -4,6 +4,7 @@ module kilim/type_ahead
 
 import std/math::{Math}
 import std/text
+import kilim/graphemes::{ascii?}
 
 # A pause this long begins a new word.
 FRESH_MS = 1000_i64
@@ -34,7 +35,7 @@ pub class TypeAhead
   # In small letters, as iyi's downcase knows only ASCII: also those of Latin, Greek and
   # Cyrillic. The four Turkish i's are one letter here.
   pub def plain(s : String) : String
-    String.build { |b| s.each_char { |ch| b << small(ch) } }
+    ascii?(s) ? s.downcase : String.build { |b| s.each_char { |ch| b << small(ch) } }
   end
 
   def small(ch : Char) : Char

@@ -12,6 +12,7 @@ module kilim/win_file_dialog
 import std/list::{List}
 import std/mutex::{Mutex}
 import std/static_array
+import kilim/sure::{sure}
 import kilim/win32::*
 import kilim/win_com::{create_object}
 import kilim/inbox::{Inbox}
@@ -84,7 +85,7 @@ pub class WinFileDialog
     @id = Mutex.new { NOT_YET }
     job = FileJob.new(owner.address, r, replies, @id)
     JOBS.lock { |l| l << job }
-    idle = IDLE.get { |l| l.pop? || NOT_YET }.as(UInt32)
+    idle = sure(IDLE.get { |l| l.pop? || NOT_YET }, UInt32)
     if idle == NOT_YET
       IyiThread.start { serve }
     else
@@ -99,7 +100,7 @@ pub class WinFileDialog
   pub def cancel : Nil
     msg = LibWin::Msg.new
     100.times do
-      id = @id.get { |i| i }.as(UInt32)
+      id = sure(@id.get { |i| i }, UInt32)
       return if id == DONE
       LibThread.PostThreadMessageW(id, WM_QUIT, 0_u64, 0_i64) unless id == NOT_YET
       LibWin.MsgWaitForMultipleObjectsEx(0_u32, null, 20_u32, QS_SENDMESSAGE, 0_u32)
@@ -116,7 +117,8 @@ def serve : Nil
   me = LibThread.GetCurrentThreadId
   msg = LibWin::Msg.new
   while true
-    if job = JOBS.get { |l| l.shift? }.as(FileJob?)
+    job = JOBS.get { |l| l.shift? }
+    if job.is_a?(FileJob)
       job.id.update { |_i| me }
       reply = hr < 0 ? failed("CoInitializeEx", hr) : show(job.owner, job.request)
       IDLE.lock { |l| l << me }
