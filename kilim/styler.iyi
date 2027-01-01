@@ -43,7 +43,7 @@ pub class Styler
     @vars = Vars.new
     @index = {} of String => Array(Entry)
     @universal = [] of Entry
-    @cache = {} of String => {Style, Style}
+    @cache = {} of UInt64 => Array({Style, Array(Entry), Style})
     @combinators = false
     rebuild
   end
@@ -180,14 +180,13 @@ pub class Styler
     end
     w.classes.each { |c| collect(@index["." + c]?, w, bits, dark, matched) }
     matched.sort_in_place_by { |e| e.key }
-    key = String.build do |b|
-      b << parent.object_id << '|'
-      matched.each { |m| b << m.rule.object_id << ',' }
-    end
     own = !w.inline_decls.empty?
+    key = parent.object_id
     unless own
+      matched.each { |m| key = key &* 31_u64 &+ m.rule.object_id }
+      # Two lists of rules can have one key.
       if kept = @cache[key]?
-        return kept[1]
+        kept.each { |k| return k[2] if k[0].same?(parent) && same_rules?(k[1], matched) }
       end
     end
     s = parent.inherit
@@ -209,8 +208,14 @@ pub class Styler
     else
       @interned[ck] = s
     end
-    @cache[key] = {parent, s} unless own
+    (@cache[key]? || (@cache[key] = [] of {Style, Array(Entry), Style})) << {parent, matched, s} unless own
     s
+  end
+
+  def same_rules?(a : Array(Entry), b : Array(Entry)) : Bool
+    return false if a.size != b.size
+    a.each_with_index { |e, i| return false unless e.rule.object_id == b[i].rule.object_id }
+    true
   end
 
   # Has a widget's own style read a variable that held nothing? Not known in a release build.
@@ -770,7 +775,7 @@ pub class Styler
   @universal : Array(Entry)
   # The keys of this and the two part tables name a style by its object_id, so each entry
   # holds that style too: freed, its id could come back as another style's.
-  @cache : Hash(String, {Style, Style})
+  @cache : Hash(UInt64, Array({Style, Array(Entry), Style}))
   @interned : Hash(String, Style) = {} of String => Style
   @epoch : Int32 = 0
   @combinators : Bool
