@@ -336,7 +336,8 @@ class MarkdownViewBody(T) < MarkdownView
     # The piece after the last spaces: where the line can break.
     mark = -1
     while at < b.stop
-      p = piece(c, k, b, f)
+      # Asked here, too: on a resize all are measured, and a call hands over b and f whole.
+      p = k < @pieces.size ? @pieces[k] : piece(c, k, b, f)
       return end_row(from, p.start, k + 1, p.after) if p.ink < 0
       s = p.start
       ink = p.ink
