@@ -8,9 +8,10 @@ not have (`vcruntime140.dll`), is linked in.
 ## iyi 0.23.0-rc1
 
 This is the beta of kilim, for iyi **0.23.0-rc1**, a release candidate. The released kilim is
-for iyi 0.22.0. The official
-installers pin the version with the `IYI_VERSION` environment variable (without it they
-install the latest full release). Fetch the installer from the same tag:
+for iyi 0.22.0.
+
+The official installers pin the version with the `IYI_VERSION` environment variable (without
+it they install the latest full release). Fetch the installer from the same tag:
 
 ```powershell
 # Windows (needs the Visual C++ build tools: "Desktop development with C++")
@@ -24,6 +25,12 @@ curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.23.0-rc1/install.sh 
 ```
 
 The beta compiles with iyi 0.22.0 too, the last release that builds for Intel Macs.
+
+Two things in your own code make a program much bigger with 0.23.0-rc1 than with 0.22.0:
+
+- `x.as(T)` that can fail, even one, adds the names of all types (about 350 KB). `if x.is_a?(T)`
+  does not.
+- `import std/unicode` adds all of its tables, used or not (about 260 KB).
 
 ## Adding kilim to a project
 

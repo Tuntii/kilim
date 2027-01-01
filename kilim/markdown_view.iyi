@@ -308,6 +308,8 @@ class MarkdownViewBody(T) < MarkdownView
           @height = @pos > 0 ? @y * @doc.chars.size.to_f32 / @pos.to_f32 : @y
           return
         end
+        wrap_known(b.stop, w, lh)
+        break unless @more
         @more = wrap_row(c, b, f, w)
         @y += lh
       end
@@ -327,6 +329,54 @@ class MarkdownViewBody(T) < MarkdownView
     c.measure(s, f).w
   end
 
+  # Adds the lines of the block from @pos on, up to one wrap_row has to see to: with a piece
+  # to measure or to cut. On a resize they are nearly all, and this is small enough for the
+  # registers. @more: whether the block goes on.
+  @[NoInline]
+  def wrap_known(stop : Int32, w : Float32, lh : Float32) : Nil
+    pieces = @pieces
+    from = @pos
+    first = @piece
+    y = @y
+    while true
+      at = from
+      k = first
+      acc = 0_f32
+      # The piece after the last spaces: where the line can break.
+      mark = -1
+      full = false
+      while at < stop && k < pieces.size
+        p = pieces[k]
+        break if p.ink < 0 || at > p.start
+        if acc + p.ink > w || at - from > ROW_MAX
+          full = true
+          break
+        end
+        acc += p.full
+        at = p.after
+        k += 1
+        mark = k if at > p.stop
+      end
+      if at >= stop
+        @rows << Row.new(@block, from, stop, y)
+        from = stop
+        first = k
+        @more = false
+        y += lh
+        break
+      end
+      break unless full && mark >= 0
+      to = pieces[mark].start
+      @rows << Row.new(@block, from, to, y)
+      from = to
+      first = mark
+      y += lh
+    end
+    @pos = from
+    @piece = first
+    @y = y
+  end
+
   # Adds the line of block b that starts at @pos; false if it is the last.
   def wrap_row(c : Canvas, b : Block, f : Font, w : Float32) : Bool
     from = @pos
@@ -336,8 +386,7 @@ class MarkdownViewBody(T) < MarkdownView
     # The piece after the last spaces: where the line can break.
     mark = -1
     while at < b.stop
-      # Asked here, too: on a resize all are measured, and a call hands over b and f whole.
-      p = k < @pieces.size ? @pieces[k] : piece(c, k, b, f)
+      p = piece(c, k, b, f)
       return end_row(from, p.start, k + 1, p.after) if p.ink < 0
       s = p.start
       ink = p.ink
