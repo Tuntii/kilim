@@ -3,6 +3,8 @@
 
 module kilim/face
 
+import kilim/unpack::{Unpack}
+
 # A typeface: the bytes of a TrueType or OpenType file. Embed one with
 # `Face.new({{ read_file("#{__DIR__}/my.ttf") }})`, or read it at start with
 # `Face.new(File.read(path))`. Make each one once and keep it: a canvas loads a
@@ -13,10 +15,20 @@ module kilim/face
 pub class Face
   @@default : Face? = nil
 
-  getter data : String
   getter bold : Face?
 
-  def initialize(@data : String, @bold : Face? = nil)
+  # unpacked: how many bytes `data` holds once unpacked, if it is packed as kilim's own are
+  # (scripts/pack_fonts.py); 0: it is the file as it is.
+  def initialize(@data : String, @bold : Face? = nil, @unpacked : Int32 = 0)
+  end
+
+  # The file. A packed one is unpacked here, on first use: 3 ms for a weight of Kilim Sans.
+  pub def data : String
+    if @unpacked > 0
+      @data = Unpack.text(@data, @unpacked)
+      @unpacked = 0
+    end
+    @data
   end
 
   # The file text is drawn from: the face's bold for bold text, if it has one.
@@ -27,6 +39,7 @@ pub class Face
   # Whether every table that the file lists lies in it. One cut short, as by a download
   # that broke off, the platforms may open, and then letters are missing or the frame fails.
   def whole? : Bool
+    data
     case number(0, 4)
     when 0x00010000, 0x4f54544f # TrueType, "OTTO"
       list = 0_i64
@@ -62,8 +75,9 @@ pub class Face
   end
 end
 
-# OFL: assets/fonts/OFL.txt.
+# OFL: assets/fonts/OFL.txt. Packed, they are 290 KB less in every program.
 pub KILIM_SANS = Face.new(
-  {{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Regular.ttf") }},
-  bold: Face.new({{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Bold.ttf") }})
+  {{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Regular.deflate") }},
+  bold: Face.new({{ read_file("#{__DIR__}/../assets/fonts/KilimSans-Bold.deflate") }}, unpacked: 327408),
+  unpacked: 324548
 )

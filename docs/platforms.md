@@ -44,7 +44,7 @@ the same everywhere. These are not:
 Ship with `iyi build --release main.iyi -o app`. A release build of the to-do
 example takes about 19 s instead of 3 s and is 1.6 MB instead of 4.8 MB, so
 keep debug builds for day-to-day work. Every built program embeds Kilim Sans,
-regular and bold (about 640 KB).
+regular and bold (about 360 KB, packed).
 
 On Windows a program built like that opens a console window beside its own when it is
 started from the Explorer. To ship one without:

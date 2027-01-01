@@ -3,7 +3,8 @@ name: ci
 # A branch is built through its pull request; without one: gh workflow run ci.yml --ref BRANCH.
 on:
   push:
-    branches: [master]
+    # beta: kilim for the next iyi, from a branch of its own.
+    branches: [master, beta]
   pull_request:
   workflow_dispatch:
 

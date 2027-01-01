@@ -13,7 +13,8 @@ From nothing to a window with a working button, in four steps.
    require github.com/tuntii/kilim v0.36.0
    ```
 
-   or run `iyi get github.com/tuntii/kilim@v0.36.0`.
+   or run `iyi get github.com/tuntii/kilim@v0.36.0`. That is the release, for iyi 0.22.0;
+   the beta, for 0.23.0-rc1, is `iyi get github.com/tuntii/kilim@beta`.
 3. Write `main.iyi`:
 
    ```crystal
