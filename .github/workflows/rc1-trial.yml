@@ -32,20 +32,36 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install iyi
         run: bash scripts/rc1-install.sh "$NEW" new
+      # Reports are out of a --release build, so what counts them cannot pass there (job control).
       - name: Test
         run: |
-          files=$(ls test/*_test.iyi | awk 'NR % 3 == ${{ matrix.part }} % 3')
+          [ -z "${{ matrix.mode }}" ] && not=none || not='report_\(codes_\|send_\|sites_\)\?test\|style_ui_test'
+          files=$(ls test/*_test.iyi | grep -v "$not" | awk 'NR % 3 == ${{ matrix.part }} % 3')
           echo "$files" | wc -l
           ../new/bin/iyi test --timeout 120 -p 4 ${{ matrix.mode }} $files
 
-  # The same benchmark built by both compilers, run in turn on one machine.
+  # The five tests left out above, with --release on 0.22.0: red there too, or rc1 broke them.
+  control:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: |
+          bash scripts/rc1-install.sh "$OLD" old
+          for t in report_codes report_send report_sites report style_ui; do
+            if ../old/bin/iyi test --release test/${t}_test.iyi; then echo "$t PASSES on $OLD"; bad=1; fi
+          done
+          [ -z "$bad" ]
+
+  # bench/core.iyi built two ways, run in turn on one machine: this branch on rc1 against
+  # master on 0.22.0 (compiler), and against master on rc1 (code).
   speed:
-    name: speed ${{ matrix.os }} ${{ matrix.mode || 'plain' }}
+    name: speed ${{ matrix.os }} ${{ matrix.mode || 'plain' }} ${{ matrix.against }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04, macos-15]
-        mode: ["", "--release"]
+        mode: ["--release"]
+        against: [compiler, code]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -53,17 +69,20 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
       - name: Install both
         run: |
           bash scripts/rc1-install.sh "$OLD" old
           bash scripts/rc1-install.sh "$NEW" new
+          git worktree add -q ../master origin/master
       - name: Build both
         run: |
-          for v in old new; do
-            /usr/bin/env time -p ../$v/bin/iyi build ${{ matrix.mode }} bench/core.iyi -o ../core_$v
-          done
-          ls -l ../core_*
+          [ ${{ matrix.against }} = compiler ] && v=old || v=new
+          time (cd ../master && ../$v/bin/iyi build ${{ matrix.mode }} bench/core.iyi -o ../before)
+          time ../new/bin/iyi build ${{ matrix.mode }} bench/core.iyi -o ../after
+          ls -l ../before* ../after*
       - name: Compare
         run: |
           x=; [ "$RUNNER_OS" = Windows ] && x=.exe
-          python3 scripts/bench_compare.py ../core_old$x ../core_new$x | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/bench_compare.py ../before$x ../after$x | tee -a "$GITHUB_STEP_SUMMARY"
