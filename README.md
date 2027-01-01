@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/Tuntii/kilim/actions/workflows/ci.yml"><img src="https://github.com/Tuntii/kilim/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Tuntii/kilim" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/iyi-0.22.0-blue" alt="iyi 0.22.0">
+  <img src="https://img.shields.io/badge/iyi-0.23.0--rc1-blue" alt="iyi 0.23.0-rc1">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="Platforms: Windows, Linux, macOS">
 </p>
 

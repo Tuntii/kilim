@@ -2,7 +2,7 @@
 
 From nothing to a window with a working button, in four steps.
 
-1. Install [iyi 0.22.0](installation.md#iyi-0220), and on Linux the
+1. Install [iyi 0.23.0-rc1](installation.md#iyi-0230-rc1), and on Linux the
    [X11, Cairo, FreeType and HarfBuzz](installation.md#linux-x11-cairo-freetype-and-harfbuzz)
    development packages. Windows and macOS need nothing else.
 2. Add kilim to your `iyi.mod`:

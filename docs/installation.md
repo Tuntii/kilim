@@ -5,22 +5,24 @@ need nothing else: kilim uses only libraries the system already has. The same
 holds for the program you give to others: the compiler's runtime, which Windows does
 not have (`vcruntime140.dll`), is linked in.
 
-## iyi 0.22.0
+## iyi 0.23.0-rc1
 
-kilim is pinned to iyi **0.22.0**. The official installers pin the version
-with the `IYI_VERSION` environment variable (without it they install the
-latest release). Fetch the installer from the same tag:
+kilim is built and tested with iyi **0.23.0-rc1**, a release candidate. The official
+installers pin the version with the `IYI_VERSION` environment variable (without it they
+install the latest full release). Fetch the installer from the same tag:
 
 ```powershell
 # Windows (needs the Visual C++ build tools: "Desktop development with C++")
-$env:IYI_VERSION = '0.22.0'
-irm https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.ps1 | iex
+$env:IYI_VERSION = '0.23.0-rc1'
+irm https://raw.githubusercontent.com/iyilang/iyi/v0.23.0-rc1/install.ps1 | iex
 ```
 
 ```sh
 # Linux / macOS (needs cc)
-curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.22.0/install.sh | IYI_VERSION=0.22.0 sh
+curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v0.23.0-rc1/install.sh | IYI_VERSION=0.23.0-rc1 sh
 ```
+
+kilim still compiles with iyi 0.22.0, the last release that builds for Intel Macs.
 
 ## Adding kilim to a project
 
@@ -47,11 +49,13 @@ such as `xvfb-run`.
 
 ## Linux arm64 and Intel Macs
 
-iyi 0.22.0 ships compilers for Windows x86-64, Linux x86-64 and macOS arm64
-only. For Linux arm64 and Intel Macs (x86-64), build on one of those:
+iyi 0.23.0-rc1 has a compiler for Linux arm64, so you can build there. You can also build
+for it on another system. For Intel Macs (x86-64) that is the only way, and it takes
+iyi 0.22.0:
 
 ```sh
-iyi build --cross-compile --target aarch64-linux-gnu main.iyi   # or x86_64-apple-darwin
+iyi build --cross-compile --target aarch64-linux-gnu main.iyi     # Linux arm64
+iyi build --cross-compile --target x86_64-apple-darwin main.iyi   # Intel Macs, iyi 0.22.0
 ```
 
 It writes `main.o` and prints the `cc` line that links it, which you run on the
