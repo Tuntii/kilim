@@ -47,8 +47,10 @@ struct TextLayout
   end
 end
 
-# Text layouts kept, at most.
-LAYOUT_CACHE_MAX = 4096
+# Text sizes and text layouts kept, at most. A layout takes some 18 KB, so only a text that is
+# drawn has its own kept: a long list is measured whole, and little of it shows.
+MEASURE_CACHE_MAX = 4096
+LAYOUT_CACHE_MAX  = 1024
 # The width and height a layout is made with: text does not wrap.
 LAYOUT_BOX = 100000_f32
 
@@ -87,6 +89,7 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
+    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
     @layouts = TextCache(Tuple(String, Float32, Bool, Face?), TextLayout).new(LAYOUT_CACHE_MAX)
     @formats = {} of Tuple(Float32, Bool, Face?) => Void*
     @heights = {} of Tuple(Float32, Bool, Face?) => Float32
@@ -113,7 +116,7 @@ pub class D2dCanvas < Canvas
     end
     @font_family = face(@face, false).family
     @format = new_format(Font.default_size, false, @face)
-    @line_h = layout(" ").size.h
+    @line_h = measure(" ").h
   end
 
   # A text format in *face* at *size*, regular or bold (weight 700). A collection has
@@ -759,12 +762,19 @@ pub class D2dCanvas < Canvas
   end
 
   pub def measure(s : String) : Size
-    layout(s).size
+    measure(s, Font.new)
   end
 
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
-    layout(s, font).size
+    key = {s, font.size, font.bold, font.face}
+    if m = @sizes[key]
+      return m
+    end
+    t = lay_out(s, font)
+    release(t.layout)
+    @sizes.put(key, s.bytesize, t.size) { |_| nil }
+    t.size
   end
 
   pub def line_height : Float32
@@ -780,7 +790,7 @@ pub class D2dCanvas < Canvas
     if h = @heights[key]?
       return h
     end
-    h = layout(" ", font).size.h
+    h = measure(" ", font).h
     @heights[key] = h
     h
   end
@@ -913,6 +923,13 @@ pub class D2dCanvas < Canvas
     if t = @layouts[key]
       return t
     end
+    t = lay_out(s, font)
+    @layouts.put(key, s.bytesize, t) { |o| release(o.layout) }
+    t
+  end
+
+  # A new layout, which the caller releases.
+  def lay_out(s : String, font : Font) : TextLayout
     ws = wide(s)
     tl = new_layout(ws, font)
     m = LibDWrite::TextMetrics.new
@@ -926,9 +943,7 @@ pub class D2dCanvas < Canvas
       metrics.call(tl, pointerof(m))
     end
     # Trailing spaces count (the caret sits after them).
-    t = TextLayout.new(tl, Size.new(m.width_trailing, m.height))
-    @layouts.put(key, s.bytesize, t) { |o| release(o.layout) }
-    t
+    TextLayout.new(tl, Size.new(m.width_trailing, m.height))
   end
 
   def new_layout(ws : Array(UInt16), font : Font) : Void*
@@ -1004,6 +1019,7 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @smooth : Bool = false
+  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
   @layouts : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout)
   # Formats of fonts other than the default, and their line heights.
   @formats : Hash(Tuple(Float32, Bool, Face?), Void*)
