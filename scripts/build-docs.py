@@ -165,27 +165,49 @@ def md(text, tags=True):
     return body, conv.toc_tokens
 
 
+def link(url, src, prefix):
+    """Where a link in the file src leads on the site, whose root is at prefix."""
+    if re.match(r"^(https?:|mailto:|#|/)", url):
+        return url
+    if url.startswith("api/"):
+        return prefix + url
+    path, _, frag = url.partition("#")
+    target = os.path.normpath(os.path.join(os.path.dirname(src), path)).replace("\\", "/")
+    if target in PAGES:
+        new = prefix + PAGES[target][0]
+    elif target == "README.md":
+        new = REPO + "#readme"
+    else:
+        new = "%s/blob/master/%s" % (REPO, target)
+    return new + ("#" + frag if frag else "")
+
+
 def rewrite_links(body, src, prefix):
     """Links between pages become .html; links to other repo files go to GitHub."""
-    base = os.path.dirname(src)
+    return re.sub(r'href="([^"]+)"', lambda m: 'href="%s"' % link(m.group(1), src, prefix), body)
+
+
+def full_markdown(src, text):
+    """A guide for llms-full.txt: its address, no site-only HTML, every link absolute."""
+    url = page_url(PAGES[src][0])
 
     def fix(m):
-        url = m.group(1)
-        if re.match(r"^(https?:|mailto:|#|/)", url):
-            return m.group(0)
-        if url.startswith("api/"):
-            return 'href="%s%s"' % (prefix, url)
-        path, _, frag = url.partition("#")
-        target = os.path.normpath(os.path.join(base, path)).replace("\\", "/")
-        if target in PAGES:
-            new = prefix + PAGES[target][0]
-        elif target == "README.md":
-            new = REPO + "#readme"
+        if m.group(1):  # a code span is left as it is
+            return m.group(1)
+        to = m.group(2)
+        if to.startswith("#"):
+            to = url + to
+        elif to.startswith("../assets/"):  # pictures are copied to img/
+            to = SITE + "img/" + os.path.basename(to)
         else:
-            new = "%s/blob/master/%s" % (REPO, target)
-        return 'href="%s%s"' % (new, "#" + frag if frag else "")
+            to = link(to, src, SITE).replace(SITE + "index.html", SITE)
+        return "](%s)" % to
 
-    return re.sub(r'href="([^"]+)"', fix, body)
+    parts = re.split(r"(^ *```.*?^ *``` *$)", text, flags=re.M | re.S)
+    for i in range(0, len(parts), 2):  # the odd parts are code blocks
+        prose = re.sub(r"<!--.*?-->|<picture>.*?</picture>|<p class=\"go\">.*?</p>|</?div\b[^>]*>", "", parts[i], flags=re.S)
+        parts[i] = re.sub(r"\n{3,}", "\n\n", re.sub(r"(`[^`\n]*`)|\]\(([^)\s]+)\)", fix, prose))
+    return "Page: %s\n\n%s\n" % (url, "".join(parts).strip())
 
 
 def copy_pictures(body, src, out_dir):
@@ -261,9 +283,19 @@ def page_url(out):
     return SITE + ("" if out == "index.html" else out)
 
 
+def json_ld(description):
+    """What the project is, for search engines: schema.org's SoftwareSourceCode."""
+    data = {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "kilim",
+            "description": description, "url": SITE, "codeRepository": REPO, "programmingLanguage": "iyi",
+            "license": "https://spdx.org/licenses/Apache-2.0.html", "version": version().lstrip("v")}
+    # "<" as \u003c, so that no text can close the script tag
+    return '<script type="application/ld+json">%s</script>' % json.dumps(data).replace("<", "\\u003c")
+
+
 def seo_html(title, description, current):
     if not current:  # 404.html answers for every missing address
         return '<meta name="robots" content="noindex">'
+    ld = [json_ld(description)] if current == "index.html" else []
     url, title, description = page_url(current), html.escape(title), html.escape(description)
     return "\n".join([
         '<link rel="canonical" href="%s">' % url,
@@ -276,7 +308,7 @@ def seo_html(title, description, current):
         '<meta property="og:image:width" content="1200">',
         '<meta property="og:image:height" content="630">',
         '<meta property="og:image:alt" content="A settings screen made with kilim, in light and dark">',
-        '<meta name="twitter:card" content="summary_large_image">'])
+        '<meta name="twitter:card" content="summary_large_image">'] + ld)
 
 
 def page(title, body, current, prefix, api_modules, toc="", description=ABOUT):
@@ -378,6 +410,13 @@ def self_test():
     img = '<img src="assets/../README.md">'
     assert copy_pictures(img, "CHANGELOG.md", os.devnull) == img
     assert "<kbd>" in md("<kbd>x</kbd>")[0]
+    ld = json_ld("</script>")
+    assert ld.count("</") == 1 and json.loads(ld.split(">", 1)[1][:-len("</script>")])["description"] == "</script>", ld
+    assert "ld+json" in seo_html("t", "d", "index.html") and "ld+json" not in seo_html("t", "d", "layout.html")
+    full = full_markdown("docs/layout.md", '<div class="pair" markdown="1">\n<!-- shot: a | b -->\n[a](#x) [b](index.md) '
+                         '[c](../ROADMAP.md) ![d](../assets/e.png) `[f](g.md)`\n</div>\n```\n<div>[h](i.md)\n```\n')
+    assert full == ("Page: %slayout.html\n\n[a](%slayout.html#x) [b](%s) [c](%sroadmap.html) ![d](%simg/e.png) `[f](g.md)`\n\n"
+                    "```\n<div>[h](i.md)\n```\n" % ((SITE,) * 5)), full
     print("self-test OK")
 
 
@@ -406,6 +445,7 @@ def main():
         convert_shots(args.shots, args.out)
 
     about = {}
+    full = []
     for src, (out, title) in PAGES.items():
         text = open(os.path.join(ROOT, src), encoding="utf-8").read()
         if src in CODE_FROM:
@@ -415,6 +455,8 @@ def main():
         index_page(title, out, body)
         write(args.out, out, page(title, body, out, "", api_modules, toc_html(tokens), first_paragraph(body)))
         about[out] = first_paragraph(body)
+        if src not in PLAIN:
+            full.append(full_markdown(src, text))
 
     api_pages(args.out, api, api_modules)
 
@@ -432,7 +474,8 @@ def main():
           "".join("<url><loc>%s</loc></url>\n" % page_url(p) for p in pages))
     write(args.out, "robots.txt", "User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n" % SITE)
     # The guides for language models: llmstxt.org.
-    write(args.out, "llms.txt", "# kilim\n\n> %s\n\nSource: %s\n" % (ABOUT, REPO) + "".join(
+    write(args.out, "llms-full.txt", "\n".join(full))
+    write(args.out, "llms.txt", "# kilim\n\n> %s\n\nSource: %s\nAll guides in one file: %sllms-full.txt\n" % (ABOUT, REPO, SITE) + "".join(
         "\n## %s\n\n%s" % (section, "".join("- [%s](%s): %s\n" % (t, page_url(o), about[o]) for _, o, t in items))
         for section, items in NAV) + "\n## API\n\n- [API reference](%s): Every public module, type and method.\n" % page_url("api/index.html"))
     print("built %d pages into %s" % (len(PAGES) + len(api_modules), args.out))
