@@ -62,7 +62,8 @@ PAGES = {src: (out, title) for _, items in NAV for src, out, title in items}
 
 # Pages whose iyi code blocks are copied from these files: the build fails if one no
 # longer is. Import lines are left out of the comparison (inside the repo they differ).
-CODE_FROM = {"docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "examples/notes_check.iyi"],
+CODE_FROM = {"docs/index.md": ["examples/notes_check.iyi"],
+             "docs/tutorial.md": ["examples/notes_app.iyi", "examples/notes.iyi", "examples/notes_check.iyi"],
              "docs/text-input.md": ["examples/server_app.iyi", "examples/server_check.iyi"]}
 
 # The search index: {"t": title, "u": url, "x": text}, written as search.json.
@@ -153,7 +154,7 @@ def check_code(src, text):
 def md(text, tags=True):
     text = re.sub(r"^```iyi\b", "```crystal", text, flags=re.M)  # Pygments reads iyi as Crystal
     text = SHOT_MARK.sub(shot_html, text)
-    conv = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "codehilite"], extension_configs={
+    conv = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "codehilite"] + ["md_in_html"] * tags, extension_configs={
         "toc": {"permalink": "#", "toc_depth": "2-3"},
         "codehilite": {"css_class": "hl", "guess_lang": False},
     })
@@ -271,7 +272,11 @@ def seo_html(title, description, current):
         '<meta property="og:title" content="%s">' % title,
         '<meta property="og:description" content="%s">' % description,
         '<meta property="og:url" content="%s">' % url,
-        '<meta name="twitter:card" content="summary">'])
+        '<meta property="og:image" content="%simg/social.png">' % SITE,
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        '<meta property="og:image:alt" content="A settings screen made with kilim, in light and dark">',
+        '<meta name="twitter:card" content="summary_large_image">'])
 
 
 def page(title, body, current, prefix, api_modules, toc="", description=ABOUT):
@@ -417,6 +422,7 @@ def main():
     shutil.copy(os.path.join(ROOT, "docs/site/style.css"), os.path.join(args.out, "style.css"))
     shutil.copy(os.path.join(ROOT, "docs/site/search.js"), os.path.join(args.out, "search.js"))
     shutil.copy(os.path.join(ROOT, "assets/logo.svg"), os.path.join(args.out, "logo.svg"))
+    shutil.copy(os.path.join(ROOT, "assets/readme/social.png"), os.path.join(args.out, "img"))
     write(args.out, "404.html", page("Not found", "<h1>Not found</h1><p>No page here. Start from the "
                                      '<a href="/">overview</a>.</p>', "", "/", api_modules))
     pages = [out for out, _ in PAGES.values()] + ["api/index.html"] + sorted(

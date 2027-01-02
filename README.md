@@ -5,7 +5,7 @@
 <h1 align="center">kilim</h1>
 
 <p align="center">
-  A GUI library for <a href="https://iyi.dev">iyi</a>. It draws its own widgets, so an app looks the same on Windows, macOS and Linux.
+  A GUI library for <a href="https://iyi.dev">iyi</a>. You write one program, and it opens the same window on Windows, macOS and Linux.
 </p>
 
 <p align="center">
@@ -55,6 +55,10 @@ window in four steps.
   [no CPU](https://kilim.tuntii.com/platforms.html).
 - **Text that works.** Selection, undo and Turkish text, in kilim's own typeface or yours.
 - **Native underneath.** Direct2D on Windows, Core Graphics on macOS, Cairo on Linux.
+- **Tested without a screen.** [Type and click in your app's tests](https://kilim.tuntii.com/text-input.html#testing-without-a-window)
+  with no window open.
+- **One small file to ship.** A window with a line of text is
+  [1.8 MB on Windows](https://kilim.tuntii.com/platforms.html#release-builds), typeface included.
 
 <table>
   <tr>
@@ -71,8 +75,21 @@ window in four steps.
 
 ## Built with kilim
 
-**[loser](https://github.com/Tuntii/loser)**, a personal task tracker that keeps tasks as
-Markdown files and syncs with GitHub. Built something? Open a pull request to add it here.
+| App | What it is | Runs on |
+|---|---|---|
+| [iytm](https://github.com/sdogruyol/iytm) | An unofficial YouTube Music app, with no account | Windows, macOS (beta) |
+| [goodnet](https://github.com/deAYS/goodnet) | A web browser: kilim draws its tabs, toolbar and menus, WebView2 the pages | Windows |
+| [iyi-lab](https://github.com/cangnss/iyi-lab) | Programming microcontrollers, for beginners: editor, emulator, live chart | macOS, Linux |
+| [TrnL Play](https://github.com/harunturanli/TrnL-Play) | A music player with no account | Windows, macOS |
+| [Silkele](https://github.com/hakansen/iyi-silkele) | Finds `node_modules`, `target` and the like in old projects and bins them | Windows |
+| [Yokla](https://github.com/hakansen/iyi-yokla) | Tries out HTTP APIs from their OpenAPI or Swagger description | Windows |
+| [Port Killer](https://github.com/hakansen/port-killer-iyi) | Shows from the tray which program listens on which port, and ends it | Windows |
+| [loser](https://github.com/Tuntii/loser) | A task tracker with Markdown files, GitHub sync and an MCP server | Windows |
+
+[kilim-winlook](https://github.com/hakansen/kilim-winlook) is a set of components that gives
+a kilim app the look of Windows. Each of these is its author's own project.
+
+Built something? Open a pull request to add it here.
 
 ## Good to know
 

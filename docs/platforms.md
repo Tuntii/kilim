@@ -42,9 +42,17 @@ the same everywhere. These are not:
 ## Release builds
 
 Ship with `iyi build --release main.iyi -o app`. A release build of the to-do
-example takes about 19 s instead of 3 s and is 1.6 MB instead of 4.8 MB, so
-keep debug builds for day-to-day work. Every built program embeds Kilim Sans,
-regular and bold (about 640 KB).
+example takes about 19 s instead of 3 s, so keep debug builds for day-to-day work.
+
+What a release build of kilim v0.36.0 weighs, measured in CI:
+
+| Program | Windows x86-64 | macOS arm64 | Linux x86-64 |
+|---|---:|---:|---:|
+| A window with a line of text | 1.8 MB | 2.3 MB | 4.5 MB |
+| The to-do example | 1.9 MB | 2.4 MB | 4.7 MB |
+
+About 640 KB of each is Kilim Sans, regular and bold. CI stops a change that makes one of
+them more than 3 % bigger.
 
 On Windows a program built like that opens a console window beside its own when it is
 started from the Explorer. To ship one without:
