@@ -1,8 +1,8 @@
 # Examples
 
 Programs in [`examples/`](../examples/) that show kilim at work. Run any of them
-from a clone of the repository with `iyi run examples/<name>.iyi`. For a finished app, read
-[loser](https://github.com/Tuntii/loser), a task tracker with GitHub sync.
+from a clone of the repository with `iyi run examples/<name>.iyi`. For finished apps with their
+source, see [Built with kilim](index.md#built-with-kilim).
 
 ## Notes
 

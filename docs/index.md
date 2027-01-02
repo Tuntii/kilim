@@ -96,6 +96,24 @@ and drop. Each is in [Widgets](widgets.md) with its picture and its code.
 When none of them fits, [write your own](custom-widgets.md): a class with a size and a
 `draw`.
 
+## Built with kilim
+
+| App | What it is | Runs on |
+|---|---|---|
+| [iytm](https://github.com/sdogruyol/iytm) | An unofficial YouTube Music app, with no account | Windows, macOS (beta) |
+| [goodnet](https://github.com/deAYS/goodnet) | A web browser: kilim draws its tabs, toolbar and menus, WebView2 the pages | Windows |
+| [iyi-lab](https://github.com/cangnss/iyi-lab) | Programming microcontrollers, for beginners: editor, emulator, live chart | macOS, Linux |
+| [TrnL Play](https://github.com/harunturanli/TrnL-Play) | A music player with no account | Windows, macOS |
+| [Silkele](https://github.com/hakansen/iyi-silkele) | Finds `node_modules`, `target` and the like in old projects and bins them | Windows |
+| [Yokla](https://github.com/hakansen/iyi-yokla) | Tries out HTTP APIs from their OpenAPI or Swagger description | Windows |
+| [Port Killer](https://github.com/hakansen/port-killer-iyi) | Shows from the tray which program listens on which port, and ends it | Windows |
+| [loser](https://github.com/Tuntii/loser) | A task tracker with Markdown files, GitHub sync and an MCP server | Windows |
+
+[kilim-winlook](https://github.com/hakansen/kilim-winlook) is a set of components that gives
+a kilim app the look of Windows. Each of these is its author's own project.
+
+Made something? [Open a pull request](contributing.md) to add it here.
+
 ## Fast, and quiet when nothing happens
 
 <div class="pair" markdown="1">
@@ -154,13 +172,6 @@ XWayland), and screen readers on macOS and Linux, where they hear only announcem
 kilim is at **v0.x**, so the API can change between minor releases. The
 [roadmap](../ROADMAP.md) says what comes before 1.0, the [changelog](../CHANGELOG.md) what
 each release changed.
-
-## Built with kilim
-
-[loser](https://github.com/Tuntii/loser) is a task tracker for your own projects: three
-panes, tasks kept as Markdown files, GitHub sync and an MCP server.
-
-Made something? [Open a pull request](contributing.md) to add it here.
 
 ## Where to start
 
