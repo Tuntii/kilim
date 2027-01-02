@@ -1,0 +1,154 @@
+# Memory benchmark: what a program with a window holds, in MB.
+# Run: iyi run bench/memory.iyi
+#
+# `system` is what the system counts for this program alone: private bytes on Windows, the
+# footprint on macOS, private resident memory on Linux. `resident` is what of the program is
+# in memory now, shared libraries with it. `live` is what iyi's collector kept last.
+# Exits 1 when a closed window leaves more than LEFT_MAX behind.
+
+@[Unsafe("reads the system's counters for this process")]
+module bench/memory
+
+import std/static_array
+import std/file::{File}
+import std/gc::{GC}
+import bench/timing::{todo_tree, list_tree}
+import kilim
+import kilim/widget::{Widget}
+import kilim/box::{Box, Axis}
+import kilim/label::{Label}
+import kilim/image::{Image}
+import kilim/image_view::{ImageView}
+import kilim/window::{Window, BACKEND}
+
+{% if flag?(:darwin) %}
+  lib LibUsage
+    fun getpid : Int32
+    fun proc_pid_rusage(pid : Int32, flavor : Int32, usage : Int64*) : Int32
+  end
+{% elsif flag?(:win32) %}
+  lib LibUsage
+    fun GetCurrentProcess : Void*
+    fun K32GetProcessMemoryInfo(process : Void*, counters : UInt64*, size : UInt32) : Int32
+  end
+{% end %}
+
+def kilobytes(text : String, name : String) : Int64
+  text.each_line do |line|
+    next unless line.starts_with?(name)
+    line.split(' ').each { |word| return word.to_i64 if word.to_i64? }
+  end
+  0_i64
+end
+
+# {system, resident}, in bytes.
+def held : Tuple(Int64, Int64)
+  {% if flag?(:darwin) %}
+    # ri_phys_footprint and ri_resident_size of a rusage_info_v0.
+    usage = uninitialized StaticArray(Int64, 12)
+    LibUsage.proc_pid_rusage(LibUsage.getpid, 0, pointerof(usage).as(Int64*))
+    {usage[9], usage[8]}
+  {% elsif flag?(:win32) %}
+    # PrivateUsage and WorkingSetSize of a PROCESS_MEMORY_COUNTERS_EX.
+    usage = uninitialized StaticArray(UInt64, 10)
+    LibUsage.K32GetProcessMemoryInfo(LibUsage.GetCurrentProcess, pointerof(usage).as(UInt64*), 80_u32)
+    {usage[9].to_i64, usage[2].to_i64}
+  {% else %}
+    text = File.read("/proc/self/smaps_rollup")
+    {(kilobytes(text, "Private_Dirty:") + kilobytes(text, "Private_Clean:")) * 1024, kilobytes(text, "Rss:") * 1024}
+  {% end %}
+end
+
+# 1.6 MB before a closed window's font was released on macOS; 0.04 to 0.13 MB since.
+LEFT_MAX = 524_288_i64
+
+def mb(bytes : Int64) : String
+  ((bytes * 10.0 / 1048576).round / 10).to_s
+end
+
+def row(name : String) : Nil
+  GC.collect
+  GC.collect
+  system, resident = held
+  puts "| #{name} | #{mb(system)} | #{mb(resident)} | #{mb(GC.stats.bytes_kept_by_last_sweep.to_i64)} |"
+end
+
+def frames(win : Window, n : Int32 = 5) : Nil
+  n.times { win.ui.root.invalidate; win.step; sleep(20) }
+end
+
+def one_label : Widget
+  Box.new(Axis::Column, [Label.new("Hello")] of Widget)
+end
+
+# Each case has a method of its own: what it leaves on the stack is not kept for the next.
+@[NoInline]
+def one_window : Nil
+  win = Kilim.window("kilim memory", 480, 420, one_label)
+  frames(win)
+  row("a window with one label")
+  three = [] of Window
+  3.times do |i|
+    w = Kilim.window("kilim memory #{i}", 480, 420, one_label)
+    frames(w)
+    three << w
+  end
+  row("three more windows")
+  three.each { |w| w.close }
+  three.clear
+  frames(win)
+  row("the three closed")
+  win.close
+end
+
+@[NoInline]
+def open_and_close(n : Int32) : Int64
+  n.times do |i|
+    w = Kilim.window("kilim memory #{i}", 480, 420, one_label)
+    frames(w, 2)
+    w.close
+  end
+  row("#{n} opened and closed")
+  held[0]
+end
+
+@[NoInline]
+def shown(name : String, root : Widget) : Nil
+  w = Kilim.window("kilim memory", 480, 420, root)
+  frames(w)
+  row(name)
+  w.close
+end
+
+@[NoInline]
+def photo : Image?
+  Image.from_rgba(4000, 3000, String.new(48_000_000) { |to| 48_000_000.times { |i| to[i] = (i % 251).to_u8 }; nil })
+end
+
+@[NoInline]
+def image : Nil
+  img = photo
+  row("a 4000 x 3000 image, not shown")
+  shown("the same image shown", Box.new(Axis::Column, [ImageView.new(img)] of Widget))
+end
+
+def main : Int32
+  puts ""
+  puts "### Memory (#{BACKEND})"
+  puts ""
+  puts "| case | system MB | resident MB | live MB |"
+  puts "|---|---:|---:|---:|"
+  row("no window yet")
+  one_window
+  before = open_and_close(10)
+  left = (open_and_close(40) - before) // 40
+  shown("a list of 100,000 rows", list_tree(100_000))
+  shown("2,000 rows of widgets", todo_tree(2000))
+  image
+  shown("one label again", one_label)
+  return 0 if left <= LEFT_MAX
+  STDERR.puts "a closed window leaves #{left // 1024} KB behind"
+  1
+end
+
+exit main

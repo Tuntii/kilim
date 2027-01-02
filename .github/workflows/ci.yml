@@ -175,6 +175,7 @@ jobs:
           iyi run bench/core.iyi | tee -a bench_macos.md
           iyi run bench/render.iyi | tee -a bench_macos.md
           iyi run bench/idle.iyi | tee -a bench_macos.md
+          iyi run bench/memory.iyi | tee -a bench_macos.md
           cat bench_macos.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- Windows (Win32 + Direct2D + DirectWrite) ---
@@ -214,6 +215,7 @@ jobs:
           iyi run bench/core.iyi | tee -a bench_win32.md
           iyi run bench/render.iyi | tee -a bench_win32.md
           iyi run bench/idle.iyi | tee -a bench_win32.md
+          iyi run bench/memory.iyi | tee -a bench_win32.md
           cat bench_win32.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- Linux (Xlib + Cairo + FreeType + HarfBuzz) ---
@@ -264,6 +266,7 @@ jobs:
           iyi run bench/core.iyi | tee -a bench_x11.md
           ${{ matrix.wrap }} iyi run bench/render.iyi | tee -a bench_x11.md
           ${{ matrix.wrap }} iyi run bench/idle.iyi | tee -a bench_x11.md
+          ${{ matrix.wrap }} iyi run bench/memory.iyi | tee -a bench_x11.md
           cat bench_x11.md >> "$GITHUB_STEP_SUMMARY"
 
       # --- Every system ---
