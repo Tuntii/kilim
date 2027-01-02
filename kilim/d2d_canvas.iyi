@@ -89,7 +89,7 @@ pub class D2dCanvas < Canvas
     @h = 0_f32
     @line_h = 0_f32
     @clips = [] of Rect
-    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), Size).new(MEASURE_CACHE_MAX)
+    @sizes = TextCache(Tuple(String, Float32, Bool, Face?), TextLayout).new(MEASURE_CACHE_MAX)
     @layouts = TextCache(Tuple(String, Float32, Bool, Face?), TextLayout).new(LAYOUT_CACHE_MAX)
     @formats = {} of Tuple(Float32, Bool, Face?) => Void*
     @heights = {} of Tuple(Float32, Bool, Face?) => Float32
@@ -768,12 +768,12 @@ pub class D2dCanvas < Canvas
   pub def measure(s : String, font : Font) : Size
     return spaced_measure(s, font) unless font.plain?
     key = {s, font.size, font.bold, font.face}
-    if m = @sizes[key]
-      return m
+    if t = @sizes[key]
+      return t.size
     end
     t = lay_out(s, font)
     release(t.layout)
-    @sizes.put(key, s.bytesize, t.size) { |_| nil }
+    keep(@sizes, key, TextLayout.new(null, t.size))
     t.size
   end
 
@@ -924,8 +924,12 @@ pub class D2dCanvas < Canvas
       return t
     end
     t = lay_out(s, font)
-    @layouts.put(key, s.bytesize, t) { |o| release(o.layout) }
+    keep(@layouts, key, t)
     t
+  end
+
+  def keep(cache : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout), key : Tuple(String, Float32, Bool, Face?), t : TextLayout) : Nil
+    cache.put(key, key[0].bytesize, t) { |o| release(o.layout) }
   end
 
   # A new layout, which the caller releases.
@@ -1019,7 +1023,8 @@ pub class D2dCanvas < Canvas
   @line_h : Float32
   @clips : Array(Rect)
   @smooth : Bool = false
-  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), Size)
+  # With no layouts in it. Of the same type as @layouts, which keeps programs smaller.
+  @sizes : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout)
   @layouts : TextCache(Tuple(String, Float32, Bool, Face?), TextLayout)
   # Formats of fonts other than the default, and their line heights.
   @formats : Hash(Tuple(Float32, Bool, Face?), Void*)
