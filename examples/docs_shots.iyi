@@ -205,6 +205,12 @@ def main : Int32
   ] of Widget, padding: 16, spacing: 10)
   shoot(dir, "overview", 420, 190, form) { |win| win.ui.focus(name); nil }
 
+  # The counter of the overview and the quick start, after three clicks.
+  count = Kilim.label("0")
+  n = 0
+  inc = Kilim.button("Increment", -> { n += 1; count.text = n.to_s; nil })
+  shoot(dir, "counter", 240, 120, Kilim.column([count, inc] of Widget, padding: 12, spacing: 8)) { |win| 3.times { click(win, inc) }; nil }
+
   # Layout: fit, fixed and fill along a row.
   sizing = Kilim.column([
     Kilim.row([Kilim.button("fit"), Kilim.button("fixed(120)", sizing: Kilim.fixed(120)),

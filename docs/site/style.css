@@ -162,6 +162,17 @@ article img { max-width: 100%; height: auto; border-radius: 8px; }
 .shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
 .shot figcaption { margin-top: .45rem; color: var(--muted); font-size: .86rem; }
 
+/* The overview: two links, and text beside what it is about. */
+.go { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0; }
+.go a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1.1rem; border: 1px solid var(--navy); border-radius: 6px; font-weight: 600; text-decoration: none; }
+.go a:first-child { background: var(--navy); color: var(--bg); }
+.go a:first-child:hover { background: var(--red); border-color: var(--red); }
+.pair { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.pair > * { flex: 1 1 20rem; min-width: 0; }
+.pair > .hl { flex: 2 1 36rem; }
+.pair .shot { margin-top: 0; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0 1.5rem; }
+
 /* Search */
 .search { position: relative; margin-left: 1rem; flex: 0 1 17rem; }
 .search input {

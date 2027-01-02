@@ -5,7 +5,7 @@
 <h1 align="center">kilim</h1>
 
 <p align="center">
-  A GUI library for <a href="https://iyi.dev">iyi</a>. It draws its own widgets, so an app looks the same on Windows, macOS and Linux.
+  A GUI library for <a href="https://iyi.dev">iyi</a>. You write one program, and it opens the same window on Windows, macOS and Linux.
 </p>
 
 <p align="center">
@@ -55,6 +55,10 @@ window in four steps.
   [no CPU](https://kilim.tuntii.com/platforms.html).
 - **Text that works.** Selection, undo and Turkish text, in kilim's own typeface or yours.
 - **Native underneath.** Direct2D on Windows, Core Graphics on macOS, Cairo on Linux.
+- **Tested without a screen.** [Type and click in your app's tests](https://kilim.tuntii.com/text-input.html#testing-without-a-window)
+  with no window open.
+- **One small file to ship.** A window with a line of text is
+  [1.8 MB on Windows](https://kilim.tuntii.com/platforms.html#release-builds), typeface included.
 
 <table>
   <tr>

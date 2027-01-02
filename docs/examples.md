@@ -1,7 +1,8 @@
 # Examples
 
 Programs in [`examples/`](../examples/) that show kilim at work. Run any of them
-from a clone of the repository with `iyi run examples/<name>.iyi`.
+from a clone of the repository with `iyi run examples/<name>.iyi`. For a finished app, read
+[loser](https://github.com/Tuntii/loser), a task tracker with GitHub sync.
 
 ## Notes
 
@@ -17,6 +18,8 @@ editor, a confirmation before deleting, and a file that is saved as you type.
 [`server.iyi`](../examples/server.iyi) and [`server_app.iyi`](../examples/server_app.iyi):
 the form of the [text input guide](text-input.md), with every kind of text field in it.
 [`server_check.iyi`](../examples/server_check.iyi) types into it without a window.
+
+<!-- shot: server | The form for a new server: the address is marked red, and the text beside the button says that it needs a dot -->
 
 ## To-do list
 
@@ -40,6 +43,8 @@ how a program can drive a window from code: `step`, `inject` and `screenshot`.
 
 ## Small programs
 
+- [`tray_icon.iyi`](../examples/tray_icon.iyi) is a window that lives in the tray: its close
+  button hides it, and the icon's menu shows it again.
 - [`backend_name.iyi`](../examples/backend_name.iyi) prints which window backend
   a build uses (`win32`, `cocoa` or `x11`).
 - `smoke*.iyi` are CI's checks for each backend: they open a window, draw text
