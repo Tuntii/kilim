@@ -388,12 +388,16 @@ pub class CgCanvas < Canvas
     drop_lines
     @fonts.each_value { |f| LibMac.CFRelease(f.font) if f.font.address != @font.address }
     @fonts.clear
+    LibMac.CFRelease(@font) if @font.address != 0
+    @font = null
     @descs.each_value { |d| LibMac.CFRelease(d) if d.address != 0 }
     @descs.clear
     LibMac.CFRelease(@stroke) if @stroke.address != 0
     @stroke = null
     LibMac.CGContextRelease(@ctx) if @ctx.address != 0
     @ctx = null
+    LibMac.CGColorSpaceRelease(@space)
+    @space = null
   end
 
   pub def placed(s : String, font : Font) : Array(Letter)

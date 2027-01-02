@@ -841,6 +841,8 @@ pub class MacWindow < OpenWindow
   def shut : Nil
     return if @closed
     @closed = true
+    # Closed outside `run`, nothing else empties what AppKit sets aside here.
+    pool = LibMac.objc_autoreleasePoolPush
     leave
     WINDOWS.delete(self)
     # Before the window goes: from here sends are dropped, and none is mid-wake.
@@ -863,6 +865,7 @@ pub class MacWindow < OpenWindow
     send(@handle, "release")
     @canvas.close
     @ui.close
+    LibMac.objc_autoreleasePoolPop(pool)
   end
 
   # windowWillClose: the close button, Cmd+Q, or performClose:.
